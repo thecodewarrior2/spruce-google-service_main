@@ -91,8 +91,10 @@ function deliveringIp(headers) {
         if (n !== 'received') continue;
         if (!/\bby mx\.google\.com\b/i.test(v)) continue;
         const from = v.split(/\bby mx\.google\.com\b/i)[0];
-        const m = /\[([0-9a-f:.]+)\]/i.exec(from);
-        return m ? m[1] : null;
+        // (0.6.104) The LAST bracket before "by mx.google.com": Gmail writes "from <HELO> (<rDNS>. [<connecting IP>])",
+        // and the HELO is the sender's to choose: "EHLO [a listed address]" put a listed address first.
+        const all = [...from.matchAll(/\[([0-9a-f:.]+)\]/gi)];
+        return all.length ? all[all.length - 1][1] : null;
     }
     return null;
 }
@@ -160,7 +162,20 @@ async function matchTraining(E, facts, settings) {
         // (0.6.7) More than 100 web links: never matched by its links. Only the first 100 were looked at, so an email
         // with 100 links to a training vendor's domain (they are public) and its own link after them was let
         // through unchecked.
-        const all = (facts.links || []).map(l => (l && (l.href || l.url)) || '').filter(u => /^https?:\/\//i.test(u));
+        // (0.6.104) Every link counts, whatever its form: a link a browser follows but that isn't written "https://…"
+        // (https:evil.example), a link in a quote, a link in an attachment or a QR code. Before, only the email's own
+        // "https://" links were compared, so one link to a training domain let a QR code or an attached sign-in page
+        // through unchecked.
+        const hrefs = (facts.links || []).map(l => String((l && (l.href || l.url)) || '').trim()).filter(Boolean);
+        if (hrefs.some(u => !/^https?:\/\//i.test(u) && !/^(mailto:|tel:|sms:|#)/i.test(u))) return null;
+        let all = hrefs.filter(u => /^https?:\/\//i.test(u));
+        if ((facts.attachmentFiles || []).length) {
+            const { readAttachments } = require('./engine/attachments');
+            const att = await readAttachments(facts.attachmentFiles, { outside: true }).catch(() => null);
+            // A file that couldn't be read, or that is a risk on its own (a program, a sign-in page, macros…): no match.
+            if (!att || att.skipped || att.signals.some(s => s.weight >= 2 || s.kind === 'qr-code' && !att.links.length)) return null;
+            all = all.concat(att.links.map(l => l.href));
+        }
         if (!all.length || all.length > 100) return null;
         const raw = all;
         // (security gateways' rewrites unwrapped offline first: the real destination counts)

@@ -408,7 +408,11 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
     let skipped = 0, qrs = 0, attachmentText = '', pictureText = '', ocrRead = 0;
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
-    for (const f of (files || []).slice(0, LIMITS.files)) {
+    // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
+    // before inline pictures. Before, only the first 12 files were looked at at all, so 12 tiny inline pictures put an
+    // attached sign-in page past every check.
+    const ordered = [...(files || []).filter(f => !f.inline), ...(files || []).filter(f => f.inline)].slice(0, 200);
+    for (const [index, f] of ordered.entries()) {
         const name = String(f.name || '').slice(0, 120) || (f.inline ? 'a picture in the email' : 'an attachment');
         const ext = extOf(f.name);
         const out = {
@@ -433,7 +437,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         else if (RISKY_EXT.has(ext)) out.sign('risky-attachment', 3, `The attachment ${name} is a program, script, shortcut or disk image (.${ext}): real mail rarely sends one.`);
         const buf = f.content;
         if (!buf || !buf.length) continue;
-        if (buf.length > LIMITS.fileBytes || Date.now() > deadline) { skipped++; continue; }
+        if (index >= LIMITS.files || buf.length > LIMITS.fileBytes || Date.now() > deadline) { skipped++; continue; }
         const kind = kindOf(f);
         if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf)) {
             ocrRead++;

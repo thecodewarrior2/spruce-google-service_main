@@ -41,8 +41,14 @@ const make = (world) => {
 const YEARS = (n) => Date.now() - n * 365 * 86400000;
 
 test('owned: name servers under the brand\'s domain, or the same set as the brand\'s; shared providers prove nothing', async () => {
-    let { own } = make({ 'service.xoom.com|NS': [], 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'pdns100.ultradns.com'] });
+    let { own } = make({ 'service.xoom.com|NS': [], 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'] });
     assert.deepEqual(await own.of('service.xoom.com', 'PayPal'), { state: 'owned', how: 'its name servers are PayPal\'s (ns1-pchnet.paypal.com)' });
+    // (0.6.104) One of the brand's servers beside another (here a shared provider's): a registrant can list any brand's
+    // server beside a working one of its own, so it is only a hint (a corporate registrar and one more hint: likely).
+    ({ own } = make({ 'xoom-help.example|NS': ['ns1-pchnet.paypal.com', 'pdns100.ultradns.com'] }));
+    assert.equal((await own.of('xoom-help.example', 'PayPal')).state, 'unknown');
+    ({ own } = make({ 'xoom-help.example|NS': ['ns1-pchnet.paypal.com', 'pdns100.ultradns.com'], rdap: { 'xoom-help.example': { registrar: 'MarkMonitor Inc.' } } }));
+    assert.equal((await own.of('xoom-help.example', 'PayPal')).state, 'likely');
     ({ own } = make({ 'brand-mail.example|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'], 'paypal.com|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'] }));
     assert.equal((await own.of('brand-mail.example', 'PayPal')).state, 'owned');
     ({ own } = make({ 'paypal-help.example|NS': ['pdns100.ultradns.com', 'pdns100.ultradns.net'], 'paypal.com|NS': ['pdns100.ultradns.com', 'pdns100.ultradns.net'] }));
@@ -207,8 +213,11 @@ test('0.6.17: any company by the name its domain carries: the same proof as for 
 // 0.6.46: the company's own name servers under a third domain named after it; the answers kept 60 days (refreshed after
 // 50), no proof 7 days, a failed lookup 6 hours (never a lower score: it counts as no proof).
 test('0.6.46: name servers under a third domain named after the company, shared by both, are proof; a provider\'s aren\'t', async () => {
-    let { own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns0098.secondary.dnshost.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'] });
+    let { own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'] });
     assert.deepEqual(await own.of('pp-payments.example', 'PayPal'), { state: 'owned', how: 'it and paypal.com are both served by paypalcorp-dns.example\'s own name servers (ns1.paypalcorp-dns.example)' });
+    // (0.6.104) The company's server beside one of the domain's own: anyone can list it, so no proof.
+    ({ own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns1.attacker-dns.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'] }));
+    assert.equal((await own.of('pp-payments.example', 'PayPal')).state, 'unknown');
     ({ own } = make({ 'pp-payments.example|NS': ['ns1.bighost-dns.example'], 'paypal.com|NS': ['ns1.bighost-dns.example', 'ns2.other.example'] }));
     assert.equal((await own.of('pp-payments.example', 'PayPal')).state, 'unknown', 'a host not named after the company: anyone\'s');
 });
@@ -261,4 +270,9 @@ test('(0.6.56) the same company\'s two domains, whichever company: proof a forge
     // The same domain, a personal mail provider: trivially, and never.
     assert.equal((await own.sameOwner('mail.brandone.example', 'brandone.example')).how, 'the same domain');
     assert.equal((await own.sameOwner('gmail.com', 'brandone.example')).state, 'unknown');
+});
+
+test('0.6.104: a brand\'s own name servers listed beside a shared provider\'s working ones are not the same set', async () => {
+    const { own } = make({ 'pp-alerts.example|NS': ['a.dns.brandops.example', 'b.dns.brandops.example', 'kim.ns.cloudflare.com'], 'paypal.com|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'] });
+    assert.equal((await own.of('pp-alerts.example', 'PayPal')).state, 'unknown');
 });

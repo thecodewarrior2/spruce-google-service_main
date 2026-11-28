@@ -29,7 +29,10 @@ function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e)
 async function judgeLinks(E, links) {
     const out = [];
     for (const l of links.slice(0, MAX_LINKS)) {
-        const href = String(l.href || '');
+        // (0.6.104) A web link a browser follows however it is written ("https:evil.example/x", "https:\\evil.example"):
+        // read as the browser reads it. Before, anything not written "https://" skipped the link checks.
+        let href = String(l.href || '').trim();
+        if (/^https?:/i.test(href) && !/^https?:\/\//i.test(href)) { try { href = new URL(href).href; } catch (e) { /* kept */ } }
         const scheme = (/^\s*([a-z][a-z0-9+.-]*):/i.exec(href) || [])[1];
         if (scheme && /^(javascript|vbscript|data|file)$/i.test(scheme)) {
             out.push({ text: l.text, url: href.slice(0, 200), finalUrl: '', severity: 'danger', reason: `link runs code or opens hidden content (${scheme.toLowerCase()}:)` });
@@ -41,6 +44,14 @@ async function judgeLinks(E, links) {
         let reason = null;
         try { reason = E.detectLinkProblem(l.text || '', href, finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
         let severity = reason ? E.linkProblemSeverity(reason) : null;
+        // (0.6.103) The link's own host too, when a decoder read another destination out of it: a host shaped like a
+        // redirector (go., click., l.) is the attacker's to choose, and the destination it names is only a claim.
+        // Only what the host is on its own (a look-alike, an IP address, a name before "@", punycode) counts, not its text.
+        if (finalUrl !== href && severity !== 'danger') {
+            let own = null;
+            try { own = E.detectLinkProblem('', href, href, E.builtinTrackers, {}); } catch (e) { own = null; }
+            if (own && (!reason || E.linkProblemSeverity(own) === 'danger')) { reason = own; severity = E.linkProblemSeverity(own); }
+        }
         if (!reason) { const cloud = E.cloudStoragePage(finalUrl); if (cloud) { reason = cloud.reason; severity = 'caution'; } }
         out.push({ text: l.text, url: href, finalUrl, severity, reason, hidden: !!l.hidden, quoted: l.quoted ? true : undefined, from: l.from || undefined });
     }

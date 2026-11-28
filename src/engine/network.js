@@ -34,6 +34,10 @@ const { isShareLink } = require('./notifications');
 
 // judged: the links as analyze.judgeLinks made them (mutated: severity, reason and network of flagged links,
 // mailer of softened ones). Returns { signals: [...], checks: { … } } for the record (checks null without intel).
+// (0.6.103) A known click-tracking or redirect service's domain (the engine's builtinTrackers): its age says nothing.
+function trackerReg(E, reg) {
+    try { const set = E.builtinTrackers; return !!set && (typeof set.has === 'function' ? set.has(reg) : [].concat(set).includes(reg)); } catch (e) { return false; }
+}
 async function networkChecks(E, intel, facts, judged, ctx) {
     const checks = { cloudflare: 0, safeBrowsing: 0, lists: false, ages: 0, notChecked: 0 };
     if (!intel) return { signals: [], checks: null };
@@ -54,9 +58,13 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // the ones about signing in or paying first; and the sender's domain.
     const signInOf = new Map();
     for (const j of web) {
-        const reg = E.registrableDomain(hostOf(j.finalUrl || j.url));
-        if (!reg || ours(reg) || E.PROTECTED_DOMAINS.has(reg) || E.isPersonalMailDomain(reg)) continue;
-        signInOf.set(reg, !!signInOf.get(reg) || E.SIGNIN_INTENT_RE.test(`${j.text || ''} ${j.finalUrl || j.url}`));
+        // (0.6.103) And the link's own domain when a decoder read another destination out of it (a host shaped like a
+        // redirector is the sender's to choose): its age and reputation count too.
+        for (const u of [j.finalUrl || j.url, j.finalUrl && j.finalUrl !== j.url ? j.url : null]) {
+            const reg = u && E.registrableDomain(hostOf(u));
+            if (!reg || ours(reg) || E.PROTECTED_DOMAINS.has(reg) || E.isPersonalMailDomain(reg) || (u === j.url && u !== (j.finalUrl || j.url) && trackerReg(E, reg))) continue;
+            signInOf.set(reg, !!signInOf.get(reg) || E.SIGNIN_INTENT_RE.test(`${j.text || ''} ${j.finalUrl || j.url}`));
+        }
     }
     // (A mail service's domain behind a "text shows another site" link first: its age is part of its reputation.)
     const mailerReg = new Set(web.map(j => mismatchHost(j.reason)).filter(h => h && sendingService(h, facts, E.registrableDomain)).map(h => E.registrableDomain(h)));
@@ -78,7 +86,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         .map(async u => ({ host: hostOf(u), list: await intel.feeds.urlHit(u).catch(() => null) }))) : Promise.resolve([]);
     // Spamhaus's DBL and ZRD (0.5.37; off by default): the sender's domain first, then the link sites (full
     // host names), the ones about signing in or paying first, at most 6 (src/intel/spamhaus.js; nothing when off).
-    const shHosts = [...new Set(web.map(j => hostOf(j.finalUrl || j.url)).filter(h => h && signInOf.has(E.registrableDomain(h))))]
+    const shHosts = [...new Set(web.flatMap(j => [hostOf(j.finalUrl || j.url), hostOf(j.url)]).filter(h => h && signInOf.has(E.registrableDomain(h))))]
         .sort((a, b) => rank(E.registrableDomain(b)) - rank(E.registrableDomain(a)));
     const shDomains = [senderReg ? senderDomain : '', ...shHosts].filter(Boolean);
 

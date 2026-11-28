@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.104: five more ways around the checks closed (security)
+
+Found by a security review; each let a phishing email through with fewer checks than it should get.
+
+- **A phishing domain shaped like a redirect link** (go., click., l. …) was judged only by the destination it claimed in
+  its address, so a look-alike domain (paypa1-…) got no look-alike sign and no site-age check. Its own host is now
+  judged too (look-alike, IP address, a name before "@", punycode), and its domain's age and reputation are looked up.
+  Links written so a browser still follows them but not as "https://" (https:evil.example) are now checked like any.
+- **Phishing-training rules couldn't tell a borrowed match:** an email with one link to a training vendor's (public)
+  domain was let through unchecked even with a QR code, an attached sign-in page or a link in a quote; now every link
+  counts, attachments are read first (a risky file or one that can't be read means no match), and a link not written
+  "https://" means no match. A rule by sending address took the first address in Gmail's line, which can be the
+  sender's own HELO greeting; now it is the connecting address Gmail recorded.
+- **Name servers as proof of a brand's domain:** a domain listing one of a brand's name servers (or the brand's whole set
+  beside a shared provider's working ones) counted as the brand's own, turning off the brand-impersonation sign and
+  teaching the domain as the brand's for 60 days. Now every one of its name servers must be the brand's (a domain
+  served only by another's servers doesn't resolve, so it can't send or host anything); a partial match is a hint.
+  Proof from the registry (a corporate registrar, the brand as registrant) and from DMARC authorization is unchanged.
+- **Foreign-alphabet filler or look-alike letters** (Cyrillic "а" for "a") made an English lure count as "not English",
+  and the AI model was skipped. Look-alike letters in Latin words are read as Latin, and an email with a real English
+  part counts as English.
+- **Past the twelfth attachment nothing was checked:** 12 tiny inline pictures put an attached sign-in page past every
+  check. Every file's name is now checked, and attachments are read before inline pictures.
+- This changes how such emails are judged: **the checks level is raised**.
+
 ## 0.6.103: links can't be hidden from the checks by markup; long HTML and names are bounded (security)
 
 - **A sender could hide an email's links from every check** (found by a security review):

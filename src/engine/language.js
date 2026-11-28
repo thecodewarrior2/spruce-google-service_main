@@ -47,9 +47,33 @@ const SETS = Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, new Se
 
 const MIN_LETTERS = 20, MIN_WORDS = 12;
 
+// (0.6.103) Cyrillic and Greek letters that look like Latin ones. A word that mixes them with Latin letters, or is made
+// only of them, is a disguised Latin word ("pаypаl" with Cyrillic "а"): it is read as Latin. Before, 3,000 such letters
+// (or a block of foreign text hidden by a style sheet, which isn't read here) made an English lure count as "not
+// English", and the AI model was skipped.
+const CONFUSABLE = new Map(Object.entries({ 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'һ': 'h', 'ԁ': 'd', 'ӏ': 'l', 'ԛ': 'q', 'ԝ': 'w',
+    'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y', 'І': 'I', 'Ј': 'J', 'Ѕ': 'S',
+    'ο': 'o', 'α': 'a', 'ν': 'v', 'ρ': 'p', 'τ': 't', 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Χ': 'X', 'Υ': 'Y', 'Ζ': 'Z' }));
+function foldDisguised(text) {
+    return String(text || '').replace(/\p{L}+/gu, (w) => {
+        let latin = false, allConfusable = true;
+        for (const ch of w) { if (/\p{Script=Latin}/u.test(ch)) latin = true; else if (!CONFUSABLE.has(ch)) allConfusable = false; }
+        if (!latin && !(allConfusable && w.length >= 2)) return w;
+        return [...w].map(ch => CONFUSABLE.get(ch) || ch).join('');
+    });
+}
+// (0.6.103) English with a real part of the text: at least this many of its commonest words, and this share of all words.
+const EN_PART_WORDS = 10, EN_PART_SHARE = 0.03;
+
 // Reads the first 6,000 characters.
 function detectLanguage(text) {
-    const t = String(text || '').slice(0, 6000);
+    const t = foldDisguised(String(text || '').slice(0, 6000));
+    // (0.6.103) A real English part, whatever else is there (a bilingual newsletter, or foreign filler): English.
+    {
+        const words = t.toLowerCase().match(/[\p{L}']+/gu) || [];
+        const en = words.filter(w => SETS.en.has(w)).length;
+        if (en >= EN_PART_WORDS && en / Math.max(words.length, 1) >= EN_PART_SHARE) return { code: 'en', name: 'English', english: true, reason: 'words' };
+    }
     // 1. The writing system: when at least MIN_LETTERS letters and half of them are outside the Latin alphabet,
     // the commonest script names the language (or its script).
     let latin = 0, other = 0;
@@ -85,4 +109,4 @@ function detectLanguage(text) {
     return en / words.length >= 0.04 ? { code: 'en', name: 'English', english: true, reason: 'words' } : { code: null, name: 'unknown', english: true, reason: 'unclear' };
 }
 
-module.exports = { detectLanguage, NAMES };
+module.exports = { detectLanguage, foldDisguised, NAMES };

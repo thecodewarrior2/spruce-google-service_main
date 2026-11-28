@@ -70,8 +70,11 @@ function reportMailboxes(tags) {
 function sameOperatorNs(a, b) {
     if (!a.length || !b.length) return null;
     const pool = (h) => { for (let i = 0; i < NS_CUSTOMER_POOL.length; i++) { const m = NS_CUSTOMER_POOL[i].exec(h); if (m) return `${i}:${m[1]}`; } return ''; };
-    const A = a.filter(h => !NS_SHARED.test(h) && !pool(h)), B = b.filter(h => !NS_SHARED.test(h) && !pool(h));
-    if (A.length && A.length === B.length && A.every((h, i) => h === B[i])) return { kind: 'exact', host: A[0] };
+    const A = a.filter(h => !NS_SHARED.test(h) && !pool(h));
+    // (0.6.104) The whole sets identical, shared providers' servers included: a domain's own name servers are its
+    // registrant's to choose, and listing a brand's servers beside a working shared provider's (left out of the
+    // comparison before) made the sets look the same. A domain served only by another's servers doesn't resolve.
+    if (A.length && a.length === b.length && a.every((h, i) => h === b[i])) return { kind: 'exact', host: A[0] };
     const poolsB = new Set(b.map(pool).filter(Boolean));
     const shared = a.find(h => pool(h) && poolsB.has(pool(h)));
     return shared ? { kind: 'pool', host: shared } : null;
@@ -82,6 +85,9 @@ function ownNameServer(a, b, reg, home, brand) {
     const regOf = (h) => h.split('.').slice(-2).join('.');
     const words = [brand.name, ...(brand.tokens || []), reg.split('.')[0], home.split('.')[0]].map(w => String(w).toLowerCase().replace(/[^a-z0-9]/g, '')).filter(w => w.length >= 3);
     const B = new Set(b);
+    // (0.6.104) Every one of the domain's name servers is one the other uses: one borrowed name beside the domain's own
+    // working servers proved nothing.
+    if (!a.length || !a.every(h => B.has(h))) return '';
     return a.find(h => {
         if (!B.has(h) || NS_SHARED.test(h) || NS_CUSTOMER_POOL.some(re => re.test(h))) return false;
         const d = regOf(h);
@@ -197,8 +203,12 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
             const ns = (await settle(() => nameServers(reg))) || [];
             let poolHint = '';
             for (const home of homes) {
-                const under = ns.find(h => h === home || h.endsWith(`.${home}`));
+                // (0.6.104) Every name server under the brand's domain, not just one: a registrant can list ns1 of any
+                // brand beside its own working server, and the domain still resolves.
+                const under = ns.length && ns.every(h => h === home || h.endsWith(`.${home}`)) ? ns[0] : '';
                 if (under) { proof.push(`its name servers are ${brand.name}'s (${under})`); break; }
+                const some = ns.find(h => h === home || h.endsWith(`.${home}`));
+                if (some && !poolHint) poolHint = `one of its name servers is ${brand.name}'s (${some}), beside others`;
                 const homeNs = ns.length ? (await settle(() => nameServers(home))) || [] : [];
                 const same = ns.length ? sameOperatorNs(ns, homeNs) : null;
                 if (same && same.kind === 'exact') { proof.push(`it uses the same name servers as ${home} (${same.host})`); break; }

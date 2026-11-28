@@ -66,6 +66,11 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    attribute, opacity and a zero height hide a whole subtree); quote markup counts only in a reply (In-Reply-To or
    References); hidden and quoted links are looked up like the others but count only for what the lookups find. The
    sender's name and the subject are read to 300 and 1,000 characters.
+   (0.6.104) A link whose host a decoder read another destination out of is also judged by its own host (look-alike,
+   IP address, a name before "@", punycode) and its domain's age; web links not written "https://" are read as a
+   browser reads them; a phishing-training match needs every link (quoted ones, attachments' and QR codes' too) on the
+   training domains, and a rule's sending address is the connecting address Gmail wrote, never the sender's HELO;
+   name servers prove a domain is a brand's only when every one of them is the brand's.
 5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
