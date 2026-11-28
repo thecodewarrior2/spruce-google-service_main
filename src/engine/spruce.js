@@ -41,6 +41,7 @@ function load() {
         // Checks (all pure: no network, no browser page).
         headerAnomalies: fn('headerAnomalies'),
         parseRawHeaders: fn('parseRawHeaders'),
+        authResultsParts: fn('authResultsParts'),   // (0.6.101)
         displayNameAnomalies: fn('displayNameAnomalies'),
         nameAddressSigns: fn('nameAddressSigns'),
         displayNameBrand: fn('displayNameBrand'),

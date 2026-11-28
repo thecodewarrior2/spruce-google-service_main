@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.101: Gmail's DMARC result read by the line's structure (security)
+
+- **A forged sender could make Gmail's DMARC failure read as a pass.** Gmail's verification line echoes the return
+  address the sender chose, and the service took the first "dmarc=" anywhere in the line; a return address written to
+  contain that text was read before Gmail's own result. A forged address of your own domain then counted as mail from
+  inside, and a forged trusted sender as trusted, where the impersonated domain's DMARC policy lets failing mail through
+  (p=none). Found by a security review.
+- Now each result is the one that starts its part of the line (RFC 8601), with comments and quoted text taken out, in
+  both places that read it (the mail reader and the header checks), and for the sender's domain, the return-address
+  domain, the DKIM signers and the published DMARC policy too. Genuine lines read exactly as before.
+- This changes how such emails are judged: **the checks level is raised**.
+
 ## 0.6.100: a stopped re-check leaves Today
 
 - **Today kept showing "Re-checking delivered mail" after an admin stopped the re-check after an update** (at 100%, 0

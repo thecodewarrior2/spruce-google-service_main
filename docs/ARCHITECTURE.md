@@ -58,6 +58,9 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    email is laid out (hidden filler, image-only bodies), the attachments (kept in memory only). When Gmail
    wrote no DMARC result for one of the organization's own domains, it is worked out from the SPF and DKIM
    results Gmail verified, as DMARC defines it (`deriveDmarc`, 0.6.3); other senders keep what Gmail wrote.
+   Gmail's results are read by the line's structure (`authResultsParts` in `vendor/spruce/shared.js`, 0.6.101): each
+   result is the `method=result` that starts a `;` part, with comments and quoted strings taken out, so an address
+   the sender chose and Gmail echoes in the line is never read as a result.
 5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a

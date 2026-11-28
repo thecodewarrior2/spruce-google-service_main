@@ -1073,27 +1073,66 @@ const domainOfAddress = (a) => String(a || '').toLowerCase().replace(/^.*@/, '')
 // system (its authserv-id, the webmail's `receiver`, e.g. "mx.google.com") counts (RFC 8601: anything
 // lower may have been written by the sender). Returns null when there is no such header, or when the
 // receiver isn't known (then no header can be trusted).
+// (service 0.6.101) An Authentication-Results value read by its structure (RFC 8601): "authserv-id; method=result
+// ptype.property=value …; …". Each result is the method=result that STARTS a ";"-separated part, read after comments
+// "( … )" and quoted strings are taken out; never a "dmarc=" found anywhere in the line. The line echoes addresses the
+// sender chose (the envelope sender in the SPF comment and in smtp.mailfrom=), so a local part such as
+// "x-dmarc=pass@…" must never be read as Gmail's own DMARC result. Returns { id, parts: [{ method, result, props,
+// comment }] }: props by "ptype.property" (lower-case keys, values as written); comment: the part's comments joined.
+function authResultsParts(value) {
+    const s = String(value || '');
+    const parts = [];
+    let depth = 0, quoted = false, esc = false, bare = '', comment = '';
+    const flush = () => { parts.push({ bare, comment }); bare = ''; comment = ''; };
+    for (const ch of s) {
+        if (esc) { esc = false; if (depth) comment += ch; continue; }
+        if (ch === '\\' && (quoted || depth)) { esc = true; continue; }
+        if (quoted) { if (ch === '"') { quoted = false; bare += '""'; } continue; }
+        if (depth) { if (ch === '(') depth++; else if (ch === ')') depth--; if (depth) comment += ch; else comment += ' '; continue; }
+        if (ch === '(') { depth = 1; continue; }
+        if (ch === '"') { quoted = true; continue; }
+        if (ch === ';') { flush(); continue; }
+        bare += ch;
+    }
+    flush();
+    const id = (parts.shift() || { bare: '' }).bare.trim().split(/\s+/)[0].toLowerCase();
+    return { id, parts: parts.map(({ bare: b, comment: c }) => {
+        const tokens = b.trim().split(/\s+/).filter(Boolean);
+        const first = /^([a-z0-9][a-z0-9_.-]*)\s*=\s*([a-z]+)$/i.exec(tokens[0] || '');
+        if (!first) return null;
+        const props = {};
+        for (const tok of tokens.slice(1)) {
+            const k = /^([a-z0-9_-]+\.[a-z0-9_.-]+)=(.*)$/i.exec(tok);
+            if (k && !(k[1].toLowerCase() in props)) props[k[1].toLowerCase()] = k[2];
+        }
+        return { method: first[1].toLowerCase(), result: first[2].toLowerCase(), props, comment: c.trim() };
+    }).filter(Boolean) };
+}
+// The first result of a method (dmarc, spf, dkim, arc), or undefined.
+const authResultOf = (ar, method) => ar.parts.find(x => x.method === method);
+
 function parseAuthResults(raw, receiver) {
     if (!receiver) return null;
     const headers = parseRawHeaders(raw);
     const ar = headers.find(([n, v]) => n === 'authentication-results' && v.split(';')[0].trim().toLowerCase() === receiver);
     if (!ar) return null;
-    const v = ar[1];
-    const result = (m) => { const r = new RegExp(`\\b${m}=([a-z]+)`, 'i').exec(v); return r ? r[1].toLowerCase() : 'none'; };
+    // (service 0.6.101) Read by structure (authResultsParts): a sender-chosen address echoed in the line is never a result.
+    const parsed = authResultsParts(ar[1]);
+    const result = (m) => { const r = authResultOf(parsed, m); return r ? r.result : 'none'; };
     const fromHeader = (headers.find(([n]) => n === 'from') || [])[1] || '';
     const fm = /^\s*"?([^"<]*?)"?\s*<([^>]+)>/.exec(fromHeader);
     const addrs = (name) => headers.filter(([n]) => n === name).map(([, x]) => x).join(', ').match(EMAIL_IN_TEXT_RE) || [];
-    const hf = /header\.from=([^\s;]+)/i.exec(v);
+    const dm = authResultOf(parsed, 'dmarc'), sp = authResultOf(parsed, 'spf');
+    const hf = dm && dm.props['header.from'];
     // The sender domain's own published DMARC policy, as Gmail reports it: "dmarc=fail (p=QUARANTINE …)".
-    const dp = /\bdmarc=[a-z]+\s*\(([^)]*)\)/i.exec(v);
-    const dmarcPolicy = dp && (/\bp=([a-z]+)/i.exec(dp[1]) || [])[1];
-    const mf = /smtp\.mailfrom=([^\s;]+)/i.exec(v);
+    const dmarcPolicy = dm && (/\bp=([a-z]+)/i.exec(dm.comment) || [])[1];
+    const mf = sp && sp.props['smtp.mailfrom'];
     return {
         dmarc: result('dmarc'), spf: result('spf'), dkim: result('dkim'), arc: result('arc'),
         dmarcPolicy: dmarcPolicy ? dmarcPolicy.toLowerCase() : '',
-        headerFrom: hf ? domainOfAddress(hf[1]) : domainOfAddress(fm ? fm[2] : fromHeader),
-        spfDomain: mf ? domainOfAddress(mf[1]) : '',
-        dkimDomains: Array.from(v.matchAll(/dkim=pass[^;]*?header\.(?:i=@?|d=)([^\s;]+)/gi), m => domainOfAddress(m[1])),
+        headerFrom: hf ? domainOfAddress(hf) : domainOfAddress(fm ? fm[2] : fromHeader),
+        spfDomain: mf ? domainOfAddress(mf) : '',
+        dkimDomains: parsed.parts.filter(x => x.method === 'dkim' && x.result === 'pass').map(x => x.props['header.i'] || x.props['header.d']).filter(Boolean).map(d => domainOfAddress(String(d).replace(/^@/, ''))),
         fromName: fm ? fm[1].trim() : '',
         fromAddress: (fm ? fm[2] : (fromHeader.match(EMAIL_IN_TEXT_RE) || [''])[0]).toLowerCase(),
         to: addrs('to').map(a => a.toLowerCase()),
@@ -1376,7 +1415,8 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
     // A signature in the name of a big mail provider (gmail.com…) whose key the provider doesn't have,
     // as the receiver recorded it: the providers publish every key they sign with, so it was made up.
     const results = headers.find(([n, v]) => n === 'authentication-results' && receiver.host && v.split(';')[0].trim().toLowerCase() === receiver.host);
-    const fakeSig = results && [...results[1].matchAll(/dkim=permerror\s*\(no key[^)]*\)\s*header\.(?:i=@?|d=)([^\s;]+)/gi)].map(m => domainOfAddress(m[1])).find(isPersonalMailDomain);
+    const fakeSig = results && authResultsParts(results[1]).parts.filter(x => x.method === 'dkim' && x.result === 'permerror' && /^no key/i.test(x.comment))
+        .map(x => domainOfAddress(String(x.props['header.i'] || x.props['header.d'] || '').replace(/^@/, ''))).find(isPersonalMailDomain);
     if (fakeSig) out.push({ weight: 3, kind: 'fake-signature', text: `It carries a fake ${fakeSig} signature (with a key ${fakeSig} doesn't have).` });
     // A mail system it passed through (often the sender's own provider) already found it was spam.
     if (get('x-spam-flag').some(v => /^\s*yes\b/i.test(v)) || get('x-spam-status').some(v => /^\s*yes\b/i.test(v))) out.push({ weight: 3, kind: 'spam-flag', text: 'A mail system it passed through had already marked it as spam.' });

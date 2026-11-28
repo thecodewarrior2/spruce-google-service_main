@@ -19,14 +19,21 @@ function receiverAuth(rawHead, receiverHost = 'mx.google.com') {
         if (!m) continue;
         const v = m[1];
         if (v.split(';')[0].trim().toLowerCase() !== receiverHost) continue;
-        const get = (k) => { const r = new RegExp(`\\b${k}=([a-z]+)`, 'i').exec(v); return r ? r[1].toLowerCase() : null; };
-        const from = /header\.from=([^\s;]+)/i.exec(v);
+        // (0.6.101) Read by structure (shared.js authResultsParts): each result is the method=result that starts a
+        // ";" part, after comments and quoted strings are taken out. Before, the first "dmarc=" anywhere in the line
+        // was taken, and the line echoes the envelope sender the sender chose: "smtp.mailfrom=x-dmarc=pass@…" read as
+        // Gmail's DMARC pass, so a forged colleague's address counted as inside and a forged trusted sender as trusted.
+        const ar = require('./spruce').load().authResultsParts(v);
+        const first = (method) => ar.parts.find(x => x.method === method);
+        const get = (k) => { const r = first(k); return r ? r.result : null; };
+        const dm = first('dmarc'), sp = first('spf');
+        const domainOf = (x) => { const d = /([A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.exec(String(x || '').replace(/^.*@/, '')); return d ? d[1].toLowerCase() : null; };
         // Every domain whose DKIM signature the receiver verified (header.i=@mail.beehiiv.com or header.d=…):
         // a third party among them is the service that sent the email (0.5.19).
-        const dkimDomains = [...new Set([...v.matchAll(/dkim=pass\b[^;]*?\bheader\.[id]=@?([A-Za-z0-9.-]+\.[A-Za-z]{2,})/gi)].map(m => m[1].toLowerCase()))];
-        const mailFrom = /smtp\.mailfrom=(?:[^\s;@]*@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})/i.exec(v);
-        return { dmarc: get('dmarc'), spf: get('spf'), dkim: get('dkim'), arc: get('arc'), headerFrom: from ? from[1].toLowerCase() : null, dkimDomains,
-            spfDomain: mailFrom ? mailFrom[1].toLowerCase() : null };
+        const dkimDomains = [...new Set(ar.parts.filter(x => x.method === 'dkim' && x.result === 'pass').map(x => domainOf(x.props['header.i'] || x.props['header.d'])).filter(Boolean))];
+        const hf = dm && dm.props['header.from'];
+        return { dmarc: get('dmarc'), spf: get('spf'), dkim: get('dkim'), arc: get('arc'), headerFrom: hf ? String(hf).toLowerCase() : null, dkimDomains,
+            spfDomain: sp ? domainOf(sp.props['smtp.mailfrom']) : null };
     }
     return null;
 }
