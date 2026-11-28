@@ -54,17 +54,78 @@ const readMemo = new Map();
 const memoKey = (kind, name, buf) => `${kind}|${name}|${crypto.createHash('sha256').update(buf).digest('hex')}`;
 function memoGet(k) { const v = readMemo.get(k); if (v) { readMemo.delete(k); readMemo.set(k, v); } return v; }
 function memoSet(k, calls) { if (readMemo.size >= READ_MEMO_MAX) readMemo.delete(readMemo.keys().next().value); readMemo.set(k, calls); }
-// out's calls, recorded to be replayed for the same file.
-function recording(out) {
+// (0.6.102) A picture, PDF or Office file decoded: its calls (link, qr, sign, text), to be replayed on the email's out (and
+// kept in readMemo). A text is kept to TEXT_MAX characters per call (the email keeps no more in all): a 15 MB Word
+// document's text was kept whole in the memo, and a few such files filled the instance's memory.
+async function decodeFile(kind, f, deadline) {
     const calls = [];
-    return { calls, out: { link: (...a) => { calls.push(['link', a]); out.link(...a); }, qr: (...a) => { calls.push(['qr', a]); out.qr(...a); }, sign: (...a) => { calls.push(['sign', a]); out.sign(...a); }, text: (...a) => { calls.push(['text', a]); out.text(...a); } } };
+    const rec = { link: (...a) => calls.push(['link', a]), qr: (...a) => calls.push(['qr', a]), sign: (...a) => calls.push(['sign', a]), text: (x) => calls.push(['text', [String(x || '').slice(0, TEXT_MAX)]]) };
+    if (kind === 'png' || kind === 'jpeg') {
+        const code = qrInImage(kind, f.content);
+        if (code) rec.qr(code, f.inline ? 'a QR code in a picture in the email' : `a QR code in ${f.name}`);
+    } else if (kind === 'pdf') await readPdf(f, rec, deadline);
+    else if (kind === 'office') readOffice(f, rec);
+    return calls;
 }
+
+// (0.6.102) Decoding runs in worker threads (src/engine/attachment-worker.js), HEAVY_AT_ONCE at most, never on the
+// instance's own event loop: a crafted file (a picture or document built to take hours or gigabytes) stalled every
+// other email on the instance, and its retries stalled the next ones. A file still being read after WORKER_MS (or the
+// email's time budget), or while the instance's memory grows past WORKER_GROWTH_MB (or WORKER_RSS_MB in all), has its
+// worker stopped: the file counts as unread, with a small sign. ATTACHMENTS_IN_WORKERS=0 decodes on the event loop.
+const WORKER_MS = 8000, WORKER_GROWTH_MB = 400, WORKER_RSS_MB = 900;
+const idleWorkers = [];
+let jobIds = 1;
+function newWorker() {
+    const { Worker } = require('worker_threads');
+    const w = new Worker(require('path').join(__dirname, 'attachment-worker.js'), { resourceLimits: { maxOldGenerationSizeMb: 512 } });
+    w.unref();
+    return w;
+}
+function inWorker(job, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        let w;
+        try { w = idleWorkers.pop() || newWorker(); } catch (e) { reject(e); return; }
+        const id = jobIds++, rss0 = process.memoryUsage.rss();
+        let done = false, timer = null, watch = null;
+        const finish = (err, calls, keep) => {
+            if (done) return;
+            done = true; clearTimeout(timer); clearInterval(watch);
+            w.off('message', onMessage); w.off('error', onError); w.off('exit', onExit);
+            if (keep && idleWorkers.length < HEAVY_AT_ONCE) { w.unref(); idleWorkers.push(w); } else w.terminate().catch(() => {});
+            if (err) reject(err); else resolve(calls);
+        };
+        const onMessage = (m) => { if (m && m.id === id) finish(m.error ? new Error(m.error) : null, m.calls, true); };
+        const onError = (e) => finish(e, null, false);
+        const onExit = () => finish(new Error('the reader stopped'), null, false);
+        timer = setTimeout(() => finish(Object.assign(new Error('took too long'), { stalled: 'time' }), null, false), Math.max(500, timeoutMs));
+        watch = setInterval(() => {
+            const rss = process.memoryUsage.rss();
+            if (rss - rss0 > WORKER_GROWTH_MB * 1048576 || rss > WORKER_RSS_MB * 1048576) finish(Object.assign(new Error('took too much memory'), { stalled: 'memory' }), null, false);
+        }, 50);
+        w.on('message', onMessage); w.on('error', onError); w.on('exit', onExit);
+        w.ref();
+        const content = new Uint8Array(job.content);   // a copy, handed over to the worker
+        w.postMessage({ id, kind: job.kind, name: job.name, inline: job.inline, deadline: job.deadline, content }, [content.buffer]);
+    });
+}
+const inWorkers = () => process.env.ATTACHMENTS_IN_WORKERS !== '0';
 
 const extOf = (name) => (/\.([a-z0-9]{1,8})$/i.exec(String(name || '')) || [])[1]?.toLowerCase() || '';
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
 const RISKY_EXT = new Set(['exe', 'scr', 'com', 'pif', 'lnk', 'iso', 'img', 'vhd', 'vhdx', 'hta', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'bat', 'cmd', 'msi', 'msix', 'jar', 'cpl', 'reg', 'xll', 'iqy', 'one', 'url', 'appx', 'application', 'msc', 'library-ms', 'search-ms']);
 const PAGE_EXT = new Set(['html', 'htm', 'shtml', 'xhtml', 'mht', 'mhtml']);
 const DOC_EXT = new Set(['pdf', 'doc', 'docx', 'docm', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx', 'pptm', 'txt', 'rtf', 'csv', 'jpg', 'jpeg', 'png', 'gif', 'zip', 'odt', 'eml']);
+
+// (0.6.102) Whether a file's start (lower-case, at most 2 KB) is an SVG picture: an XML declaration and comments, then
+// <svg. Read in one pass: a pattern with a repeated comment group took exponential time on a file of many comments not
+// followed by <svg, and stalled the instance.
+function startsAsSvg(head) {
+    let h = String(head || '');
+    if (h.startsWith('<?xml')) { const e = h.indexOf('>'); if (e < 0) return false; h = h.slice(e + 1).trimStart(); }
+    for (let n = 0; n < 64 && h.startsWith('<!--'); n++) { const e = h.indexOf('-->', 4); if (e < 0) return false; h = h.slice(e + 3).trimStart(); }
+    return /^<svg[\s>]/.test(h);
+}
 
 // What a file is, by its content first (a name can lie), then its type and name.
 function kindOf(f) {
@@ -74,7 +135,7 @@ function kindOf(f) {
     if (b.slice(0, 5).toString('latin1') === '%PDF-') return 'pdf';
     const head = b.slice(0, 2048).toString('utf8').replace(/^﻿/, '').trimStart().toLowerCase();
     if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return ['docx', 'docm', 'xlsx', 'xlsm', 'pptx', 'pptm'].includes(ext) ? 'office' : 'zip';
-    if (type === 'image/svg+xml' || ext === 'svg' || /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(head)) return 'svg';
+    if (type === 'image/svg+xml' || ext === 'svg' || startsAsSvg(head)) return 'svg';
     if (type === 'text/html' || PAGE_EXT.has(ext) || /^(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]|<form[\s>])/.test(head)) return 'html';
     if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
     return 'other';
@@ -102,7 +163,15 @@ function qrIn(rgba, width, height) {
 }
 // PNG or JPEG → { width, height, data: RGBA }; jpeg-js refuses a picture over LIMITS.imagePixels itself.
 function decodeImage(kind, buf) {
-    if (kind === 'png') { const p = require('pngjs').PNG.sync.read(buf); return { width: p.width, height: p.height, data: p.data }; }
+    if (kind === 'png') {
+        // (0.6.102) Its size from the header first: a small file can declare a 20,000 by 20,000 picture, and pngjs
+        // allocated it before the size was checked (an interlaced one is also unpacked with no limit: skipped).
+        if (buf.length < 29) return null;
+        const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+        if (!w || !h || w * h > LIMITS.imagePixels || buf[28] !== 0) return null;
+        const p = require('pngjs').PNG.sync.read(buf);
+        return { width: p.width, height: p.height, data: p.data };
+    }
     if (kind === 'jpeg') return require('jpeg-js').decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: LIMITS.imagePixels / 1e6, maxMemoryUsageInMB: 512 });
     return null;
 }
@@ -138,7 +207,7 @@ async function readPdf(f, out, deadline) {
     const lib = await loadPdfjs();
     let pdf;
     try {
-        pdf = await lib.getDocument({ data: new Uint8Array(f.content), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0, stopAtErrors: false }).promise;
+        pdf = await lib.getDocument({ data: new Uint8Array(f.content), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0, stopAtErrors: false, maxImageSize: LIMITS.imagePixels }).promise;   // (0.6.102) pictures over the limit aren't decoded
     } catch (e) {
         if (e && e.name === 'PasswordException') out.sign('encrypted-pdf', 2, `The PDF ${f.name} needs a password to open, so nothing inside it can be checked. Sending the password in the email is a way to get malware or a phishing page past filters.`);
         return;
@@ -180,11 +249,60 @@ async function readPdf(f, out, deadline) {
 // (0.6.85) The words of an Office XML part: its text runs (Word's w:t, PowerPoint's a:t, Excel's shared strings' t), a
 // paragraph or a cell a line.
 const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const XML_TEXT_MAX = 20000;
+// (0.6.102) Read in one pass (indexOf), at most XML_TEXT_MAX characters: patterns over the whole part took time growing
+// with the square of its length on a part of many "<", and a 15 KB file stalled the instance for hours.
 function xmlText(xml) {
-    return String(xml || '').replace(/<\/(?:w:p|a:p|si)>/g, '\n').replace(/<(?:w:tab|w:br)\b[^>]*\/>/g, ' ')
-        .replace(/<(?:w:t|a:t|t)(?:\s[^>]*)?>([^<]*)<\/(?:w:t|a:t|t)>|<[^>]+>/g, (m, t) => (t === undefined ? '' : t))
-        .replace(/&(amp|lt|gt|quot|apos);/g, (m, e) => XML_ENTITIES[e]).replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Math.min(Number(n), 0x10FFFF)))
-        .replace(/[^\S\n]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+    const s = String(xml || '');
+    let out = '', i = 0, inRun = false;
+    while (i < s.length && out.length < XML_TEXT_MAX) {
+        const lt = s.indexOf('<', i);
+        const end = lt < 0 ? s.length : lt;
+        if (inRun && end > i) out += s.slice(i, Math.min(end, i + XML_TEXT_MAX));
+        if (lt < 0) break;
+        const gt = s.indexOf('>', lt + 1);
+        if (gt < 0) break;
+        const tag = s.slice(lt + 1, Math.min(gt, lt + 256));
+        const close = tag[0] === '/';
+        const name = (close ? tag.slice(1) : tag).split(/[\s/]/)[0];
+        if (name === 'w:t' || name === 'a:t' || name === 't') inRun = !close && !s.slice(lt, gt + 1).endsWith('/>');
+        else if (close && (name === 'w:p' || name === 'a:p' || name === 'si')) out += '\n';
+        else if (!close && (name === 'w:tab' || name === 'w:br')) out += ' ';
+        i = gt + 1;
+    }
+    return out.slice(0, XML_TEXT_MAX).replace(/&(amp|lt|gt|quot|apos);/g, (m, e) => XML_ENTITIES[e]).replace(/&#(\d{1,7});/g, (m, n) => String.fromCodePoint(Math.min(Number(n), 0x10FFFF)))
+        .replace(/[^\S\n]+/g, ' ').replace(/\n[^\S\n]*(?:\n[^\S\n]*)+/g, '\n').trim();
+}
+
+// (0.6.102) The external hyperlinks of an Office relationship file, read in one pass (at most 1 MB: real ones are a
+// few KB). A pattern over the whole file rescanned it from every "<Relationship" with no ">" after it.
+function relsLinks(xml) {
+    const s = String(xml || '').slice(0, 1024 * 1024), out = [];
+    for (let i = s.indexOf('<Relationship'); i >= 0 && out.length < 200; i = s.indexOf('<Relationship', i + 1)) {
+        const gt = s.indexOf('>', i);
+        if (gt < 0) break;
+        const tag = s.slice(i, Math.min(gt + 1, i + 8192));
+        if (!/^<Relationship\b/.test(tag) || !/TargetMode="External"/i.test(tag)) continue;
+        const target = (/Target="([^"]+)"/i.exec(tag) || [])[1];
+        if (target && /^https?:/i.test(target)) out.push(target.replace(/&amp;/g, '&'));
+    }
+    return out;
+}
+
+// (0.6.102) Whether a zip's own directory record is sound enough to unpack: fflate loops over the entry count it
+// states (a zip64 record can state 4 billion), so a file stating more than ZIP_DECLARED_MAX entries, a zip64 record
+// (an Office file under the size limit never needs one) or a directory outside the file isn't unpacked.
+const ZIP_DECLARED_MAX = 5000;
+function zipDirectoryOk(b) {
+    if (!b || b.length < 22) return false;
+    for (let i = b.length - 22, min = Math.max(0, b.length - 65557); i >= min; i--) {
+        if (b.readUInt32LE(i) !== 0x06054b50) continue;
+        const count = b.readUInt16LE(i + 10), size = b.readUInt32LE(i + 12), offset = b.readUInt32LE(i + 16);
+        if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff) return false;
+        if (i >= 20 && b.readUInt32LE(i - 20) === 0x07064b50) return false;
+        return count <= ZIP_DECLARED_MAX && offset + size <= i;
+    }
+    return false;
 }
 
 // An Office file (a zip): macros (vbaProject.bin, or a .docm/.xlsm/.pptm name), and only what can hold a link or a
@@ -196,6 +314,7 @@ function readOffice(f, out) {
     // (0.6.85) and the words: Word's document, Excel's shared strings, PowerPoint's slides (for the AI's next input format)
     const want = (n) => /(^|\/)_rels\/[^/]*\.rels$/.test(n) || /^word\/document\.xml$/.test(n) || /^(word|xl|ppt)\/media\/[^/]+\.(png|jpe?g)$/i.test(n) || /^xl\/sharedStrings\.xml$/.test(n) || /^ppt\/slides\/slide\d{1,3}\.xml$/.test(n);
     let files;
+    if (!zipDirectoryOk(Buffer.from(f.content))) return;
     try {
         files = unzipSync(new Uint8Array(f.content), { filter: (e) => {
             count++;
@@ -208,13 +327,7 @@ function readOffice(f, out) {
     if (macros || /m$/.test(extOf(f.name))) out.sign('macro-document', 2, `The file ${f.name} has macros (programs inside a document): a common way to deliver malware.`);
     for (const [name, data] of Object.entries(files)) {
         if (/\.rels$/.test(name)) {
-            const xml = Buffer.from(data).toString('utf8');
-            for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
-                const tag = m[0];
-                if (!/TargetMode="External"/i.test(tag)) continue;
-                const t = (/Target="([^"]+)"/i.exec(tag) || [])[1];
-                if (t && /^https?:/i.test(t)) out.link(t.replace(/&amp;/g, '&'), `a link in ${f.name}`);
-            }
+            for (const u of relsLinks(Buffer.from(data).toString('utf8'))) out.link(u, `a link in ${f.name}`);
         } else if (/document\.xml$/.test(name)) {
             const xml = Buffer.from(data).toString('utf8');
             for (const m of xml.matchAll(/HYPERLINK\s+(?:&quot;|")(https?:[^"&]+)/gi)) out.link(m[1], `a link in ${f.name}`);
@@ -331,16 +444,23 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             const key = decoded ? memoKey(kind, `${name}|${f.inline ? 1 : 0}`, buf) : '';
             const hit = decoded ? memoGet(key) : null;
             if (hit) { for (const [m, a] of hit) out[m](...a); continue; }
-            const rec = decoded ? recording(out) : null;
-            if (kind === 'png' || kind === 'jpeg') {
-                const code = await heavy(async () => qrInImage(kind, buf));
-                if (code) rec.out.qr(code, f.inline ? 'a QR code in a picture in the email' : `a QR code in ${name}`);
-            } else if (kind === 'pdf') await heavy(() => readPdf(Object.assign({}, f, { name }), rec.out, deadline));
-            else if (kind === 'office') await heavy(async () => readOffice(Object.assign({}, f, { name }), rec.out));
+            if (decoded) {
+                let calls;
+                try {
+                    calls = await heavy(() => (inWorkers()
+                        ? inWorker({ kind, name, inline: !!f.inline, content: buf, deadline }, Math.min(WORKER_MS, deadline - Date.now()))
+                        : decodeFile(kind, { name, inline: !!f.inline, content: buf }, deadline)));
+                } catch (e) {
+                    // (0.6.102) Stopped for taking too long or too much memory: unread, and a small sign from outside.
+                    if (e && e.stalled && outside) out.sign('attachment-stalled', 1, `The file ${name} took ${e.stalled === 'time' ? 'too long' : 'too much memory'} to read, so it couldn't be checked. Files are sometimes built to stall the checks.`);
+                    throw e;
+                }
+                for (const [m, a] of calls) out[m](...a);
+                if (Date.now() <= deadline) memoSet(key, calls);
+            }
             else if (kind === 'html') readPage(Object.assign({}, f, { name }), out, false);
             else if (kind === 'svg') readPage(Object.assign({}, f, { name }), out, true);
             else if (kind === 'zip') readZip(Object.assign({}, f, { name }), out);
-            if (rec && Date.now() <= deadline) memoSet(key, rec.calls);
         } catch (e) { skipped++; }
     }
     // A QR code from outside is a sign on its own (small): its link is judged like the others. From inside, a web
@@ -367,4 +487,4 @@ function pictureSize(kind, b) {
     return null;
 }
 
-module.exports = { readAttachments, kindOf, qrIn, LIMITS };
+module.exports = { readAttachments, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg };

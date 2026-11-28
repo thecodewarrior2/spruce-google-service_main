@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.102: crafted attachments can't stall or crash the service (security)
+
+- **One email could stop the service checking mail.** A security review found files built to take hours or gigabytes
+  to read: a tiny Word file whose text or link list was made of millions of "<", a text file of hundreds of HTML comments
+  (the SVG check), a small PNG or PDF declaring a gigantic picture, a zip stating four billion entries. Each held up every
+  other email on the instance, and its retries the next instances.
+- **Attachments are now decoded in separate worker threads** (at most 2 at a time per instance). A file still being read
+  after 8 seconds (or the email's 10-second budget), or while the instance's memory grows by 400 MB (900 MB in all), has
+  its worker stopped: it counts as unread, with a small sign (1, from outside: "took too long to read"). The email's
+  other checks go on.
+- **And the readers themselves are bounded:** Office text and links are read in one pass (at most 20,000 characters of
+  text, 1 MB of links); a zip's own directory is checked before unpacking (no zip64 or impossible directories); a PNG's
+  size is read from its header before decoding (over 24 megapixels, or interlaced, it isn't decoded); pdf.js skips
+  pictures over 24 megapixels; the SVG check reads the file's start in one pass; a decoded file's text is kept to 2,000
+  characters in the instance's memo (a few large documents used to fill its memory).
+- Ordinary attachments are read as before. This adds a sign: **the checks level is raised**.
+
 ## 0.6.101: Gmail's DMARC result read by the line's structure (security)
 
 - **A forged sender could make Gmail's DMARC failure read as a pass.** Gmail's verification line echoes the return

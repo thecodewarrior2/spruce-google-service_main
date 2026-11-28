@@ -90,7 +90,9 @@ For each new Inbox message:
    - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files, links in PDFs and
      Office files, web pages and SVG pictures sent as files (a sign-in form, a script that builds or
      redirects the page), double extensions, programs and disk images, archives or PDFs that need a password,
-     documents with macros. The links found are checked like the email's own.
+     documents with macros. The links found are checked like the email's own. (0.6.102) Pictures, PDFs and Office
+     files are decoded in separate worker threads with a time and memory limit, so a file built to stall or
+     exhaust the service only goes unread (with a small sign) instead of holding up everyone's mail.
 2. The checks add up their signs:
    - forged or spam headers;
    - a brand-name or look-alike sender, or one named after the recipient;

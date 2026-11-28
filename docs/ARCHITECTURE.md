@@ -606,6 +606,11 @@ An ordinary email takes about 50 ms of processor time; one the model flags, with
 second per instance before its processor is full (it was about 28 with the old model). A district of 10,000
 mailboxes (about 100,000 emails a day, about 1 a second on average) still needs one instance outside
 campaigns; during one, Cloud Run adds instances up to `WORKER_MAX_INSTANCES`.
+(0.6.102) Attachments (pictures, PDFs, Office files) are decoded off the event loop in up to 2 worker threads
+(`src/engine/attachment-worker.js`): a worker still reading after 8 seconds (or the email's 10-second budget), or while
+the instance's memory grows by 400 MB (900 MB in all), is stopped, and the file counts as unread.
+The parsers themselves read in one pass with fixed limits (an Office file's directory, its text, its links; a PNG's
+size before decoding; pdf.js's picture size).
 
 Gmail API quota is per user and per project. Every call names its user (`quotaUser`), so a busy
 mailbox can't use up everyone's quota.
