@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.103: links can't be hidden from the checks by markup; long HTML and names are bounded (security)
+
+- **A sender could hide an email's links from every check** (found by a security review):
+  - by wrapping the email in quote markup (a blockquote, or a class such as Gmail's quote class): its links were
+    taken for an earlier message's and never looked at. Now quote markup sets text apart only when the email is a
+    reply, and links in a quote are kept and looked up;
+  - by a parent element at font size 0 (or visibility hidden) whose children set a normal size back, as many email
+    templates do: every link inside counted as hidden and skipped the lookups. Hiding is now judged as a browser
+    shows it (font size and visibility are inherited and can be set back; display:none, the hidden attribute, a
+    near-zero opacity and a zero height still hide everything inside);
+  - and hidden or quoted links are now looked up too (security services, phishing lists, site age): a listed site or a
+    brand-new domain counts wherever the link is. Their own text still isn't judged (newsletters hide links).
+- **One email could stall or stop the checks:** tens of thousands of nested tags overflowed the reader's stack (the email
+  then went unchecked) and slowed the parser; a style attribute with a long run of spaces, a sender's name of tens of
+  thousands of characters, or a body of "<img" with no ">" made patterns take seconds each. HTML is now read to 2 MB
+  with nesting past 400 levels flattened (links and pictures kept), the sender's name and the subject to 300 and 1,000
+  characters, and those patterns in one pass or with bounded gaps.
+- This changes how such emails are judged: **the checks level is raised**.
+
 ## 0.6.102: crafted attachments can't stall or crash the service (security)
 
 - **One email could stop the service checking mail.** A security review found files built to take hours or gigabytes

@@ -71,7 +71,8 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     const rawHead = headEnd >= 0 ? text.slice(0, headEnd) : text;
     const mail = await simpleParser(buf, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true, maxHtmlLengthToParse: 2 * 1024 * 1024 });
     const from = (mail.from && mail.from.value && mail.from.value[0]) || {};
-    const read = mail.html ? readHtml(mail.html) : textToHtmlish(mail.text);
+    // (0.6.103) Quote markup sets text apart only in a reply (html.js readHtml).
+    const read = mail.html ? readHtml(mail.html, { reply: !!(mail.inReplyTo || (mail.references && [].concat(mail.references).length)) }) : textToHtmlish(mail.text);
     // Plain-text part as well: some phishing puts different text there than in the HTML.
     if (mail.html && mail.text && !read.visibleText.trim()) read.visibleText = headTail(mail.text);
     const to = [].concat(mail.to || []).flatMap(t => (t && t.value) || []).map(v => String(v.address || '').toLowerCase()).filter(Boolean);
@@ -84,8 +85,10 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         rawHead,
         messageIdHeader: mail.messageId || '',
         date: mail.date ? mail.date.getTime() : null,
-        subject: String(mail.subject || ''),
-        senderName: String(from.name || ''),
+        // (0.6.103) The subject and the sender's name read to 1,000 and 300 characters: the checks' patterns over a
+        // name of tens of thousands of characters took seconds each and held up the service.
+        subject: String(mail.subject || '').slice(0, 1000),
+        senderName: String(from.name || '').slice(0, 300),
         senderAddress: String(from.address || '').toLowerCase(),
         replyTo: ((mail.replyTo && mail.replyTo.value) || []).map(v => String(v.address || '').toLowerCase()).filter(Boolean),
         // The email(s) this one answers, by Message-ID (0.5.33: a fake reply chain names none).
@@ -100,6 +103,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         layout: read.layout,
         pictures: read.pictures,
         links: read.links,
+        deepMarkup: !!read.deepMarkup,
         // (Not the AMP version of the body, text/x-amp-html, that Google's share and comment notifications carry
         // beside the HTML one: it is the email itself, not a file, 0.5.22.)
         attachments: (mail.attachments || []).filter(a => !(String(a.contentType || '').toLowerCase() === 'text/x-amp-html' && !a.filename))

@@ -51,7 +51,8 @@ test('HTML reading: hidden text, filler after a gap, pictures only, quoted histo
     for (const t of ['Preheader', 'tiny hidden', 'invisible', 'gone', 'old text', 'evil', 'color: red']) assert.doesNotMatch(r.visibleText, new RegExp(t), t);
     assert.match(r.hiddenText, /tiny hidden words/);
     assert.match(r.quotedText, /old text/);
-    assert.deepEqual(r.links.map(l => l.href), ['https://a.example/x', 'javascript:alert(1)'], 'links in quoted history are not judged');
+    // (0.6.103) Links in quoted history are kept, marked quoted: looked up, not judged by their text.
+    assert.deepEqual(r.links.map(l => [l.href, !!l.quoted]), [['https://a.example/x', false], ['javascript:alert(1)', false], ['https://quoted.example/', true]]);
     assert.deepEqual(r.layout, []);
     const gap = readHtml(`<p>Short lure.</p><div style="height:3000px"></div><p>${'Unrelated filler text from an old forum post. '.repeat(6)}</p>`);
     assert.deepEqual(gap.layout, ['text after a large blank gap']);

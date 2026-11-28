@@ -41,7 +41,10 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const ours = (h) => org.some(d => h === d || h.endsWith('.' + d));
     const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
     const personal = senderDomain && E.isPersonalMailDomain(senderDomain);
-    const web = judged.filter(j => !j.hidden && /^https?:\/\//i.test(j.url));
+    // (0.6.103) Hidden and quoted links are looked up too (a listed site or a new domain counts wherever the link is: a
+    // parent's font-size:0 or a sender-written quote used to hide a link from every lookup); the email's own links first.
+    const own = (j) => !j.hidden && !j.quoted;
+    const web = judged.filter(j => /^https?:\/\//i.test(j.url)).sort((a, b) => Number(own(b)) - Number(own(a))).slice(0, 120);
     const linkHosts = new Set();
     for (const j of web) for (const h of [hostOf(j.url), hostOf(j.finalUrl)]) if (h && !ours(h)) linkHosts.add(h);
     const hosts = [...linkHosts];
@@ -59,7 +62,8 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const mailerReg = new Set(web.map(j => mismatchHost(j.reason)).filter(h => h && sendingService(h, facts, E.registrableDomain)).map(h => E.registrableDomain(h)));
     // (0.6.19) And a domain behind a well-known brand's text: its age decides whether it is another established company's.
     const brandReg = new Set(web.filter(j => /\(a well-known brand\)/.test(String(j.reason || ''))).map(j => mismatchHost(j.reason)).filter(Boolean).map(h => E.registrableDomain(h)));
-    const rank = (d) => (mailerReg.has(d) || brandReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
+    const ownReg = new Set(web.filter(own).map(j => E.registrableDomain(hostOf(j.finalUrl || j.url))));
+    const rank = (d) => (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
     const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a)).slice(0, LINK_AGE_LOOKUPS);
     const senderReg = senderDomain && !personal && !ours(senderDomain) ? E.registrableDomain(senderDomain) : '';
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too: newsletters and no-reply

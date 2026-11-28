@@ -42,7 +42,7 @@ async function judgeLinks(E, links) {
         try { reason = E.detectLinkProblem(l.text || '', href, finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
         let severity = reason ? E.linkProblemSeverity(reason) : null;
         if (!reason) { const cloud = E.cloudStoragePage(finalUrl); if (cloud) { reason = cloud.reason; severity = 'caution'; } }
-        out.push({ text: l.text, url: href, finalUrl, severity, reason, hidden: !!l.hidden, from: l.from || undefined });
+        out.push({ text: l.text, url: href, finalUrl, severity, reason, hidden: !!l.hidden, quoted: l.quoted ? true : undefined, from: l.from || undefined });
     }
     return out;
 }
@@ -57,8 +57,11 @@ async function judgeLinks(E, links) {
 //      against their sites: newsletters and marketing mail link through other companies' domains.
 // Before 0.6.25: 3 for one dangerous link, 5 for two or more or when every link was.
 const OWN_EVIDENCE_RE = /^look-alike domain|username\/password|^link runs code/;
+// (0.6.103) A hidden or quoted link counts only for what the lookups found (a blocked or listed site, a new domain):
+// its own text isn't the email's.
+const ownLink = (j) => !j.hidden && !j.quoted;
 function linkSignals(judged) {
-    const web = judged.filter(j => !j.hidden);
+    const web = judged.filter(j => ownLink(j) || j.network || j.lowRep);
     const danger = web.filter(j => j.severity === 'danger');
     if (!danger.length) return [];
     const bad = danger.filter(j => j.network || OWN_EVIDENCE_RE.test(String(j.reason || '')));
@@ -279,7 +282,7 @@ async function analyze(facts, ctx = {}) {
         identity: safeOne(() => E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null })),
         replyTo: safeOne(() => E.aiReplyToDomains(facts.replyTo || [], facts.senderAddress)) || [],
         attachments: safeOne(() => E.aiAttachmentFacts((facts.attachmentFiles || facts.attachments || []).filter(a => !a.inline))) || [],
-        links: judged.filter(j => !j.hidden).slice(0, 8).map(j => ({ text: j.text, host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
+        links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: j.text, host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
         // (0.5.55) At most 8,000 characters: a longer text keeps its first 6,000 and its last 2,000, since the model
         // (since phish-tiny 0.20.0) reads a long email's start and its end.
         bodyText: (t => t.length > 8000 ? `${t.slice(0, 6000)}\n${t.slice(-2000)}` : t)(String(facts.visibleText || '')),
@@ -510,7 +513,7 @@ function orgDomainInsideSigns(E, facts, judged, own) {
 function hiddenDecoyLinkSigns(E, judged, facts = {}, verified = false) {
     const reg = (u) => { try { const h = new URL(u).hostname.toLowerCase(); return E.registrableDomain(h) || h; } catch (e) { return ''; } };
     const web = (judged || []).filter(j => /^https?:\/\//i.test(String(j.url || '')));
-    const visible = new Set(web.filter(j => !j.hidden && String(j.text || '').trim()).map(j => reg(j.url)).filter(Boolean));
+    const visible = new Set(web.filter(j => ownLink(j) && String(j.text || '').trim()).map(j => reg(j.url)).filter(Boolean));
     const decoy = web.find(j => j.hidden && !String(j.text || '').trim() && visible.has(reg(j.url)));
     if (!decoy) return [];
     const site = reg(decoy.url);
@@ -603,7 +606,7 @@ function establishedSenderInContext(E, facts, judged, signals, verified) {
     const regOf = (h) => { const x = String(h || '').toLowerCase(); try { return E.registrableDomain(x) || x; } catch (e) { return x; } };
     const sender = regOf(String(facts.senderAddress || '').split('@').pop());
     const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
-    const web = (judged || []).filter(j => !j.hidden && /^https?:/i.test(String(j.finalUrl || j.url || '')));
+    const web = (judged || []).filter(j => ownLink(j) && /^https?:/i.test(String(j.finalUrl || j.url || '')));
     if (!sender || web.some(j => j.severity || regOf(hostOf(j.finalUrl || j.url)) !== sender)) return;
     const s = signals[i];
     signals[i] = Object.assign({}, s, { weight: 0, text: s.text.replace(/\. Make sure it's really who you expect\.$/, `. It passed its sender check and every link goes back to ${sender}, so it counts as that company writing about a product it runs, not an imitation.`) });

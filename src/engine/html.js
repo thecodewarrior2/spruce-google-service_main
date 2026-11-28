@@ -27,11 +27,17 @@ const SKIP_TAGS = new Set(['head', 'style', 'script', 'noscript', 'template', 't
 const BLOCK_TAGS = new Set(['p', 'div', 'br', 'li', 'tr', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'center', 'blockquote', 'section', 'article', 'header', 'footer', 'hr', 'ul', 'ol']);
 const QUOTE_CLASSES = /\b(gmail_quote|gmail_quote_container|gmail_extra|yahoo_quoted|moz-cite-prefix)\b/;
 
+// (0.6.103) "!important" taken off without a pattern (a long run of spaces before it took time growing with the square of
+// its length), and a style attribute read to STYLE_MAX characters.
+const STYLE_MAX = 8192;
 function styleOf(el) {
     const out = {};
-    for (const part of String((el.attribs && el.attribs.style) || '').split(';')) {
+    for (const part of String((el.attribs && el.attribs.style) || '').slice(0, STYLE_MAX).split(';')) {
         const i = part.indexOf(':');
-        if (i > 0) out[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim().toLowerCase().replace(/\s*!important$/, '');
+        if (i <= 0) continue;
+        let v = part.slice(i + 1).trim().toLowerCase();
+        if (v.endsWith('!important')) v = v.slice(0, -10).trimEnd();
+        out[part.slice(0, i).trim().toLowerCase()] = v;
     }
     return out;
 }
@@ -46,6 +52,57 @@ function hiddenByOwnMarkup(el) {
     if (s['font-size'] !== undefined && px(s['font-size']) < 2) return true;
     if ((px(s['max-height']) === 0 || px(s.height) === 0) && s.overflow === 'hidden') return true;
     return false;
+}
+// (0.6.103) What an element's own markup does to it and everything in it. display:none, the hidden attribute, an opacity
+// under 0.05 and a zero height with overflow hidden hide the whole subtree ("hard"); font-size and visibility are
+// inherited, and a child can set them back (a column wrapper at font-size:0 with its text at 15px is how many email
+// templates are built): before, a parent's font-size:0 marked every link inside as hidden, and hidden links skipped
+// the link checks. Returns { hard, tiny, invisible } from the parent's state.
+function markupState(el, parent) {
+    const out = { hard: parent.hard, tiny: parent.tiny, invisible: parent.invisible };
+    if (!el.attribs || out.hard) return out;
+    const s = styleOf(el);
+    if ('hidden' in el.attribs || s.display === 'none' || (s.opacity !== undefined && parseFloat(s.opacity) < 0.05)
+        || ((px(s['max-height']) === 0 || px(s.height) === 0) && s.overflow === 'hidden')) { out.hard = true; return out; }
+    if (s.visibility !== undefined) { if (/^(hidden|collapse)$/.test(s.visibility)) out.invisible = true; else if (s.visibility === 'visible') out.invisible = false; }
+    const fs = s['font-size'];
+    if (fs !== undefined) {
+        const m = /^(\d+(?:\.\d+)?)\s*(px|pt|em|%|rem)?$/.exec(fs.trim());
+        if (!m) out.tiny = false;                                          // a keyword (small, medium…)
+        else if (!m[2] || m[2] === 'px') out.tiny = parseFloat(m[1]) < 2;
+        else if (m[2] === 'pt') out.tiny = parseFloat(m[1]) < 1.5;
+        else if (m[2] === 'rem') out.tiny = parseFloat(m[1]) * 16 < 2;
+        else if (parseFloat(m[1]) === 0) out.tiny = true;                  // em or %: relative to the parent's size
+    }
+    return out;
+}
+
+// (0.6.103) The HTML read at most HTML_MAX characters, and nesting deeper than DEPTH_MAX flattened (links and pictures
+// kept): the parser's time grows with the square of the depth, and the reader's own walk ran out of stack on tens of
+// thousands of nested tags (the email then went unchecked). Mail programs nest a few dozen levels; browsers flatten
+// past 512. One pass over the tags; returns { html, deep }.
+const HTML_MAX = 2 * 1024 * 1024, DEPTH_MAX = 400;
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+function boundHtml(html) {
+    const s = String(html || '').slice(0, HTML_MAX);
+    let depth = 0, deep = false, i = 0, from = 0;
+    const kept = [];
+    while ((i = s.indexOf('<', i)) >= 0) {
+        if (s.startsWith('<!--', i)) { const e = s.indexOf('-->', i + 4); i = e < 0 ? s.length : e + 3; continue; }
+        const gt = s.indexOf('>', i + 1);
+        if (gt < 0) break;
+        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(s.slice(i, Math.min(gt + 1, i + 64)));
+        if (m) {
+            const name = m[2].toLowerCase(), close = !!m[1], opens = !close && s[gt - 1] !== '/' && !VOID_TAGS.has(name);
+            const beyond = close ? depth > DEPTH_MAX : opens && depth + 1 > DEPTH_MAX;
+            if (opens) depth++; else if (close && depth > 0) depth--;
+            if (beyond && name !== 'a' && name !== 'img') { deep = true; kept.push(s.slice(from, i)); from = gt + 1; }
+        }
+        i = gt + 1;
+    }
+    if (!deep) return { html: s, deep: false };
+    kept.push(s.slice(from));
+    return { html: kept.join(''), deep: true };
 }
 function heightPx(el) {
     const s = styleOf(el);
@@ -68,9 +125,14 @@ const hasMedia = (node) => !!node.children && node.children.some(c => (c.type ==
 const decode = (s) => String(s || '').replace(/ /g, ' ');
 
 // Reads the HTML. Returns { visibleText, hiddenText, preheader, layout: [...], links: [{ text, href, hidden,
-// afterGap }], pictures, quotedText }. Hidden and quoted text are kept up to MAX_TEXT each.
-function readHtml(html) {
-    const doc = parseDocument(String(html || ''), { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+// afterGap, quoted }], pictures, quotedText }. Hidden and quoted text are kept up to MAX_TEXT each.
+// (0.6.103) reply: whether the email answers another (In-Reply-To or References). Only then does quote markup (a
+// blockquote, Gmail's and others' quote classes) set text apart as an earlier message: the sender writes that markup,
+// and a new email wrapped in it hid its links from every check. Links in a quote are kept too, marked quoted: they are
+// looked up (security services, phishing lists, site age) but not judged by their own text.
+function readHtml(html, { reply = true } = {}) {
+    const bounded = boundHtml(html);
+    const doc = parseDocument(bounded.html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
     let visible = '', rest = '', hidden = '', quoted = '', afterGap = 0, gapSeen = false, preheader = '', pictures = 0;
     const links = [];
     const push = (where, t) => {
@@ -91,15 +153,16 @@ function readHtml(html) {
         if (node.type !== 'tag' && node.type !== 'root' && node.type !== 'script' && node.type !== 'style') return;
         const name = node.name || '';
         if (node.type === 'script' || node.type === 'style' || SKIP_TAGS.has(name)) return;
-        let where = state.where;
-        if (where === 'visible' && hiddenByOwnMarkup(node)) {
-            where = 'hidden';
+        const ms = markupState(node, state.markup);
+        let base = state.base;
+        if (reply && base === 'visible' && (name === 'blockquote' || QUOTE_CLASSES.test((node.attribs && node.attribs.class) || ''))) base = 'quoted';
+        const where = ms.hard || ms.tiny || ms.invisible ? 'hidden' : base;
+        if (where === 'hidden' && state.where === 'visible') {
             const t = textOf(node).replace(/\s+/g, ' ').trim();
             // The preheader: the first hidden text (10 to 300 characters) before any visible text, the line an
             // inbox shows as a preview.
             if (!preheader && t.length >= 10 && t.length <= 300 && !visible.trim()) preheader = t;
         }
-        if (where !== 'hidden' && (name === 'blockquote' || QUOTE_CLASSES.test((node.attribs && node.attribs.class) || ''))) where = 'quoted';
         // An empty spacer at least GAP_PX tall: everything after it is out of the reader's sight.
         if (where === 'visible' && !gapSeen && name && heightPx(node) >= GAP_PX && !textOf(node).trim() && !hasMedia(node)) { gapSeen = true; return; }
         // A picture counts as content when visible, not a tracking pixel (3 px or less) and PICTURE_MIN_PX wide or
@@ -109,20 +172,21 @@ function readHtml(html) {
             const pixel = (Number.isFinite(w) && w <= 3) || (Number.isFinite(h) && h <= 3);
             if (where === 'visible' && !gapSeen && !pixel && (!Number.isFinite(w) || w >= PICTURE_MIN_PX)) pictures++;
         }
-        // Links in the quoted earlier messages aren't this email's own. A link's text is its pictures' alt text
-        // when it has no text of its own.
-        if (name === 'a' && node.attribs && node.attribs.href && where !== 'quoted') {
+        // A link's text is its pictures' alt text when it has no text of its own. (0.6.103) Links in the quoted earlier
+        // messages are kept, marked quoted (looked up, not judged by their text).
+        if (name === 'a' && node.attribs && node.attribs.href && links.length < 300) {
             const alt = [];
             (function imgs(n) { for (const c of n.children || []) { if (c.type === 'tag' && c.name === 'img' && c.attribs && c.attribs.alt) alt.push(c.attribs.alt); imgs(c); } })(node);
-            links.push({ text: (textOf(node).replace(/\s+/g, ' ').trim() || alt.join(' ')).slice(0, 2000), href: node.attribs.href.trim().slice(0, 8192), hidden: where === 'hidden', afterGap: gapSeen });
+            links.push(Object.assign({ text: (textOf(node).replace(/\s+/g, ' ').trim() || alt.join(' ')).slice(0, 2000), href: node.attribs.href.trim().slice(0, 8192), hidden: where === 'hidden', afterGap: gapSeen },
+                where === 'quoted' || (where === 'hidden' && base === 'quoted') ? { quoted: true } : {}));
         }
         const block = BLOCK_TAGS.has(name);
         if (block && where === 'visible' && !gapSeen) push('visible', '\n');
-        for (const c of node.children || []) walk(c, { where });
+        for (const c of node.children || []) walk(c, { where, base, markup: ms });
         if (block && where === 'visible' && !gapSeen) push('visible', '\n');
         if (name === 'td' && where === 'visible' && !gapSeen) push('visible', ' ');
     }
-    walk(doc, { where: 'visible' });
+    walk(doc, { where: 'visible', base: 'visible', markup: { hard: false, tiny: false, invisible: false } });
     const clean = (t) => t.replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     let visibleText = clean(headTail(visible + rest));
     const layout = [];
@@ -132,7 +196,7 @@ function readHtml(html) {
         layout.push('images only');
         if (preheader) visibleText = `${preheader}\n${visibleText}`.trim();
     }
-    return { visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures };
+    return Object.assign({ visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures }, bounded.deep ? { deepMarkup: true } : {});
 }
 
-module.exports = { readHtml, hiddenByOwnMarkup, headTail, GAP_PX, FILLER_MIN, MAX_TEXT, HEAD_TEXT, TAIL_TEXT };
+module.exports = { readHtml, hiddenByOwnMarkup, markupState, boundHtml, headTail, GAP_PX, FILLER_MIN, MAX_TEXT, HEAD_TEXT, TAIL_TEXT };

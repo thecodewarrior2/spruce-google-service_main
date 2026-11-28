@@ -1036,6 +1036,7 @@ function ownNameSigns(name, address, account) {
 }
 
 // Parses the header block of a raw message: [[lower-case name, value], …] in order (unfolded).
+const HEADER_TEXT_MAX = 2000, HEADER_TEXT_LINES = new Set(['from', 'sender', 'reply-to', 'subject']);
 function parseRawHeaders(raw) {
     const text = String(raw || '').replace(/\r\n/g, '\n');
     const end = text.indexOf('\n\n');
@@ -1043,7 +1044,12 @@ function parseRawHeaders(raw) {
     const out = [];
     for (const line of block.split('\n')) {
         const i = line.indexOf(':');
-        if (i > 0 && !/\s/.test(line.slice(0, i))) out.push([line.slice(0, i).toLowerCase(), line.slice(i + 1).trim()]);
+        if (i <= 0 || /\s/.test(line.slice(0, i))) continue;
+        const name = line.slice(0, i).toLowerCase();
+        // (service 0.6.103) The sender's name lines and the subject read to HEADER_TEXT_MAX characters: the checks' patterns
+        // over a name of tens of thousands of characters took seconds each and held up the service.
+        const value = line.slice(i + 1).trim();
+        out.push([name, HEADER_TEXT_LINES.has(name) ? value.slice(0, HEADER_TEXT_MAX) : value]);
     }
     return out;
 }
@@ -1425,8 +1431,9 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
     // developers' mail, such as quoted bug reports.)
     const local = String.raw`(?:https?:)?//(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|0\.0\.0\.0|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d+)?(?=[/?#"'>\s]|$)`;
     const body = String(raw || '').replace(/\r\n/g, '\n').split(/\n\n/).slice(1).join('\n\n').slice(0, 200000).replace(/=\n/g, '').replace(/=3D/gi, '=');
-    if (get('list-unsubscribe').some(v => new RegExp(local, 'i').test(v)) || new RegExp(`${local}[^\\s"'<>]*(unsub|opt-?out)`, 'i').test(body)
-        || new RegExp(`<img\\b[^>]*\\bsrc=["']?${local}`, 'i').test(body)) {
+    // (service 0.6.103) With bounded gaps: an unbounded "[^>]*" rescanned the body from every "<img" with no ">" after it.
+    if (get('list-unsubscribe').some(v => new RegExp(local, 'i').test(v)) || new RegExp(`${local}[^\\s"'<>]{0,300}(unsub|opt-?out)`, 'i').test(body)
+        || new RegExp(`<img\\b[^>]{0,500}\\bsrc=["']?${local}`, 'i').test(body)) {
         out.push({ weight: 3, kind: 'local-tool', text: 'Its unsubscribe link or tracking image points to the sender\'s own computer (such as 127.0.0.1), a sign of a home-made bulk-mail tool.' });
     }
     // Headers claiming several unrelated sending services at once.
