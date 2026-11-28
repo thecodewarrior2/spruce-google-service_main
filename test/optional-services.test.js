@@ -222,3 +222,15 @@ test('0.5.42: a refused lookup is asked again: while a new key syncs across Spam
     assert.equal(syncing.asked.length, 2 * REFUSED_TRIES, 'DBL and ZRD, each asked 3 times');
     assert.ok(REFUSED_TRIES <= 3 && TEST_TRIES <= 6, 'a few tries only (each counts toward the day\'s lookups)');
 });
+
+test('0.6.105: link hosts may use only 70% of the day\'s Spamhaus lookups; the sender\'s domain is still looked up past that', async () => {
+    const { sh, key, store, r } = await spamhausWith({ [`dbl:${TEST_DOMAIN}`]: '127.0.1.2' }, { SPAMHAUS: 'on', SPAMHAUS_DAILY_MAX: '1000' });
+    await key.save(KEY, `it@${ORG}`);
+    const day = new Date().toISOString().slice(0, 10);
+    await store.incStats(`spamhaus-${day}`, { spamhausQueries: 750 });
+    await sh.checkDomains(['first-sender.example'], { priority: 1 });   // (reads the day's total)
+    const before = r.asked.length;
+    const out = await sh.checkDomains(['sender.example', 'fresh1.links.example', 'fresh2.links.example'], { priority: 1 });
+    assert.deepEqual([...out.keys()], ['sender.example']);
+    assert.equal(r.asked.length - before, 2, 'only the sender\'s domain (DBL and ZRD)');
+});

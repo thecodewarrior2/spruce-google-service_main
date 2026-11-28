@@ -97,11 +97,31 @@ function replaceName(text, name, by) {
     const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc(n)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
     return text.replace(re, (m, pre, w) => (everyday && !(/^\p{Lu}/u.test(w)) ? m : `${pre}${by}`));
 }
-// The parts of a person's mailbox name (jordan.smith → jordan, smith); none for a shared mailbox.
+// (0.6.105) A mailbox name that is only role words (info, billing, no-reply, alerts.billing): nobody's name. The engine's
+// isSharedMailbox also counts "admin.jordan.smith" (a role word, then anything), which kept a person's name in the
+// export's senderAddress and in the text.
+const HYPHEN_ROLES = /^(no-reply|do-not-reply|account-security|service-desk)$/;
+const roleWord = (E, w) => !!w && E.isSharedMailbox(`${w}@x.example`) && (!/-/.test(w) || HYPHEN_ROLES.test(w));
+function roleOnly(E, local) {
+    const parts = String(local || '').toLowerCase().split(/[._+]+/).filter(Boolean);
+    return parts.length > 0 && parts.every(w => roleWord(E, w));
+}
+// The parts of a person's mailbox name (jordan.smith → jordan, smith; admin.jordan.smith → jordan, smith); none for a
+// mailbox of role words only.
 function addressParts(E, address) {
     const a = String(address || '').toLowerCase();
-    if (!a.includes('@') || E.isSharedMailbox(a)) return [];
-    return a.split('@')[0].split(/[._+-]+/).filter(p => /^\p{L}{3,}$/u.test(p) && !COMMON.has(p));
+    if (!a.includes('@') || roleOnly(E, a.split('@')[0])) return [];
+    return a.split('@')[0].split(/[._+-]+/).filter(p => /^\p{L}{3,}$/u.test(p) && !COMMON.has(p) && !roleWord(E, p));
+}
+// (0.6.105) An attachment's name for the export: "file" and its real file-type endings only (the engine's
+// aiAttachmentFacts keeps the last two dot-parts, so "Jordan.Smith.pdf" became "file.Smith.pdf"). A double extension
+// (file.pdf.exe) is kept: it is the sign.
+const FILE_ENDINGS = new Set('pdf doc docx docm xls xlsx xlsm ppt pptx pptm odt ods odp rtf txt csv xml json htm html shtml xhtml mht mhtml svg jpg jpeg png gif bmp tif tiff webp heic ico zip rar 7z gz tgz tar bz2 xz iso img vhd vhdx exe scr com pif lnk hta js jse vbs vbe wsf wsh ps1 bat cmd msi msix jar cpl reg xll iqy one url appx eml msg ics vcf mp3 mp4 mov wav avi'.split(' '));
+function exportAttachmentName(name) {
+    const s = String(name || '');
+    const rtl = /\u202e/.test(s) ? '\u202e' : '';
+    const ends = (s.replace(/^file\u202e?/, '').match(/\.[A-Za-z0-9]{1,5}/g) || []).map(x => x.toLowerCase()).filter(x => FILE_ENDINGS.has(x.slice(1))).slice(-2);
+    return `file${rtl}${ends.join('')}`;
 }
 function replaceOrg(text, orgDomains) {
     let t = String(text || '');
@@ -219,7 +239,7 @@ function deidentify(aiFacts, { people = {}, mailbox = '', orgDomains = [], label
     const others = all.filter(p => p.address && p.address !== me);
     const sender = String(f.senderAddress || '').toLowerCase();
     const dropSender = label === 0 || f.org === 'inside';
-    const sharedMe = !me || E.isSharedMailbox(me);
+    const sharedMe = !me || roleOnly(E, me.split('@')[0]);
     // Whole names first, then their words; the longest first.
     const swaps = [];
     for (const n of myNames) { swaps.push([n, YOU]); if (!sharedMe) for (const w of words(n)) swaps.push([w, YOU]); }
@@ -255,7 +275,7 @@ function deidentify(aiFacts, { people = {}, mailbox = '', orgDomains = [], label
         subject: clean(cut(f.subject, 200)),
         senderName: dropSender ? (f.senderName ? SENDER : '') : clean(cut(f.senderName, 80)),
         // (the sender's mailbox name becomes "sender", unless it is a shared one: info@, billing@…)
-        senderAddress: sender ? `${E.isSharedMailbox(sender) ? local : 'sender'}@${replaceOrg(domain, orgDomains)}` : '',
+        senderAddress: sender ? `${roleOnly(E, local) ? local : 'sender'}@${replaceOrg(domain, orgDomains)}` : '',
         // (DMARC's result, and SPF and DKIM only when they failed)
         auth: f.auth && f.auth.dmarc ? Object.assign({ dmarc: f.auth.dmarc }, /^(fail|softfail|permerror)$/.test(f.auth.spf || '') ? { spf: f.auth.spf } : {}, /^(fail|permerror)$/.test(f.auth.dkim || '') ? { dkim: f.auth.dkim } : {}) : null,
         links: (f.links || []).slice(0, 8).map(l => ({ text: clean(cut(l.text, 60)), host: replaceOrg(l.host || '', orgDomains), destHost: replaceOrg(l.destHost || '', orgDomains), finding: clean(NO_TRAINING_RE.test(l.finding || '') ? '' : l.finding || '', { names: false, mark: false }) })),
@@ -273,7 +293,7 @@ function deidentify(aiFacts, { people = {}, mailbox = '', orgDomains = [], label
         if (Object.keys(id).length) out.identity = id;
     }
     if (f.replyTo && f.replyTo.length) out.replyTo = f.replyTo.slice(0, 5).map(d => replaceOrg(String(d).split('@').pop().toLowerCase(), orgDomains));
-    if (f.attachments && f.attachments.length) out.attachments = E.aiAttachmentFacts(f.attachments);
+    if (f.attachments && f.attachments.length) out.attachments = E.aiAttachmentFacts(f.attachments).map(a => Object.assign({}, a, { name: exportAttachmentName(a.name) }));
     if (f.layout && f.layout.length) out.layout = f.layout.slice();
     if (f.mailChecks && f.mailChecks.length) out.mailChecks = f.mailChecks.slice();
     // (0.6.85) For the next input format (src/context-facts.js): labels, counts and yes/no answers as recorded on arrival
@@ -365,6 +385,15 @@ function problems(x, { final = false } = {}) {
         if (final) { const m = PLACEHOLDERS.exec(s); if (m) out.push(`${where}: ${m[0]} is still there: replace it with a made-up one`); }
     }
     if (f.senderAddress && !/^[^@\s]+@[^@\s]+$/.test(String(f.senderAddress))) out.push('senderAddress must look like name@domain');
+    // (0.6.105) Before the @: "sender" or role words only (info, billing…); attachments: "file" and file-type endings only.
+    else if (f.senderAddress) {
+        const local = String(f.senderAddress).split('@')[0];
+        if (local !== 'sender' && !roleOnly(require('./engine/spruce').load(), local)) out.push(`senderAddress: "${local.slice(0, 40)}" may be a person's mailbox name: write "sender" before the @`);
+    }
+    for (const [i, a] of (Array.isArray(f.attachments) ? f.attachments : []).entries()) {
+        const n = String((a && a.name) || '');
+        if (n && exportAttachmentName(n) !== n) out.push(`attachments[${i}].name: "${n.slice(0, 40)}" keeps part of a file name: only "file" and its file-type endings (file.pdf)`);
+    }
     return out;
 }
 

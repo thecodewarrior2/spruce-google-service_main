@@ -143,3 +143,19 @@ test('the routes: admins only; the keys and an import need the project ID; the p
         assert.ok(warned.some(w => w.spruceAlert === 'settings-import' && /imported settings/.test(w.message)), 'the admins are alerted');
     } finally { await new Promise(r => srv.close(r)); }
 });
+
+test('0.6.105: other spellings of a gated value ("on", a comma list, "ON") wait for the Policy page too; a bad exportedAt is read as unknown', async () => {
+    const a = svcOf();
+    const f = await B.exportSettings({ service: a.service, store: a.store, cfg: a.cfg, by: ADMIN });
+    Object.assign(f.sections.policy, { aiMovesInside: 'on', strictSpam: 'dmarc-fail,dangerous-links', senderStanding: 'ON' });
+    f.exportedAt = 1700000000000;
+    const b = svcOf();
+    const parsed = B.parseFile(JSON.stringify(f));
+    const p = await B.previewImport(parsed, { service: b.service, store: b.store, cfg: b.cfg });
+    assert.equal(p.exportedAt, null);
+    const out = await B.applyImport(parsed, { service: b.service, store: b.store, cfg: b.cfg, by: ADMIN, sections: ['policy'] });
+    const pol = out.done.find(d => d.id === 'policy');
+    assert.deepEqual(pol.waits.map(w => w.key).sort(), ['aiMovesInside', 'senderStanding', 'strictSpam']);
+    assert.notEqual(b.cfg.aiMovesInside, true);
+    assert.deepEqual(b.cfg.strictSpam || [], []);
+});

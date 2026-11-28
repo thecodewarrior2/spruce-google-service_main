@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.105: the second security review's findings (security, privacy)
+
+A second security review read the parts the first one hadn't (the dashboard, threat-list lookups, Google clients, the
+database, settings backup, the retraining export, updates and the deploy scripts). Its findings that 0.6.102 to 0.6.104
+hadn't already fixed:
+
+- **A dismissed campaign covered any later email with the same From domain and subject**, which anyone can write: a
+  phisher could get a harmless mass email dismissed, then reuse its sender and subject. A dismissal now covers a later
+  copy only when Gmail confirmed its sender (DMARC) and its links go to domains the dismissed copies linked to (kept with
+  the decision from now on), and never against strong evidence (a listed site, a dangerous link).
+- **Name servers never prove a domain is a brand's any more** (0.6.104 required all of them): a domain's own servers can
+  list a brand's name servers while the registry sends lookups elsewhere. They are a hint; proof comes from the registry
+  (a corporate registrar, the brand as registrant) or the brand's own DMARC authorization. The same for whether two
+  domains belong to one company.
+- **An "established company" check** took the company's home domain from the link's own name or the email's text, so a
+  phisher holding two domains could make them vouch for each other. What such a home publishes is now a hint, not proof.
+- **Settings import:** other spellings of a value the Policy page must agree to ("on", a comma list, "ON") got past the
+  import's gate; values are now read as the Policy page reads them first. A file with a malformed date could stop the
+  other admins' alert about the import; the alert is now always written.
+- **Spamhaus:** links in mail could use up the day's lookups (fresh subdomains miss every cache) and turn the sender
+  lookups off; links may now use 70% of the day, the rest stays for senders' domains.
+- **Retraining export (privacy):** a mailbox like admin.jordan… kept its name (the role word was taken for a shared
+  mailbox), and attachment names kept a second part (Jordan.Madeup.pdf became file.Madeup.pdf). Only role words and real
+  file-type endings are kept now, and the file check flags anything else.
+- **CSV downloads:** a cell holding ";" is quoted, so a spreadsheet set to ";" as its separator can't split it into a
+  formula.
+- This changes how some emails are judged: **the checks level is raised**.
+
 ## 0.6.104: five more ways around the checks closed (security)
 
 Found by a security review; each let a phishing email through with fewer checks than it should get.

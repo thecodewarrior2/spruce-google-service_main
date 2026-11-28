@@ -29,6 +29,7 @@ const TTL_MS = 60 * 60 * 1000;
 const STALE_OK_MS = 6 * 60 * 60 * 1000;
 const shId = (d) => crypto.createHash('sha256').update(`spruce-sh|${d}`).digest('hex').slice(0, 32);
 const PER_EMAIL = 6;
+const LINK_SHARE = 0.7;   // (0.6.105) the share of the day's lookups link hosts may use
 const QUOTA_READ_MS = 5 * 60 * 1000;
 const DBL = {
     '127.0.1.2': { list: 'low reputation', severity: 'spam' }, '127.0.1.4': { list: 'phishing', severity: 'danger' }, '127.0.1.5': { list: 'malware', severity: 'danger' },
@@ -124,13 +125,22 @@ function createSpamhaus({ cfg, store, resolver = undefined, now = () => Date.now
         return out;
     }
     // Every domain at once: Map domain → result; nothing when off, without a key, or past the day's limit.
-    async function checkDomains(domains, { staleOk = false } = {}) {
+    // (0.6.105) priority: how many of the first domains are the sender's (its domain and organization). Link hosts are
+    // anyone's to make up (fresh subdomains miss every cache), so they may use only LINK_SHARE of the day's lookups: an
+    // outside sender sending thousands of fresh links can't turn the sender lookups off for the rest of the day.
+    async function checkDomains(domains, { staleOk = false, priority = null } = {}) {
         const out = new Map();
         if (!cfg.spamhaus || !key) return out;
         const k = await key.get().catch(() => null);
         if (!k) return out;
-        const list = [...new Set(domains.filter(Boolean))].slice(0, PER_EMAIL);
-        if (usedToday() + list.length * 2 > cfg.spamhausDailyMax) return out;
+        let list = [...new Set(domains.filter(Boolean))].slice(0, PER_EMAIL);
+        const used = usedToday(), max = cfg.spamhausDailyMax;
+        if (priority !== null) {
+            const firsts = list.slice(0, priority), links = list.slice(priority);
+            const linkRoom = Math.max(0, Math.floor((LINK_SHARE * max - used) / 2));
+            list = firsts.concat(links.slice(0, linkRoom));
+        }
+        if (!list.length || used + list.length * 2 > max) return out;
         const results = await Promise.all(list.map(d => lookup(d, k, { staleOk })));
         let problem = null;
         list.forEach((d, i) => { if (results[i].error) problem = results[i].error; else out.set(d, results[i]); });

@@ -56,6 +56,13 @@ const GATED = {
     modelRepo: (v, cur) => (v !== cur ? 'where the AI model comes from is confirmed with your own address on Settings → Update' : null)
 };
 
+// (0.6.105) A file's policy value as the Policy page would store it (pipeline.js policyValue: "on", "yes" and "1" are true; a
+// list may be one comma-separated string; words in any case), before the gates and the key check read it: they compared
+// the raw value, so "on" or "dmarc-fail,dangerous-links" got past a gate that setPolicy then turned on. A value that
+// doesn't read is left as it is (setPolicy refuses it).
+function normalizedPolicy(k, v, cfg) {
+    try { return require('./pipeline').policyValue(k, v, { orgDomains: cfg.orgDomains || [], aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious }); } catch (e) { return v; }
+}
 const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 
@@ -165,9 +172,10 @@ async function previewImport(f, { service, store, cfg, now = Date.now() }) {
         const known = service.policyKeys ? service.policyKeys() : [];
         for (const [k, v] of Object.entries(s.policy)) {
             if (!known.includes(k)) { unknown.push(k); continue; }
-            if (same(cfg[k], v)) continue;
-            const why = GATED[k] && GATED[k](v, cfg[k]);
-            (why ? waits : changes).push({ key: k, from: cfg[k], to: v, why: why || undefined });
+            const nv = normalizedPolicy(k, v, cfg);
+            if (same(cfg[k], nv)) continue;
+            const why = GATED[k] && GATED[k](nv, cfg[k]);
+            (why ? waits : changes).push({ key: k, from: cfg[k], to: nv, why: why || undefined });
         }
         out.push({ id: 'policy', label: 'Policy', changes, waits, unknown, changed: changes.length > 0 });
     }
@@ -198,7 +206,7 @@ async function previewImport(f, { service, store, cfg, now = Date.now() }) {
         out.push({ id: 'switches', label: 'Switches', changes, changed: changes.length > 0 });
     }
     if (f.keys) out.push({ id: 'keys', label: 'API keys', names: (f.keys.names || []).filter(n => KEY_IDS.includes(n)).map(n => KEY_LABELS[n]), changed: true, needsPassphrase: true });
-    return { version: f.version || '', exportedAt: f.exportedAt || null, exportedBy: f.exportedBy || '', orgDomains: Array.isArray(f.orgDomains) ? f.orgDomains : [],
+    return { version: String(f.version || '').slice(0, 40), exportedAt: typeof f.exportedAt === 'string' ? f.exportedAt.slice(0, 40) : null, exportedBy: typeof f.exportedBy === 'string' ? f.exportedBy.slice(0, 200) : '', orgDomains: Array.isArray(f.orgDomains) ? f.orgDomains : [],
         otherDistrict: Array.isArray(f.orgDomains) && f.orgDomains.length > 0 && !f.orgDomains.some(d => (cfg.orgDomains || []).includes(d)), sections: out };
 }
 
@@ -223,7 +231,8 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
     if (want('policy') && s.policy) await step('policy', async () => {
         await service.refreshPolicy({ force: true });
         const known = service.policyKeys(), changed = [], waits = [], failed = [];
-        for (const [k, v] of Object.entries(s.policy)) {
+        for (const [k, raw] of Object.entries(s.policy)) {
+            const v = known.includes(k) ? normalizedPolicy(k, raw, cfg) : raw;
             if (!known.includes(k) || same(cfg[k], v)) continue;
             const why = GATED[k] && GATED[k](v, cfg[k]);
             if (why) { waits.push({ key: k, why }); continue; }

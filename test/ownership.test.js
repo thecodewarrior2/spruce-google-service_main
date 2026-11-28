@@ -40,9 +40,11 @@ const make = (world) => {
 };
 const YEARS = (n) => Date.now() - n * 365 * 86400000;
 
-test('owned: name servers under the brand\'s domain, or the same set as the brand\'s; shared providers prove nothing', async () => {
+test('(0.6.105) name servers are a hint, never proof: a domain\'s own servers can list any brand\'s', async () => {
     let { own } = make({ 'service.xoom.com|NS': [], 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'] });
-    assert.deepEqual(await own.of('service.xoom.com', 'PayPal'), { state: 'owned', how: 'its name servers are PayPal\'s (ns1-pchnet.paypal.com)' });
+    assert.equal((await own.of('service.xoom.com', 'PayPal')).state, 'unknown');
+    ({ own } = make({ 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'], rdap: { 'xoom.com': { registrar: 'MarkMonitor Inc.' } } }));
+    assert.deepEqual(await own.of('xoom.com', 'PayPal'), { state: 'likely', how: 'its name servers are PayPal\'s (ns1-pchnet.paypal.com); registered through MarkMonitor Inc., a corporate registrar' });
     // (0.6.104) One of the brand's servers beside another (here a shared provider's): a registrant can list any brand's
     // server beside a working one of its own, so it is only a hint (a corporate registrar and one more hint: likely).
     ({ own } = make({ 'xoom-help.example|NS': ['ns1-pchnet.paypal.com', 'pdns100.ultradns.com'] }));
@@ -50,7 +52,7 @@ test('owned: name servers under the brand\'s domain, or the same set as the bran
     ({ own } = make({ 'xoom-help.example|NS': ['ns1-pchnet.paypal.com', 'pdns100.ultradns.com'], rdap: { 'xoom-help.example': { registrar: 'MarkMonitor Inc.' } } }));
     assert.equal((await own.of('xoom-help.example', 'PayPal')).state, 'likely');
     ({ own } = make({ 'brand-mail.example|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'], 'paypal.com|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'] }));
-    assert.equal((await own.of('brand-mail.example', 'PayPal')).state, 'owned');
+    assert.equal((await own.of('brand-mail.example', 'PayPal')).state, 'unknown', 'the same set: a hint');
     ({ own } = make({ 'paypal-help.example|NS': ['pdns100.ultradns.com', 'pdns100.ultradns.net'], 'paypal.com|NS': ['pdns100.ultradns.com', 'pdns100.ultradns.net'] }));
     assert.equal((await own.of('paypal-help.example', 'PayPal')).state, 'unknown', 'a provider every customer shares');
 });
@@ -212,9 +214,9 @@ test('0.6.17: any company by the name its domain carries: the same proof as for 
 
 // 0.6.46: the company's own name servers under a third domain named after it; the answers kept 60 days (refreshed after
 // 50), no proof 7 days, a failed lookup 6 hours (never a lower score: it counts as no proof).
-test('0.6.46: name servers under a third domain named after the company, shared by both, are proof; a provider\'s aren\'t', async () => {
-    let { own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'] });
-    assert.deepEqual(await own.of('pp-payments.example', 'PayPal'), { state: 'owned', how: 'it and paypal.com are both served by paypalcorp-dns.example\'s own name servers (ns1.paypalcorp-dns.example)' });
+test('0.6.46: name servers under a third domain named after the company: since 0.6.105 a hint (with a corporate registrar: likely)', async () => {
+    let { own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns2.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'], rdap: { 'pp-payments.example': { registrar: 'MarkMonitor Inc.' } } });
+    assert.deepEqual(await own.of('pp-payments.example', 'PayPal'), { state: 'likely', how: 'it and paypal.com are both served by paypalcorp-dns.example\'s own name servers (ns1.paypalcorp-dns.example); registered through MarkMonitor Inc., a corporate registrar' });
     // (0.6.104) The company's server beside one of the domain's own: anyone can list it, so no proof.
     ({ own } = make({ 'pp-payments.example|NS': ['ns1.paypalcorp-dns.example', 'ns1.attacker-dns.example'], 'paypal.com|NS': ['ns1.paypalcorp-dns.example', 'ns0119.secondary.dnshost.example'] }));
     assert.equal((await own.of('pp-payments.example', 'PayPal')).state, 'unknown');
@@ -262,9 +264,9 @@ test('(0.6.56) the same company\'s two domains, whichever company: proof a forge
     assert.equal((await own.sameOwner('forger.example', 'optum.example')).state, 'unknown', 'anyone can write another\'s domain in their own record');
     ({ own } = make(Object.assign({ 'bankmail.example._report._dmarc.bank.example|TXT': ['v=DMARC1'], '_dmarc.bankmail.example|TXT': ['v=DMARC1; p=reject; rua=mailto:r@bank.example'] })));
     assert.match((await own.sameOwner('bankmail.example', 'bank.example')).how, /bankmail\.example sends its DMARC reports to bank\.example, which authorizes them/);
-    // Name servers: all of one's under the other's domain, or the very same set; not some of them, not a shared provider.
+    // (0.6.105) Name servers prove nothing: their records are the registrant's to write.
     ({ own } = make({ 'brandtwo.example|NS': ['ns1.brandone.example', 'ns2.brandone.example'] }));
-    assert.equal((await own.sameOwner('brandtwo.example', 'brandone.example')).state, 'owned');
+    assert.equal((await own.sameOwner('brandtwo.example', 'brandone.example')).state, 'unknown');
     ({ own } = make({ 'forger.example|NS': ['ns1.brandone.example', 'ns1.forger-dns.example'] }));
     assert.equal((await own.sameOwner('forger.example', 'brandone.example')).state, 'unknown', 'only some of them');
     // The same domain, a personal mail provider: trivially, and never.
@@ -275,4 +277,9 @@ test('(0.6.56) the same company\'s two domains, whichever company: proof a forge
 test('0.6.104: a brand\'s own name servers listed beside a shared provider\'s working ones are not the same set', async () => {
     const { own } = make({ 'pp-alerts.example|NS': ['a.dns.brandops.example', 'b.dns.brandops.example', 'kim.ns.cloudflare.com'], 'paypal.com|NS': ['a.dns.brandops.example', 'b.dns.brandops.example'] });
     assert.equal((await own.of('pp-alerts.example', 'PayPal')).state, 'unknown');
+});
+
+test('0.6.105: a company\'s homes come from the domain or the email, so what they publish is a hint, not proof', async () => {
+    const { own } = make({ '_dmarc.zqvxhotels.example|TXT': ['v=DMARC1; p=none; rua=mailto:r@zqvxhotels-stay.example'] });
+    assert.equal((await own.ofCompany('zqvxhotels-stay.example', 'zqvxhotels', ['zqvxhotels.example'])).state, 'unknown');
 });

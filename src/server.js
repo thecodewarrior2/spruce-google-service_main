@@ -1125,11 +1125,19 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             let f;
             try { f = Backup.parseFile(body.file); } catch (e) { if (e.status) return { error: `${e.message} Nothing was changed.`, status: e.status }; throw e; }
             if (sections.includes('keys') && f.keys && String(body.passphrase || '').length === 0) return { error: 'Type the passphrase the file was made with, or untick API keys. Nothing was changed.', status: 400 };
-            const out = await Backup.applyImport(f, { service, store, cfg, keys: backupKeys(), by: admin.email, sections, passphrase: String(body.passphrase || '') });
-            cache.stale();
-            const label = Object.fromEntries(Backup.SECTIONS.map(x => [x.id, x.label]));
-            const said = out.done.map(d => `${label[d.id]}${d.error ? ` (failed: ${d.error})` : ''}`).join(', ');
-            await service.alert('settings-import', `${admin.email} imported settings from a file made ${f.exportedAt ? f.exportedAt.slice(0, 10) : 'on an unknown day'}${f.exportedBy ? ` by ${f.exportedBy}` : ''}: ${said || 'nothing'} (confirmed with the project ID).`);
+            // (0.6.105) The other admins are told whatever happens: the alert is written in a finally, and the file's own
+            // fields are read as text (a number in "exportedAt" used to throw after the import was applied, before the alert).
+            let out = null;
+            try {
+                out = await Backup.applyImport(f, { service, store, cfg, keys: backupKeys(), by: admin.email, sections, passphrase: String(body.passphrase || '') });
+            } finally {
+                cache.stale();
+                const label = Object.fromEntries(Backup.SECTIONS.map(x => [x.id, x.label]));
+                const said = out ? out.done.map(d => `${label[d.id]}${d.error ? ` (failed: ${d.error})` : ''}`).join(', ') : `the import stopped with an error (sections ticked: ${sections.map(s => label[s] || s).join(', ')})`;
+                const made = typeof f.exportedAt === 'string' && f.exportedAt ? f.exportedAt.slice(0, 10) : 'on an unknown day';
+                const byWho = typeof f.exportedBy === 'string' && f.exportedBy ? ` by ${f.exportedBy.slice(0, 200)}` : '';
+                await service.alert('settings-import', `${admin.email} imported settings from a file made ${made}${byWho}: ${said || 'nothing'} (confirmed with the project ID).`).catch(() => {});
+            }
             return out;
         },
         'GET /api/activity': async (q) => {

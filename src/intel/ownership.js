@@ -186,14 +186,16 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
         let sameBox = '';
         for (const home of homes) {
             const homeTags = await settle(() => dmarcTags(home));
-            if (reportDomains(homeTags, E.registrableDomain).has(reg)) { proof.push(`${home} sends its own DMARC reports to it`); break; }
+            // (0.6.105) For a company's name (ofCompany), the homes come from the domain's own name or the email's text, so
+            // anyone can register them: what they say is a hint, never proof.
+            if (reportDomains(homeTags, E.registrableDomain).has(reg)) { (brand.untrustedHomes ? hints : proof).push(`${home} sends its own DMARC reports to it`); break; }
             // (0.6.45) Both send their reports to the very same mailbox at a report service (brand@rua.reports.example):
             // one company's account there. Anyone could copy that address into their own record, so it counts only
             // with a corporate registrar (below), which a forger can't use, and only an account's own mailbox (accountMailbox):
             // a report service's address every customer shares says nothing.
             if (!sameBox) { const box = [...reportMailboxes(homeTags)].find(x => myBoxes.has(x) && accountMailbox(x, brand)); if (box) sameBox = `its DMARC reports go to the same mailbox as ${home}'s (${box})`; }
             if (mine.has(home)) {
-                if (await settle(() => authorized(reg, home))) proof.push(`its DMARC reports go to ${home}, which publishes the authorization for them`);
+                if (await settle(() => authorized(reg, home))) (brand.untrustedHomes ? hints : proof).push(`its DMARC reports go to ${home}, which publishes the authorization for them`);
                 else hints.push(`its DMARC reports go to ${home}`);
                 break;
             }
@@ -206,16 +208,18 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
                 // (0.6.104) Every name server under the brand's domain, not just one: a registrant can list ns1 of any
                 // brand beside its own working server, and the domain still resolves.
                 const under = ns.length && ns.every(h => h === home || h.endsWith(`.${home}`)) ? ns[0] : '';
-                if (under) { proof.push(`its name servers are ${brand.name}'s (${under})`); break; }
+                // (0.6.105) Name servers are never proof, only a hint: a domain's own servers can list any brand's servers in its
+                // name-server record while the registry sends lookups elsewhere, and Cloudflare's answer shows that record.
+                if (under && !poolHint) poolHint = `its name servers are ${brand.name}'s (${under})`;
                 const some = ns.find(h => h === home || h.endsWith(`.${home}`));
                 if (some && !poolHint) poolHint = `one of its name servers is ${brand.name}'s (${some}), beside others`;
                 const homeNs = ns.length ? (await settle(() => nameServers(home))) || [] : [];
                 const same = ns.length ? sameOperatorNs(ns, homeNs) : null;
-                if (same && same.kind === 'exact') { proof.push(`it uses the same name servers as ${home} (${same.host})`); break; }
+                if (same && same.kind === 'exact' && !poolHint) poolHint = `it uses the same name servers as ${home} (${same.host})`;
                 // (0.6.46) Both served by name servers under a third domain named after the company (ns1.jpmorganchase.com
                 // for chase.com and jpmorgan.com): the company's own DNS, which a forger's domain can't be served from.
                 const own = ownNameServer(ns, homeNs, reg, home, brand);
-                if (own) { proof.push(`it and ${home} are both served by ${E.registrableDomain(own) || own}'s own name servers (${own})`); break; }
+                if (own && !poolHint) poolHint = `it and ${home} are both served by ${E.registrableDomain(own) || own}'s own name servers (${own})`;
                 if (same && !poolHint) poolHint = `its DNS provider assigned it the same name servers as ${home} (${same.host})`;
             }
             if (!proof.length && poolHint) hints.push(poolHint);
@@ -299,8 +303,10 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
         const reg = E.registrableDomain(String(domain || '').toLowerCase());
         const token = String(name || '').toLowerCase();
         if (!reg || !/^[a-z0-9]{4,}$/.test(token) || !E.SENDER_DOMAIN_RE.test(reg) || E.isPersonalMailDomain(reg)) return { state: 'unknown', how: '' };
-        const brand = { name: token, tokens: [token], home: [...new Set(homes.map(h => E.registrableDomain(String(h).toLowerCase())).filter(Boolean))].slice(0, 3) };
-        const key = `${reg}|company:${token}`;
+        const home = [...new Set(homes.map(h => E.registrableDomain(String(h).toLowerCase())).filter(Boolean))].slice(0, 3);
+        // (0.6.105) Homes anyone can register (untrustedHomes), and kept under a key that names them.
+        const brand = { name: token, tokens: [token], home, untrustedHomes: true };
+        const key = `${reg}|company:${token}|${home.join(',')}`;
         const mem = memo.get(key);
         if (mem) return mem;
         return answer(key, reg, brand);
@@ -324,16 +330,7 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
         const generic = (box) => { const l = String(box).split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, ''); return l.length >= 8 && /[a-z]/.test(l) && /\d/.test(l); };
         const boxB = reportMailboxes(tagsB);
         const sameBox = [...reportMailboxes(tagsA)].find(x => boxB.has(x) && generic(x));
-        if (!proof.length) {
-            const [nsA, nsB] = await Promise.all([settle(() => nameServers(a)), settle(() => nameServers(b))]);
-            const allUnder = (ns, d) => ns.length > 0 && ns.every(h => h === d || h.endsWith(`.${d}`));
-            const under = allUnder(nsA || [], b) ? nsA[0] : allUnder(nsB || [], a) ? nsB[0] : '';
-            if (under) proof.push(`its name servers are all under the other's domain (${under})`);
-            else if ((nsA || []).length && (nsB || []).length) {
-                const same = sameOperatorNs(nsA, nsB);
-                if (same && same.kind === 'exact') proof.push(`both use the very same name servers (${same.host})`);
-            }
-        }
+        // (0.6.105) Name servers are no proof here either (see lookup): their records are the registrant's to write.
         if (!proof.length) {
             const [ia, ib] = await Promise.all([settle(() => registration(a)), settle(() => registration(b))]);
             const corp = (i) => !!(i && i.registrar && CORPORATE_REGISTRARS.test(i.registrar));

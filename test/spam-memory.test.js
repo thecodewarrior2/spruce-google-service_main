@@ -85,5 +85,5 @@ test('an admin\'s "Spam" verdict: confirmed, not a false alarm, marked spam; the
     assert.equal(T.classOf({}, 1), 'phishing or spam', 'marked before 0.6.26: either');
     assert.equal(T.classOf({ spam: true }, 0), 'genuine');
     assert.match(T.noteFor({ spam: true, action: 'move', trigger: 'spam', score: 0 }, 1), /^Confirmed as spam by an admin/);
-    assert.deepEqual(T.problems({ label: 0, class: 'spam', facts: { subject: 'x', senderAddress: 'a@b.example', bodyText: 'x' } }), ['class and label disagree: genuine is label 0, spam and phishing label 1']);
+    assert.deepEqual(T.problems({ label: 0, class: 'spam', facts: { subject: 'x', senderAddress: 'sender@b.example', bodyText: 'x' } }), ['class and label disagree: genuine is label 0, spam and phishing label 1']);
 });

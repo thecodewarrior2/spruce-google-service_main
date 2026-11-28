@@ -313,7 +313,9 @@
     const csvCell = (v) => {
         let t = v === null || v === undefined ? '' : String(v);
         if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
-        return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+        // (0.6.105) Quoted also when it holds ";" or a tab: a spreadsheet set to ";" as its list separator (the default in
+        // many countries) split an unquoted "Invoice;=1+1" into a second cell that started with "=" and ran as a formula.
+        return /[",;\t\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
     };
     // Health → Activity as CSV, for audits (0.5.29): when (UTC), kind, alert, an admin's own action, mailbox, text.
     function activityCsv(events) {

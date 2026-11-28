@@ -98,7 +98,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         intel.feeds && facts.senderAddress ? intel.feeds.addressHit(facts.senderAddress).catch(() => null) : null,
         intel.feeds && senderDomain && !personal && !ours(senderDomain) ? intel.feeds.domainHit(senderDomain).catch(() => null) : null,
         intel.feeds ? Promise.all(web.map(async j => [j, (await listHit(j.finalUrl || j.url)) || (j.finalUrl && j.finalUrl !== j.url ? await listHit(j.url) : null)])) : [],
-        intel.spamhaus && shDomains.length ? intel.spamhaus.checkDomains(shDomains, { staleOk: !!ctx.staleOk }).catch(() => new Map()) : new Map(),
+        intel.spamhaus && shDomains.length ? intel.spamhaus.checkDomains(shDomains, { staleOk: !!ctx.staleOk, priority: senderReg ? 1 : 0 }).catch(() => new Map()) : new Map(),
         allowedHits
     ]);
     checks.lists = !!intel.feeds;

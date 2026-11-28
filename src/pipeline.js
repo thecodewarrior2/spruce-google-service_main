@@ -388,6 +388,11 @@ function recheckErrorKind(msg) {
     return 'another error';
 }
 
+// (0.6.105) A link's registrable domain (for a campaign dismissal's links), or ''.
+function linkDomainOf(E, u) {
+    try { const h = new URL(String(u || '')).hostname.toLowerCase(); return (E.registrableDomain(h) || h); } catch (e) { return ''; }
+}
+
 class Service {
     // statFlushMs: the day's counters of checked emails are added up here and written at most this often
     // (one write for all of them; 0, as in the tests: each at once). The worker uses STAT_FLUSH_MS.
@@ -1205,6 +1210,7 @@ class Service {
         }
         // The brake was already on (decide): held for the admin's resume.
         let held = decision.braked ? 'brake' : null;
+        result.senderVerified = verified;   // (0.6.105) for the campaign brake (releasedCovers)
         if (decision.action === 'move' && !alreadyMoved) ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now));
 
         let state = 'inbox';
@@ -1308,13 +1314,15 @@ class Service {
     async brakes(decision, result, campaignKey, campaignLabel, now) {
         const cs = await this.store.getCampaign(campaignKey);
         const released = (d) => ({ decision: { action: 'flag', trigger: d.trigger, why: `${d.why}; an admin dismissed this campaign as a false alarm, so its copies aren't moved` }, held: null });
-        if (cs && cs.decision === 'released') return released(decision);
+        // (0.6.105) Only for copies the dismissal covers (releasedCovers): a confirmed sender, the dismissed copies' links,
+        // and no strong evidence.
+        if (this.releasedCovers(cs, result, !!result.senderVerified)) return released(decision);
         const spam = decision.trigger === 'spam';
         // (0.6.90) A company an admin answered Spam in Review → Promotional is the admin's decision too.
         const adminSpamSender = spam && ((!!result.spamSender && result.spamSenderFrom !== 'learning') || !!result.promoSpam);
         if (!result.strong && !adminSpamSender && !(cs && cs.decision === 'confirmed')) {
             const h = await this.store.campaignHold(campaignKey, this.cfg.campaignHoldAfter, now, campaignLabel);
-            if (h.decision === 'released') return released(decision);
+            if (h.decision === 'released' && !(cs && cs.decision === 'released') && this.releasedCovers(h, result, !!result.senderVerified)) return released(decision);
             if (h.held) {
                 if (h.first) await this.alert('campaign-held', `Moving copies of "${campaignLabel}" is paused: more than ${this.cfg.campaignHoldAfter} were moved on evidence nothing outside the email confirms, so the next ones stay in the Inbox, like any email not moved. Confirm it as phishing (every copy is moved to Spam) or dismiss it as a false alarm (the moved ones go back to the Inbox): on the dashboard, Threats → Campaigns, then open the campaign.`, { campaign: campaignKey });
                 return { decision: { action: 'would-move', trigger: decision.trigger, why: `${decision.why} (not moved: moving this campaign is paused after ${this.cfg.campaignHoldAfter} copies on evidence nothing outside the email confirms, until an admin confirms it or dismisses it)` }, held: 'campaign' };
@@ -1881,11 +1889,13 @@ class Service {
     // null. A re-check never puts an answered email back in Review. Campaigns' answered copies are read at most once a
     // minute per campaign.
     forgetAnsweredCopies(campaignKey) { if (this._answeredCopies && campaignKey) this._answeredCopies.delete(campaignKey); }
-    async earlierAnswerOf(fingerprint, campaignKey) {
+    async earlierAnswerOf(fingerprint, campaignKey, { result = null, verified = false } = {}) {
         if (!campaignKey) return null;
         const cs = await this.store.getCampaign(campaignKey).catch(() => null);
         if (cs && cs.decision === 'confirmed') return { safe: false, spam: false, by: cs.decidedBy || 'an admin' };
-        if (cs && cs.decision === 'released') return { safe: true, by: cs.decidedBy || 'an admin' };
+        // (0.6.105) A dismissal answers a re-checked copy only when it covers it (releasedCovers); without the copy's result
+        // (callers before 0.6.105), as before.
+        if (cs && cs.decision === 'released' && (!result || this.releasedCovers(cs, result, verified))) return { safe: true, by: cs.decidedBy || 'an admin' };
         if (!fingerprint) return null;
         this._answeredCopies = this._answeredCopies || new Map();
         let c = this._answeredCopies.get(campaignKey);
@@ -1897,6 +1907,17 @@ class Service {
         }
         const hit = c.list.filter(x => x.fp === fingerprint).sort((a, b) => b.at - a.at)[0];
         return hit ? { safe: hit.safe, spam: hit.spam, by: hit.by } : null;
+    }
+    // (0.6.105) Whether an admin's dismissal of a campaign covers this copy. The campaign's key is only its From domain and
+    // subject, which any sender can write, so a dismissal counts for a copy only when Gmail confirmed its sender (DMARC)
+    // and every link of it goes to a domain one of the dismissed copies linked to (kept with the decision); a campaign
+    // dismissed before 0.6.105 (no domains kept) needs the confirmed sender only. Never against strong evidence.
+    releasedCovers(cs, result, verified) {
+        if (!cs || cs.decision !== 'released' || !verified || (result && result.strong)) return false;
+        if (!Array.isArray(cs.linkDomains)) return true;
+        const E = require('./engine/spruce').load();
+        const allowed = new Set(cs.linkDomains);
+        return ((result && result.links) || []).every(l => { const d = linkDomainOf(E, l.finalUrl || l.url); return !d || allowed.has(d); });
     }
     async autoAnswerOf(result, verified, decision, campaignKey) {
         if (!result || result.strong || decision.trigger === 'spam' || (result.links || []).some(l => l.severity === 'danger')) return null;
@@ -1917,7 +1938,7 @@ class Service {
             }
         }
         const cs = await this.store.getCampaign(campaignKey);
-        if (cs && cs.decision === 'released') return { kind: 'campaign', by: cs.decidedBy || 'an admin' };
+        if (this.releasedCovers(cs, result, verified)) return { kind: 'campaign', by: cs.decidedBy || 'an admin' };
         return null;
     }
     async learnBrandSender(rec, by) {
@@ -2194,7 +2215,10 @@ class Service {
     async releaseCampaign(key, by) {
         const recs = await this.campaignRecords(key);
         if (!recs.length) return { error: 'not found', status: 404 };
-        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel });
+        // (0.6.105) With the domains its copies linked to: the dismissal covers later copies only with those (releasedCovers).
+        const E0 = require('./engine/spruce').load();
+        const linkDomains = [...new Set(recs.flatMap(r => (r.links || []).map(l => linkDomainOf(E0, l.finalUrl || l.url))).filter(Boolean))].slice(0, 200);
+        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains });
         // (0.6.39) Each copy answered Not phishing, as one email is (mark): moved back from Spam, its Suspicious label taken
         // off, an earlier phishing/spam/not-sure answer replaced, counted, and a confirmed brand sender learned.
         let released = 0, failed = 0;
@@ -3061,7 +3085,7 @@ class Service {
         // this copy gets the same answer and is moved as that answer would move it.
         const fingerprint = remember.fingerprintOf(facts, user);
         result.fingerprint = fingerprint;   // (kept on the record, as on arrival)
-        const earlier = await this.earlierAnswerOf(fingerprint, campaign.key).catch(() => null);
+        const earlier = await this.earlierAnswerOf(fingerprint, campaign.key, { result, verified }).catch(() => null);
         const auto = earlier && earlier.safe ? null : await this.autoAnswerOf(result, verified, decision, campaign.key).catch(() => null);
         const strongNow = result.strong || (result.links || []).some(l => l.severity === 'danger');
         if ((earlier && earlier.safe && !strongNow) || auto) return { item, outcome: 'answered', action: decision.action };
@@ -3072,7 +3096,7 @@ class Service {
         if ((decision.action === 'move' || decision.action === 'would-move') && where !== 'inbox') {
             decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; it had already left the Inbox (${WHERE_WORDS[where]}), so it wasn't moved` };
             held = null;
-        } else if (decision.action === 'move') ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now));
+        } else if (decision.action === 'move') { result.senderVerified = verified; ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now)); }
         let state = 'inbox';
         if (decision.action === 'move') {
             await this.gmail.modify(user, id, ['SPAM', await this.gmail.labelId(user, this.cfg.movedLabel)], ['INBOX']);
