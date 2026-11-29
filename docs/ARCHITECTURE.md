@@ -71,6 +71,15 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    browser reads them; a phishing-training match needs every link (quoted ones, attachments' and QR codes' too) on the
    training domains, and a rule's sending address is the connecting address Gmail wrote, never the sender's HELO;
    name servers prove a domain is a brand's only when every one of them is the brand's.
+   (0.6.105) Name servers are never proof of whose a domain is, only a hint (the registry, a corporate registrar and the
+   brand's DMARC authorization prove it).
+   (0.6.106) Quote markup sets a link apart as an earlier message's only when Gmail's thread really holds an earlier
+   message (In-Reply-To and References are the sender's to write); the HTML limit counts tags the parser closes without
+   a closing tag (`<p>`, `<td>`, `<li>`) as it does, and keeps hiding and skipped tags (`<style>`, `display:none`) past
+   400 levels, to 800; a font size it doesn't understand keeps the parent's; Greek letters are folded to Latin ones
+   only inside a word with a Latin letter; links found in attachments are judged apart from the email's own 300; a
+   campaign dismissal keeps every link's domain of its copies (each record's `linkDomains`); the ownership answers are
+   kept under a new name (`own2`), and company domains learned from name servers alone are dropped.
 5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
@@ -618,7 +627,8 @@ mailboxes (about 100,000 emails a day, about 1 a second on average) still needs 
 campaigns; during one, Cloud Run adds instances up to `WORKER_MAX_INSTANCES`.
 (0.6.102) Attachments (pictures, PDFs, Office files) are decoded off the event loop in up to 2 worker threads
 (`src/engine/attachment-worker.js`): a worker still reading after 8 seconds (or the email's 10-second budget), or while
-the instance's memory grows by 400 MB (900 MB in all), is stopped, and the file counts as unread.
+the instance's memory grows by 400 MB while it reads (`ATTACHMENT_MEMORY_GROWTH_MB`, 100 to 4,000; since 0.6.106 growth
+only: the 900 MB total stopped every file on an instance busy with other mail), is stopped, and the file counts as unread.
 The parsers themselves read in one pass with fixed limits (an Office file's directory, its text, its links; a PNG's
 size before decoding; pdf.js's picture size).
 

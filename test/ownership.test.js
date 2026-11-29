@@ -229,19 +229,19 @@ test('0.6.46: how long answers are kept; an old proof is refreshed in the backgr
     let t = Date.now(), calls = 0;
     const http = { request: async (url) => { calls++; if (/failing-lookup/.test(url)) throw new Error('timeout'); return { ok: true, status: 200, json: async () => ({ Status: 0, Answer: [] }) }; } };
     const own = createOwnership({ http, store, engine: E, rdapServer: async () => null, now: () => t });
-    const ttl = (key) => store.cached.get(`own|${key}`).exp - Date.now();
+    const ttl = (key) => store.cached.get(`own2|${key}`).exp - Date.now();
     assert.deepEqual(await own.of('failing-lookup.example', 'PayPal'), { state: 'unknown', how: '', failed: true });
     assert.ok(Math.abs(ttl('failing-lookup.example|PayPal') - 6 * 3600000) < 60000, 'a failure: 6 hours');
     assert.equal((await own.of('no-proof.example', 'PayPal')).state, 'unknown');
     assert.ok(Math.abs(ttl('no-proof.example|PayPal') - 7 * DAY) < 60000, 'no proof: 7 days');
     // An old proof in the shared store: returned at once, and asked again in the background.
-    await store.setCached('own', 'old-proof.example|PayPal', { at: t - 51 * DAY, state: 'owned', how: 'made up' }, 60 * DAY);
+    await store.setCached('own2', 'old-proof.example|PayPal', { at: t - 51 * DAY, state: 'owned', how: 'made up' }, 60 * DAY);
     const before = calls;
     const other = createOwnership({ http, store, engine: E, rdapServer: async () => null, now: () => t });
     assert.deepEqual(await other.of('old-proof.example', 'PayPal'), { state: 'owned', how: 'made up' });
     await new Promise(r => setTimeout(r, 50));
     assert.ok(calls > before, 'refreshed in the background');
-    assert.equal((await store.getCached('own', 'old-proof.example|PayPal')).state, 'owned', 'a refresh that finds nothing doesn\'t replace a proof');
+    assert.equal((await store.getCached('own2', 'old-proof.example|PayPal')).state, 'owned', 'a refresh that finds nothing doesn\'t replace a proof');
 });
 
 test('(0.6.56) the same company\'s two domains, whichever company: proof a forger can\'t write; nothing less', async () => {

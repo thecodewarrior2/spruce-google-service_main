@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.6.106: what a code review of the security fixes found (security, bugs)
+
+A code review of 0.6.101 to 0.6.105 found places where a fix left a way around the checks, or judged ordinary mail wrongly:
+
+- **Quote markup in a made-up reply:** since 0.6.103 a link in quote markup was set apart as an earlier message's (looked
+  up, but not judged by its own text) whenever the email carried In-Reply-To or References, which the sender writes. Now
+  only when Gmail's thread really holds an earlier message; otherwise the link is the email's own.
+- **The HTML limit (0.6.103)** counted every `<p>`, `<td>` or `<li>` left without its closing tag as a level deeper, so an
+  ordinary long email reached the 400-level limit, and a closing tag dropped there could leave a hidden block open: a
+  link after it counted as hidden. Tags the parser closes on its own are now counted as it does, and hiding or skipped
+  tags (`display:none`, `<style>`) are kept past the limit (to 800 levels), so flattening never turns hidden text or a
+  style sheet into visible text.
+- **A font size the reader doesn't understand** (`inherit`, `calc()`) read as a readable size, so text inside a
+  font-size:0 wrapper could count as visible; it now keeps the parent's. Size keywords (`small`, `medium`) still read as
+  readable.
+- **A campaign dismissal (0.6.105)** compared only the flagged links: a later copy with a new, not yet flagged link was
+  still covered. Each email's record now keeps every link's domain, and a dismissal covers a copy only when all of its
+  links go to the dismissed copies' domains.
+- **Old name-server proofs:** the ownership answers kept before 0.6.105 could still rest on a domain's name servers alone,
+  and the company domains learned from them stayed for 60 days. The answers are now kept under a new name (asked again),
+  and the learned domains proven by name servers alone are dropped.
+- **Greek mail:** the look-alike folding of 0.6.103 turned everyday Greek words made only of Latin-looking letters into
+  Latin ones, so a Greek email in capitals could count as English. Greek letters are now folded only inside a word that
+  has a Latin letter.
+- **The attachment reader's memory stop (0.6.102)** also stopped every file once the instance used 900 MB in all, which a
+  busy instance can, and each such email got the "took too much memory" sign. It now counts only the growth while the
+  file is read (400 MB, `ATTACHMENT_MEMORY_GROWTH_MB`).
+- **Phishing training (0.6.104):** a vendor's training email with more than 12 inline pictures (logos, icons) never
+  matched its link domains, so it was checked like any mail. Inline pictures past the reading limit no longer stop the
+  match; any other file left unread still does.
+- **Links in attachments** shared the 300-link limit with the email's own links: an email of 300 links left no room for a
+  QR code's or an attached page's. They now have room of their own.
+- This changes how some emails are judged: **the checks level is raised**.
+
 ## 0.6.105: the second security review's findings (security, privacy)
 
 A second security review read the parts the first one hadn't (the dashboard, threat-list lookups, Google clients, the

@@ -22,6 +22,7 @@ const { networkChecks } = require('./network');
 const MAX_LINKS = 300;
 
 function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
+function linkDomain(E, u) { const h = hostOf(String(u || '')); return h ? (E.registrableDomain(h) || h) : ''; }
 
 // Each link (at most MAX_LINKS) as the extension judges it offline: code-running schemes (javascript:, data:…)
 // are dangerous at once; web links are unwrapped (gateways, trackers) and checked for a problem, and a page on a
@@ -188,7 +189,14 @@ async function analyze(facts, ctx = {}) {
     const readPictures = !!ctx.readPictures || (modelFormat >= 4 && pictureOnly && !(inside && !ctx.aiInside));
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
         : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
-    const judged = await judgeLinks(E, [...(facts.links || []), ...att.links]);
+    // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
+    // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
+    // set its lure's links apart as "an earlier message", judged only by their lookups.
+    const realThread = Number(ctx.threadSize) >= 2;
+    const ownLinks = (facts.links || []).map(l => (l && l.quoted && !realThread ? Object.assign({}, l, { quoted: undefined }) : l));
+    // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
+    // none for its QR code or attached page.
+    const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
@@ -367,6 +375,9 @@ async function analyze(facts, ctx = {}) {
         signals: signals.map(s => Object.assign({ weight: s.weight, kind: s.kind || null, text: s.text }, s.kind === 'inside-name-mismatch' && s.address ? { address: s.address } : {})),
         links: judged.filter(j => j.severity).slice(0, 20).map(j => ({ url: j.url.slice(0, 300), finalUrl: String(j.finalUrl || '').slice(0, 300), severity: j.severity, reason: j.reason, from: j.from || undefined })),
         linkCount: judged.length,
+        // (0.6.106) The registrable domains of every link (not only the flagged ones): a campaign dismissal keeps those
+        // of its copies and covers a later copy only when all of its links go to them (pipeline.js releasedCovers).
+        linkDomains: [...new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean))].slice(0, 100),
         // Every link's address and where it leads (in memory only): the re-check index (src/recheck.js).
         linkUrls,
         // (0.6.85) The facts for the AI's next input format, never content (src/context-facts.js cleanContext).

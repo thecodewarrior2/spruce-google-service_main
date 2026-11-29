@@ -173,7 +173,9 @@ async function matchTraining(E, facts, settings) {
             const { readAttachments } = require('./engine/attachments');
             const att = await readAttachments(facts.attachmentFiles, { outside: true }).catch(() => null);
             // A file that couldn't be read, or that is a risk on its own (a program, a sign-in page, macros…): no match.
-            if (!att || att.skipped || att.signals.some(s => s.weight >= 2 || s.kind === 'qr-code' && !att.links.length)) return null;
+            // (0.6.106) Inline pictures past the reading limit (skippedPictures) don't count: a vendor's simulated newsletter
+            // with a dozen logos and icons was never matched, so its emails were checked and could be moved.
+            if (!att || att.skipped - (att.skippedPictures || 0) > 0 || att.signals.some(s => s.weight >= 2 || s.kind === 'qr-code' && !att.links.length)) return null;
             all = all.concat(att.links.map(l => l.href));
         }
         if (!all.length || all.length > 100) return null;

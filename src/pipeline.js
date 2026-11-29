@@ -1013,7 +1013,7 @@ class Service {
             model: ai ? ai.model : null, ai: ai && typeof ai.probability === 'number' ? ai.probability : null,
             score: result.score, status: result.status, action: decision.action, trigger: decision.trigger, why: decision.why
         };
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), checks: result.checks || null, inside: !!result.inside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1275,6 +1275,7 @@ class Service {
             subject: this.cfg.storeSubjects ? facts.subject.slice(0, 300) : '',
             campaign: campaign.key, campaignLabel,
             status: result.status, score: result.score, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), checks: result.checks || null,
+            ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}),
             ai: aiRecord(result.ai, this.cfg), ...(result.allowSuspended ? { allowSuspended: result.allowSuspended } : {}), ...(result.spamSender ? { spamSender: result.spamSender } : {}), ...(result.promoSpam ? { promoSpam: result.promoSpam } : {}), ...(result.platformNote ? { platformNote: true } : {}), ...(result.gmailPromotions ? { gmailPromotions: true } : {}),
             auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
@@ -1723,7 +1724,7 @@ class Service {
         const now = this.now();
         return {
             confirmed: Object.entries(confirmed).map(([domain, v]) => ({ domain, name: v.name, by: v.by, at: v.at, note: v.note || '' })).sort((a, b) => (b.at || 0) - (a.at || 0)),
-            proven: Object.entries(proven).filter(([d, v]) => v && now - (Number(v.at) || 0) < 60 * DAY && !confirmed[d])
+            proven: Object.entries(proven).filter(([d, v]) => v && require('./intel/companies').stillProven(v) && now - (Number(v.at) || 0) < 60 * DAY && !confirmed[d])
                 .map(([domain, v]) => ({ domain, name: v.name, state: v.state, at: v.at, how: v.how || '' })).sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.domain.localeCompare(b.domain)),
             brands: (spruce.load().SENDER_NAME_BRANDS || []).map(b => b.name).sort((a, b) => a.localeCompare(b))
         };
@@ -1917,7 +1918,10 @@ class Service {
         if (!Array.isArray(cs.linkDomains)) return true;
         const E = require('./engine/spruce').load();
         const allowed = new Set(cs.linkDomains);
-        return ((result && result.links) || []).every(l => { const d = linkDomainOf(E, l.finalUrl || l.url); return !d || allowed.has(d); });
+        // (0.6.106) Every link's domain (result.linkDomains), not only the flagged links' (result.links): a copy with a new,
+        // not-yet-flagged phishing link was covered.
+        const domains = result && Array.isArray(result.linkDomains) ? result.linkDomains : ((result && result.links) || []).map(l => linkDomainOf(E, l.finalUrl || l.url));
+        return domains.every(d => !d || allowed.has(d));
     }
     async autoAnswerOf(result, verified, decision, campaignKey) {
         if (!result || result.strong || decision.trigger === 'spam' || (result.links || []).some(l => l.severity === 'danger')) return null;
@@ -2217,7 +2221,8 @@ class Service {
         if (!recs.length) return { error: 'not found', status: 404 };
         // (0.6.105) With the domains its copies linked to: the dismissal covers later copies only with those (releasedCovers).
         const E0 = require('./engine/spruce').load();
-        const linkDomains = [...new Set(recs.flatMap(r => (r.links || []).map(l => linkDomainOf(E0, l.finalUrl || l.url))).filter(Boolean))].slice(0, 200);
+        // (0.6.106) From every link of each copy (the record's linkDomains); a copy recorded before 0.6.106 has its flagged links only.
+        const linkDomains = [...new Set(recs.flatMap(r => (Array.isArray(r.linkDomains) ? r.linkDomains : (r.links || []).map(l => linkDomainOf(E0, l.finalUrl || l.url)))).filter(Boolean))].slice(0, 200);
         await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains });
         // (0.6.39) Each copy answered Not phishing, as one email is (mark): moved back from Spam, its Suspicious label taken
         // off, an earlier phishing/spam/not-sure answer replaced, counted, and a confirmed brand sender learned.

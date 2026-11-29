@@ -28,6 +28,9 @@ const DOH = 'https://cloudflare-dns.com/dns-query';
 // many emails isn't asked again and again meanwhile. A failure never lowers a score: it counts as no proof.
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 60 * DAY_MS, REFRESH_MS = 50 * DAY_MS, UNKNOWN_KEEP_MS = 7 * DAY_MS, FAILED_KEEP_MS = 6 * 60 * 60 * 1000;
+// (0.6.106) The shared store's namespace for these answers: own2 since 0.6.106, so the answers kept before it, whose proof
+// could be a domain's name servers alone (0.6.105 made those a hint), are never read again (they expire there on their own).
+const CACHE = 'own2';
 const keepFor = (v) => (v.state !== 'unknown' ? KEEP_MS : v.failed ? FAILED_KEEP_MS : UNKNOWN_KEEP_MS);
 const MEMO_MS = 6 * 60 * 60 * 1000;
 const WAIT_MS = 4000;          // each request; the whole answer is awaited at most OWNERSHIP_WAIT_MS (analyze.js)
@@ -250,7 +253,7 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
             flights.set(key, (async () => {
                 const v = await lookup(reg, brand).catch(() => ({ state: 'unknown', how: '', failed: true }));
                 if (refresh && v.state === 'unknown') return v;
-                await store.setCached('own', key, Object.assign({ at: now() }, v), keepFor(v)).catch(() => {});
+                await store.setCached(CACHE, key, Object.assign({ at: now() }, v), keepFor(v)).catch(() => {});
                 memo.set(key, v, Math.min(MEMO_MS, keepFor(v)));
                 return v;
             })().finally(() => flights.delete(key)));
@@ -258,7 +261,7 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
         return flights.get(key);
     }
     async function answer(key, reg, brand) {
-        const stored = await store.getCached('own', key).catch(() => null);
+        const stored = await store.getCached(CACHE, key).catch(() => null);
         if (stored && stored.state) {
             const { at, ...v } = stored;
             if (v.state !== 'unknown' && now() - (Number(at) || 0) > REFRESH_MS) ask(key, reg, brand, { refresh: true }).catch(() => {});
@@ -349,12 +352,12 @@ function createOwnership({ http, store, engine: E, rdapServer, whois = null, lea
         const key = `${p}|same:${q}`;
         const mem = memo.get(key);
         if (mem) return mem;
-        const stored = await store.getCached('own', key).catch(() => null);
+        const stored = await store.getCached(CACHE, key).catch(() => null);
         if (stored && stored.state) { const { at, ...v } = stored; memo.set(key, v, MEMO_MS); return v; }
         if (!flights.has(key)) {
             flights.set(key, (async () => {
                 const v = await lookupSame(p, q).catch(() => ({ state: 'unknown', how: '', failed: true }));
-                await store.setCached('own', key, Object.assign({ at: now() }, v), keepFor(v)).catch(() => {});
+                await store.setCached(CACHE, key, Object.assign({ at: now() }, v), keepFor(v)).catch(() => {});
                 memo.set(key, v, Math.min(MEMO_MS, keepFor(v)));
                 return v;
             })().finally(() => flights.delete(key)));

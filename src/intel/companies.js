@@ -5,10 +5,15 @@
 // answers themselves are refreshed after 50 days); read at start and every RELOAD_MS, so what one instance proves the
 // others use too. At most MAX entries, the oldest dropped.
 const KEEP_MS = 60 * 24 * 60 * 60 * 1000, RELOAD_MS = 30 * 60 * 1000, WRITE_AFTER_MS = 5000, MAX = 5000;
+// (0.6.106) Entries learned since 0.6.106 carry v: 2. An older one counts only when what proved it is known and isn't the
+// domain's name servers: those were proof until 0.6.105 (they are the registrant's to write), so a domain could have been
+// taught as a brand's by its own DNS records. The ownership answers are asked again (src/intel/ownership.js CACHE).
+const INDEX_VERSION = 2;
+const stillProven = (v) => !!v && (Number(v.v) >= INDEX_VERSION || (!!v.how && !/name servers?/i.test(String(v.how))));
 
 function createCompanyIndex({ store, engine: E, now = () => Date.now(), log = console }) {
     let pending = new Map(), timer = null;
-    const fresh = (all) => Object.entries(all || {}).filter(([, v]) => v && v.name && now() - (Number(v.at) || 0) < KEEP_MS);
+    const fresh = (all) => Object.entries(all || {}).filter(([, v]) => v && v.name && stillProven(v) && now() - (Number(v.at) || 0) < KEEP_MS);
     async function load() {
         const all = (await store.getState('provenDomains').catch(() => null)) || {};
         // (0.6.49) And the domains an admin confirmed from a registry's own page, unless the 30-day check suspended one.
@@ -36,7 +41,7 @@ function createCompanyIndex({ store, engine: E, now = () => Date.now(), log = co
     function learn(domain, name, state, how = '') {
         E.learnCompanyDomains([{ domain, name, state }]);
         const had = pending.get(domain);
-        if (!had || had.state !== 'owned' || state === 'owned') pending.set(domain, { name, state, at: now(), how: String(how || '').slice(0, 300) });
+        if (!had || had.state !== 'owned' || state === 'owned') pending.set(domain, { name, state, at: now(), how: String(how || '').slice(0, 300), v: INDEX_VERSION });
         if (!timer) { timer = setTimeout(() => { write(); }, WRITE_AFTER_MS); if (timer.unref) timer.unref(); }
     }
     function start() {
@@ -47,4 +52,4 @@ function createCompanyIndex({ store, engine: E, now = () => Date.now(), log = co
     return { learn, load, write, start };
 }
 
-module.exports = { createCompanyIndex };
+module.exports = { createCompanyIndex, stillProven };

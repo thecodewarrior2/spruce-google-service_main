@@ -54,11 +54,16 @@ const MIN_LETTERS = 20, MIN_WORDS = 12;
 const CONFUSABLE = new Map(Object.entries({ 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'һ': 'h', 'ԁ': 'd', 'ӏ': 'l', 'ԛ': 'q', 'ԝ': 'w',
     'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y', 'І': 'I', 'Ј': 'J', 'Ѕ': 'S',
     'ο': 'o', 'α': 'a', 'ν': 'v', 'ρ': 'p', 'τ': 't', 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Χ': 'X', 'Υ': 'Y', 'Ζ': 'Z' }));
+// (0.6.106) Greek letters are folded only in a word that has a Latin letter too: many everyday Greek words are made only of
+// look-alike letters (ΤΟ, να, Ο), and folding them made real Greek mail read partly as Latin.
 function foldDisguised(text) {
     return String(text || '').replace(/\p{L}+/gu, (w) => {
-        let latin = false, allConfusable = true;
-        for (const ch of w) { if (/\p{Script=Latin}/u.test(ch)) latin = true; else if (!CONFUSABLE.has(ch)) allConfusable = false; }
-        if (!latin && !(allConfusable && w.length >= 2)) return w;
+        let latin = false, allConfusable = true, greek = false;
+        for (const ch of w) {
+            if (/\p{Script=Latin}/u.test(ch)) latin = true;
+            else { if (!CONFUSABLE.has(ch)) allConfusable = false; if (/\p{Script=Greek}/u.test(ch)) greek = true; }
+        }
+        if (!latin && !(allConfusable && !greek && w.length >= 2)) return w;
         return [...w].map(ch => CONFUSABLE.get(ch) || ch).join('');
     });
 }

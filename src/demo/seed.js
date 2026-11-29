@@ -240,7 +240,7 @@ async function buildDemo({ now = Date.now(), cfg }) {
     await store.setState('provenDomains', {
         'office.com': { name: 'Microsoft', state: 'owned', at: now - 3 * DAY, how: 'registered to Microsoft Corporation through MarkMonitor Inc.' },
         'sharepoint.com': { name: 'Microsoft', state: 'owned', at: now - 2 * DAY, how: 'registered to Microsoft Corporation through Nom-iq Ltd. dba COM LAUDE (WHOIS)' },
-        'youtube.com': { name: 'Google', state: 'owned', at: now - 5 * DAY, how: 'its name servers are Google\'s (ns1.google.com)' },
+        'youtube.com': { name: 'Google', state: 'owned', at: now - 5 * DAY, how: 'registered to Google LLC through MarkMonitor Inc.', v: 2 },
         'zoom.com': { name: 'Zoom', state: 'likely', at: now - DAY, how: 'registered through MarkMonitor Inc., a corporate registrar; registered 27 years ago' } });
     await store.setState('confirmedDomains', { 'amzn.eu': { name: 'Amazon', by: 'it.director@maple-schools.example', at: now - 4 * DAY, note: 'EURid WHOIS page: Amazon Europe Core S.à r.l., through Com Laude' } });
     // (0.6.70) Today's "Re-checking delivered mail": an update's re-check under way (made up; the demo runs no re-checks).

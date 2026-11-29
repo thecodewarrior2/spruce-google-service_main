@@ -58,6 +58,7 @@ function hiddenByOwnMarkup(el) {
 // inherited, and a child can set them back (a column wrapper at font-size:0 with its text at 15px is how many email
 // templates are built): before, a parent's font-size:0 marked every link inside as hidden, and hidden links skipped
 // the link checks. Returns { hard, tiny, invisible } from the parent's state.
+const SIZE_KEYWORDS = /^(xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|initial|revert|revert-layer)$/;
 function markupState(el, parent) {
     const out = { hard: parent.hard, tiny: parent.tiny, invisible: parent.invisible };
     if (!el.attribs || out.hard) return out;
@@ -68,7 +69,10 @@ function markupState(el, parent) {
     const fs = s['font-size'];
     if (fs !== undefined) {
         const m = /^(\d+(?:\.\d+)?)\s*(px|pt|em|%|rem)?$/.exec(fs.trim());
-        if (!m) out.tiny = false;                                          // a keyword (small, medium…)
+        // (0.6.106) A size keyword (small, medium…) sets a readable size; anything else not understood (inherit, calc(),
+        // var(), smaller) keeps the parent's: before, it read as readable, so text inside a font-size:0 wrapper could be
+        // made to count as visible.
+        if (!m) { if (SIZE_KEYWORDS.test(fs.trim())) out.tiny = false; }
         else if (!m[2] || m[2] === 'px') out.tiny = parseFloat(m[1]) < 2;
         else if (m[2] === 'pt') out.tiny = parseFloat(m[1]) < 1.5;
         else if (m[2] === 'rem') out.tiny = parseFloat(m[1]) * 16 < 2;
@@ -81,28 +85,65 @@ function markupState(el, parent) {
 // kept): the parser's time grows with the square of the depth, and the reader's own walk ran out of stack on tens of
 // thousands of nested tags (the email then went unchecked). Mail programs nest a few dozen levels; browsers flatten
 // past 512. One pass over the tags; returns { html, deep }.
-const HTML_MAX = 2 * 1024 * 1024, DEPTH_MAX = 400;
+const HTML_MAX = 2 * 1024 * 1024, DEPTH_MAX = 400, DEPTH_HARD = 800;
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+// (0.6.106) Tags the parser closes without a closing tag, as htmlparser2 does (its openImpliesClose): opening the key closes
+// an open tag of the set while it is the innermost. Before, every <p> or <td> without its closing tag counted as a level
+// deeper, so ordinary mail reached the limit, and a closing tag dropped there could leave a hidden element open.
+const P_CLOSERS = ['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'];
+const IMPLIES_CLOSE = Object.assign(Object.fromEntries(P_CLOSERS.map(t => [t, new Set(['p'])])), {
+    li: new Set(['li', 'p']), dt: new Set(['dt', 'dd']), dd: new Set(['dt', 'dd']), option: new Set(['option']), optgroup: new Set(['optgroup', 'option']),
+    tr: new Set(['tr', 'th', 'td']), th: new Set(['th', 'td']), td: new Set(['thead', 'th', 'td']), tbody: new Set(['thead', 'tbody']), tfoot: new Set(['thead', 'tbody']),
+    rt: new Set(['rt', 'rp']), rp: new Set(['rt', 'rp'])
+});
+const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'noscript']);
+// (0.6.106) A tag whose own markup may hide what is in it (or that the reader skips, like <style>): kept past DEPTH_MAX
+// (to DEPTH_HARD), so flattening never turns hidden text, a style sheet's text or a skipped part into visible text.
+const HIDING_ATTR = /\shidden(?=[\s=>/])|display\s*:\s*none|visibility\s*:|font-size\s*:|opacity\s*:|height\s*:/i;
 function boundHtml(html) {
     const s = String(html || '').slice(0, HTML_MAX);
-    let depth = 0, deep = false, i = 0, from = 0;
-    const kept = [];
+    const lower = s.toLowerCase();
+    let kept = 0, deep = false, i = 0, from = 0, foreign = 0;
+    const stack = [], parts = [], open = new Map();
+    const pop = () => { const e = stack.pop(); open.set(e.name, open.get(e.name) - 1); if (e.kept) kept--; if (e.name === 'svg' || e.name === 'math') foreign--; return e; };
+    const drop = (a, b) => { deep = true; parts.push(s.slice(from, a)); from = b; };
     while ((i = s.indexOf('<', i)) >= 0) {
         if (s.startsWith('<!--', i)) { const e = s.indexOf('-->', i + 4); i = e < 0 ? s.length : e + 3; continue; }
         const gt = s.indexOf('>', i + 1);
         if (gt < 0) break;
         const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(s.slice(i, Math.min(gt + 1, i + 64)));
-        if (m) {
-            const name = m[2].toLowerCase(), close = !!m[1], opens = !close && s[gt - 1] !== '/' && !VOID_TAGS.has(name);
-            const beyond = close ? depth > DEPTH_MAX : opens && depth + 1 > DEPTH_MAX;
-            if (opens) depth++; else if (close && depth > 0) depth--;
-            if (beyond && name !== 'a' && name !== 'img') { deep = true; kept.push(s.slice(from, i)); from = gt + 1; }
+        if (!m) { i = gt + 1; continue; }
+        const name = m[2].toLowerCase();
+        if (m[1]) {
+            // A closing tag closes its element and everything still open inside it; a stray one changes nothing.
+            if (open.get(name) > 0) {
+                let e;
+                do { e = pop(); } while (e.name !== name);
+                if (!e.kept) drop(i, gt + 1);
+            }
+            i = gt + 1;
+            continue;
         }
+        if (VOID_TAGS.has(name) || (foreign > 0 && s[gt - 1] === '/')) { i = gt + 1; continue; }
+        const implied = IMPLIES_CLOSE[name];
+        while (implied && stack.length && implied.has(stack[stack.length - 1].name)) pop();
+        const special = SKIP_TAGS.has(name) || RAW_TEXT.has(name) || name === 'a' || HIDING_ATTR.test(s.slice(i, gt + 1));
+        const keep = kept < DEPTH_MAX || (special && kept < DEPTH_HARD);
+        stack.push({ name, kept: keep });
+        open.set(name, (open.get(name) || 0) + 1);
+        if (name === 'svg' || name === 'math') foreign++;
+        if (keep) kept++; else drop(i, gt + 1);
         i = gt + 1;
+        // The text of <script>, <style> and the like is read as text by the parser, never as tags.
+        if (RAW_TEXT.has(name)) {
+            const e = lower.indexOf(`</${name}`, i);
+            i = e < 0 ? s.length : e;
+        }
     }
     if (!deep) return { html: s, deep: false };
-    kept.push(s.slice(from));
-    return { html: kept.join(''), deep: true };
+    parts.push(s.slice(from));
+    return { html: parts.join(''), deep: true };
 }
 function heightPx(el) {
     const s = styleOf(el);

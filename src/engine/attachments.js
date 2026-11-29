@@ -71,9 +71,15 @@ async function decodeFile(kind, f, deadline) {
 // (0.6.102) Decoding runs in worker threads (src/engine/attachment-worker.js), HEAVY_AT_ONCE at most, never on the
 // instance's own event loop: a crafted file (a picture or document built to take hours or gigabytes) stalled every
 // other email on the instance, and its retries stalled the next ones. A file still being read after WORKER_MS (or the
-// email's time budget), or while the instance's memory grows past WORKER_GROWTH_MB (or WORKER_RSS_MB in all), has its
+// email's time budget), or while the instance's memory grows by more than workerGrowthMb() while it reads, has its
 // worker stopped: the file counts as unread, with a small sign. ATTACHMENTS_IN_WORKERS=0 decodes on the event loop.
-const WORKER_MS = 8000, WORKER_GROWTH_MB = 400, WORKER_RSS_MB = 900;
+// (0.6.106) Growth only, ATTACHMENT_MEMORY_GROWTH_MB (100 to 4000, default 400): the 900 MB total of 0.6.102 stopped every
+// file on an instance already busy with other mail, and each such email got the "took too much memory" sign.
+const WORKER_MS = 8000;
+function workerGrowthMb() {
+    const n = Number(process.env.ATTACHMENT_MEMORY_GROWTH_MB);
+    return Number.isFinite(n) && n > 0 ? Math.min(4000, Math.max(100, n)) : 400;
+}
 const idleWorkers = [];
 let jobIds = 1;
 function newWorker() {
@@ -86,7 +92,7 @@ function inWorker(job, timeoutMs) {
     return new Promise((resolve, reject) => {
         let w;
         try { w = idleWorkers.pop() || newWorker(); } catch (e) { reject(e); return; }
-        const id = jobIds++, rss0 = process.memoryUsage.rss();
+        const id = jobIds++, rss0 = process.memoryUsage.rss(), growth = workerGrowthMb() * 1048576;
         let done = false, timer = null, watch = null;
         const finish = (err, calls, keep) => {
             if (done) return;
@@ -101,7 +107,7 @@ function inWorker(job, timeoutMs) {
         timer = setTimeout(() => finish(Object.assign(new Error('took too long'), { stalled: 'time' }), null, false), Math.max(500, timeoutMs));
         watch = setInterval(() => {
             const rss = process.memoryUsage.rss();
-            if (rss - rss0 > WORKER_GROWTH_MB * 1048576 || rss > WORKER_RSS_MB * 1048576) finish(Object.assign(new Error('took too much memory'), { stalled: 'memory' }), null, false);
+            if (rss - rss0 > growth) finish(Object.assign(new Error('took too much memory'), { stalled: 'memory' }), null, false);
         }, 50);
         w.on('message', onMessage); w.on('error', onError); w.on('exit', onExit);
         w.ref();
@@ -398,7 +404,8 @@ function readZip(f, out) {
 
 // files: [{ name, type, size, content: Buffer, inline }]. Options: { outside (an outside sender; a forged inside
 // address counts as outside), budgetMs }. Returns { links: [{ href, text, from }] (at most 60), signals (each kind
-// once), found: [{ name, what }] (at most 20), skipped (too big, past the time budget, or unreadable) }.
+// once), found: [{ name, what }] (at most 20), skipped (too big, past the time budget, or unreadable), skippedPictures (of
+// those, inline pictures past the first LIMITS.files) }.
 // (0.6.85) Also the words in documents (attachmentText: PDF, Word, Excel, PowerPoint), and with readPictures the words in up
 // to LIMITS.ocrPictures pictures (pictureText, OCR: src/engine/ocr.js), each at most TEXT_MAX characters, for the AI's next
 // input format. Never stored: only the retraining export reads them.
@@ -406,7 +413,7 @@ const TEXT_MAX = 2000;
 async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
-    let skipped = 0, qrs = 0, attachmentText = '', pictureText = '', ocrRead = 0;
+    let skipped = 0, skippedPictures = 0, qrs = 0, attachmentText = '', pictureText = '', ocrRead = 0;
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
     // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
     // before inline pictures. Before, only the first 12 files were looked at at all, so 12 tiny inline pictures put an
@@ -437,7 +444,13 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         else if (RISKY_EXT.has(ext)) out.sign('risky-attachment', 3, `The attachment ${name} is a program, script, shortcut or disk image (.${ext}): real mail rarely sends one.`);
         const buf = f.content;
         if (!buf || !buf.length) continue;
-        if (index >= LIMITS.files || buf.length > LIMITS.fileBytes || Date.now() > deadline) { skipped++; continue; }
+        if (index >= LIMITS.files || buf.length > LIMITS.fileBytes || Date.now() > deadline) {
+            skipped++;
+            // (0.6.106) Inline pictures left unread only for being past the first LIMITS.files (logos, icons, pixels: a
+            // vendor's newsletter has dozens), counted apart: the training match (src/simulations.js) doesn't count them.
+            if (f.inline && index >= LIMITS.files && buf.length <= LIMITS.fileBytes && /^(png|jpeg|gif)$/.test(pictureKind(buf))) skippedPictures++;
+            continue;
+        }
         const kind = kindOf(f);
         if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf)) {
             ocrRead++;
@@ -471,7 +484,14 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, attachmentText, pictureText };
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, attachmentText, pictureText };
+}
+// A picture's format by its first bytes ('' when it isn't one).
+function pictureKind(b) {
+    if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+    if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'jpeg';
+    if (b.length >= 6 && b.slice(0, 3).toString('latin1') === 'GIF') return 'gif';
+    return '';
 }
 
 // A picture that can hold words worth reading: not a logo, an icon or a tracking pixel (at least 200 by 60 pixels).
@@ -491,4 +511,4 @@ function pictureSize(kind, b) {
     return null;
 }
 
-module.exports = { readAttachments, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg };
+module.exports = { readAttachments, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
