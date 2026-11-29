@@ -4,5 +4,5 @@
 # private testing repository (CLAUDE.md, "Private notes"; tools/notes-guard.js). git gives the refs being pushed on
 # stdin, and the remote's name and URL as arguments.
 refs=$(cat)
-printf '%s\n' "$refs" | node tools/notes-guard.js "$1" "$2" || exit 1
-printf '%s\n' "$refs" | exec node tools/pii-check.js --pre-push
+printf '%s\n' "$refs" | node "$(dirname "$0")/../tools/notes-guard.js" "$1" "$2" || exit 1
+printf '%s\n' "$refs" | exec node "$(dirname "$0")/../tools/pii-check.js" --pre-push

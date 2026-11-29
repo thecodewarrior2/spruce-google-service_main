@@ -57,7 +57,9 @@ Then follow its section below.
     history may need cleaning, as in 0.6.8).
 - **Private notes** (progress between sessions, vulnerability details while they are being fixed, scan reports) live only
   on the branch `private-notes` of `spruce-google-service_testing`, in its `private-notes/` folder (work on it in a
-  separate worktree: `git worktree add ../spruce-notes private-notes`). That branch shares no history with the default
+  separate worktree: `git worktree add ../spruce-notes private-notes`, then in it `git config extensions.worktreeConfig
+  true` and `git config --worktree core.hooksPath "$(git -C <testing clone> rev-parse --show-toplevel)/.githooks"`, as the
+  branch has no hooks of its own). That branch shares no history with the default
   branch and is never merged, rebased onto it or released: every commit of the default branch goes to the public
   `spruce-google-service_main`. Never put the notes on the default branch, a work branch, `spruce-google-service_main`,
   TinyPhishLLM or any other repository. The pre-push hook refuses it (`tools/notes-guard.js`); never skip it. The notes
