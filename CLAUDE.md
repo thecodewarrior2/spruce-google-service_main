@@ -55,6 +55,13 @@ Then follow its section below.
   - `npm test` scans every tracked file too (`test/pii-check.test.js`): the tests fail on any finding.
   - Something found already pushed: stop, tell the maintainer, and don't push anything else until they decide (the
     history may need cleaning, as in 0.6.8).
+- **Private notes** (progress between sessions, vulnerability details while they are being fixed, scan reports) live only
+  on the branch `private-notes` of `spruce-google-service_testing`, in its `private-notes/` folder (work on it in a
+  separate worktree: `git worktree add ../spruce-notes private-notes`). That branch shares no history with the default
+  branch and is never merged, rebased onto it or released: every commit of the default branch goes to the public
+  `spruce-google-service_main`. Never put the notes on the default branch, a work branch, `spruce-google-service_main`,
+  TinyPhishLLM or any other repository. The pre-push hook refuses it (`tools/notes-guard.js`); never skip it. The notes
+  hold no personal data, secrets or email content either.
 - The engine in `vendor/spruce/` (the checks and the code that runs the AI model) began as a copy of the
   S.P.R.U.C.E+ browser extension's files. Since 0.4.0 it is this project's own code: change it here, with
   tests. It holds only what the service uses (the extension's own parts were removed in 0.5.20): don't

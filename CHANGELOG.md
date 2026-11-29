@@ -33,6 +33,8 @@ A code review of 0.6.101 to 0.6.105 found places where a fix left a way around t
 - **Links in attachments** shared the 300-link limit with the email's own links: an email of 300 links left no room for a
   QR code's or an attached page's. They now have room of their own.
 - This changes how some emails are judged: **the checks level is raised**.
+- (Development only.) The maintainers' private notes live on their own branch of the private testing repository; the
+  push hook refuses them on any other branch and in any other repository (`tools/notes-guard.js`).
 
 ## 0.6.105: the second security review's findings (security, privacy)
 

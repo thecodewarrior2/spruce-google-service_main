@@ -11,3 +11,6 @@ vendor/spruce/models/
 
 # Your own private words for tools/pii-check.js (your district's name and domains): checked, never committed.
 .pii-terms
+
+# The private notes (tools/notes-guard.js): only on the branch private-notes, never committed on main.
+private-notes/

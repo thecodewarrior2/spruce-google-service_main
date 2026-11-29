@@ -1,4 +1,8 @@
 #!/bin/sh
 # Refuses a push whose commits add personal information, in their files or messages (CLAUDE.md, "Personal
-# information"; tools/pii-check.js). git gives the refs being pushed on stdin.
-exec node tools/pii-check.js --pre-push
+# information"; tools/pii-check.js), or that would carry the private notes anywhere but their own branch of the
+# private testing repository (CLAUDE.md, "Private notes"; tools/notes-guard.js). git gives the refs being pushed on
+# stdin, and the remote's name and URL as arguments.
+refs=$(cat)
+printf '%s\n' "$refs" | node tools/notes-guard.js "$1" "$2" || exit 1
+printf '%s\n' "$refs" | exec node tools/pii-check.js --pre-push
