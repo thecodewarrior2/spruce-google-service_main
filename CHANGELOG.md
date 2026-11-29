@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.107: the learned company domains stay within Firestore's limits (bug)
+
+A follow-up of the second security review's three unfollowed leads and the file it read only in part:
+
+- **The learned company domains** (the domains public records proved a company's, shared by every instance) are one
+  Firestore document, which kept up to 5,000 domains. Firestore refuses a document past 1 MiB or 20,000 index entries,
+  which this one passed from about 1,600 domains on; from then on every write failed, so what one instance proved the
+  others never learned, and the dashboard's Company domains list stopped growing. It now keeps at most 1,200 domains and
+  700 KB, the oldest dropped first; a dropped domain is proven again the next time an email needs it.
+- The other leads needed no change: the delegated Gmail token is only ever made for a mailbox Gmail itself named (in a
+  verified Pub/Sub notification, for a watched mailbox) or a stored email's; the name-server proof the review pointed at
+  was already a hint since 0.6.105; and the classic dashboard (`ui-classic/`, used only after a rollback) puts every value
+  from an email on the page as text.
+
 ## 0.6.106: what a code review of the security fixes found (security, bugs)
 
 A code review of 0.6.101 to 0.6.105 found places where a fix left a way around the checks, or judged ordinary mail wrongly:

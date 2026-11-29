@@ -382,6 +382,8 @@ servers, DMARC reporting, the registrant from RDAP or WHOIS, a corporate registr
 (refreshed after 50; no proof 7 days; a failure 6 hours). Every owned or likely answer is passed to
 `src/intel/companies.js`, which keeps them for every instance (`state/provenDomains`, read at start and every 30
 minutes) and loads them into the engine (`learnCompanyDomains`): owned counts everywhere, likely only for the link checks.
+(0.6.107) That is one Firestore document, so it keeps at most 1,200 domains and 700 KB (Firestore refuses a document past
+1 MiB or 20,000 index entries), the oldest dropped first; a dropped domain is proven again when it next matters.
 
 ## The allow lists' 30-day check
 
