@@ -63,9 +63,11 @@ test('the hooks are in place: pre-commit, commit-msg and pre-push run the check;
     const root = path.join(__dirname, '..');
     for (const [hook, mode] of [['pre-commit', '--staged'], ['commit-msg', '--message'], ['pre-push', '--pre-push']]) {
         const f = path.join(root, '.githooks', hook);
-        assert.match(fs.readFileSync(f, 'utf8'), new RegExp(`node tools/pii-check\\.js ${mode}`), hook);
+        // (the tools found beside the hooks' folder, so a worktree of the notes branch uses them too)
+        assert.match(fs.readFileSync(f, 'utf8'), new RegExp(`node "\\$\\(dirname "\\$0"\\)/\\.\\./tools/pii-check\\.js" ${mode}`), hook);
         assert.ok(fs.statSync(f).mode & 0o111, `${hook} is executable`);
     }
+    assert.match(fs.readFileSync(path.join(root, '.githooks', 'pre-push'), 'utf8'), /tools\/notes-guard\.js" "\$1" "\$2" \|\| exit 1/, 'the private notes check');
     assert.match(require('../package.json').scripts.prepare, /core\.hooksPath \.githooks/);
     assert.match(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), /^\.pii-terms$/m, 'your private words are never committed');
 });
