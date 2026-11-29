@@ -19,9 +19,14 @@ const { fakeReplySigns } = require('./replychain');
 const { readAttachments } = require('./attachments');
 const { networkChecks } = require('./network');
 
-const MAX_LINKS = 300;
+// (0.6.108) As many as the HTML reader keeps (500 seen, 300 hidden or quoted), the ones a reader sees first: before, the
+// first 300 in the email's order were judged, so hidden padding put the real link past the checks.
+const MAX_LINKS = 800;
 
 function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
+function dotless(u) {
+    try { const x = new URL(u); if (!x.hostname.endsWith('.')) return u; x.hostname = x.hostname.replace(/\.+$/, ''); return x.href; } catch (e) { return u; }
+}
 function linkDomain(E, u) { const h = hostOf(String(u || '')); return h ? (E.registrableDomain(h) || h) : ''; }
 
 // Each link (at most MAX_LINKS) as the extension judges it offline: code-running schemes (javascript:, data:…)
@@ -32,7 +37,9 @@ async function judgeLinks(E, links) {
     for (const l of links.slice(0, MAX_LINKS)) {
         // (0.6.104) A web link a browser follows however it is written ("https:evil.example/x", "https:\\evil.example"):
         // read as the browser reads it. Before, anything not written "https://" skipped the link checks.
-        let href = String(l.href || '').trim();
+        // (0.6.108) As a browser reads it (WHATWG URL): tabs and line breaks anywhere are dropped, and spaces and control
+        // characters at either end. "ht&#9;tps://evil.example" skipped every link check, yet a browser opens it.
+        let href = String(l.href || '').replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').slice(0, 8192);
         if (/^https?:/i.test(href) && !/^https?:\/\//i.test(href)) { try { href = new URL(href).href; } catch (e) { /* kept */ } }
         const scheme = (/^\s*([a-z][a-z0-9+.-]*):/i.exec(href) || [])[1];
         if (scheme && /^(javascript|vbscript|data|file)$/i.test(scheme)) {
@@ -40,8 +47,11 @@ async function judgeLinks(E, links) {
             continue;
         }
         if (!/^https?:\/\//i.test(href)) continue;                         // mailto:, tel:, anchors
+        // (0.6.108) A host written with a trailing dot (phish.example.) is the same site to a browser; without the dot, so the
+        // lookups and the phishing lists, which key hosts without it, find it.
+        href = dotless(href);
         let finalUrl = href;
-        try { finalUrl = (await E.unwrapNestedUrl(href, false, { redirectorSet: new Set() })).unwrappedUrl || href; } catch (e) { /* kept as it is */ }
+        try { finalUrl = dotless((await E.unwrapNestedUrl(href, false, { redirectorSet: new Set() })).unwrappedUrl || href); } catch (e) { /* kept as it is */ }
         let reason = null;
         try { reason = E.detectLinkProblem(l.text || '', href, finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
         let severity = reason ? E.linkProblemSeverity(reason) : null;
@@ -193,7 +203,8 @@ async function analyze(facts, ctx = {}) {
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
     const realThread = Number(ctx.threadSize) >= 2;
-    const ownLinks = (facts.links || []).map(l => (l && l.quoted && !realThread ? Object.assign({}, l, { quoted: undefined }) : l));
+    const ownLinks = (facts.links || []).map(l => (l && l.quoted && !realThread ? Object.assign({}, l, { quoted: undefined }) : l))
+        .map((l, i) => [l, i]).sort((a, b) => ((a[0] && (a[0].hidden || a[0].quoted)) ? 1 : 0) - ((b[0] && (b[0].hidden || b[0].quoted)) ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
     // none for its QR code or attached page.
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
@@ -378,6 +389,10 @@ async function analyze(facts, ctx = {}) {
         // (0.6.106) The registrable domains of every link (not only the flagged ones): a campaign dismissal keeps those
         // of its copies and covers a later copy only when all of its links go to them (pipeline.js releasedCovers).
         linkDomains: [...new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean))].slice(0, 100),
+        // (0.6.108) Whether linkDomains holds every link's domain: not when links were left out (the reader's room, the
+        // judging cap, more than 100 domains) or a file couldn't be read; inline pictures past the reading limit don't count, as for the training match). A dismissal never covers a copy whose list isn't whole.
+        linkDomainsComplete: !facts.linksTruncated && (facts.links || []).length <= MAX_LINKS && att.links.length <= MAX_LINKS && !((att.skipped || 0) - (att.skippedPictures || 0))
+            && new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean)).size <= 100,
         // Every link's address and where it leads (in memory only): the re-check index (src/recheck.js).
         linkUrls,
         // (0.6.85) The facts for the AI's next input format, never content (src/context-facts.js cleanContext).
@@ -390,6 +405,7 @@ async function analyze(facts, ctx = {}) {
         verified,
         // (0.6.40) A platform's notification (a share, an invitation): DMARC confirms the platform, not the person behind it.
         platformNote: relay ? true : undefined,
+        senderAddress: String(facts.senderAddress || '').toLowerCase().slice(0, 320),   // (0.6.108) for a campaign dismissal (releasedCovers)
         confirmedBy,
         strong: verdict.status === 'flagged' && confirmedBy.length > 0,
         // (0.6.59; 0.6.65 Settings → Policy → Skip review) What policy.js strictWhy reads: Gmail's DMARC result for the sender

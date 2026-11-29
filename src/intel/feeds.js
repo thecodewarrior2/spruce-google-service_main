@@ -32,7 +32,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     const allFeeds = () => [...E.PHISH_FEEDS, ...extras()];
     const isOn = async (feed) => (typeof feed.enabled === 'function' ? !!(await feed.enabled()) : true);
     let sets = null, versions = {}, lastCheck = 0, loading = null;
-    const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+    const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };   // (0.6.108) no trailing dot
 
     // A download as lines: plain text as it is; TweetFeed's CSV (date,user,type,value,tags,tweet) as the values of
     // its domain rows (a download that isn't that gives nothing, so the previous copy is kept).
@@ -180,7 +180,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         return domainHitIn(s, host);
     }
     function domainHitIn(s, host) {
-        const parts = host.split('.');
+        const parts = String(host || '').replace(/\.+$/, '').split('.');
         for (let i = 0; i < parts.length - 1; i++) { const hit = s.domain.get(parts.slice(i).join('.')); if (hit) return hit; }
         return null;
     }

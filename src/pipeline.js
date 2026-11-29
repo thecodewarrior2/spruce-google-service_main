@@ -1855,7 +1855,11 @@ class Service {
         // The identical copies waiting for review (nobody answered them yet), in the last 35 days: an identical email has the
         // same sender domain and subject, so the same campaign (one indexed query, not every record).
         const list = rec.campaign ? await this.store.listCampaignRecords(rec.campaign, this.now() - 35 * DAY) : [];
-        const waits = (r) => r && r.key !== rec.key && r.fingerprint === rec.fingerprint && !r.markedBy && ['move', 'would-move', 'flag'].includes(r.action);
+        // (0.6.108) Only copies a remembered answer would cover on arrival (autoAnswerOf): Gmail confirmed the sender, not from
+        // inside, no strong evidence, no dangerous link. Before, a forged copy (DMARC failing) with the same fingerprint, or
+        // one with strong evidence, was marked safe and moved back from Spam.
+        const covered = (r) => !!r.verified && !r.inside && r.evidence !== 'strong' && !(r.links || []).some(l => l && l.severity === 'danger');
+        const waits = (r) => r && r.key !== rec.key && r.fingerprint === rec.fingerprint && !r.markedBy && ['move', 'would-move', 'flag'].includes(r.action) && covered(r);
         let answered = 0;
         await pool(list.filter(waits).slice(0, 2000), 10, async (r) => {
             const m = await this.mark(r.key, true, by, { quiet: true, noRemember: true }).catch(() => null);
@@ -1907,6 +1911,9 @@ class Service {
             this._answeredCopies.set(campaignKey, c);
         }
         const hit = c.list.filter(x => x.fp === fingerprint).sort((a, b) => b.at - a.at)[0];
+        // (0.6.108) A Not phishing answer on another copy counts only as a remembered answer does: Gmail confirmed this copy's
+        // sender, and nothing outside the email or a dangerous link says otherwise. A Phishing answer counts as before.
+        if (hit && hit.safe && (!verified || (result && (result.strong || (result.links || []).some(l => l && l.severity === 'danger'))))) return null;
         return hit ? { safe: hit.safe, spam: hit.spam, by: hit.by } : null;
     }
     // (0.6.105) Whether an admin's dismissal of a campaign covers this copy. The campaign's key is only its From domain and
@@ -1915,6 +1922,16 @@ class Service {
     // dismissed before 0.6.105 (no domains kept) needs the confirmed sender only. Never against strong evidence.
     releasedCovers(cs, result, verified) {
         if (!cs || cs.decision !== 'released' || !verified || (result && result.strong)) return false;
+        // (0.6.108) Never on a link list that isn't whole (analyze.js linkDomainsComplete): 300 dummy anchors left the new
+        // phishing link out of it, and an empty list was covered.
+        if (result && result.linkDomainsComplete === false) return false;
+        // (0.6.108) A DMARC pass proves the domain, not the person: at a personal mail provider (gmail.com…) every account
+        // passes, so a dismissal covers only the very addresses the dismissed copies came from; a platform's notification
+        // (a share, an invitation) comes from the platform for anyone, so a dismissal never covers a later one.
+        if (result && result.platformNote) return false;
+        const E0 = require('./engine/spruce').load();
+        const sender = String((result && result.senderAddress) || '').toLowerCase();
+        if (sender && E0.isPersonalMailDomain(sender.split('@').pop()) && !(Array.isArray(cs.senderAddresses) && cs.senderAddresses.includes(sender))) return false;
         if (!Array.isArray(cs.linkDomains)) return true;
         const E = require('./engine/spruce').load();
         const allowed = new Set(cs.linkDomains);
@@ -2223,7 +2240,9 @@ class Service {
         const E0 = require('./engine/spruce').load();
         // (0.6.106) From every link of each copy (the record's linkDomains); a copy recorded before 0.6.106 has its flagged links only.
         const linkDomains = [...new Set(recs.flatMap(r => (Array.isArray(r.linkDomains) ? r.linkDomains : (r.links || []).map(l => linkDomainOf(E0, l.finalUrl || l.url)))).filter(Boolean))].slice(0, 200);
-        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains });
+        // (0.6.108) And the addresses its copies came from (for a personal mail provider's, releasedCovers).
+        const senderAddresses = [...new Set(recs.map(r => String((r.sender && r.sender.address) || '').toLowerCase()).filter(Boolean))].slice(0, 200);
+        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains, senderAddresses });
         // (0.6.39) Each copy answered Not phishing, as one email is (mark): moved back from Spam, its Suspicious label taken
         // off, an earlier phishing/spam/not-sure answer replaced, counted, and a confirmed brand sender learned.
         let released = 0, failed = 0;

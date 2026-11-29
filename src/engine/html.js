@@ -171,11 +171,13 @@ const decode = (s) => String(s || '').replace(/ /g, ' ');
 // blockquote, Gmail's and others' quote classes) set text apart as an earlier message: the sender writes that markup,
 // and a new email wrapped in it hid its links from every check. Links in a quote are kept too, marked quoted: they are
 // looked up (security services, phishing lists, site age) but not judged by their own text.
+const LINK_ROOM = { visible: 500, other: 300, inert: 50 };
 function readHtml(html, { reply = true } = {}) {
     const bounded = boundHtml(html);
     const doc = parseDocument(bounded.html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
     let visible = '', rest = '', hidden = '', quoted = '', afterGap = 0, gapSeen = false, preheader = '', pictures = 0;
-    const links = [];
+    const links = [], kept = { visible: 0, other: 0, inert: 0 };
+    let truncated = false;
     const push = (where, t) => {
         // The visible text past MAX_TEXT: only its last TAIL_TEXT characters are kept (rest), for headTail.
         if (where === 'visible') { if (visible.length < MAX_TEXT) visible += t; else { rest += t; if (rest.length > 4 * TAIL_TEXT) rest = rest.slice(-TAIL_TEXT); } }
@@ -215,7 +217,17 @@ function readHtml(html, { reply = true } = {}) {
         }
         // A link's text is its pictures' alt text when it has no text of its own. (0.6.103) Links in the quoted earlier
         // messages are kept, marked quoted (looked up, not judged by their text).
-        if (name === 'a' && node.attribs && node.attribs.href && links.length < 300) {
+        // (0.6.108) Kept by kind, each kind its own room: links the reader sees (VISIBLE_LINKS), hidden or quoted ones
+        // (OTHER_LINKS), and anchors that go nowhere on the web (#…, mailto:, tel:, sms:; INERT_LINKS). Before, the first 300
+        // anchors of any kind were kept, so 300 hidden or "#" anchors put the real link out of every check; a link left
+        // out now sets linksTruncated (a campaign dismissal then covers nothing: pipeline.js releasedCovers).
+        let room = false;
+        if (name === 'a' && node.attribs && node.attribs.href) {
+            const inert = /^\s*(#|mailto:|tel:|sms:)/i.test(node.attribs.href);
+            const kind = inert ? 'inert' : where === 'visible' ? 'visible' : 'other';
+            if (kept[kind] < LINK_ROOM[kind]) { kept[kind]++; room = true; } else if (kind !== 'inert') truncated = true;
+        }
+        if (room) {
             const alt = [];
             (function imgs(n) { for (const c of n.children || []) { if (c.type === 'tag' && c.name === 'img' && c.attribs && c.attribs.alt) alt.push(c.attribs.alt); imgs(c); } })(node);
             links.push(Object.assign({ text: (textOf(node).replace(/\s+/g, ' ').trim() || alt.join(' ')).slice(0, 2000), href: node.attribs.href.trim().slice(0, 8192), hidden: where === 'hidden', afterGap: gapSeen },
@@ -237,7 +249,7 @@ function readHtml(html, { reply = true } = {}) {
         layout.push('images only');
         if (preheader) visibleText = `${preheader}\n${visibleText}`.trim();
     }
-    return Object.assign({ visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures }, bounded.deep ? { deepMarkup: true } : {});
+    return Object.assign({ visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures }, bounded.deep ? { deepMarkup: true } : {}, truncated ? { linksTruncated: true } : {});
 }
 
 module.exports = { readHtml, hiddenByOwnMarkup, markupState, boundHtml, headTail, GAP_PX, FILLER_MIN, MAX_TEXT, HEAD_TEXT, TAIL_TEXT };

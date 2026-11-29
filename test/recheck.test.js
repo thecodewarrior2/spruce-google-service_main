@@ -512,7 +512,10 @@ test('0.6.92: a Spam answer on another copy is given too; the earlier answers th
     // The lookup itself: another copy marked safe; the campaign confirmed or released; nothing.
     t.svc._answeredCopies = null;
     await t.store.updateRecord(a.key, { falseAlarm: true, spam: false });
-    assert.deepEqual(await t.svc.earlierAnswerOf(a.fingerprint, a.campaign), { safe: true, spam: false, by: `it@${ORG}` });
+    assert.deepEqual(await t.svc.earlierAnswerOf(a.fingerprint, a.campaign, { verified: true }), { safe: true, spam: false, by: `it@${ORG}` });
+    // (0.6.108) A Not phishing answer counts for a copy only when Gmail confirmed its sender, and nothing strong says otherwise.
+    assert.equal(await t.svc.earlierAnswerOf(a.fingerprint, a.campaign), null, 'a copy whose sender Gmail didn\'t confirm');
+    assert.equal(await t.svc.earlierAnswerOf(a.fingerprint, a.campaign, { verified: true, result: { strong: true, links: [] } }), null, 'strong evidence');
     assert.equal(await t.svc.earlierAnswerOf('another-email', a.campaign), null, 'another email of the campaign: no answer');
     await t.store.setCampaign(a.campaign, { decision: 'confirmed', decidedBy: `lee@${ORG}` });
     assert.deepEqual(await t.svc.earlierAnswerOf('another-email', a.campaign), { safe: false, spam: false, by: `lee@${ORG}` });

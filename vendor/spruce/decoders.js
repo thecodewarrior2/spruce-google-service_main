@@ -181,8 +181,10 @@ function decodeTrendMicro(url) {
     if (!u || !hostMatches(u.hostname, 'trendmicro.com') || !/^\/wis\/clicktime\//i.test(u.pathname)) return null;
     // The destination may be written unencoded, in which case its own "&" would split it: take
     // everything between "url=" and Trend Micro's "&umid=" parameter.
-    const raw = url.match(/[?&]url=(https?:\/\/.+?)&umid=/i);
-    if (raw) return normalizeEmbeddedUrl(raw[1]);
+    // (service 0.6.108) Found with indexOf: the lazy pattern rescanned to the end from every "url=", so a link of
+    // many "&url=http://" and no "&umid=" took time growing with the square of its length.
+    const at = url.search(/[?&]url=https?:\/\//i), end = at < 0 ? -1 : url.indexOf('&umid=', at + 5);
+    if (end > at) return normalizeEmbeddedUrl(url.slice(at + 5, end));
     return normalizeEmbeddedUrl(u.searchParams.get('url'));
 }
 
@@ -577,8 +579,11 @@ const GENERIC_DECODERS = [
 
 // strictOnly = true limits decoding to security-gateway formats, which return the complete original
 // URL. One-time links use it so a token can never be dropped by a generic rewrite.
+// (service 0.6.108) A link is read to URL_MAX characters, as the HTML reader keeps it: a plain-text email's links had no
+// cap, and the decoders' patterns over a link of megabytes held the worker for minutes.
+const URL_MAX = 8192;
 async function unwrapNestedUrl(inputUrl, strictOnly = false, ctx = null) {
-    let currentUrl = inputUrl;
+    let currentUrl = typeof inputUrl === 'string' ? inputUrl.slice(0, URL_MAX) : inputUrl;
     const steps = [];
     const decoders = strictOnly ? STRICT_DECODERS : [...STRICT_DECODERS, ...GENERIC_DECODERS];
 

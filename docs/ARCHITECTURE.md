@@ -80,6 +80,14 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    only inside a word with a Latin letter; links found in attachments are judged apart from the email's own 300; a
    campaign dismissal keeps every link's domain of its copies (each record's `linkDomains`); the ownership answers are
    kept under a new name (`own2`), and company domains learned from name servers alone are dropped.
+   (0.6.108) Links are read as a browser reads them (tabs and line breaks in them dropped, a host's trailing dot too) and
+   to 8,192 characters from plain text as from HTML; the HTML reader keeps 500 links a reader sees, 300 hidden or quoted
+   ones and 50 that go nowhere on the web (`#`, `mailto:`), each kind apart, and says when it left one out
+   (`linksTruncated`); the visible ones are judged first. Cloudflare is asked about the sender's domain first. One email
+   asks at most 8 ownership lookups, within 12 seconds. Gmail's verification line gives no result when it doesn't read
+   cleanly (a comment or quoted string left open, a method twice). A campaign dismissal covers no platform notification,
+   a personal mail provider's sender only by the dismissed copies' own addresses, and no copy whose link list isn't
+   whole; Mark safe answers only waiting copies whose sender Gmail confirmed, with no strong evidence.
 5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a

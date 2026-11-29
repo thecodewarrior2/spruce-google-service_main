@@ -60,7 +60,7 @@ function hostMatches(hostname, domain) {
 }
 
 function hostInSet(hostname, set) {
-    const parts = String(hostname || '').toLowerCase().split('.');
+    const parts = String(hostname || '').toLowerCase().replace(/\.+$/, '').split('.');   // (service 0.6.108) no trailing dot
     for (let i = 0; i < parts.length - 1; i++) {
         if (set.has(parts.slice(i).join('.'))) return true;
     }
@@ -1054,7 +1054,10 @@ function parseRawHeaders(raw) {
     return out;
 }
 
-const EMAIL_IN_TEXT_RE = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// (service 0.6.108) The local part and the domain bounded (64 and 253 characters, as the standards allow): unbounded, a
+// long run of address characters with no "@" (a To or Cc line of megabytes) made the search take time growing with the
+// square of its length.
+const EMAIL_IN_TEXT_RE = /[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}/g;
 
 // The entries of an address line ("ann@x.org, Bob Mockwell <bob@y.org>, \"Mockwell, Bob\" <bob@y.org>"), one by one:
 // split at the commas outside quotes and outside <…>.
@@ -1085,16 +1088,21 @@ const domainOfAddress = (a) => String(a || '').toLowerCase().replace(/^.*@/, '')
 // sender chose (the envelope sender in the SPF comment and in smtp.mailfrom=), so a local part such as
 // "x-dmarc=pass@…" must never be read as Gmail's own DMARC result. Returns { id, parts: [{ method, result, props,
 // comment }] }: props by "ptype.property" (lower-case keys, values as written); comment: the part's comments joined.
+// (service 0.6.108) A quoted string inside a comment is read as one piece too: Gmail's SPF comment echoes the envelope
+// sender ("domain of "a);dmarc=pass;("@x.example designates …"), and a ")" in its quoted local part closed the comment
+// early, so the text after it read as Gmail's own results. And a line that doesn't read cleanly (a comment or a quoted
+// string still open at its end, or a method other than dkim twice) is no result at all: { broken: true, parts: [] }.
 function authResultsParts(value) {
     const s = String(value || '');
     const parts = [];
-    let depth = 0, quoted = false, esc = false, bare = '', comment = '';
+    let depth = 0, quoted = false, inQuote = false, esc = false, bare = '', comment = '';
     const flush = () => { parts.push({ bare, comment }); bare = ''; comment = ''; };
     for (const ch of s) {
         if (esc) { esc = false; if (depth) comment += ch; continue; }
         if (ch === '\\' && (quoted || depth)) { esc = true; continue; }
         if (quoted) { if (ch === '"') { quoted = false; bare += '""'; } continue; }
-        if (depth) { if (ch === '(') depth++; else if (ch === ')') depth--; if (depth) comment += ch; else comment += ' '; continue; }
+        if (depth && inQuote) { if (ch === '"') inQuote = false; comment += ch; continue; }
+        if (depth) { if (ch === '"') { inQuote = true; comment += ch; continue; } if (ch === '(') depth++; else if (ch === ')') depth--; if (depth) comment += ch; else comment += ' '; continue; }
         if (ch === '(') { depth = 1; continue; }
         if (ch === '"') { quoted = true; continue; }
         if (ch === ';') { flush(); continue; }
@@ -1102,7 +1110,8 @@ function authResultsParts(value) {
     }
     flush();
     const id = (parts.shift() || { bare: '' }).bare.trim().split(/\s+/)[0].toLowerCase();
-    return { id, parts: parts.map(({ bare: b, comment: c }) => {
+    const broken = depth > 0 || quoted || inQuote;
+    const read = parts.map(({ bare: b, comment: c }) => {
         const tokens = b.trim().split(/\s+/).filter(Boolean);
         const first = /^([a-z0-9][a-z0-9_.-]*)\s*=\s*([a-z]+)$/i.exec(tokens[0] || '');
         if (!first) return null;
@@ -1112,7 +1121,10 @@ function authResultsParts(value) {
             if (k && !(k[1].toLowerCase() in props)) props[k[1].toLowerCase()] = k[2];
         }
         return { method: first[1].toLowerCase(), result: first[2].toLowerCase(), props, comment: c.trim() };
-    }).filter(Boolean) };
+    }).filter(Boolean);
+    const seen = new Set();
+    const twice = read.some(x => x.method !== 'dkim' && (seen.has(x.method) || !seen.add(x.method)));
+    return broken || twice ? { id, parts: [], broken: true } : { id, parts: read };
 }
 // The first result of a method (dmarc, spf, dkim, arc), or undefined.
 const authResultOf = (ar, method) => ar.parts.find(x => x.method === method);

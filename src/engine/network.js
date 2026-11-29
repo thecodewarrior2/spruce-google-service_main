@@ -24,9 +24,11 @@
 const LINK_AGE_LOOKUPS = 3;
 // (0.6.17) How long the proof that a link's domain is the sender's own company may take (cached 30 days after).
 const OWN_LINK_WAIT_MS = 6000;
+const OWN_LOOKUPS_MAX = 8, OWN_LOOKUPS_MS = 12000;   // (0.6.108) per email (networkChecks proofOnce)
 const YOUNG_SENDER_DAYS = 30, LOOKALIKE_YOUNG_DAYS = 90;
 
-const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+// (0.6.108) Without a trailing dot (phish.example. is the same site): the lookups key their answers without it.
+const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };
 const { sendingService, mismatchHost, companyWordOf, MAILER_MIN_AGE_DAYS } = require('./mailers');
 // (0.6.25) A link site registered in the last 90 days has a low reputation (the engine's LINK_RECENT_DAYS).
 const LOW_REPUTATION_DAYS = 90;
@@ -43,7 +45,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     if (!intel) return { signals: [], checks: null };
     const org = (ctx.orgDomains || []).map(d => d.toLowerCase());
     const ours = (h) => org.some(d => h === d || h.endsWith('.' + d));
-    const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
+    const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase().replace(/\.+$/, '');
     const personal = senderDomain && E.isPersonalMailDomain(senderDomain);
     // (0.6.103) Hidden and quoted links are looked up too (a listed site or a new domain counts wherever the link is: a
     // parent's font-size:0 or a sender-written quote used to hide a link from every lookup); the email's own links first.
@@ -51,8 +53,11 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const web = judged.filter(j => /^https?:\/\//i.test(j.url)).sort((a, b) => Number(own(b)) - Number(own(a))).slice(0, 120);
     const linkHosts = new Set();
     for (const j of web) for (const h of [hostOf(j.url), hostOf(j.finalUrl)]) if (h && !ours(h)) linkHosts.add(h);
-    const hosts = [...linkHosts];
-    if (senderDomain && !ours(senderDomain) && !personal) hosts.push(senderDomain);
+    // (0.6.108) The sender's domain (and its organization's domain) first: Cloudflare is asked about the first 50 hosts
+    // (threats.js), and 50 link hosts, hidden ones included, used to leave the sender's domain unasked.
+    const senderReg = senderDomain && !personal && !ours(senderDomain) ? E.registrableDomain(senderDomain) : '';
+    const hosts = [...new Set([senderReg ? senderDomain : '', senderReg && senderReg !== senderDomain ? senderReg : '', ...linkHosts].filter(Boolean))];
+    if (hosts.length > 50) checks.cloudflareHostsSkipped = hosts.length - 50;
 
     // Site ages: unfamiliar link domains (not a protected brand's, ours or a personal mail service),
     // the ones about signing in or paying first; and the sender's domain.
@@ -73,11 +78,9 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const ownReg = new Set(web.filter(own).map(j => E.registrableDomain(hostOf(j.finalUrl || j.url))));
     const rank = (d) => (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
     const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a)).slice(0, LINK_AGE_LOOKUPS);
-    const senderReg = senderDomain && !personal && !ours(senderDomain) ? E.registrableDomain(senderDomain) : '';
-    // (0.5.62) The organization's domain behind a sender's subdomain is looked up too: newsletters and no-reply
-    // addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
+    // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and
+    // no-reply addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
     // organization's domain is what can be judged.
-    if (senderReg && senderReg !== senderDomain) hosts.push(senderReg);
     const allowed = (ctx.allowLinkDomains || []).map(d => String(d).toLowerCase());
     const allowedLink = (h) => !!h && allowed.some(d => h === d || h.endsWith('.' + d));
     const listHit = (u) => intel.feeds.urlHit(u, { exactOnly: ours(hostOf(u)) || allowedLink(hostOf(u)) }).catch(() => null);
@@ -151,6 +154,20 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const fromVerified = !!(facts.auth && facts.auth.dmarc === 'pass') && !!senderReg && E.registrableDomain(String(facts.auth.headerFrom || senderDomain).toLowerCase()) === senderReg;
     const ownCandidates = fromVerified && intel.ownership && intel.ownership.ofCompany ? web.filter(j => (j.severity === 'danger' || j.severity === 'caution') && !j.network && !j.mailer) : [];
     const proofs = new Map();
+    // (0.6.108) The ownership lookups of one email: at most OWN_LOOKUPS_MAX distinct ones, all within OWN_LOOKUPS_MS. Each
+    // was awaited in turn for up to OWN_LINK_WAIT_MS, and 120 made-up link texts held a worker slot for minutes. One past
+    // the bound proves nothing (the link stays flagged).
+    const ownDeadline = Date.now() + OWN_LOOKUPS_MS;
+    const proofOnce = (key, start) => {
+        if (!proofs.has(key)) {
+            const wait = Math.min(OWN_LINK_WAIT_MS, ownDeadline - Date.now());
+            if (proofs.size >= OWN_LOOKUPS_MAX || wait <= 0) return Promise.resolve(null);
+            let timer;
+            const late = new Promise(r => { timer = setTimeout(() => r(null), wait); });
+            proofs.set(key, Promise.race([Promise.resolve().then(start), late]).catch(() => null).finally(() => clearTimeout(timer)));
+        }
+        return proofs.get(key);
+    };
     for (const j of ownCandidates) {
         const host = mismatchHost(j.reason);
         const reg = host && E.registrableDomain(host);
@@ -159,15 +176,10 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         if (!cf || cf.verdict !== 'clean') continue;
         const company = companyWordOf(reg);
         if (!company) continue;
-        if (!proofs.has(reg)) {
-            const text = (/^link text shows (\S+)/.exec(j.reason) || [])[1] || '';
-            const textReg = E.registrableDomain(text.toLowerCase());
-            const homes = [textReg && textReg.split('.')[0] === company ? textReg : '', `${company}.com`].filter(Boolean);
-            let timer;
-            const late = new Promise(r => { timer = setTimeout(() => r(null), OWN_LINK_WAIT_MS); });
-            proofs.set(reg, Promise.race([intel.ownership.ofCompany(reg, company, homes), late]).catch(() => null).finally(() => clearTimeout(timer)));
-        }
-        const proof = await proofs.get(reg);
+        const text0 = (/^link text shows (\S+)/.exec(j.reason) || [])[1] || '';
+        const textReg0 = E.registrableDomain(text0.toLowerCase());
+        const homes = [textReg0 && textReg0.split('.')[0] === company ? textReg0 : '', `${company}.com`].filter(Boolean);
+        const proof = await proofOnce(reg, () => intel.ownership.ofCompany(reg, company, homes));
         if (!proof || proof.state !== 'owned') continue;
         owned.push({ host, reg, how: proof.how, text: (/^link text shows (\S+)/.exec(j.reason) || [])[1] || '' });
         j.severity = null;
@@ -193,12 +205,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         if (!cf || cf.verdict !== 'clean' || typeof days !== 'number' || days < MAILER_MIN_AGE_DAYS) continue;
         const company = companyWordOf(reg);
         if (!company) continue;
-        if (!proofs.has(reg)) {
-            let timer;
-            const late = new Promise(r => { timer = setTimeout(() => r(null), OWN_LINK_WAIT_MS); });
-            proofs.set(reg, Promise.race([intel.ownership.ofCompany(reg, company, [`${company}.com`]), late]).catch(() => null).finally(() => clearTimeout(timer)));
-        }
-        const proof = await proofs.get(reg);
+        const proof = await proofOnce(reg, () => intel.ownership.ofCompany(reg, company, [`${company}.com`]));
         if (!proof || proof.state !== 'owned') continue;
         const text = (/^link text shows (\S+)/.exec(j.reason) || [])[1] || '';
         brandToBrand.push({ reg, how: proof.how, text });
@@ -224,15 +231,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         const brand = destBrand || textBrand || senderBrand;
         if (!brand || !(E.SENDER_NAME_BRANDS || []).some(b => b.name === brand)) continue;
         const toProve = [textReg, destReg].filter(d => E.brandOfDomain(d) !== brand);
-        const ask = (d) => {
-            const key = `${d}|${brand}`;
-            if (!proofs.has(key)) {
-                let timer;
-                const late = new Promise(r => { timer = setTimeout(() => r(null), OWN_LINK_WAIT_MS); });
-                proofs.set(key, Promise.race([intel.ownership.of(d, brand, { link: true }), late]).catch(() => null).finally(() => clearTimeout(timer)));
-            }
-            return proofs.get(key);
-        };
+        const ask = (d) => proofOnce(`${d}|${brand}`, () => intel.ownership.of(d, brand, { link: true }));
         const answers = await Promise.all(toProve.map(ask));
         // (0.6.48) Likely (a corporate registrar plus a link to the company) is enough for a link: not for a sender's name.
         if (!answers.length || answers.some(p => !p || (p.state !== 'owned' && p.state !== 'likely'))) continue;
@@ -259,12 +258,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         const cf = hostResults.get(host);
         if (hosted || !cf || cf.verdict !== 'clean') continue;
         const key = `same|${[destReg, textReg].sort().join('|')}`;
-        if (!proofs.has(key)) {
-            let timer;
-            const late = new Promise(r => { timer = setTimeout(() => r(null), OWN_LINK_WAIT_MS); });
-            proofs.set(key, Promise.race([intel.ownership.sameOwner(textReg, destReg), late]).catch(() => null).finally(() => clearTimeout(timer)));
-        }
-        const proof = await proofs.get(key);
+        const proof = await proofOnce(key, () => intel.ownership.sameOwner(textReg, destReg));
         if (!proof || proof.state !== 'owned') continue;
         sameOwner.push({ text, dest: destReg, how: proof.how });
         j.severity = null;

@@ -58,8 +58,11 @@ function deriveDmarc(auth, senderAddress, ownDomains = []) {
 function textToHtmlish(text) {
     // Plain-text emails: the text is what a person sees (cut as html.js cuts it); links are the web addresses
     // in it (at most 300).
-    return { visibleText: headTail(text), hiddenText: '', quotedText: '', preheader: '', layout: [], pictures: 0,
-             links: [...String(text || '').matchAll(/\bhttps?:\/\/[^\s<>"')\]]+/gi)].slice(0, 300).map(m => ({ text: m[0], href: m[0], hidden: false, afterGap: false })) };
+    const found = [...String(text || '').matchAll(/\bhttps?:\/\/[^\s<>"')\]]+/gi)];
+    return { visibleText: headTail(text), hiddenText: '', quotedText: '', preheader: '', layout: [], pictures: 0, ...(found.length > 300 ? { linksTruncated: true } : {}),
+             // (0.6.108) Each link read to 8,192 characters, as html.js reads an href: uncapped, one link of megabytes held
+             // the link decoders for minutes.
+             links: found.slice(0, 300).map(m => ({ text: m[0].slice(0, 2000), href: m[0].slice(0, 8192), hidden: false, afterGap: false })) };
 }
 
 // raw: Buffer or string. Returns the facts, or throws for a message that can't be parsed at all.
@@ -104,6 +107,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         pictures: read.pictures,
         links: read.links,
         deepMarkup: !!read.deepMarkup,
+        linksTruncated: !!read.linksTruncated,   // (0.6.108) some links weren't kept (html.js LINK_ROOM)
         // (Not the AMP version of the body, text/x-amp-html, that Google's share and comment notifications carry
         // beside the HTML one: it is the email itself, not a file, 0.5.22.)
         attachments: (mail.attachments || []).filter(a => !(String(a.contentType || '').toLowerCase() === 'text/x-amp-html' && !a.filename))

@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.6.108: a security review of the service's core (security)
+
+A security review read the core of the service (the engine, the network checks, the pipeline and the server's routes),
+which the earlier reviews had read only in part. Its findings, each fixed with a test:
+
+- **One email could stall the service:** a plain-text email's links had no length limit, and a crafted link of a megabyte
+  held the link decoders for minutes or hours (a lazy pattern in the Trend Micro decoder rescanned it from every
+  "url="). Links are now read to 8,192 characters wherever they come from, and that decoder reads in one pass. And a very
+  long To or Cc line took time growing with the square of its length in the address search; the address pattern is now
+  bounded (64 characters before the "@", 253 after it).
+- **Links that slipped past the checks:**
+  - a tab or line break inside "https" (`ht&#9;tps://…`): every link check skipped it, yet a browser opens it. Links are
+    now read as a browser reads them;
+  - a host written with a trailing dot (`phish.example.`): the same site to a browser, but its Cloudflare verdict and
+    phishing-list match were never attached to it. Hosts are now compared without it;
+  - hidden or "#" padding: the first 300 anchors of any kind were kept, so 300 of them put the real link out of every
+    check. Links a reader sees (up to 500), hidden or quoted ones (300) and those that go nowhere on the web (`#`,
+    `mailto:`; 50) now each have their own room, and the ones a reader sees are judged first.
+- **Cloudflare is asked about the sender's domain first:** it is asked about 50 hosts, and 50 link hosts, hidden ones
+  included, left the sender's domain unasked (the "blocked by Cloudflare" sign was lost).
+- **At most 8 ownership lookups per email, within 12 seconds:** links whose text shows one site and go to a brand's could
+  start up to 120 of them one after another, holding a worker slot for minutes. A lookup past the bound proves nothing
+  (the link stays flagged).
+- **Gmail's DMARC result (0.6.101):** a ")" in a quoted return address, which Gmail echoes in its SPF comment, closed the
+  comment early, so the text after it could add a forged "dmarc=pass". Quoted text in a comment is now read as one piece,
+  and a line that doesn't read cleanly (a comment left open, a method twice) gives no result at all.
+- **Campaign dismissals (0.6.105, 0.6.106):** a DMARC pass at a personal mail provider (gmail.com…) or on a platform's
+  notification proves nothing about who sent it, so a dismissal now covers a personal provider's mail only from the very
+  addresses the dismissed copies came from, and never a platform notification; and never a copy whose link list was cut
+  short (300 dummy anchors used to leave a new phishing link out of it).
+- **Mark safe** answered every waiting copy with the same fingerprint, even one whose sender was forged (DMARC failing) or
+  with strong evidence, moving it back from Spam. It now answers only the copies a remembered answer would cover (sender
+  confirmed, not from inside, no strong evidence, no dangerous link), and a re-check takes another copy's Not phishing
+  answer only on the same terms.
+- This changes how some emails are judged: **the checks level is raised**.
+
 ## 0.6.107: large shared lists kept in parts, past Firestore's limits for one document (bug)
 
 A follow-up of the second security review's three unfollowed leads and the file it read only in part found that the
