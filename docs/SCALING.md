@@ -227,6 +227,31 @@ once a minute, shared by every open dashboard; large answers are sent compressed
 - **A shared store of access tokens:** it would keep credentials in a database; each instance keeps its
   own in memory, and the IAM quota (60,000 a minute) is far above what 10,000 mailboxes need.
 
+## Firestore's limits for one document
+
+Firestore refuses a document over **1 MiB**, or one with more than **20,000 index entries**, and indexes every field
+inside a map (about two entries each). Each shared list the service keeps is one shared state, so before 0.6.107 a
+large district could fill one past the limit, and from then on every write of that list failed without a sign:
+measured at their caps, the company domains (5,000 entries: about 980 KB and 30,000 fields), the re-check queue (3,000)
+and the watch queue (15,000 mailboxes: about 1.2 MB, which Firestore's emulator refuses) were each past it.
+
+Since 0.6.107 a list past 32 KB or 2,000 fields is kept compressed in parts (docs/ARCHITECTURE.md, "Shared state in
+parts"). At their caps, these lists take one part of 6 to 80 KB; even 100,000 spam senders take two. What is left:
+
+| List | Cap | At the cap |
+|---|---|---|
+| Company domains proven by public records | 5,000 | the oldest dropped; proven again when an email needs one |
+| Promotional senders kept | 3,000 | new ones refused ("The list is full") |
+| Brand senders your reviewers confirmed | 500 | the oldest dropped |
+| Spam taken back by its readers | 300 | the oldest dropped |
+| The re-check queue | 3,000 emails | emails past it aren't queued for that re-check |
+| The watch queue | 15,000 mailboxes | a larger directory is watched in the daily run, without a queue |
+| Spam senders, spam senders removed and learned, promotional senders sent to Spam, remembered answers, company domains an admin confirmed, accounts that send under staff names, the allow lists' check, look-alike domains | none (they grow only by admins' answers) | at about 7 MB compressed (some hundreds of thousands of entries) a write is refused and the list stays as it was |
+
+The caps bound what each instance holds in memory, not Firestore. **Health** names a list at 90% of its cap, or at 70%
+of what one list can hold (`src/shared-lists.js`); the fix is to remove entries the district no longer needs, or to ask
+for the cap to be raised.
+
 ## Sources
 
 - Gmail API: [usage limits](https://developers.google.com/workspace/gmail/api/reference/quota),

@@ -322,3 +322,14 @@ test('0.5.53: the watched mailboxes, a page at a time by address, and by the sta
     assert.equal(page.items.length, 4); assert.equal(page.next, null);
     assert.deepEqual((await s.listWatchedPage({ prefix: 'pg4', limit: 20 })).items.map(u => u.email.slice(0, 4)), ['pg40', 'pg41', 'pg42', 'pg43', 'pg44']);
 });
+
+test('0.6.107: a large shared list is kept in parts and read back whole; small again, the parts go', { skip }, async () => {
+    const s = getStore();
+    const big = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`company-${i}-madeup.example`, { name: 'Microsoft', state: 'owned', at: i, how: 'registered to Madeup Holdings through MarkMonitor Inc.' }]));
+    await s.setState('partsTest', big);
+    assert.deepEqual(await s.getState('partsTest'), big);
+    assert.equal((await s.stateSize('partsTest')).inParts, true);
+    await s.setState('partsTest', { small: 1 });
+    assert.deepEqual(await s.getState('partsTest'), { small: 1 });
+    assert.equal((await s.stateSize('partsTest')).inParts, false);
+});

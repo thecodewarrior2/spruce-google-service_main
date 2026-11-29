@@ -3756,4 +3756,4 @@ class Service {
 
 require('./allowwatch').install(Service, { isAllowed });
 
-module.exports = { Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind };
+module.exports = { Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX };

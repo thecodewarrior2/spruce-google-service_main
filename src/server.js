@@ -391,6 +391,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         else if (!names) add('colleague-names', null, 'The colleague-name check hasn\'t read the directory yet: the worker does at its first email.', null);
         else if (names.error) add('colleague-names', false, `The colleague-name check couldn't read the directory's names (${ago(now - names.at)}): ${names.error}${names.names ? ` It uses the ${names.names} it read before.` : ''}`, namesFix);
         else add('colleague-names', true, `The colleague-name check knows ${names.names} names from the directory (read ${ago(now - names.at)}): an outside sender using one of them is a sign.`, null);
+        // (0.6.107) The shared lists (src/shared-lists.js): one near its cap, or near what one list can hold in the store.
+        {
+            const sl = await require('./shared-lists').sharedListSizes(store).catch(() => null);
+            if (sl && sl.warnings.length) add('shared-lists', false, `A shared list is nearly full: ${sl.warnings.join('; ')}.`, 'Remove entries the district no longer needs from that list (Settings → Sender lists), or ask for the cap to be raised (docs/SCALING.md, "Firestore\'s limits for one document").');
+            else if (sl && sl.lists.length) { const big = sl.lists.slice().sort((a, b) => b.bytes - a.bytes)[0]; add('shared-lists', true, `The shared lists are within their limits (the largest: ${big.label}, ${Math.max(1, Math.round(big.bytes / 1024))} KB${big.inParts ? ' compressed' : ''}).`, null); }
+        }
         const mb = await mailboxes();
         const last = mb.lastNotification || 0;
         add('notifications', mb.watched > 0 && !!last && now - last < cfg.quietHours * 3600 * 1000,

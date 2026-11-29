@@ -1,14 +1,21 @@
 # Changelog
 
-## 0.6.107: the learned company domains stay within Firestore's limits (bug)
+## 0.6.107: large shared lists kept in parts, past Firestore's limits for one document (bug)
 
-A follow-up of the second security review's three unfollowed leads and the file it read only in part:
+A follow-up of the second security review's three unfollowed leads and the file it read only in part found that the
+service's shared lists could stop being saved in a large district:
 
-- **The learned company domains** (the domains public records proved a company's, shared by every instance) are one
-  Firestore document, which kept up to 5,000 domains. Firestore refuses a document past 1 MiB or 20,000 index entries,
-  which this one passed from about 1,600 domains on; from then on every write failed, so what one instance proved the
-  others never learned, and the dashboard's Company domains list stopped growing. It now keeps at most 1,200 domains and
-  700 KB, the oldest dropped first; a dropped domain is proven again the next time an email needs it.
+- **Every shared list is one Firestore document**, which Firestore refuses past 1 MiB or 20,000 index entries (it indexes
+  every field inside a map). At their caps, the company domains proven by public records (5,000), the re-check queue
+  (3,000) and the watch queue (15,000 mailboxes, about 1.2 MB) were past that: from then on every write of the list
+  failed, so what one instance proved the others never learned, and a large district's first full watch run couldn't
+  save the mailboxes left for the hourly runs.
+- **A large list is now kept compressed in parts** (`src/store/state-parts.js`): past 32 KB or 2,000 fields it is gzipped
+  and cut into parts of 900 KB in documents of their own, each a single index entry, all written in one batch; a reader
+  that meets a rewrite reads again. At their caps the lists take one part of 6 to 80 KB. Smaller lists, and everything
+  written before this version, are read as before. Tested against Firestore's emulator too.
+- **Health warns** when a list reaches 90% of its cap, or 70% of what one list can hold (about 7 MB compressed); the caps
+  and what happens at each are in docs/SCALING.md, "Firestore's limits for one document".
 - The other leads needed no change: the delegated Gmail token is only ever made for a mailbox Gmail itself named (in a
   verified Pub/Sub notification, for a watched mailbox) or a stored email's; the name-server proof the review pointed at
   was already a hint since 0.6.105; and the classic dashboard (`ui-classic/`, used only after a rollback) puts every value

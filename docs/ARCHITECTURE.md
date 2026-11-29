@@ -169,9 +169,20 @@ Firestore, in your own project and region (`src/store/firestore.js`). Each docum
 | `events` | Activity: alerts, admins' actions, errors | `AUDIT_DAYS` |
 | `blobs` | the phishing lists, gzipped, shared by every instance | replaced daily |
 | `cache` | registry dates of domains; brand-ownership answers (0.5.64); Safe Browsing's answers (0.6.54: a hash of the link address, never the address, and the verdict); (0.6.77) Spamhaus's answers and Cloudflare's site checks (a hash of the domain or host, and the answer) | 30 days (an unknown answer: 1 day); Safe Browsing: a listed link 1 day, a clean one 30 minutes (kept 6 hours for a re-check after an update); Spamhaus: an hour (6 hours for that re-check); Cloudflare: a blocked site 1 day, others 6 hours |
-| `state` | one document per setting or state: the policy changed on the dashboard (`policy-*`), the brake, the lists' health, each optional service's key metadata (never the key) and health, the re-check queue, the look-alike watch, the phishing-training rules (secret values as hashes), the last update, the weekly summary and retraining switches… | until changed |
+| `state` | one document per setting or state: the policy changed on the dashboard (`policy-*`), the brake, the lists' health, each optional service's key metadata (never the key) and health, the re-check queue, the look-alike watch, the phishing-training rules (secret values as hashes), the last update, the weekly summary and retraining switches… (0.6.107) A large one is kept compressed in parts: `state/{name}` says how many and `state/{name}~{gen}~{i}` hold them (below) | until changed |
 
 Secrets (the Safe Browsing, Spamhaus and abuse.ch keys) are only in Secret Manager.
+
+**Shared state in parts (0.6.107).** Firestore refuses a document over 1 MiB, or one with more than 20,000 index entries,
+and indexes every field inside a map (about two entries each). The shared lists are one state each (company domains,
+sender lists, the re-check and watch queues), so a few thousand entries took a list past the limit, and from then on
+every write of it failed. A state whose JSON passes 32 KB, or that has more than 2,000 fields, is now gzipped and cut
+into parts of 900 KB (`src/store/state-parts.js`), each one bytes field (a single index entry). The parts and the state's
+own document are written in one batch, under a new generation, and the old generation's parts are deleted in the same
+batch: a reader that meets a rewrite reads again. One list holds at most 8 parts (about 7 MB compressed, far more than
+any cap); a list too large even then is refused and the one kept stays. Smaller states, and those written before
+0.6.107, keep one document. Health warns when a list nears its cap or what it can hold (`src/shared-lists.js`;
+docs/SCALING.md, "Firestore's limits for one document").
 
 ## Review's queues
 
@@ -382,8 +393,8 @@ servers, DMARC reporting, the registrant from RDAP or WHOIS, a corporate registr
 (refreshed after 50; no proof 7 days; a failure 6 hours). Every owned or likely answer is passed to
 `src/intel/companies.js`, which keeps them for every instance (`state/provenDomains`, read at start and every 30
 minutes) and loads them into the engine (`learnCompanyDomains`): owned counts everywhere, likely only for the link checks.
-(0.6.107) That is one Firestore document, so it keeps at most 1,200 domains and 700 KB (Firestore refuses a document past
-1 MiB or 20,000 index entries), the oldest dropped first; a dropped domain is proven again when it next matters.
+(0.6.107) Like every large shared list it is kept compressed in parts (below, "Shared state"), at most 5,000 domains,
+the oldest dropped first; a dropped domain is proven again when it next matters.
 
 ## The allow lists' 30-day check
 

@@ -190,7 +190,13 @@ class MemoryStore {
         return true;
     }
     async getState(name) { return this.state.has(name) ? JSON.parse(JSON.stringify(this.state.get(name))) : null; }
-    async setState(name, value) { this.state.set(name, value === null ? null : JSON.parse(JSON.stringify(value))); }
+    async setState(name, value) { require('./state-parts').encode(value); this.state.set(name, value === null ? null : JSON.parse(JSON.stringify(value))); }
+    // (0.6.107) As the Firestore store says it (store/state-parts.js): a large list's size compressed, as it is kept there.
+    async stateSize(name) {
+        if (!this.state.has(name)) return null;
+        const P = require('./state-parts'), v = this.state.get(name), enc = P.encode(v);
+        return { entries: P.entriesOf(v), bytes: enc.inline ? Buffer.byteLength(JSON.stringify(v ?? null)) : enc.bytes, inParts: !enc.inline };
+    }
     // Activity's events: the newest 5,000 kept.
     async addEvent(ev) { const e = Object.assign({ at: Date.now() }, ev); this.events.push(e); if (this.events.length > 5000) this.events.shift(); if (this.onEvent) this.onEvent(e); }
     async listEvents(sinceMs = 0, { limit = 500, untilMs = null } = {}) { return this.events.filter(e => e.at >= sinceMs && (untilMs === null || untilMs === undefined || e.at < untilMs)).sort((a, b) => b.at - a.at).slice(0, limit); }

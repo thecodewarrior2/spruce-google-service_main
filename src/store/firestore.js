@@ -12,7 +12,7 @@
 //   senders/{hash}          firstSeen (sender addresses as a 64-bit hash only, as in the extension)
 //   standing/{hash}         (0.6.76) a sender domain's standing (src/standing.js): first, last, days, count, prof (hashes),
 //                           safe, phishAt; one-way hashes only. Deleted a year and a month after its last mail (purge)
-//   state/{name}            brake, installedAt, watchedCount, …
+//   state/{name}            brake, installedAt, watchedCount, …; (0.6.107) a large one in parts, state/{name}~{gen}~{i}
 //   moveCounts/{hour|resume}~{i} moves in a clock hour (the domain-wide brake; a slot reserved before each
 //                           move), in up to 32 shards whose limits add up to the brake's limit exactly
 //   campaigns/{key}         the campaign brake: weak moves, held, an admin's decision; moves (alerts)
@@ -27,6 +27,7 @@
 // mid-sized district; a large one would add composite indexes (docs/ROADMAP.md).
 const { Firestore, FieldValue, FieldPath, Timestamp } = require('@google-cloud/firestore');
 const { movesForward } = require('./history');
+const Parts = require('./state-parts');
 
 const COPY_PARTS = 64;
 const copyPart = (key) => parseInt(String(key).slice(0, 2), 16) % COPY_PARTS || 0;
@@ -332,13 +333,48 @@ class FirestoreStore {
         const ref = this.col('state').doc(name);
         return this.db.runTransaction(async (t) => {
             const d = await t.get(ref);
-            if (d.exists && d.data().value) return false;
+            if (d.exists && (d.data().value || d.data().parts)) return false;
             t.set(ref, { value });
             return true;
         });
     }
-    async getState(name) { const d = await this.col('state').doc(name).get(); return d.exists ? (d.data().value ?? null) : null; }
-    async setState(name, value) { await this.col('state').doc(name).set({ value }); }
+    // (0.6.107) A large state is kept in parts (src/store/state-parts.js): state/{name} then holds { parts, gen, … } and
+    // state/{name}~{gen}~{i} the gzipped parts. A reader that meets a rewrite (a part already gone) reads again.
+    async getState(name) {
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const d = await this.col('state').doc(name).get();
+            if (!d.exists) return null;
+            const v = d.data();
+            if (!v.parts) return v.value ?? null;
+            const refs = Array.from({ length: v.parts }, (_, i) => this.col('state').doc(Parts.partId(name, v.gen, i)));
+            const docs = await this.db.getAll(...refs);
+            if (docs.every(x => x.exists)) return Parts.decode(docs.map(x => x.data().data));
+        }
+        throw new Error(`the shared list ${name} kept changing while it was read`);
+    }
+    async setState(name, value) {
+        const enc = Parts.encode(value);
+        const ref = this.col('state').doc(name);
+        const before = await ref.get();
+        const old = before.exists && before.data().parts ? before.data() : null;
+        const batch = this.db.batch();
+        if (enc.inline) batch.set(ref, { value });
+        else {
+            const gen = Parts.newGen();
+            enc.parts.forEach((p, i) => batch.set(this.col('state').doc(Parts.partId(name, gen, i)), { data: p }));
+            batch.set(ref, { parts: enc.parts.length, gen, bytes: enc.bytes, count: enc.count, at: Date.now() });
+        }
+        if (old) for (let i = 0; i < old.parts; i++) batch.delete(this.col('state').doc(Parts.partId(name, old.gen, i)));
+        await batch.commit();
+    }
+    // (0.6.107) How large a shared list is, for Health: { entries, bytes, inParts }, or null when it isn't set.
+    async stateSize(name) {
+        const d = await this.col('state').doc(name).get();
+        if (!d.exists) return null;
+        const v = d.data();
+        if (v.parts) return { entries: Number(v.count) || 0, bytes: Number(v.bytes) || 0, inParts: true };
+        return { entries: Parts.entriesOf(v.value), bytes: Buffer.byteLength(JSON.stringify(v.value ?? null)), inParts: false };
+    }
     // Activity is kept AUDIT_DAYS (0.5.29; a year by default), not RETENTION_DAYS like the email records.
     async addEvent(ev) { const e = Object.assign({ at: Date.now() }, ev); await this.col('events').add(Object.assign(e, { expireAt: this.expiry(Number(e.at) || Date.now(), (Number(this.cfg.auditDays) || 365) * DAY) })); if (this.onEvent) this.onEvent(e); }
     // Activity's events from sinceMs (to before untilMs), newest first, at most limit.
