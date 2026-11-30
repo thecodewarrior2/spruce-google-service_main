@@ -23,7 +23,10 @@
 //     loopback, link-local or reserved address is refused, so DNS can't point a link inside.
 //   - Load, cost and each site's own limits. → At most PER_EMAIL links an email; PER_HOUR (short) or PER_HOUR_ALL (all)
 //     requests an hour per instance; PER_HOST_HOUR to one site; a site answering 429 or 503 isn't asked again for its
-//     Retry-After (PAUSE_MIN_MS to PAUSE_MAX_MS); HOP_MS a request; MAX_HOPS steps.
+//     Retry-After (PAUSE_MIN_MS to PAUSE_MAX_MS), on any instance; HOP_MS a request; MAX_HOPS steps. Answers are kept
+//     CACHE_MS (in memory and in the shared store, so every instance shares them), a failure FAIL_MS; tracking codes are
+//     left out (never sent, and not part of the match), so a campaign's copies share one answer. A re-check follows a
+//     link afresh (its destination may have been switched since the email arrived).
 //   - Privacy. → No cookies, no Referer, a generic User-Agent: nothing about the reader or the district is sent; only a
 //     link's host is ever logged.
 // A failure (a timeout, a refusal, a limit reached) changes nothing: the link is judged as before, by its own host.
@@ -35,6 +38,22 @@ const crypto = require('crypto');
 
 const MAX_HOPS = 5, HOP_MS = 3000, PER_EMAIL = 5, PER_HOUR = 300, PER_HOUR_ALL = 1500, CACHE_MS = 24 * 3600 * 1000, MEMORY_MAX = 2000;
 const PER_HOST_HOUR = 100, PAUSE_MIN_MS = 10 * 60 * 1000, PAUSE_DEFAULT_MS = 3600 * 1000, PAUSE_MAX_MS = 6 * 3600 * 1000;
+// (0.6.111) A link that couldn't be followed (no answer, an error, a site that said it was busy, a private address) isn't
+// asked about again for FAIL_MS, by any instance: a slow or dead site was retried by every email that had the link.
+const FAIL_MS = 30 * 60 * 1000, PAUSE_READ_MS = 60 * 1000;
+// (0.6.111) An answer is kept CACHE_MS in the shared store, but at most MEMORY_MS in an instance's memory: a newer answer (a
+// re-check that followed the link afresh) reaches every instance within minutes.
+const MEMORY_MS = 10 * 60 * 1000;
+// (0.6.111) Tracking codes a link carries for the reader or the campaign (utm_…, fbclid…): never sent (so following a link
+// doesn't count as that reader's click), and left out when matching, so every copy of a campaign's link shares one answer.
+const TRACKING_PARAM = /^(utm_[a-z0-9_]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|twclid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok|igshid|oly_anon_id|oly_enc_id|vero_id|vero_conv|_ke|ck_subscriber_id|s_cid)$/i;
+function withoutTracking(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return url; }
+    u.hash = '';
+    for (const k of [...u.searchParams.keys()]) if (TRACKING_PARAM.test(k)) u.searchParams.delete(k);
+    return u.href;
+}
 const UA = 'Mozilla/5.0 (compatible; link-check)';
 
 // Addresses a request must never reach: private, loopback, link-local (the cloud metadata server), carrier-grade NAT,
@@ -77,9 +96,20 @@ function createFollower({ engine, store = null, log = console, request = null, r
     const regOf = (h) => { try { return E.registrableDomain(h) || h; } catch (e) { return h; } };
     const memory = new Map();
     let hour = { start: now(), n: 0 };
-    const perHost = new Map(), paused = new Map();   // host → { start, n }; host → paused until
+    const perHost = new Map(), paused = new Map(), pauseRead = new Map();   // host → { start, n }; host → paused until; host → last read
     const stats = { asked: 0, cached: 0, refused: 0, failed: 0, paused: 0 };
-    // Whether a service may be asked now (its own hourly share, not paused), counting the request when it may.
+    // (0.6.111) Whether a site is paused (it said it was busy), here or on another instance (the shared store, read at most
+    // every PAUSE_READ_MS a site).
+    const hostPaused = async (host) => {
+        if ((paused.get(host) || 0) > now()) return true;
+        if (!store || !store.getCached || now() - (pauseRead.get(host) || 0) < PAUSE_READ_MS) return false;
+        pauseRead.set(host, now());
+        if (pauseRead.size > 500) pauseRead.delete(pauseRead.keys().next().value);
+        const p = await store.getCached('follow-pause', host).catch(() => null);
+        if (p && Number(p.until) > now()) { paused.set(host, Number(p.until)); return true; }
+        return false;
+    };
+    // Whether a service may be asked now (its own hourly share), counting the request when it may.
     const hostMayAsk = (host) => {
         if ((paused.get(host) || 0) > now()) { stats.paused++; return false; }
         let c = perHost.get(host);
@@ -95,7 +125,9 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const n = Number(retryAfter);
         if (Number.isFinite(n) && n > 0) ms = n * 1000;
         else if (retryAfter && Number.isFinite(Date.parse(retryAfter))) ms = Date.parse(retryAfter) - now();
-        paused.set(host, now() + Math.min(PAUSE_MAX_MS, Math.max(PAUSE_MIN_MS, ms)));
+        const until = now() + Math.min(PAUSE_MAX_MS, Math.max(PAUSE_MIN_MS, ms));
+        paused.set(host, until);
+        if (store && store.setCached) store.setCached('follow-pause', host, { until }, until - now()).catch(() => {});
     };
 
     const lookup = resolve || checkedLookup(dns.lookup);
@@ -132,23 +164,36 @@ function createFollower({ engine, store = null, log = console, request = null, r
     }
     const keyOf = (url, mode) => crypto.createHash('sha256').update(`spruce-follow|${mode === 'all' ? 'all' : 'short'}|${url}`).digest('hex').slice(0, 32);
 
-    // Where a short link leads: { final, hops: [host…], from: 'network'|'cache' } or null (not followed, or no answer).
+    // A link that couldn't be followed, remembered for FAIL_MS (here and for every instance).
+    const failed = async (key) => {
+        memory.set(key, { at: now(), value: null, failed: true });
+        if (store && store.setCached) await store.setCached('follow', key, { failed: true }, FAIL_MS).catch(() => {});
+        return null;
+    };
+
+    // Where a link leads: { final, hops: [host…], from: 'network'|'cache' } or null (not followed, no answer, or it doesn't
+    // redirect). o: as eligible's, and fresh: follow it again rather than use an answer kept from before (a re-check: a
+    // link's destination can be switched after the email arrived); a failure kept for FAIL_MS is still respected.
     async function follow(url, text = '', o = {}) {
         if (!eligible(url, text, o)) return null;
         const all = o.mode === 'all';
-        const key = keyOf(url, o.mode);
+        const start = withoutTracking(url);
+        const key = keyOf(start, o.mode);
         const mem = memory.get(key);
-        if (mem && now() - mem.at < CACHE_MS) { stats.cached++; return mem.value && Object.assign({}, mem.value, { from: 'cache' }); }
+        if (mem && mem.failed && now() - mem.at < FAIL_MS) { stats.cached++; return null; }
+        if (mem && !mem.failed && !o.fresh && now() - mem.at < MEMORY_MS) { stats.cached++; return mem.value && Object.assign({}, mem.value, { from: 'cache' }); }
         if (store && store.getCached) {
             const c = await store.getCached('follow', key).catch(() => null);
-            if (c) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
+            if (c && c.failed) { stats.cached++; memory.set(key, { at: now(), value: null, failed: true }); return null; }
+            if (c && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
         }
-        let cur = url;
+        let cur = start;
         const hops = [];
         for (let i = 0; i < MAX_HOPS; i++) {
             if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
-            if (hour.n >= (all ? PER_HOUR_ALL : PER_HOUR)) { stats.refused++; return null; }
+            if (hour.n >= (all ? PER_HOUR_ALL : PER_HOUR)) { stats.refused++; return null; }   // (this instance's own limit: not kept)
             const host = new URL(cur).hostname.toLowerCase();
+            if (await hostPaused(host)) { stats.paused++; return null; }
             if (!hostMayAsk(host)) return null;
             hour.n++;
             let r;
@@ -156,23 +201,23 @@ function createFollower({ engine, store = null, log = console, request = null, r
                 stats.asked++;
                 r = await ask(cur, 'HEAD');
                 if ([400, 403, 405, 501].includes(r.status) && hostMayAsk(host)) r = await ask(cur, 'GET');
-                if (r.status === 429 || r.status === 503) { pause(host, r.retryAfter); log.warn && log.warn(`follow ${host}: answered ${r.status}, not asked again for a while`); return null; }
+                if (r.status === 429 || r.status === 503) { pause(host, r.retryAfter); log.warn && log.warn(`follow ${host}: answered ${r.status}, not asked again for a while`); return failed(key); }
             } catch (e) {
                 stats.failed++;
                 log.warn && log.warn(`follow ${host}: ${String(e && e.message || e).slice(0, 120)}`);
-                return null;
+                return failed(key);
             }
             hops.push(host);
             if (!(r.status >= 300 && r.status < 400) || !r.location) break;
             let next;
-            try { next = new URL(r.location, cur).href; } catch (e) { break; }
+            try { next = withoutTracking(new URL(r.location, cur).href); } catch (e) { break; }
             if (!/^https?:/i.test(next)) break;
             cur = next;
             // The next step is requested only when it may be (in 'short' mode, another short-link service; in 'all', any but
             // the ones never followed); otherwise it is where the link leads, unrequested.
             if (!eligible(cur, '', o)) break;
         }
-        const value = cur !== url ? { final: cur.slice(0, 2000), hops } : null;
+        const value = cur !== start ? { final: cur.slice(0, 2000), hops } : null;
         memory.set(key, { at: now(), value });
         if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});
@@ -181,4 +226,4 @@ function createFollower({ engine, store = null, log = console, request = null, r
     return { follow, eligible, stats, PER_EMAIL, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
 }
 
-module.exports = { createFollower, privateAddress, checkedLookup, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS };
+module.exports = { createFollower, privateAddress, checkedLookup, withoutTracking, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };

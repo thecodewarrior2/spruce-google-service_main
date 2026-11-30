@@ -234,7 +234,7 @@ async function analyze(facts, ctx = {}) {
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
     // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
     // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
-    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified }).catch(() => []) : [];
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh }).catch(() => []) : [];
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))

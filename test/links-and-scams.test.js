@@ -213,3 +213,47 @@ test('Follow links, all links: any link through its redirects, as a click would,
     assert.equal(await f.follow('https://plain-site.example/page', '', all), null);
     assert.equal(asked.length, 1);
 });
+
+test('Follow links\' answers: shared by every instance; a failure kept 30 minutes; tracking codes never sent nor matched; a re-check follows afresh', async () => {
+    const { withoutTracking, FAIL_MS } = require('../src/intel/follow');
+    assert.equal(withoutTracking('https://bit.ly/abc?utm_source=news&id=7&fbclid=x1#top'), 'https://bit.ly/abc?id=7');
+    let now = Date.UTC(2026, 11, 1, 10);
+    // The shared store's cache, on the test's clock (as Firestore's is, on the real one).
+    const kept = new Map();
+    const store = { getCached: async (kind, key) => { const m = kept.get(`${kind}|${key}`); return m && m.exp > now ? m.value : null; },
+        setCached: async (kind, key, value, ttl) => { kept.set(`${kind}|${key}`, { value, exp: now + ttl }); } };
+    const asked = [];
+    let down = true, target = 'https://news.example/a';
+    const request = async (url) => { asked.push(url); if (url.startsWith('https://tinyurl.com/')) { if (down) throw new Error('no answer in time'); } if (url.startsWith('https://rb.gy/')) return { status: 429 }; return { status: 301, location: target }; };
+    const one = createFollower({ engine: E, store, request, log: { warn() {} }, now: () => now });
+    const two = createFollower({ engine: E, store, request, log: { warn() {} }, now: () => now });   // another instance
+    // Tracking codes: never sent, and every copy shares one answer.
+    assert.equal((await one.follow('https://bit.ly/abc?utm_source=news&utm_medium=email')).final, 'https://news.example/a');
+    assert.deepEqual(asked, ['https://bit.ly/abc']);
+    assert.equal((await two.follow('https://bit.ly/abc?utm_source=other')).from, 'cache', 'another instance, another copy: the shared answer');
+    assert.equal(asked.length, 1);
+    // A failure: not asked again for 30 minutes, by any instance.
+    assert.equal(await one.follow('https://tinyurl.com/x'), null);
+    assert.equal(await two.follow('https://tinyurl.com/x'), null);
+    assert.equal(asked.filter(u => u.startsWith('https://tinyurl.com/')).length, 1);
+    down = false;
+    now += FAIL_MS + 1000;
+    assert.ok((await two.follow('https://tinyurl.com/x')).final, 'asked again after 30 minutes');
+    // A site that says it is busy: paused for every instance.
+    assert.equal(await one.follow('https://rb.gy/p1'), null);
+    assert.ok((await two.follow('https://rb.gy/p2')) === null && !asked.includes('https://rb.gy/p2'), 'the other instance doesn\'t ask it either');
+    // A re-check follows afresh, and keeps the new answer.
+    target = 'https://swapped-phish.example/login-now';
+    assert.equal((await one.follow('https://bit.ly/abc')).final, 'https://news.example/a', 'arrival: the answer kept');
+    const fresh = await one.follow('https://bit.ly/abc', '', { fresh: true });
+    assert.deepEqual([fresh.final, fresh.from], ['https://swapped-phish.example/login-now', 'network']);
+    now += 11 * 60 * 1000;   // (another instance's memory keeps an answer at most 10 minutes; the shared store, a day)
+    assert.equal((await two.follow('https://bit.ly/abc')).final, 'https://swapped-phish.example/login-now', 'the new answer is shared');
+    // In the analysis: a re-check asks for a fresh answer.
+    const seen = [];
+    const follow = { PER_EMAIL: 5, eligible: () => true, follow: async (u, t, who) => { seen.push(!!who.fresh); return null; } };
+    const raw = Buffer.from(['From: Offers <offers@deals-mail.example>', `To: ${USER}`, 'Subject: x', 'Message-ID: <f1@deals-mail.example>', 'Content-Type: text/html', '', '<a href="https://bit.ly/q">Open</a>'].join('\r\n'));
+    await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], follow });
+    await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], follow, followFresh: true });
+    assert.deepEqual(seen, [false, true]);
+});

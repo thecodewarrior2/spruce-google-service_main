@@ -38,10 +38,15 @@
   Trusted senders or mail from inside; addresses written as numbers aren't requested and a host resolving to a private
   address is refused as the connection is made; at most 5 links an email, 300 (short) or 1,500 (all) requests an hour per
   instance, 100 to any one site, none for a while to a site that answers "too many requests" or "unavailable" (its
-  Retry-After, 10 minutes to 6 hours); each answer kept a day; no cookies, no Referer, nothing about the reader. The
+  Retry-After, 10 minutes to 6 hours, shared by every instance); no cookies, no Referer, nothing about the reader. Answers
+  are shared by every instance and kept a day (an instance's own memory, 10 minutes), a failure 30 minutes, so a slow or
+  dead site isn't retried by every email; tracking codes (`utm_…`, `fbclid`…) are never sent, so following a link doesn't
+  count as the reader's click, and every copy of a campaign's link shares one answer. A re-check (a list changed, a
+  look-alike found, an hour or a day later) follows links afresh: a link's destination can be switched after the email
+  arrived. The
   risks that remain: a sender may learn the email arrived, and a site can answer the service differently than a reader
   (`docs/PRIVACY.md`).
-- Judging changes: the checks level is raised (78).
+- Judging changes: the checks level is raised (79).
 
 ## 0.6.110: the reader's own name on a personal account that fails Gmail's sender checks is moved
 

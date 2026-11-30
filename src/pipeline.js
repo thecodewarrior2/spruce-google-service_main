@@ -3172,7 +3172,9 @@ class Service {
         // (0.6.77) A re-check after an update may use lookup answers up to 6 hours old (Safe Browsing's clean answers,
         // Spamhaus): it is about the service's new checks, not about lists that changed since.
         const ctx = await timing.timed('Lists and thread (context)', () => this.analyzeCtx(user, msg, facts, { trusted: allowlisted && verified, firstTime }));
-        const result = await timing.timed('Checks (all)', () => analyze(facts, Object.assign(ctx, { staleOk: item.source === 'update' })));
+        // (0.6.111) A re-check because a list changed, a look-alike was found, or an hour or a day passed follows links afresh
+        // (Settings → Policy → Follow links): a link's destination can be switched after the email arrived.
+        const result = await timing.timed('Checks (all)', () => analyze(facts, Object.assign(ctx, { staleOk: item.source === 'update', followFresh: item.source !== 'update' })));
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
         await this.applySpamMemory(user, facts, result);
