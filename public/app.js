@@ -3158,6 +3158,9 @@
     function pillOf(key, v) {
         const hours = (n) => (n % 24 ? `${num(n)} hours` : `${num(n / 24)} day${n === 24 ? '' : 's'}`);
         if (typeof v === 'boolean') return { text: v ? 'On' : 'Off', state: v ? 'on' : 'off' };
+        // (0.6.117) A list (Trusted senders' domains and addresses, link sites): how many, never the entries themselves (0.6.112
+        // wrote them all, joined, in one chip that ran over the list).
+        if (Array.isArray(v)) return v.length ? { text: `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}`, state: 'value' } : { text: 'None', state: 'off' };
         switch (key) {
             case 'mode': return v === 'enforce' ? { text: 'Enforce', state: 'on' } : { text: 'Monitor', state: 'partial' };
             case 'followLinks': return v === 'all' ? { text: 'All links', state: 'on' } : v === 'short' ? { text: 'Short links', state: 'partial' } : { text: 'Off', state: 'off' };
@@ -3167,7 +3170,8 @@
             case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'value' };
             case 'retentionDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
             case 'timeZone': return v ? { text: String(v).replace(/_/g, ' '), state: 'value' } : null;
-            default: return v == null || v === '' ? null : { text: String(v), state: 'value' };
+            // Anything else: a short value only (a chip is a glance, not the setting itself).
+            default: return v == null || v === '' || typeof v === 'object' || String(v).length > 24 ? null : { text: String(v), state: 'value' };
         }
     }
     const POLICY_ROWS = [

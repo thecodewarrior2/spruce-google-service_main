@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.117: Sender lists: the value chip shows how many entries, not the entries
+
+- **Settings → Sender lists → Trusted senders (Domains, Addresses) and Link sites** looked broken since 0.6.112: the new
+  value chip wrote every entry of the list, joined by commas, in one chip that ran over the list beside it. A list's chip
+  now says how many entries it has ("9 entries", or "None"), any other long value gets no chip, and a chip never runs over
+  what is next to it.
+- Dashboard only: the checks level is not raised.
+
 ## 0.6.116: Google Classroom: your own domains are listed too, so a students-only domain can't run classes
 
 - **Settings → Google Classroom → Domains allowed to run classes** now takes your own domains as well (before, saving
