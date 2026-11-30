@@ -151,6 +151,13 @@ function decide(result, cfg, state = {}) {
         const suspicious = byRules || aiHigh || byAi;
         return { action: suspicious ? 'flag' : 'none', trigger: null, why: noted(suspicious ? suspiciousWhy(result, cfg) : '') };
     }
+    // (0.6.109) The reader's own name on a personal account Gmail verified (analyze.js colleagueInContext): staff send themselves
+    // files and pictures. The rules, the AI, the spam signs and Skip review never move it; it is left for review, suspicious.
+    // Only something confirmed from outside the email (a link on a phishing list or blocked, the sender on a list) still moves it.
+    if (result.selfPersonal && !(result.confirmedBy && result.confirmedBy.length)) {
+        const would = strict ? `Skip review (${strict})` : spamMove ? `the spam signs (${spamWhy.why})` : [ruleMove ? `the rule checks (score ${result.score})` : '', aiMove ? `the AI (${Math.round(p * 100)}% sure)` : ''].filter(Boolean).join(' and ');
+        return { action: 'flag', trigger: null, why: noted(`suspicious: ${would} would have moved it, but it comes from the reader's own name on a personal email account Gmail verified (people send themselves files and pictures), which the checks alone never move; left for review`) };
+    }
     const trigger = ruleMove && aiMove ? 'rules+ai' : ruleMove ? 'rules' : aiMove ? 'ai' : spamMove ? 'spam' : 'rules';
     // (0.6.39) In plain words: what scored how much, and the level that moves.
     const why = strict ? noted(`straight to Spam, skipping review (Settings → Policy → Skip review): ${strict}`) : spamMove ? noted(`spam: ${spamWhy.why}`) : noted([ruleMove ? `the rule checks scored it ${result.score} (moved from 5)` : '',

@@ -645,8 +645,8 @@
         // (0.6.95) An update's re-check under way: stopped here (its emails waiting are dropped; the lists' re-checks go on).
         const updateWaiting = (r.bySource && r.bySource.update) || 0;
         const stop = running && updateWaiting && !isModerator() ? h('div', { class: 'actions' },
-            h('button', { class: 'btn', type: 'button', onclick: postButton('/api/recheck/stop-update', () => ({}), (o) => `Stopped: ${num(o.dropped || 0)} emails won't be checked again. The re-checks for the phishing lists and look-alikes go on.`,
-                `Stop the re-check after the update? ${num(updateWaiting)} emails still waiting won't be checked again with the new checks. The re-checks for the phishing lists and look-alikes go on.`) }, 'Stop the re-check after the update'),
+            h('button', { class: 'btn', type: 'button', onclick: postButton('/api/recheck/stop-update', () => ({}), (o) => `Stopped: ${num(o.dropped || 0)} emails won't be checked again. The re-checks for the phishing lists and look-alikes go on. A later update that changes how email is checked starts a new re-check (Settings → Policy → Re-check after an update: Off turns them off).`,
+                `Stop the re-check after the update? ${num(updateWaiting)} emails still waiting won't be checked again with the new checks. The re-checks for the phishing lists and look-alikes go on. A later update that changes how email is checked starts a new re-check of its own.`) }, 'Stop the re-check after the update'),
             h('a', { href: '#/settings', class: 'small', text: 'How far back it goes: Settings → Policy' })) : null;
         return h('section', { class: 'card recheck-status', 'aria-labelledby': 'recheck-status-title' },
             h('div', { class: 'card-head' }, h('h2', { id: 'recheck-status-title', text: running ? 'Re-checking delivered mail' : 'Last re-check of delivered mail' }),
@@ -2367,6 +2367,12 @@
         t += '.';
         const added = one ? (o.spamSenderAdded ? [o.spamSenderAdded] : []) : (o.spamSendersAdded || []);
         if (added.length) t += ` ${added.join(', ')} ${added.length === 1 ? 'is' : 'are'} now on Spam senders: future mail goes straight to the Spam folder.`;
+        // (0.6.109) Why a sender wasn't put on Spam senders (before, nothing was said, however often it was answered Spam).
+        const notAdded = one ? (o.spamSenderNotAdded ? { [o.spamSenderNotAdded]: 1 } : {}) : (o.spamSendersNotAdded || {});
+        const sendersNot = (k) => (one ? 'The sender wasn\'t' : `${num(notAdded[k])} sender${notAdded[k] === 1 ? ' wasn\'t' : 's weren\'t'}`);
+        if (notAdded.full) t += ` ${sendersNot('full')} added to Spam senders: the list is full. Remove some in Settings → Sender lists → Spam senders.`;
+        if (notAdded.unverified) t += ` ${sendersNot('unverified')} added to Spam senders: Gmail's sender check (DMARC) didn't pass, so the address could be anyone's. A domain can still be added by hand in Settings → Sender lists → Spam senders.`;
+        if (notAdded.inside) t += ` ${sendersNot('inside')} added to Spam senders: mail from inside your organization never goes on it.`;
         // (0.6.40) A Spam answer also answers the same address's other emails waiting for review.
         const same = o.sameSender;
         if (same && same.done) t += ` Also answered Spam: ${num(same.done)} other email${same.done === 1 ? '' : 's'} from the same address waiting for review${same.moved ? ` (${num(same.moved)} moved to the Spam folder)` : ''}.`;
@@ -2398,6 +2404,7 @@
                 const r = await api('/api/bulk', { method: 'POST', body: { keys: keys.slice(i, i + 50), action, addSender } });
                 for (const k of ['done', 'moved', 'released', 'failed', 'skipped']) o[k] += r[k] || 0;
                 for (const x of r.spamSendersAdded || []) if (!o.spamSendersAdded.includes(x)) o.spamSendersAdded.push(x);
+                for (const [k, c] of Object.entries(r.spamSendersNotAdded || {})) { o.spamSendersNotAdded = o.spamSendersNotAdded || {}; o.spamSendersNotAdded[k] = (o.spamSendersNotAdded[k] || 0) + c; }
                 if (r.sameSender) { o.sameSender.done += r.sameSender.done || 0; o.sameSender.moved += r.sameSender.moved || 0; o.sameSender.keys.push(...(r.sameSender.keys || [])); }
             }
             } finally { if (ticket) busyEnd(ticket); }

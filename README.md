@@ -185,7 +185,10 @@ Since 0.5.51 two more things start a re-check:
   earlier update's emails still waiting that are older than its own window (they no longer pile up), and Today's
   **Stop the re-check after the update** drops the update's emails still waiting; the re-checks for the phishing
   lists, look-alikes and the second look go on either way. With nothing else waiting, Today's re-check card then goes
-  (0.6.100); Recent activity says who stopped it, and Threats → Re-checked still lists what was found.
+  (0.6.100); Recent activity says who stopped it, and Threats → Re-checked still lists what was found. (0.6.109) The stop
+  stands even when an hourly run is under way at that moment, and a later update that changes how email is checked starts
+  a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check after an update: Off turns them
+  off).
 
 A lookup that fails leaves an email "not checked", never "safe". Short links are **not** looked up:
 there is no outside unshortening service. A short link is judged by its own host and by what decodes
@@ -234,7 +237,8 @@ domain inside someone else's (district-k12-example.mail.other.example) counts 5;
 visible one counts 5 (0.6.33: flagged on its own) when it goes to another site than the sender's; to the sender's own site, nothing when Gmail's DMARC check passed for the sender's organization (0.6.34: newsletters do that), else 2 (0.6.41); (0.6.82) through a mailing service's own click tracking (Brevo, Klaviyo…: it wraps every link, the hidden one too), nothing when Gmail confirmed the sender, else 2. A store's co-branded card mail from the bank that issues it (TD Bank, Synchrony, Citi…), linking to the bank's own site behind the store's address, isn't counted as dangerous links (0.6.33).
 
 **Sender lists** (0.6.35; was Allowlist; 0.6.45: each list shows 8 entries, **Show all** opens the whole list, with its search, sorting and buttons, in a popup): Trusted senders (never moved), Spam senders (always to Spam: added with a Spam
-answer in Review, ticked by default for admins, or on the page; verified mail only), brand senders your reviewers
+answer in Review, ticked by default for admins, or on the page; verified mail only; up to 10,000 since 0.6.109, 2,000 before,
+and an answer that couldn't add its sender says why: the list full, or Gmail's DMARC check not passing), brand senders your reviewers
 confirmed, link sites, and spam people took back, each labeled with what it does. One search box looks through every list; each list has its own search and sorting (0.6.36).
 **Spam learning** (0.6.59), off until an admin starts it on Sender lists: for the days chosen (1 to 30), promotional mail
 (Gmail's Promotions tab, a signed one-click unsubscribe, the AI's spam answer) and mail the AI is at least 99% sure is
@@ -511,6 +515,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     see what the service would decide and why. Nothing is stored, moved or counted.
   - **Users:** everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
+- **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,
+  `admin.google.com/ac/moderation`) in a new window. Google's Admin console can't be shown inside another page, so it
+  isn't embedded; your Google admin role decides which quarantines you see there.
 - **Health:**
   - **Service status** (a status page since 0.6.0): one line on how it is, then whether the service works end to
     end, with what to do for each problem, and beside them the Readiness checks and the AI model in use, its

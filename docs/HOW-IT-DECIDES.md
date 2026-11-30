@@ -31,7 +31,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
 - **Your Google Workspace directory:** every 12 hours the service reads the staff names in your directory (Admin SDK)
   and turns them at once into one-way hashes; no list of names is kept. An outside address using a staff member's name
   ("the superintendent" writing from a free-mail account) counts 3 points on its own, enough to make it suspicious, and
-  the AI is told the name claims to be a colleague. Your own name in your own mail never counts. (0.6.94) Inside too: a staff
+  the AI is told the name claims to be a colleague. Your own name in your own mail never counts. (0.6.109) Nor does your own
+  name on a personal email account Gmail verified, writing to you (staff send themselves files and pictures from home):
+  the AI still reads it, but the checks alone never move it; at most it is left for review as suspicious. Only a link on
+  a phishing list or blocked, or a sender on a list, still moves it. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). The directory also says
   which mailboxes are watched (Settings → Mailboxes).

@@ -408,6 +408,9 @@ async function analyze(facts, ctx = {}) {
         senderAddress: String(facts.senderAddress || '').toLowerCase().slice(0, 320),   // (0.6.108) for a campaign dismissal (releasedCovers)
         confirmedBy,
         strong: verdict.status === 'flagged' && confirmedBy.length > 0,
+        // (0.6.109) From the reader's own name on a verified personal account (colleagueInContext): policy.js never moves it on
+        // the checks alone.
+        selfPersonal: signals.some(x => x && x.kind === 'self-personal') || undefined,
         // (0.6.59; 0.6.65 Settings → Policy → Skip review) What policy.js strictWhy reads: Gmail's DMARC result for the sender
         // ('fail'; 'missing' when Gmail checked the email but confirmed no DMARC policy; null when it passed or Gmail's check
         // isn't there), forged headers (a forged message ID, Received lines copied from other emails, From or Subject
@@ -487,6 +490,16 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
     // reply address elsewhere…) keeps it at 3.
     const th = ctx.extraFacts && ctx.extraFacts.thread;
     const conversing = (th && th.reply && th.readerWrote === true) || !!(ctx.gmailHistory && ctx.gmailHistory.wrote);
+    // (0.6.109) The reader's own name, on a personal email account Gmail verified (DMARC passed), replies not going elsewhere:
+    // staff send themselves files, pictures and notes from home. Not a colleague's name being borrowed: it doesn't count, and
+    // the policy never moves such an email on the checks alone (policy.js decide: suspicious at most, for review). The AI
+    // still reads it, and a link on a phishing list or blocked still counts in full.
+    const self = !!ctx.selfNameHash && E.colleagueNameHash(name) === ctx.selfNameHash && E.isPersonalMailDomain(domain)
+        && !!facts.auth && facts.auth.dmarc === 'pass' && !reply;
+    if (self) {
+        signals[i] = Object.assign({}, signals[i], { kind: 'self-personal', weight: 0, text: `The sender has the reader's own name and writes from a personal email account (${address.slice(0, 120)}) that Gmail verified: people send themselves files and pictures from home, so it doesn't count. The checks alone never move such an email; at most it is left for review.` });
+        return;
+    }
     signals[i] = why.length
         ? Object.assign({}, signals[i], { kind: 'sender-colleague-name', weight: personalOnly ? (conversing ? 1 : 2) : 3, needsCompany: lookalikeOnly || undefined, text: `The sender uses the name of someone in your organization, but writes from an outside address (${address.slice(0, 120)}), ${why.slice(0, 3).join('; ')}.` })
         : Object.assign({}, signals[i], { kind: 'sender-name-shared', weight: 0, text: `The sender has the same name as someone in your organization, writing from ${domain}'s own address. Nothing in the email claims to be from inside your organization, so it doesn't count (people share names).` });

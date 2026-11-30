@@ -6,13 +6,16 @@
 const Parts = require('./store/state-parts');
 
 const WARN_FULL = 0.9, WARN_STORED = 0.7;
+// (0.6.109) Spam senders: an entry is about 100 bytes, so 10,000 stay well within what one list holds in parts.
+const SPAM_SENDERS_MAX = 10000;
 // full: what happens at the cap ('oldest' dropped first, or new ones 'refused'); no cap: grows only by admins' answers.
 const LISTS = [
     { name: 'provenDomains', label: 'Company domains proven by public records', cap: 5000, full: 'oldest' },
     { name: 'promoKept', label: 'Promotional senders kept', cap: 3000, full: 'refused' },
     { name: 'brandSenders', label: 'Brand senders your reviewers confirmed', cap: 500, full: 'oldest' },
     { name: 'spamRescued', label: 'Spam taken back by its readers', cap: 300, full: 'oldest' },
-    { name: 'spamSenders', label: 'Spam senders' },
+    // (0.6.109) Capped at SPAM_SENDERS_MAX (2,000 before; a Spam answer past it added nothing and said nothing).
+    { name: 'spamSenders', label: 'Spam senders', cap: SPAM_SENDERS_MAX, full: 'refused' },
     { name: 'spamSendersRemoved', label: 'Spam senders removed' },
     { name: 'promoSpam', label: 'Promotional senders sent to Spam' },
     { name: 'rememberedSafe', label: 'Remembered answers' },
@@ -40,4 +43,4 @@ async function sharedListSizes(store) {
     return { lists, warnings };
 }
 
-module.exports = { sharedListSizes, LISTS, WARN_FULL, WARN_STORED };
+module.exports = { sharedListSizes, LISTS, WARN_FULL, WARN_STORED, SPAM_SENDERS_MAX };

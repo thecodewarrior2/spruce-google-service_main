@@ -65,6 +65,8 @@ button { font: inherit; }
 .nav a[aria-current="page"], .help-link[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 650; }
 .nav svg, .help-link svg, .menu-btn svg, .tabbar svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nav a[aria-current="page"] svg { color: var(--accent); }
+/* (0.6.109) Google quarantine: a page outside the dashboard, opened in a new window */
+.nav a.nav-external .ext { margin-left: auto; font-size: 13px; color: var(--muted); }
 .count { display: inline-block; min-width: 22px; margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 650; text-align: center; }
 .count[hidden] { display: none; }
 /* The mode, always in sight: a card in the menu, and the badge in the top bar. */

@@ -57,6 +57,7 @@ const MAX_TRIES = 3;   // tries per message before it is left unchecked (and an 
 // at once, and the hourly run's time for them.
 // (0.6.82) RECHECK_PARALLEL 24 (was 12), in slots of their own: a re-check mostly waits (Gmail, lookups), so twice as many at once
 // check about twice as many an hour; mail arriving keeps its own EMAIL_SLOTS.
+const { SPAM_SENDERS_MAX } = require('./shared-lists');
 const RECHECK_QUEUE_MAX = 3000, RECHECK_FIND_MAX = 3000, RECHECK_PARALLEL = 24, RECHECK_BUDGET_MS = 40 * 1000;
 // (0.6.70) The queue is one Firestore document (1 MiB at most): each entry's site is kept short, and the queue stops taking
 // entries well before the limit. And the progress of the re-checks under way (Today): mailboxes counted by a short hash.
@@ -1551,7 +1552,7 @@ class Service {
         const all = Object.assign({}, (await this.store.getState('spamSenders')) || {});
         const had = all[key];
         all[key] = Object.assign({ by, at: this.now(), from, count: 0 }, had);
-        if (Object.keys(all).length > 2000) return { error: 'The list is full (2,000 senders).', status: 409 };
+        if (Object.keys(all).length > SPAM_SENDERS_MAX) return { error: `The list is full (${SPAM_SENDERS_MAX.toLocaleString('en-US')} senders): remove some first.`, status: 409, full: true };
         await this.store.setState('spamSenders', all);
         // (0.6.66) An admin adding a sender again: it is no longer one an admin took off the list.
         if (from !== 'learning') {
@@ -2371,10 +2372,17 @@ class Service {
             if (sn && await this.addStaffNameSender(sn.address, by).catch(() => false)) staffSenderAdded = sn.address;
         }
         // (0.6.35) A Spam answer with "Also send future mail from this sender straight to Spam": a verified outside sender only.
-        let spamSenderAdded = null;
-        if (!falseAlarm && spam && addSender && rec.auth && rec.auth.dmarc === 'pass' && !rec.inside && rec.sender && rec.sender.address) {
-            const r = await this.addSpamSender(rec.sender.address, by, { from: 'review' }).catch(() => null);
-            if (r && r.ok) spamSenderAdded = r.key;
+        // (0.6.109) And why it wasn't added, said with the answer (before, a full list or an unverified sender added nothing,
+        // silently, however often the email was answered Spam): 'full', 'unverified', 'inside'.
+        let spamSenderAdded = null, spamSenderNotAdded = null;
+        if (!falseAlarm && spam && addSender && rec.sender && rec.sender.address) {
+            if (rec.inside) spamSenderNotAdded = 'inside';
+            else if (!(rec.auth && rec.auth.dmarc === 'pass')) spamSenderNotAdded = 'unverified';
+            else {
+                const r = await this.addSpamSender(rec.sender.address, by, { from: 'review' }).catch(() => null);
+                if (r && r.ok) spamSenderAdded = r.key;
+                else if (r && r.full) spamSenderNotAdded = 'full';
+            }
         }
         // (0.6.39) Undo takes back what this answer added to a list too.
         if ((spamSenderAdded && !(await this.spamSenderWas(spamSenderAdded, rec))) || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded)
@@ -2383,6 +2391,12 @@ class Service {
         if (falseAlarm && rec.suspiciousLabel) {
             try { await this.gmail.modify(rec.user, rec.messageId, [], [await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName)]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
             catch (e) { this.log.error(`suspicious label off ${rec.user} ${rec.messageId}:`, e); }
+        }
+        // (0.6.109) And the monitor-mode label (MONITOR_LABEL) an email that would have been moved was given, on arrival or on a
+        // re-check: marked safe, it no longer says so in its reader's mailbox.
+        if (falseAlarm && this.cfg.monitorLabel && rec.state === 'inbox' && (rec.action === 'would-move' || (rec.recheck && ['would-move', 'held'].includes(rec.recheck.outcome)))) {
+            try { await this.gmail.modify(rec.user, rec.messageId, [], [await this.gmail.labelId(rec.user, this.cfg.monitorLabel)]); }
+            catch (e) { this.log.error(`monitor label off ${rec.user} ${rec.messageId}:`, e); }
         }
         // (0.6.1) A false alarm that is in Spam goes back to the Inbox at once (Review, Messages, ticked together).
         let released = false;
@@ -2400,7 +2414,7 @@ class Service {
                 if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as} and moved it to Spam.` });
             }
         }
-        return { record: out, moved, released, spamSenderAdded };
+        return Object.assign({ record: out, moved, released, spamSenderAdded }, spamSenderNotAdded ? { spamSenderNotAdded } : {});
     }
 
     // (0.6.39) Undo an answer (Review, Mail, an email's page, a campaign's copies): within UNDO_MS, the answer it had before
@@ -2906,6 +2920,10 @@ class Service {
                 const until = Math.min(now, PROCESS_STARTED);
                 started = { level, version: PKG_VERSION, since: until - hours * HOUR, until, boundary: [], queued: 0, max, startedAt: now, doneAt: null };
                 await this.store.setState('updateRecheck', started);
+                // (0.6.109) A new update's re-check is counted on its own on Today (from now): the batch under way is ended
+                // here, so Today doesn't show it as the one started days ago (and an admin stopped).
+                const p0 = await this.store.getState('recheckProgress');
+                if (p0 && !p0.endedAt) await this.store.setState('recheckProgress', Object.assign({}, p0, { endedAt: now }));
                 // (0.6.95) An earlier update's re-check still waiting doesn't pile up under this one: its emails older than this
                 // one's window are dropped (the newer ones are checked by this one); the lists' and look-alikes' stay.
                 const q0 = (await this.store.getState('recheckQueue')) || [];
@@ -2918,6 +2936,12 @@ class Service {
         }
         const sw = started || await this.store.getState('updateRecheck');
         if (!sw || sw.doneAt || !this.cfg.recheck) return started ? { started: true } : null;
+        // (0.6.109) Stopped by an admin after it started (a write that raced the stop left it open): it adds nothing more.
+        const stopAt = started ? 0 : await this.updateStopAt();
+        if (stopAt && stopAt >= (Number(sw.startedAt) || 0)) {
+            await this.store.setState('updateRecheck', Object.assign({}, sw, { doneAt: stopAt }));
+            return null;
+        }
         const q = (await this.store.getState('recheckQueue')) || [];
         const room = Math.min(RECHECK_QUEUE_MAX - q.length, UPDATE_QUEUE_STEP, sw.max - sw.queued);
         if (room <= 0) {
@@ -2944,8 +2968,12 @@ class Service {
     // The queue, RECHECK_PARALLEL at a time, until budgetMs is spent (the rest at the next hourly run).
     // An email whose check fails is tried again (3 tries in all).
     async runRechecks({ budgetMs = RECHECK_BUDGET_MS } = {}) {
-        const started = Date.now();
-        const queue = (await this.store.getState('recheckQueue')) || [];
+        const started = Date.now(), runAt = this.now();
+        const stopAt = await this.updateStopAt();
+        const read = (await this.store.getState('recheckQueue')) || [];
+        // (0.6.109) An update's emails an admin stopped (put back by a run under way at the stop): dropped, never checked.
+        const queue = read.filter(it => !this.stoppedUpdateItem(it, stopAt));
+        if (queue.length !== read.length) await this.store.setState('recheckQueue', queue);
         if (!queue.length) {
             // (0.6.100) A batch left open by an emptied queue (an admin's stop before 0.6.100) is ended here.
             const p = await this.store.getState('recheckProgress');
@@ -2968,21 +2996,31 @@ class Service {
             slowestMs = Math.max(slowestMs, Date.now() - t0);
             results.push(out);
         }, () => Date.now() - started >= budgetMs);
-        queue.splice(0, taken);
-        await this.store.setState('recheckQueue', queue.concat(retry).slice(0, RECHECK_QUEUE_MAX));
+        // (0.6.109) Written back from the queue as it is now, not as it was read before the run: an admin's stop during the run
+        // (and anything queued meanwhile) stands. The emails this run took are taken out; the failed ones go back for another try.
+        const keyOf = (it) => `${it.user}|${it.id}`;
+        const took = new Set(queue.slice(0, taken).map(keyOf));
+        const stopNow = await this.updateStopAt({ fresh: true });
+        const now0 = (await this.store.getState('recheckQueue')) || [];
+        const rest = now0.filter(it => !took.has(keyOf(it)) && !this.stoppedUpdateItem(it, stopNow));
+        const have = new Set(rest.map(keyOf));
+        const left = rest.concat(retry.filter(it => !have.has(keyOf(it)) && !this.stoppedUpdateItem(it, stopNow))).slice(0, RECHECK_QUEUE_MAX);
+        await this.store.setState('recheckQueue', left);
         await this.recheckReport(results);
         const count = (o) => results.filter(r => r.outcome === o).length;
-        try { await this.recheckProgressAdd(results, queue.length + retry.length, { ms: Date.now() - started, slowestMs, steps: timing.since(snap) }); } catch (e) { this.log.error('re-check progress:', e); }
-        return { checked: results.length, left: queue.length + retry.length, moved: count('moved'), wouldMove: count('would-move') + count('held'), notInInbox: count('not-in-inbox'), suspicious: count('flag') };
+        try { await this.recheckProgressAdd(results, left.length, { ms: Date.now() - started, slowestMs, steps: timing.since(snap), runAt }); } catch (e) { this.log.error('re-check progress:', e); }
+        return { checked: results.length, left: left.length, moved: count('moved'), wouldMove: count('would-move') + count('held'), notInInbox: count('not-in-inbox'), suspicious: count('flag') };
     }
 
     // (0.6.70) The re-checks under way, for Today (state/recheckProgress): since the queue last started filling, how many
     // emails were checked, in how many mailboxes (counted by a short hash, never kept readable), what was found, the last
     // run; ended when the queue is empty. A new batch after that starts a new count.
-    async recheckProgressAdd(results, left, { ms = null, slowestMs = null, steps = null } = {}) {
+    // (0.6.109) A run that started before the batch ended (an admin's stop during the run) adds to that batch, which stays ended.
+    async recheckProgressAdd(results, left, { ms = null, slowestMs = null, steps = null, runAt = null } = {}) {
         const now = this.now();
         let p = await this.store.getState('recheckProgress');
-        if (!p || p.endedAt) p = { startedAt: now, checked: 0, moved: 0, wouldMove: 0, suspicious: 0, notInInbox: 0, errors: 0, mailboxes: [], endedAt: null };
+        const late = !!(p && p.endedAt && runAt != null && runAt < p.endedAt);
+        if (!p || (p.endedAt && !late)) p = { startedAt: now, checked: 0, moved: 0, wouldMove: 0, suspicious: 0, notInInbox: 0, errors: 0, mailboxes: [], endedAt: null };
         const boxes = new Set(p.mailboxes || []);
         for (const r of results) {
             const o = r.outcome;
@@ -3010,7 +3048,7 @@ class Service {
         }
         p.lastRun = Object.assign({ at: now, checked: results.length, ms, slowestMs, outcomes }, Object.keys(errorKinds).length ? { errorKinds } : {}, steps && steps.length ? { steps } : {});
         p.perHour = recent.reduce((a, r) => a + r.checked, 0);
-        if (!left) p.endedAt = now;
+        if (!left && !p.endedAt) p.endedAt = now;
         await this.store.setState('recheckProgress', p);
         return p;
     }
@@ -3018,20 +3056,38 @@ class Service {
     // update sweep. Nothing readable about a mailbox or an email.
     // (0.6.95) An admin stops the re-check after an update (Today): the update's emails still waiting are dropped and no more
     // are added; the re-checks a phishing list, a look-alike or the second look queued go on.
+    // (0.6.109) The stop is also kept on its own (state/updateRecheckStop: { at, by, version, level }), written by nothing else:
+    // an hourly run already under way when the admin stopped wrote its queue (read before the stop) back afterwards, and an
+    // update's step could write its sweep back unstopped, so the update's emails came back. Now every run drops the update
+    // emails queued before the stop, and the sweep the stop was for adds none (a later update's re-check is a new one).
     async stopUpdateRecheck(by) {
+        const sw = await this.store.getState('updateRecheck');
+        const stopAt = this.now();
+        await this.store.setState('updateRecheckStop', { at: stopAt, by, version: (sw && sw.version) || null, level: (sw && sw.level) || null });
+        this._updateStop = null;
         const q = (await this.store.getState('recheckQueue')) || [];
         const kept = q.filter(it => it.source !== 'update');
         const dropped = q.length - kept.length;
         await this.store.setState('recheckQueue', kept);
-        const sw = await this.store.getState('updateRecheck');
-        if (sw && !sw.doneAt) await this.store.setState('updateRecheck', Object.assign({}, sw, { doneAt: this.now(), stoppedBy: by }));
+        if (sw && !sw.doneAt) await this.store.setState('updateRecheck', Object.assign({}, sw, { doneAt: stopAt, stoppedBy: by }));
         // (0.6.100) Nothing else waiting: the batch under way ends here (only a run that checks emails ended it, and an empty
         // queue never runs, so Today kept showing "Re-checking delivered mail" after the stop).
         const p = kept.length ? null : await this.store.getState('recheckProgress');
         if (p && !p.endedAt) await this.store.setState('recheckProgress', Object.assign({}, p, { endedAt: this.now(), stoppedBy: by }));
-        await this.store.addEvent({ kind: 'recheck', text: `${by} stopped the re-check after an update${sw && sw.version ? ` (version ${sw.version})` : ''}: ${dropped.toLocaleString('en-US')} email${dropped === 1 ? '' : 's'} still waiting won't be checked again. The re-checks for the phishing lists and look-alikes go on.` });
+        await this.store.addEvent({ kind: 'recheck', text: `${by} stopped the re-check after an update${sw && sw.version ? ` (version ${sw.version})` : ''}: ${dropped.toLocaleString('en-US')} email${dropped === 1 ? '' : 's'} still waiting won't be checked again. The re-checks for the phishing lists and look-alikes go on. A later update that changes how email is checked starts a new re-check of its own (Settings → Policy → Re-check after an update: Off turns them off).` });
         return { ok: true, dropped };
     }
+    // (0.6.109) When an admin last stopped an update's re-check (0: never), read at most every 30 s (fresh: read now).
+    async updateStopAt({ fresh = false } = {}) {
+        const c = this._updateStop;
+        if (!fresh && c && this.now() - c.read < 30 * 1000) return c.at;
+        const st = await this.store.getState('updateRecheckStop').catch(() => null);
+        const at = (st && Number(st.at)) || 0;
+        this._updateStop = { at, read: this.now() };
+        return at;
+    }
+    // An update's email queued before that stop: dropped wherever the queue is read.
+    stoppedUpdateItem(it, stopAt) { return !!stopAt && it && it.source === 'update' && (Number(it.queuedAt) || 0) <= stopAt; }
     async recheckStatus() {
         const [queue, p, sw] = await Promise.all([this.store.getState('recheckQueue'), this.store.getState('recheckProgress'), this.store.getState('updateRecheck')]);
         const q = queue || [];
@@ -3728,6 +3784,7 @@ class Service {
                 if (r && r.moved === 'moved') out.moved++;
                 if (r && r.released) out.released++;
                 if (r && r.spamSenderAdded && !out.spamSendersAdded.includes(r.spamSenderAdded)) out.spamSendersAdded.push(r.spamSenderAdded);
+                if (r && r.spamSenderNotAdded) { out.spamSendersNotAdded = out.spamSendersNotAdded || {}; out.spamSendersNotAdded[r.spamSenderNotAdded] = (out.spamSendersNotAdded[r.spamSenderNotAdded] || 0) + 1; }
             } catch (e) { out.failed++; this.log.error(`bulk ${action} ${key}:`, e); }
             finally { slowest = Math.max(slowest, Date.now() - t0); }
         });

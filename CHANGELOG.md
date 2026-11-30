@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.6.109: a stopped re-check stays stopped; Spam senders holds 10,000; staff writing to themselves from home (bugs)
+
+What an admin's notes found.
+
+- **A stopped re-check after an update came back.** Two causes. An hourly run under way when the admin pressed **Stop the
+  re-check after the update** wrote back the queue it had read before the stop, update emails included (and the update's
+  step could write its sweep back unstopped). Now the stop is also kept on its own, every run drops the update emails
+  queued before it, and the queue is written back as it is after the run, not as it was read. And a later update that
+  changes how email is checked starts its own re-check (as it always did), but it was counted in the batch already open,
+  so Today said "Started" days earlier, as if the stopped one were back. Now a new update's re-check is a new batch,
+  counted from its start; the stop's message says a later update starts a new one, and that Settings → Policy → Re-check
+  after an update: Off turns them off.
+- **Spam senders holds 10,000 senders (2,000 before).** Past 2,000, a Spam answer with "also send future mail from this
+  sender straight to Spam" added nothing and said nothing, however often the email was answered. Now the answer says why
+  a sender wasn't added: the list is full, or Gmail's DMARC check didn't pass for it (an unverified address could be
+  anyone's; a domain can still be added by hand), or it is from inside the organization. Health warns when the list nears
+  its cap, as for the other shared lists.
+- **Mark safe takes off the monitor-mode label** (`MONITOR_LABEL`) an email that would have been moved was given, as it
+  already took off the Suspicious label.
+- **Staff writing to themselves from a personal account aren't judged like an impersonator.** An email to someone from
+  their own name on a personal email account Gmail verified (DMARC passed, replies not going elsewhere) no longer counts
+  "the sender uses the name of someone in your organization". The AI still reads it, but nothing the email alone shows
+  (the rules, the AI, the spam signs, Skip review) moves it: at most it is suspicious, for review. A link on a phishing list
+  or blocked, or the sender on a list, still moves it. Someone else's name, a failed DMARC check or replies going
+  elsewhere are judged as before.
+- **A sign-in request Google leaves hanging** (the mailbox's access token) is tried again at once, and its error says it
+  was Google's side ("no answer from Google while getting …'s access token"): before, the email waited a minute for its
+  next try and Activity said only "The operation was aborted due to timeout". An email deleted or moved out of the Inbox
+  before it was read was already skipped at once, without a try again.
+- **Google quarantine, in the menu under Mail:** opens Google's own quarantine (Admin console → Moderation) in a new
+  window. Google's Admin console can't be shown inside another page, so it isn't embedded.
+- Judging changes (the self-sent rule): the checks level is raised, so recent delivered mail is checked again after the
+  update (Settings → Policy → Re-check after an update).
+
 ## 0.6.108: a security review of the service's core (security)
 
 A security review read the core of the service (the engine, the network checks, the pipeline and the server's routes),
