@@ -48,7 +48,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   a name that isn't a teacher's, 3. From a personal account, 5, as before. Nothing but Classroom's invitations is judged
   by these settings. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
-  account (Mark safe: a school system or shared account that signs as staff). The directory also says
+  account (Mark safe: a school system or shared account that signs as staff). (0.6.114) The account owner's own name
+  shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says
   which mailboxes are watched (Settings → Mailboxes).
 - **Sender:** Gmail's DMARC, SPF and DKIM results, forged or spam-flagged headers, a forged Message-ID (one claiming Gmail, Outlook, Yahoo or AOL, iCloud, Zoho, Proton,
   GMX or web.de, Yandex, Mail.ru, Fastmail or Xfinity with no sign of that provider; not counted on mailing-list or resent

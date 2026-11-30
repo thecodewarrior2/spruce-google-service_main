@@ -71,3 +71,22 @@ test('the service: flagged for Review (never moved on it alone); Mark safe allow
     await svc.undoAnswer(rec.key, `it.madeup@${ORG}`);
     assert.deepEqual(await svc.staffNameSenderList(), [], 'Undo: checked again');
 });
+
+test('0.6.114: the owner\'s own name with a middle name or a second surname left out is her own, even when it is another staff member\'s full name', () => {
+    const staff = S.staffDirectory([
+        { name: 'Avery Madeup', email: `amadeup@${ORG}` },
+        { name: 'Avery Testwood Madeup', email: `amadeup1@${ORG}` },
+        { name: 'Jordan Exampleton', email: `jexampleton@${ORG}` }]);
+    const sign = (name, address) => S.insideNameSigns({ name, address }, { inside: true, staff });
+    assert.deepEqual(sign('Avery Madeup', `amadeup1@${ORG}`), [], 'her own name, the middle one left out');
+    assert.deepEqual(sign('Avery Testwood', `amadeup1@${ORG}`), [], 'her own name, the last one left out');
+    assert.deepEqual(sign('Avery Testwood Madeup', `amadeup1@${ORG}`), [], 'her whole name');
+    // The other way round it is still someone else's (the shorter name's owner signing with the longer, other name).
+    assert.deepEqual(sign('Avery Testwood Madeup', `amadeup@${ORG}`).map(x => x.kind), ['inside-name-mismatch']);
+    // Anyone else's name on her account still counts.
+    assert.deepEqual(sign('Jordan Exampleton', `amadeup1@${ORG}`).map(x => x.kind), ['inside-name-mismatch']);
+    // The forms: the whole name and the shorter ones that keep the given name.
+    assert.equal(S.ownNameHashes('Avery Testwood Madeup').size, 3);
+    assert.ok(S.ownNameHashes('Avery Testwood Madeup').has(S.staffNameHash('Madeup, Avery')));
+    assert.ok(!S.ownNameHashes('Avery Testwood Madeup').has(S.staffNameHash('Testwood Madeup')), 'not without the given name');
+});

@@ -12,32 +12,54 @@
 // isn't a person's (a group, a shared alias the directory doesn't list), the name is the address owner's own (two staff
 // with the same name included), or an admin marked such an email safe from this account before (state staffNameSenders:
 // a school system, a merge tool or a shared office account that sends under staff names).
+// (0.6.114) The owner's own name also with a middle name or a second surname left out: "Avery Madeup", signed by "Avery
+// Testwood Madeup" (amadeup1@…), is her own name, even when another staff member is called just "Avery Madeup". Before,
+// only the full name counted as her own, so it read as a colleague's name on her account.
 const crypto = require('crypto');
 
 const DROP = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'rev', 'fr', 'jr', 'sr', 'ii', 'iii', 'iv']);
 const VIA = /\s+via\s+\S.*$/i;   // "Dana Madeup via Google Docs", "Dana Madeup via Staff" (a group): the person's name is before "via"
 
-function staffNameKey(name) {
-    const words = String(name || '').normalize('NFKD').replace(/\p{M}+/gu, '').replace(VIA, '').toLowerCase()
+// A name's words as compared, in their order (single letters, titles and suffixes left out).
+function nameWords(name) {
+    return String(name || '').normalize('NFKD').replace(/\p{M}+/gu, '').replace(VIA, '').toLowerCase()
         .replace(/[([{].*?[)\]}]/g, ' ').replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/)
         .filter(w => w && w.length > 1 && !DROP.has(w));
+}
+function staffNameKey(name) {
+    const words = nameWords(name);
     return words.length >= 2 ? words.sort().join(' ') : '';
 }
-// A short one-way hash of the key (never kept readable).
-function staffNameHash(name) {
-    const key = staffNameKey(name);
-    return key ? crypto.createHash('sha256').update(`spruce-staff|${key}`).digest('hex').slice(0, 16) : '';
+const hashOfKey = (key) => (key ? crypto.createHash('sha256').update(`spruce-staff|${key}`).digest('hex').slice(0, 16) : '');
+// (0.6.114) The forms of a person's own name: the whole name, and, for three words or more (at most 5 kept), every shorter
+// form of two words or more that keeps the first one (the given name): "Avery Testwood Madeup" → also "Avery Madeup" and
+// "Avery Testwood". As hashes.
+function ownNameHashes(name) {
+    const words = nameWords(name).slice(0, 5);
+    const out = new Set();
+    if (words.length < 2) return out;
+    out.add(hashOfKey([...words].sort().join(' ')));
+    const rest = words.slice(1);
+    for (let mask = 1; mask < (1 << rest.length); mask++) {
+        const pick = [words[0], ...rest.filter((_, i) => mask & (1 << i))];
+        if (pick.length >= 2) out.add(hashOfKey(pick.sort().join(' ')));
+    }
+    return out;
 }
-// The directory as kept: { byEmail: Map(address or alias → name hash), names: Set(name hashes) }.
+// A short one-way hash of the key (never kept readable).
+function staffNameHash(name) { return hashOfKey(staffNameKey(name)); }
+// The directory as kept: { byEmail: Map(address or alias → name hash), names: Set(name hashes), own: Map(address or alias →
+// Set of the hashes of its owner's name forms, ownNameHashes) }.
 function staffDirectory(people) {
-    const byEmail = new Map(), names = new Set();
+    const byEmail = new Map(), names = new Set(), own = new Map();
     for (const p of people || []) {
         const h = staffNameHash(p && p.name);
         if (!h) continue;
         names.add(h);
-        for (const a of [p.email, ...[].concat(p.aliases || [])]) if (a) byEmail.set(String(a).toLowerCase(), h);
+        const forms = ownNameHashes(p.name);
+        for (const a of [p.email, ...[].concat(p.aliases || [])]) if (a) { byEmail.set(String(a).toLowerCase(), h); own.set(String(a).toLowerCase(), forms); }
     }
-    return { byEmail, names };
+    return { byEmail, names, own };
 }
 
 // The sign for one email, or none. who: { name, address } (the From line, or the person a platform's share names);
@@ -51,9 +73,12 @@ function insideNameSigns(who, { inside = false, staff = null, allowed = null, sh
     if (!claimed || !staff.names.has(claimed)) return [];
     const own = staff.byEmail.get(address);
     if (!own || own === claimed) return [];
+    // (0.6.114) Her own name, shortened (a middle name or a second surname left out).
+    const forms = staff.own && staff.own.get(address);
+    if (forms && forms.has(claimed)) return [];
     const shown = String(who.name).replace(/\s+/g, ' ').trim().slice(0, 60);
     return [{ weight: 3, kind: 'inside-name-mismatch', address,
         text: `${share ? `${share} sent it for` : 'It is signed'} “${shown}”, the name of someone in your organization, but it comes from another staff member's account (${address}). An account taken over, or someone posing as a colleague, writes like this. If a school system or a shared account sends under staff names, Mark safe: its mail isn't checked for this again.` }];
 }
 
-module.exports = { staffNameKey, staffNameHash, staffDirectory, insideNameSigns };
+module.exports = { staffNameKey, staffNameHash, staffDirectory, insideNameSigns, ownNameHashes };

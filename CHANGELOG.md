@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.114: a staff member signing with her own name, shortened, isn't taken for a colleague
+
+- **A false alarm:** a staff member whose directory name has three words ("Avery Testwood Madeup", amadeup1@) signed an
+  email with just her given name and surname ("Avery Madeup"), which is another staff member's full name. It counted 3
+  as "the name of someone in your organization on another staff member's account". Now the forms of the account owner's
+  own name with a middle name or a second surname left out (each keeping the given name) are her own: nothing is
+  counted. Anyone else's name on her account still counts, and so does the shorter-named colleague signing with the
+  longer name.
+- Judging change: the checks level is raised (81).
+
 ## 0.6.113: Settings → Google Classroom: teacher groups, student groups, allowed Classroom domains
 
 - **A Google Classroom section of its own** (Settings → Organization → Google Classroom), for Classroom's own invitation
