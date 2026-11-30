@@ -236,3 +236,21 @@ test('"…show more": the whole email, every sentence; the first 40 scored on th
     assert.equal(reading.read, 60); assert.equal(reading.readsEnd, true);
     assert.ok(!reading.sentences[39].unread && reading.sentences[40].unread && reading.sentences[n - 21].unread && !reading.sentences[n - 20].unread && !reading.sentences[n - 1].unread);
 });
+
+test('0.6.120: "What the AI reads" gives the AI the facts it had when the email arrived (its record\'s aiContext)', async () => {
+    const { loadConfig } = require('../src/config');
+    const { Service } = require('../src/pipeline');
+    const { MemoryStore } = require('../src/store/memory');
+    const USER = 'pat.fakewell@maple-schools.example';
+    const raw = Buffer.from(['From: "Jordan Placeholder (Classroom)" <no-reply@classroom.google.com>', `To: ${USER}`, 'Subject: Submitted late: "Unit 3 review"', 'Message-ID: <c1@classroom.google.com>',
+        'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=classroom.google.com', 'Content-Type: text/plain', '', 'Jordan Placeholder submitted late. View their work.'].join('\r\n'));
+    const store = new MemoryStore();
+    const key = `${USER}|c1`;
+    await store.saveRecord({ key, user: USER, messageId: 'c1', processedAt: Date.now(), state: 'inbox', action: 'flag', sender: { address: 'no-reply@classroom.google.com', domain: 'classroom.google.com' },
+        aiContext: { category: 'updates', recipients: 40, thread: null, history: null, mailer: null, senderAgeDays: null, unsubscribe: null } });
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: 'maple-schools.example', PILOT_USERS: USER }), store, gmail: { raw: async () => ({ id: 'c1', labelIds: ['INBOX'], raw }) }, log: { error() {}, warn() {} } });
+    const out = await svc.aiContext(key, 'it.madeup@maple-schools.example');
+    const factsText = JSON.stringify(out.reading);
+    assert.match(factsText, /gmail tab updates/, 'Gmail\'s category from arrival');
+    assert.match(factsText, /copies to your organization today: 6 to 50/, 'the copies counted on arrival');
+});

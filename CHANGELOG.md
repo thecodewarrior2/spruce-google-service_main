@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.120: "What the AI reads" reads what the AI read on arrival, and says what its numbers mean
+
+- **The AI's score "now" and "when it was checked" can be compared.** An email's page re-reads it for the AI, but without
+  the facts the AI was given on arrival (the sender's history with you, the conversation, how many of your people got it,
+  Gmail's category), so a Classroom notification showed 32% now against 98% when it was checked, with no way to tell why.
+  The page now gives the AI the facts kept on the email's record, and says so; where the two still differ, it says the
+  links, Gmail's labels or the lookups' answers changed since.
+- **Its numbers are said for what they are:** phishing and spam are two separate answers that don't add up (spam doesn't
+  make an email phishing), and the "on its own" number beside each part is that part scored alone, not a share of the
+  whole email's score.
+- Dashboard only: nothing is judged differently; the checks level is not raised.
+
 ## 0.6.119: monitor mode makes no label in anyone's mailbox; the empty SPRUCE/Moved labels can be removed
 
 - **A SPRUCE/Moved label appeared in mailboxes where nothing was moved**, in monitor mode too. When an email's check failed
