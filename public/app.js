@@ -1918,6 +1918,30 @@
     // Settings → Mailboxes (0.5.53): who is checked (the pilot, the default, or the whole domain, switched here with
     // a ticked box, the project ID and the admin's own address), and the mailboxes watched, a page of 100 at a time
     // with a search by address (a whole district has 10,000).
+    // (0.6.119) The empty labels of ours in the mailboxes (SPRUCE/Moved made by a check on a retried email, monitor mode
+    // too): removed on an admin's request, one holding moved emails kept.
+    function labelCleanupCard(first, d) {
+        const c = first.labelCleanup, names = (first.ourLabels || []).join(' and ') || 'SPRUCE/Moved';
+        const status = !c ? null : c.doneAt
+            ? `Last done ${when(c.doneAt)} (asked by ${c.by}): ${num(c.removed)} removed from ${num(c.checked)} mailboxes; ${num(c.kept)} kept, holding emails the service moved${c.failed ? `; ${num(c.failed)} couldn't be checked` : ''}.`
+            : `Under way since ${when(c.at)} (asked by ${c.by}): ${num(c.checked)} mailboxes checked, ${num(c.removed)} removed so far. It goes on in each hourly run.`;
+        const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+        const err = h('div', { class: 'policy-error', role: 'alert' });
+        const go = h('button', { class: 'btn', type: 'button', disabled: !!(c && !c.doneAt) }, 'Remove the empty labels');
+        go.addEventListener('click', async () => {
+            err.textContent = ''; go.disabled = true; acting++; const bt = busyStart();
+            try { await api('/api/labels/cleanup', { method: 'POST', body: { projectId: project.value } }); toast(`Asked: the empty ${names} labels are removed in the hourly runs.`); project.value = ''; render(); }
+            catch (e) { err.textContent = e.message; go.disabled = false; }
+            finally { acting--; busyEnd(bt); }
+        });
+        return h('section', { class: 'card spaced' }, h('h2', { text: 'Labels the service made' }),
+            h('p', { class: 'sub', text: `Before 0.6.119, checking an email again after a failed try made the ${(first.ourLabels || [])[0] || 'SPRUCE/Moved'} label in that mailbox, even in monitor mode and with nothing moved. It holds nothing, but its readers see it in Gmail. This removes the ${names} labels from every watched mailbox where no email carries them; a label holding emails the service moved stays. Nothing else in the mailboxes is touched.` }),
+            status ? h('div', { class: 'small', text: status }) : null,
+            h('div', { class: 'policy-form sb-form' },
+                h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project),
+                d.demo ? h('div', { class: 'small muted', text: 'Demo mode: the project ID is demo-project.' }) : null,
+                h('div', { class: 'actions' }, go), err));
+    }
     async function mailboxes() {
         const d = await settingsData();
         const first = await api('/api/mailboxes');
@@ -1932,6 +1956,7 @@
                 kvRow('Mailboxes watched', `${num(first.watched)}${first.left ? `; ${num(first.left)} more being ${domainScope ? 'added' : 'stopped or added'} over the next hours (each hourly run continues)` : ''}`),
                 kvRow('Watches ending within a day', first.ending == null ? '–' : `${num(first.ending)} (each is renewed before it ends; a watch lasts 7 days)`)),
                 scopeForm(d, domainScope, pilotWhat, domains)),
+            labelCleanupCard(first, d),
             mailboxList(first, d)];
     }
     function scopeForm(d, domainScope, pilotWhat, domains) {

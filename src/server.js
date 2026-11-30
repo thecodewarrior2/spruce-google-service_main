@@ -573,6 +573,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (out && out.ok) service.classroomGroups().catch(() => {});   // (read the groups now, for the page)
             return out;
         },
+        // (0.6.119) Remove the empty labels of ours from the mailboxes (with the project ID).
+        'POST /api/labels/cleanup': async (q, body, admin) => {
+            const bad = await projectCheck(admin, body, 'removing the empty labels from the mailboxes');
+            if (bad) return bad;
+            return service.requestLabelCleanup(admin.email);
+        },
         'POST /api/phish-training/domains': async (q, body, admin) => {
             const bad = await projectCheck(admin, body, 'the phishing-training link domains');
             if (bad) return bad;
@@ -676,7 +682,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const page = await store.listWatchedPage({ after: String(q.get('after') || '').toLowerCase().slice(0, 320), prefix: String(q.get('q') || '').trim().toLowerCase().slice(0, 320), limit });
             const mb = await mailboxes();
             return { mailboxes: page.items.map(u => ({ email: u.email, lastNotification: u.lastNotification || null, watchExpiration: u.watchExpiration || null })), next: page.next, watched: mb.watched,
-                     ending: mb.ending == null ? null : mb.ending, scope: cfg.watchScope, left: ((await store.getState('watchLeft')) || {}).left || 0 };
+                     ending: mb.ending == null ? null : mb.ending, scope: cfg.watchScope, left: ((await store.getState('watchLeft')) || {}).left || 0,
+                     // (0.6.119) Removing the empty labels of ours (Settings → Mailboxes)
+                     labelCleanup: (await store.getState('labelCleanup')) || null, ourLabels: service.ourLabels ? service.ourLabels() : [], mode: cfg.mode };
         },
         // Health → DMARC & reputation (0.6.1, admins only): the DMARC and SPF records; ?fresh=1 reads them again now
         // (at most every 30 s).

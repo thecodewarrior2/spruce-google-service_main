@@ -540,6 +540,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       up by. **Copy for Vault** copies it as Google Vault's search writes it: `rfc822msgid:<Message-ID>`.
   - **Check an email:** paste a reported email's original (Gmail: Show original), or an `.eml` file, to
     see what the service would decide and why. Nothing is stored, moved or counted.
+  - (0.6.119) **Settings → Mailboxes → Labels the service made:** before 0.6.119, checking an email again after a failed
+    try made an empty `SPRUCE/Moved` label in that mailbox, even in monitor mode. **Remove the empty labels** (with the
+    project ID) takes it away from every watched mailbox where no email carries it, a page of mailboxes in each hourly
+    run; a label holding emails the service moved stays.
   - **Users:** everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
 - **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,

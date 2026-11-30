@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.119: monitor mode makes no label in anyone's mailbox; the empty SPRUCE/Moved labels can be removed
+
+- **A SPRUCE/Moved label appeared in mailboxes where nothing was moved**, in monitor mode too. When an email's check failed
+  and was tried again, the service looked for its own label on the email (an earlier try might have moved it before its
+  record was written), and the label lookup made the label when the mailbox didn't have it. So every mailbox where an
+  email was tried again (a Google sign-in that didn't answer, for example) got an empty SPRUCE/Moved label in Gmail's
+  sidebar. Now a check or a removal only looks a label up and never makes one: only an actual move (enforce mode), the
+  Suspicious label and `MONITOR_LABEL` (both opt-in) make a label. Monitor mode changes nothing in a mailbox, as promised.
+- **Settings → Mailboxes → Labels the service made → Remove the empty labels** (with the project ID): in the hourly runs,
+  a page of watched mailboxes at a time, the SPRUCE/Moved (and SPRUCE/Released) label is removed from each mailbox where
+  no email carries it; one holding emails the service moved stays. Health → Activity says when it starts and how many
+  were removed.
+- Nothing is judged differently: the checks level is not raised.
+
 ## 0.6.118: a reply with photos isn't a picture lure; a tall photo isn't a blank gap; clearer evidence
 
 A false alarm: a contractor's reply in a long conversation ("Here are 17 photos from the last two weeks", the photos in the
