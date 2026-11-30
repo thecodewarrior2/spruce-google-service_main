@@ -135,14 +135,20 @@ test('Follow short links in the analysis: the destination is judged; never for a
     assert.ok(!off.signals.some(s => s.kind === 'links-followed'));
     // The setting: off by default; on from Settings → Policy, said in Activity with its risks.
     const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
-    assert.equal(svc.cfg.followLinks, false);
+    assert.equal(svc.cfg.followLinks, 'off');
     assert.equal(svc.linkFollower(), null);
     await svc.setPolicy('followLinks', true, `it.madeup@${ORG}`);
     await svc.refreshPolicy({ force: true });
-    assert.equal(svc.cfg.followLinks, true);
-    assert.ok(svc.linkFollower() && typeof svc.linkFollower().follow === 'function');
-    const ev = (await svc.store.listEvents(0)).find(e => /Follow short links/.test(e.text));
-    assert.match(ev.text, /The page it leads to is never opened/);
+    assert.equal(svc.cfg.followLinks, 'short', 'on is short links only');
+    assert.equal(svc.linkFollower().mode, 'short');
+    let ev = (await svc.store.listEvents(0)).find(e => /Follow links to short links only/.test(e.text));
+    assert.match(ev.text, /the page it leads to is never opened/);
+    await svc.setPolicy('followLinks', 'all', `it.madeup@${ORG}`);
+    await svc.refreshPolicy({ force: true });
+    assert.equal(svc.linkFollower().mode, 'all');
+    ev = (await svc.store.listEvents(0)).find(e => /Follow links to all links/.test(e.text));
+    assert.match(ev.text, /headers only \(no page is downloaded or run\).*a sender may learn the email arrived/);
+    await assert.rejects(svc.setPolicy('followLinks', 'everything', `it.madeup@${ORG}`), /off, short \(short links only\) or all/);
 });
 
 test('Follow short links respects each short-link service\'s limits: an hourly share per service, a pause after "too many requests"', async () => {
@@ -165,4 +171,45 @@ test('Follow short links respects each short-link service\'s limits: an hourly s
     assert.equal(asked.length - before, 99, 'bit.ly\'s hourly share (1 used above)');
     now += 3600 * 1000;
     assert.ok((await f.follow('https://bit.ly/d1')).final, 'a new hour');
+});
+
+test('Follow links, all links: any link through its redirects, as a click would, headers only; never what acts for the reader', async () => {
+    const asked = [];
+    const answers = {
+        'https://bakery-shop.example/wp/go.php?id=7': { status: 302, location: 'https://fresh-phish.example/a' },
+        'https://fresh-phish.example/a': { status: 200 },
+        'https://bakery-shop.example/wp/go.php?id=8': { status: 302, location: 'https://login.fresh-phish.example/a' },
+        'https://redirect-hub.example/r/1': { status: 301, location: 'https://news.example/unsubscribe?u=abc' },
+        'https://redirect-hub.example/r/2': { status: 301, location: 'https://ct.sendgrid.net/ls/click?upn=x' },
+        'https://redirect-hub.example/r/3': { status: 301, location: 'http://10.0.0.7/admin' },
+        'https://plain-site.example/page': { status: 200 }
+    };
+    const request = async (url, method) => { asked.push(`${method} ${url}`); return answers[url] || { status: 404 }; };
+    const f = createFollower({ engine: E, request, log: { warn() {} } });
+    const all = { mode: 'all', orgDomains: [ORG] };
+    assert.equal(f.eligible('https://bakery-shop.example/wp/go.php?id=7', '', all), true, 'any site in all-links mode');
+    assert.equal(f.eligible('https://bakery-shop.example/wp/go.php?id=7', '', { mode: 'short' }), false, 'not in short-links mode');
+    for (const [u, why, o] of [['https://ct.sendgrid.net/ls/click?upn=x', 'a mailing service\'s click tracking'], [`https://www.${ORG}/calendar`, 'your own site'],
+        ['https://accounts.google.com/x', 'a big brand\'s site'], ['https://shop.renewal-desk.example/x', 'a verified sender\'s own link', { senderDomain: 'renewal-desk.example', verified: true }],
+        ['https://bakery-shop.example/account/reset?token=1', 'a one-time link']]) assert.equal(f.eligible(u, '', Object.assign({}, all, o)), false, why);
+    assert.equal(f.eligible('https://shop.renewal-desk.example/x', '', Object.assign({}, all, { senderDomain: 'renewal-desk.example', verified: false })), true, 'an unverified sender\'s "own" link is followed');
+    // Followed to where it ends: each step asked for its headers.
+    const r = await f.follow('https://bakery-shop.example/wp/go.php?id=7', '', all);
+    assert.equal(r.final, 'https://fresh-phish.example/a');
+    assert.deepEqual(asked, ['HEAD https://bakery-shop.example/wp/go.php?id=7', 'HEAD https://fresh-phish.example/a']);
+    // A step that looks like a sign-in page is where it leads, judged, but never requested.
+    asked.length = 0;
+    assert.equal((await f.follow('https://bakery-shop.example/wp/go.php?id=8', '', all)).final, 'https://login.fresh-phish.example/a');
+    assert.deepEqual(asked, ['HEAD https://bakery-shop.example/wp/go.php?id=8']);
+    // A chain stops, unrequested, at an unsubscribe link, a mailing service's tracking, or an address written as numbers.
+    for (const [u, end] of [['https://redirect-hub.example/r/1', 'https://news.example/unsubscribe?u=abc'], ['https://redirect-hub.example/r/2', 'https://ct.sendgrid.net/ls/click?upn=x'], ['https://redirect-hub.example/r/3', 'http://10.0.0.7/admin']]) {
+        asked.length = 0;
+        assert.equal((await f.follow(u, '', all)).final, end);
+        assert.deepEqual(asked, [`HEAD ${u}`], `${end} isn't requested`);
+    }
+    // A link that doesn't redirect: asked once, nothing to say (and kept a day).
+    asked.length = 0;
+    assert.equal(await f.follow('https://plain-site.example/page', '', all), null);
+    assert.equal(await f.follow('https://plain-site.example/page', '', all), null);
+    assert.equal(asked.length, 1);
 });

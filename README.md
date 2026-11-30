@@ -200,11 +200,12 @@ Since 0.5.51 two more things start a re-check:
   a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check after an update: Off turns them
   off).
 
-A lookup that fails leaves an email "not checked", never "safe". Short links are **not** looked up unless an admin turns
-on **Settings → Policy → Follow short links** (0.6.111, off by default): then the short-link service itself (bit.ly,
-tinyurl…) is asked where a short link in an outside email leads (its redirect only: the page at the end is never opened),
-and the destination is checked like any link. Its risks and safeguards are on the setting's page and in
-`docs/PRIVACY.md`. Otherwise a short link is judged by its own host and by what decodes offline. (0.6.111) Email
+A lookup that fails leaves an email "not checked", never "safe". Links are **not** followed unless an admin chooses so in
+**Settings → Policy → Follow links** (0.6.111, off by default), and the service then follows them itself (no outside
+unshortening service or API): **Short links only** asks the short-link service (bit.ly, tinyurl…) where a short link in an
+outside email leads, never opening the page at the end; **All links** follows each link through its redirects as a
+reader's click would, asking every site for its headers only (no page downloaded or run), and checks where it ends.
+Each choice's risks and safeguards are on the setting's page and in `docs/PRIVACY.md`. Otherwise a short link is judged by its own host and by what decodes offline. (0.6.111) Email
 security gateways' link-protection hosts (`url.emailprotection.link`, `urldefense.com`, Safe Links…) are never taken
 whole from a broad domain list such as HaGeZi's: one listed whole flagged every protected link.
 

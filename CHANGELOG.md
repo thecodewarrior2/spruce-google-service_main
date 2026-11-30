@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.111: answered emails stay answered; the callback scam; Apps Script links; Classroom invitations; Follow short links (opt-in)
+## 0.6.111: answered emails stay answered; the callback scam; Apps Script links; Classroom invitations; Follow links (opt-in)
 
 - **An email answered in Review came back after a re-check.** An answer reached a re-checked copy only through the
   email's exact fingerprint, and copies written a little differently for each reader (a greeting, a code, an amount)
@@ -27,19 +27,21 @@
   link-protection host whole (`url.emailprotection.link`, `urldefense.com`, Safe Links, Mimecast, Barracuda…) flagged
   every link it protects, a vendor's own signature link included. Such a domain entry is now left out; an exact link
   entry still counts.
-- **Settings → Policy → Follow short links (off by default).** When an admin turns it on (agreeing to its risks, which
-  the setting spells out), the short-link service itself (bit.ly, tinyurl…) is asked where a short link in an outside
-  email leads, and the destination is checked like any link; the record says where each led. Safeguards: only the known
-  public short-link services are asked, and only for the redirect, so the page at the end is never opened; never
-  unsubscribe, sign-in, password-reset or one-time links, mailing services' per-reader click tracking, Trusted senders or
-  mail from inside; a host resolving to a private address is refused as the connection is made; at most 5 links an
-  email and 300 requests an hour per instance; each answer kept a day; no cookies, no Referer, nothing about the reader.
-  No outside unshortening service or short-link API is used (no key, no API terms): only the request a reader's click
-  makes, sent by the service itself. Each short-link service's own limits are kept: at most 100 requests an hour to any
-  one service, and one that answers "too many requests" or "unavailable" isn't asked again for the time it gives (10
-  minutes to 6 hours; an hour when it doesn't say). The risk that remains: a sender watching its own short link's count
-  may learn the email arrived (`docs/PRIVACY.md`).
-- Judging changes: the checks level is raised (77).
+- **Settings → Policy → Follow links (off by default):** S.P.R.U.C.E follows links itself, as a reader's click would, to
+  judge where they really lead; no outside unshortening service or API is used. Three choices, each spelled out with its
+  risks, which the admin agrees to before saving: **Off**; **Short links only** (the short-link service, bit.ly,
+  tinyurl…, is asked for its redirect; the page at the end is never opened); **All links** (each link is followed through
+  its redirects to where it ends, each site asked for its headers only: no page is downloaded or run, so redirects
+  written in a page's JavaScript aren't followed). The destination is checked like any link, and the record says where
+  each led. Safeguards: never unsubscribe, sign-in, password-reset or one-time links (a chain stops, unrequested, at
+  one), mailing services' per-reader click tracking, a verified sender's own links, your own or big brands' sites,
+  Trusted senders or mail from inside; addresses written as numbers aren't requested and a host resolving to a private
+  address is refused as the connection is made; at most 5 links an email, 300 (short) or 1,500 (all) requests an hour per
+  instance, 100 to any one site, none for a while to a site that answers "too many requests" or "unavailable" (its
+  Retry-After, 10 minutes to 6 hours); each answer kept a day; no cookies, no Referer, nothing about the reader. The
+  risks that remain: a sender may learn the email arrived, and a site can answer the service differently than a reader
+  (`docs/PRIVACY.md`).
+- Judging changes: the checks level is raised (78).
 
 ## 0.6.110: the reader's own name on a personal account that fails Gmail's sender checks is moved
 

@@ -329,6 +329,8 @@ function policyValue(key, v, now = {}) {
     }
     if (key === 'watchScope') return v === 'pilot' || v === 'domain' ? v : bad('Who is checked is the pilot or the whole domain.');
     if (key === 'senderStanding') { const t = String(v || '').trim().toLowerCase(); return ['off', 'show', 'on'].includes(t) ? t : bad('Sender standing is off, show or on.'); }
+    // (0.6.111) Follow links: off, short (short links only) or all; true/false as on (short) and off.
+    if (key === 'followLinks') { if (v === true) return 'short'; if (v === false) return 'off'; const t = String(v || '').trim().toLowerCase(); return ['off', 'short', 'all'].includes(t) ? t : bad('Follow links is off, short (short links only) or all.'); }
     const pc = (x) => `${Math.round(Number(x) * 1000) / 10}%`;
     if (key === 'aiThreshold') {
         const n = Number(v), floor = typeof now.aiSuspicious === 'number' ? now.aiSuspicious : 0.5;
@@ -340,11 +342,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'followLinks') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', followLinks: 'Follow short links is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.' }[key]);
+            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.' }[key]);
     }
     if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
@@ -359,11 +361,12 @@ function policyWords(key, v) {
     if (key === 'releasesRepo' || key === 'modelRepo') return String(v || '').trim() ? repos.shown(v) : 'not set';
     if (key === 'watchScope') return v === 'domain' ? 'the whole domain' : 'the pilot';
     if (key === 'senderStanding') return v === 'on' ? 'on' : v === 'off' ? 'off' : 'show only';
+    if (key === 'followLinks') return v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off';
     if (key === 'aiThreshold' || key === 'aiSuspicious') return `${Math.round(Number(v) * 1000) / 10}%`;
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'followLinks') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -645,9 +648,10 @@ class Service {
             : key === 'aiMovesInside' ? (value
                 ? `${by} turned on "Let the AI alone move staff email" on the dashboard (${how}): an email from inside the organization that the AI scores ${policyWords('aiThreshold', this.cfg.aiThreshold)} or more is ${this.cfg.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} on the AI score alone, as outside mail is. The AI reads inside mail for it.`
                 : `${by} turned off "Let the AI alone move staff email" on the dashboard (${how}): the AI score alone no longer moves mail from inside the organization; the rules still can (a staff account taken over).${this.cfg.aiScansInside ? '' : ' The AI stops reading inside mail ("AI reads staff email" is off).'}`)
-            : key === 'followLinks' ? (value
-                ? `${by} turned on Follow short links on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is now asked of the short-link service, and the destination is checked like any link. The page it leads to is never opened; unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never asked about; at most 5 links an email and 300 lookups an hour, each answer kept a day. The short-link service sees that the link was looked up (from Google Cloud, not the reader).`
-                : `${by} turned off Follow short links on the dashboard (${how}): short links are judged by their own host again, and nothing is asked of the short-link services.`)
+            : key === 'followLinks' ? (value === 'all'
+                ? `${by} set Follow links to all links on the dashboard (${how}): every link in an outside email (but unsubscribe, sign-in, one-time links and mailing services' click tracking) is followed through its redirects by the service itself, and where it ends is checked like any link. The service asks each site for its headers only (no page is downloaded or run), so the sites a link passes through, the sender's own included, see a request from Google Cloud: a sender may learn the email arrived. Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, 100 to one site, each answer kept a day.`
+                : value === 'short' ? `${by} set Follow links to short links only on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened. Unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, each answer kept a day.`
+                : `${by} turned off Follow links on the dashboard (${how}): links are judged by their own host again, and nothing is followed.`)
             : key === 'suspiciousLabel' ? (value
                 ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too. Nothing is moved by it.`
                 : `${by} turned off the Suspicious label on the dashboard (${how}): no more emails get it; the ones that have it keep it.`)
@@ -930,11 +934,14 @@ class Service {
         return { ok: true, list: await this.staffNameSenderList() };
     }
     // The recipient's own name's hash (colleagueNames), or ''.
-    // (0.6.111) The short-link follower (src/intel/follow.js) when Settings → Policy → Follow short links is on; else null.
+    // (0.6.111) The link follower (src/intel/follow.js) when Settings → Policy → Follow links is short or all; else null.
+    // (0.6.111) Bound to the setting's mode ('short' or 'all') and the organization's own domains (never followed).
     linkFollower() {
-        if (!this.cfg.followLinks) return null;
+        const mode = this.cfg.followLinks;
+        if (mode !== 'short' && mode !== 'all') return null;
         if (!this._follower) this._follower = (this.intel && this.intel.follower) || require('./intel/follow').createFollower({ engine: spruce.load(), store: this.store, log: this.log, now: () => this.now() });
-        return this._follower;
+        const f = this._follower, opts = { mode, orgDomains: this.cfg.orgDomains || [] };
+        return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)) };
     }
     selfNameHash(user) { const c = this.colleagues; return (c && c.byEmail && c.byEmail.get(String(user || '').toLowerCase())) || ''; }
 

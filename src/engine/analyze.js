@@ -69,17 +69,17 @@ async function judgeLinks(E, links) {
     return out;
 }
 
-// (0.6.111) Each short link not decoded offline, at most follower.PER_EMAIL asked about an email: its destination becomes the
+// (0.6.111) Each link not decoded offline (short links only, or all links, as the setting says), at most follower.PER_EMAIL asked about an email: its destination becomes the
 // link's finalUrl (looked up by the network checks as any link's), and the link is judged again with it (a well-known site's
 // name on a short link to another site). [{ from, to }] for the record's information line.
-async function followShortLinks(E, judged, follower) {
+async function followLinks(E, judged, follower, who = {}) {
     const out = [];
     let tried = 0;
     for (const j of judged) {
         if (tried >= follower.PER_EMAIL) break;
-        if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '')) continue;
+        if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', who)) continue;
         tried++;
-        const r = await follower.follow(j.url, j.text || '').catch(() => null);
+        const r = await follower.follow(j.url, j.text || '', who).catch(() => null);
         if (!r || !r.final) continue;
         j.finalUrl = dotless(r.final);
         j.followed = { hops: r.hops.length };
@@ -232,9 +232,9 @@ async function analyze(facts, ctx = {}) {
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
     // none for its QR code or attached page.
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
-    // (0.6.111) Settings → Policy → Follow short links (off by default; src/intel/follow.js): where a short link leads, asked of
-    // the short-link service, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
-    const followed = ctx.follow && !ctx.trusted && !inside ? await followShortLinks(E, judged, ctx.follow).catch(() => []) : [];
+    // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
+    // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified }).catch(() => []) : [];
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
@@ -296,8 +296,8 @@ async function analyze(facts, ctx = {}) {
         // (0.6.32) The organization's own domain written inside another domain, and a hidden decoy link.
         ...safe(() => orgDomainInsideSigns(E, facts, judged, ctx.orgDomains || [])),
         ...safe(() => hiddenDecoyLinkSigns(E, judged, facts, verified)),
-        // (0.6.111) Short links followed (Settings → Policy → Follow short links): where they led, for the reader of the record.
-        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Short link${followed.length === 1 ? '' : 's'} followed to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow short links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; its page wasn't opened.` }] : []),
+        // (0.6.111) Links followed (Settings → Policy → Follow links): where they led, for the reader of the record.
+        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Link${followed.length === 1 ? '' : 's'} followed through ${followed.length === 1 ? 'its' : 'their'} redirects to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; no page was downloaded or run.` }] : []),
         // (0.6.111) A link to a Google Apps Script web app (anyone's, on Google's own address).
         ...safe(() => appsScriptSigns(judged, ctx.orgDomains || [])),
         // (0.6.87) A look-alike of a company that mails you (src/correspondents.js): ctx.correspondents, the standing keys of

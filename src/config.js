@@ -21,6 +21,12 @@ function withLivePolicy(c) {
     return Object.freeze(c);
 }
 
+// (0.6.111) Follow links: 'off', 'short' or 'all'; on/true (the first form) is 'short'.
+function followMode(v) {
+    const t = String(v == null ? '' : v).trim().toLowerCase();
+    return t === 'all' ? 'all' : ['short', 'on', 'true', 'yes', '1'].includes(t) ? 'short' : 'off';
+}
+
 function loadConfig(env = process.env) {
     const demo = bool(env.DEMO, false);
     return withLivePolicy({
@@ -114,8 +120,8 @@ function loadConfig(env = process.env) {
         // A Gmail label on emails that are suspicious but not moved, so their readers see it (0.5.33): OFF by
         // default; an admin turns it on in Settings → Policy (a policy setting).
         suspiciousLabel: bool(env.SUSPICIOUS_LABEL, false),
-        // (0.6.111) Settings → Policy → Follow short links (src/intel/follow.js): off by default.
-        followLinks: bool(env.FOLLOW_LINKS, false),
+        // (0.6.111) Settings → Policy → Follow links (src/intel/follow.js): off (the default), short (short links only) or all.
+        followLinks: followMode(env.FOLLOW_LINKS),
         // (0.6.75) Ignore suspicious: OFF by default (a policy setting). On, an email that is suspicious but not moved is still
         // checked, recorded and looked at again an hour and a day later (moved if it then should be), but Review doesn't list
         // it (no Suspicious tab, not counted as waiting) and it gets no Suspicious label.
