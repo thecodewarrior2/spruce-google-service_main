@@ -1445,7 +1445,12 @@
                     n('not-english') ? `${num(n('not-english'))} not in English left out (the model reads English only).` : '',
                     n('not-reached') ? `${num(n('not-reached'))} more not reached: choose a shorter period for the older ones.` : ''].filter(Boolean).join(' ');
                 toast('Downloaded. Check it before it goes anywhere.');
-            } catch (e) { result.textContent = `Couldn't make the file: ${e.message}`; }
+            } catch (e) {
+                // (0.6.122) A 502/503/504 is the dashboard's server stopping or timing out while it read the emails, not an answer of its.
+                result.textContent = /\b(50[234])\b/.test(String(e.message || ''))
+                    ? `Couldn't make the file: the dashboard's server stopped while reading the emails (${e.message}): it may have run out of memory or time. Try again; if it happens again, choose a shorter period or leave out the false alarms, and tell whoever maintains the service.`
+                    : `Couldn't make the file: ${e.message}`;
+            }
             finally { btn.disabled = false; btn.textContent = 'Download for retraining'; acting--; busyEnd(bt); }
         });
         return h('section', { class: 'card spaced' }, title, intro,

@@ -32,7 +32,12 @@ const LIMITS = {
     // (0.6.115) An email whose message is one picture cut into pieces (inline pictures of one width, stacked): put back
     // together and read for words as one picture, when there are at least sliceMin pieces, at most slicePixels in all.
     sliceMin: 3,
-    slicePixels: 12e6,
+    // (0.6.122) 4 megapixels at most (a sliced invoice page is about 2): reading a 12-megapixel picture took about 600 MB,
+    // and the retraining export (1 GB, several emails at a time) ran out of memory (HTTP 503).
+    slicePixels: 4e6,
+    // (0.6.122) A single picture is read for words only up to this size: a camera photo of 24 megapixels took more memory
+    // than an instance has, and photos rarely carry a lure's words.
+    ocrPixels: 8e6,
     // (0.6.118) A piece is a strip: no taller than slicesTall × its width, at most sliceBytes (photos of one camera share a
     // width too: 17 photos of a building site, a megabyte each, were taken for a cut-up picture).
     sliceTall: 0.5,
@@ -433,9 +438,14 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // read as one picture. slices: how many pieces there were (analyze.js counts the trick itself).
     const slices = sliceGroup(files || []);
     if (readPictures && slices.length >= LIMITS.sliceMin && deadline - Date.now() > 2000) {
-        const whole = stitch(slices);
-        if (whole) {
-            pictureText = addText(pictureText, await require('./ocr').textIn(whole, { timeoutMs: Math.min(LIMITS.sliceOcrMs, deadline - Date.now() - 500) }));
+        // (0.6.122) With the other heavy work (at most HEAVY_AT_ONCE at a time on an instance): decoding the pieces and the
+        // whole picture's words take memory.
+        const words = await heavy(async () => {
+            const whole = stitch(slices);
+            return whole ? require('./ocr').textIn(whole, { timeoutMs: Math.min(LIMITS.sliceOcrMs, deadline - Date.now() - 500) }) : null;
+        });
+        if (words !== null) {
+            pictureText = addText(pictureText, words);
             ocrRead = LIMITS.ocrPictures;   // (its pieces aren't read one by one as well)
         }
     }
@@ -472,7 +482,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             continue;
         }
         const kind = kindOf(f);
-        if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf)) {
+        if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
             pictureText = addText(pictureText, await require('./ocr').textIn(buf, { timeoutMs: Math.min(LIMITS.ocrMs, deadline - Date.now()) }));
         }
@@ -559,9 +569,9 @@ function stitch(pieces) {
     }
     return PNG.sync.write(out);
 }
-function pictureWorthReading(kind, buf) {
+function pictureWorthReading(kind, buf, maxPixels = LIMITS.imagePixels) {
     const d = pictureSize(kind, buf);
-    return !!d && d.width >= 200 && d.height >= 60 && d.width * d.height <= LIMITS.imagePixels;
+    return !!d && d.width >= 200 && d.height >= 60 && d.width * d.height <= maxPixels;
 }
 // A PNG's or JPEG's size from its header (nothing decoded), or null.
 function pictureSize(kind, b) {

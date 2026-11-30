@@ -3908,7 +3908,8 @@ class Service {
             }
             return null;
         };
-        await pool(groups, 4, async (copies) => {
+        // (0.6.122) Two at a time (four ran a 1 GB instance out of memory with large pictures to read: HTTP 503).
+        await pool(groups, 2, async (copies) => {
             reached++;
             try {
                 const got = await readOne(copies);

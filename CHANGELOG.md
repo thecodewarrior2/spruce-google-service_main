@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.122: the retraining export doesn't run out of memory on large pictures
+
+- **Health → Retraining examples failed with HTTP 503.** The export reads every example's pictures for words, four emails
+  at a time, on the dashboard's 1 GB instance; since 0.6.115 a message of picture pieces is put back together and read
+  as one picture too. A large picture (a 24-megapixel photo, or pieces adding up to 12 megapixels) took about 600 MB to
+  read, and a few at once ran the instance out of memory, which Cloud Run answers with a 503. Now pieces are put back
+  together only up to 4 megapixels (a sliced invoice page is about 2), a picture is read for words only up to 8
+  megapixels, putting pieces together counts with the other heavy work (two at a time on an instance), and the export
+  reads two emails at a time. Measured: a sliced invoice still read in full at about 270 MB.
+- If the dashboard's server still stops while making the file, the page says so in plain words (try again, then a
+  shorter period or without the false alarms), not just "HTTP 503".
+- Judging change (pictures past those sizes aren't read for words on arrival either): the checks level is raised (86).
+
 ## 0.6.121: a Google Classroom notification about your own teachers and students is your organization's
 
 - **Genuine Classroom notifications read as phishing to the AI** (98% for a student's late submission): it was told they
