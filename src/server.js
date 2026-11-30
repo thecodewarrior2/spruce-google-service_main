@@ -696,7 +696,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                      mailboxes: listed && listed.map(u => ({ email: u.email, lastNotification: u.lastNotification || null, watchExpiration: u.watchExpiration || null })),
                      renew, digest, trainingExport, timeZone: cfg.timeZone, version: VERSION, donateButton: cfg.donateButton,
                      policy, projectKnown: !!expectedProject(cfg), demoProjectId: cfg.demo ? DEMO_PROJECT : null,
-                     checks: { cloudflare: cfg.cloudflareThreats, safeBrowsing: await safeBrowsingOn(), phishingLists: cfg.phishingLists, siteAge: cfg.siteAge },
+                     checks: { cloudflare: cfg.cloudflareThreats, safeBrowsing: await safeBrowsingOn(), phishingLists: cfg.phishingLists, siteAge: cfg.siteAge, followLinks: cfg.followLinks || 'off' },
                      // Settings → Safe Browsing (0.5.23): on or off, whether a key is saved (who, when), how the lookups go. Never the key.
                      safeBrowsing: await safeBrowsingInfo(),
                      // Settings → Spamhaus, Settings → abuse.ch (0.5.37): on or off, a key saved (who, when; never the key), how it goes.

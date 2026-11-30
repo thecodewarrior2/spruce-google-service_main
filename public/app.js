@@ -2167,7 +2167,10 @@
                     kvRow('Google Safe Browsing', h('span', {}, d.checks && d.checks.safeBrowsing ? 'On: links (no #part; one-time links without their query)' : d.safeBrowsing && d.safeBrowsing.on ? 'On, but no key can be used' : 'Off', ' (', h('a', { href: '#/safebrowsing', text: 'Settings → Safe Browsing' }), ')')),
                     kvRow('Phishing lists', d.checks && d.checks.phishingLists ? (missed.length ? h('span', {}, alertIcon('Alert'), ` On; ${num(missed.length)} missed ${missed.length === 1 ? 'its' : 'their'} download (below)`) : 'On: downloaded once a day, matched here (below)') : 'Off'),
                     kvRow('Site age', d.checks && d.checks.siteAge ? 'On: up to 3 unfamiliar link sites and the sender\'s domain' : 'Off'),
-                    kvRow('Short links', 'Not looked up (no outside unshortening service)'))),
+                    // (0.6.112) Settings → Policy → Follow links (0.6.111): what the service follows itself, if anything.
+                    kvRow('Following links', h('span', {}, ((m) => (m === 'all' ? 'All links: each link in an outside email is followed through its redirects by the service itself, as a click would (headers only, no page downloaded or run), and where it ends is checked'
+                        : m === 'short' ? 'Short links only: the short-link service (bit.ly, tinyurl…) is asked where each short link in an outside email leads, and the destination is checked; the page at the end isn\'t opened'
+                        : 'Off: a link is judged by its own host and what decodes offline; nothing is followed'))(d.checks && d.checks.followLinks), ' (', h('a', { href: '#/settings', text: 'Settings → Policy → Follow links' }), ')')))),
             listsCard];
     }
 

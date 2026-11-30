@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.112: Settings → About says what Follow links does
+
+- **Settings → About → Network checks** still said "Short links: not looked up (no outside unshortening service)" after
+  0.6.111 added Follow links. Its row, now "Following links", says what the setting does (off, short links only, or all
+  links) and links to Settings → Policy → Follow links.
+- Dashboard only: the checks level is not raised.
+
 ## 0.6.111: answered emails stay answered; the callback scam; Apps Script links; Classroom invitations; Follow links (opt-in)
 
 - **An email answered in Review came back after a re-check.** An answer reached a re-checked copy only through the
