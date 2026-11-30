@@ -137,19 +137,38 @@ function shareSource(facts, orgDomains = []) {
     return ((facts && facts.links) || []).some(l => isShareLink(l.href)) ? { address: sender, relay: null } : null;
 }
 
-// (0.6.111) A Google Classroom invitation from someone the district doesn't know. A personal account shown in it is
-// relaySigns' (5, above). Otherwise: an account at another organization shown in it that isn't on Trusted senders, 3; no
-// account shown (Classroom often writes only the teacher's name) and a name that isn't in your directory, 3. Suspicious, for
-// review: students are invited to scam "classes" this way. trusted: the Trusted senders test (address → bool).
-function classroomInviteSigns(E, relay, { colleagues = null, trusted = null } = {}) {
+// (0.6.111; 0.6.113 Settings → Google Classroom) A Google Classroom invitation (to join a class or to co-teach) from someone
+// the district doesn't expect. Only Classroom's own invitation emails: nothing else is judged by these. A personal account
+// shown in it is relaySigns' (5, above). classroom: { allowedDomains, teachers (Set of addresses), students (Set),
+// teacherNames (Set of colleague-name hashes) }; mailbox: the reader's address.
+//   - An account of your own domains that isn't in the teacher groups (set): a class someone made who doesn't teach, such as
+//     a student's (a "rogue" class): 3.
+//   - An account at another organization not on the allowed Classroom domains: 3; 5 when the reader is in a student group.
+//   - No account shown (Classroom often writes only the teacher's name): a name that isn't a teacher's (the teacher groups'
+//     names when set, else the whole directory's): 3.
+// Suspicious, for review; moved only at 5 or with another sign.
+function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, mailbox = '' } = {}) {
     if (!relay || !relay.classroom || !relay.invitation) return [];
+    const cr = classroom || {};
+    const student = !!(cr.students && cr.students.has(String(mailbox || '').toLowerCase()));
+    const allowed = (d) => (cr.allowedDomains || []).some(a => d === a || d.endsWith(`.${a}`));
     if (relay.address) {
-        if (relay.inside !== false || E.isPersonalMailDomain(domainOf(relay.address))) return [];
-        if (trusted && trusted(relay.address)) return [];
-        return [{ weight: 3, kind: 'classroom-invite-outside', text: `A Google Classroom invitation from an account at another organization (${relay.address}) that isn't on Trusted senders: make sure the class is one your school expects. A school you work with can go on Trusted senders (Settings → Sender lists).` }];
+        const address = String(relay.address).toLowerCase(), d = domainOf(address);
+        if (E.isPersonalMailDomain(d)) return [];
+        if (relay.inside) {
+            if (cr.teachers && cr.teachers.size && !cr.teachers.has(address)) {
+                return [{ weight: 3, kind: 'classroom-invite-not-teacher', text: `A Google Classroom invitation from an account of yours (${address}) that isn't in a teacher group (Settings → Google Classroom): a class made by someone who doesn't teach, such as a student's. Make sure it's expected.` }];
+            }
+            return [];
+        }
+        if (allowed(d)) return [];
+        return [{ weight: student ? 5 : 3, kind: 'classroom-invite-outside', text: `A Google Classroom invitation from an account at another organization (${address}) that isn't on the allowed Classroom domains (Settings → Google Classroom)${student ? ', sent to a student' : ''}: make sure the class is one your school expects.` }];
     }
-    if (relay.name && colleagues && colleagues.size && colleagues.has(E.colleagueNameHash(relay.name))) return [];
-    return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't in your directory` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam "classes" invite students this way: join only a class your school expects.` }];
+    const h = relay.name ? E.colleagueNameHash(relay.name) : '';
+    const names = cr.teacherNames && cr.teacherNames.size ? cr.teacherNames : null;
+    if (h && (names ? names.has(h) : (colleagues && colleagues.size && colleagues.has(h)))) return [];
+    if (!names && !(colleagues && colleagues.size)) return [];   // (nothing to compare the name with)
+    return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't ${names ? 'in your teacher groups' : 'in your directory'}` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam and rogue classes invite students this way: join only a class your school expects.` }];
 }
 
 // The person behind a platform notification, under a colleague's name, with an account outside the

@@ -72,17 +72,60 @@ test('the callback check runs in the analysis, and a forged bill from a personal
     assert.equal(r.status, 'flagged');
 });
 
-test('a Classroom invitation from a teacher the district doesn\'t know: suspicious (3); a colleague\'s or a trusted school\'s isn\'t', () => {
-    const colleagues = new Set([E.colleagueNameHash('Jordan Placeholder')]);
-    const inv = (o) => N.classroomInviteSigns(E, Object.assign({ classroom: true, invitation: true, name: 'Coach Pat', address: null, inside: null }, o), { colleagues, trusted: (a) => a.endsWith('@partner-school.example') });
-    assert.deepEqual(inv({}).map(s => [s.kind, s.weight]), [['classroom-invite-unknown', 3]]);
-    assert.match(inv({})[0].text, /"Coach Pat", a name that isn't in your directory; Classroom doesn't show which account sent it/);
-    assert.deepEqual(inv({ name: 'Jordan Placeholder' }), [], 'a name in the directory');
-    assert.deepEqual(inv({ address: 'coach.pat@other-district.example', inside: false }).map(s => s.kind), ['classroom-invite-outside']);
-    assert.deepEqual(inv({ address: 'coach.pat@partner-school.example', inside: false }), [], 'on Trusted senders');
-    assert.deepEqual(inv({ address: `coach.pat@${ORG}`, inside: true }), [], 'your own school');
+test('0.6.113: Google Classroom invitations judged by the teacher and student groups and the allowed Classroom domains', () => {
+    const colleagues = new Set([E.colleagueNameHash('Jordan Placeholder'), E.colleagueNameHash('Riley Testcase')]);
+    const classroom = { allowedDomains: ['partner-school.example'], teachers: new Set([`jordan.placeholder@${ORG}`]), students: new Set([`sam.student@${ORG}`]),
+        teacherNames: new Set([E.colleagueNameHash('Jordan Placeholder')]) };
+    const inv = (o, mailbox = USER, cr = classroom) => N.classroomInviteSigns(E, Object.assign({ classroom: true, invitation: true, name: 'Coach Pat', address: null, inside: null }, o), { colleagues, classroom: cr, mailbox });
+    const k = (x) => x.map(s => [s.kind, s.weight]);
+    // An account of your own that isn't a teacher's: a rogue class (a student's, say).
+    assert.deepEqual(k(inv({ address: `riley.testcase@${ORG}`, inside: true })), [['classroom-invite-not-teacher', 3]]);
+    assert.deepEqual(inv({ address: `jordan.placeholder@${ORG}`, inside: true }), [], 'a teacher');
+    assert.deepEqual(inv({ address: `riley.testcase@${ORG}`, inside: true }, USER, { allowedDomains: [] }), [], 'no teacher group set: your own domains\' classes as before');
+    // Another organization: 3, 5 to a student; an allowed Classroom domain (or a subdomain of one): nothing.
+    assert.deepEqual(k(inv({ address: 'coach.pat@other-district.example', inside: false })), [['classroom-invite-outside', 3]]);
+    assert.deepEqual(k(inv({ address: 'coach.pat@other-district.example', inside: false }, `sam.student@${ORG}`)), [['classroom-invite-outside', 5]]);
+    assert.match(inv({ address: 'coach.pat@other-district.example', inside: false }, `sam.student@${ORG}`)[0].text, /isn't on the allowed Classroom domains .*, sent to a student/);
+    assert.deepEqual(inv({ address: 'coach.pat@partner-school.example', inside: false }), []);
+    assert.deepEqual(inv({ address: 'coach.pat@east.partner-school.example', inside: false }), []);
     assert.deepEqual(inv({ address: 'coach.pat.sample@gmail.com', inside: false }), [], 'a personal account: relaySigns says it (5)');
-    assert.deepEqual(inv({ invitation: false }), [], 'a post, not an invitation');
+    // Only a name shown: a teacher group's names when set, else the directory's.
+    assert.deepEqual(k(inv({ name: 'Riley Testcase' })), [['classroom-invite-unknown', 3]], 'in the directory, but not a teacher');
+    assert.match(inv({ name: 'Riley Testcase' })[0].text, /isn't in your teacher groups/);
+    assert.deepEqual(inv({ name: 'Jordan Placeholder' }), []);
+    assert.deepEqual(inv({ name: 'Riley Testcase' }, USER, { allowedDomains: [] }), [], 'no teacher group: the directory\'s names');
+    assert.deepEqual(k(inv({ name: 'Coach Pat' }, USER, { allowedDomains: [] })), [['classroom-invite-unknown', 3]]);
+    // Not an invitation (a post), not Classroom: nothing.
+    assert.deepEqual(inv({ invitation: false, address: 'coach.pat@other-district.example', inside: false }), []);
+    assert.deepEqual(inv({ classroom: false, address: 'coach.pat@other-district.example', inside: false }), []);
+});
+
+test('0.6.113: Settings → Google Classroom: groups of your own domains, allowed domains checked; the groups read and kept in memory', async () => {
+    const asked = [];
+    const gmail = { groupMembers: async (admin, g) => { asked.push(g); return g.startsWith('teachers@') ? [`jordan.placeholder@${ORG}`] : [`sam.student@${ORG}`, `sky.student@${ORG}`]; },
+        userNames: async () => [{ name: 'Jordan Placeholder', email: `jordan.placeholder@${ORG}` }] };
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER, DIRECTORY_ADMIN: `it.madeup@${ORG}` }), store: new MemoryStore(), gmail, log: { error() {}, warn() {} } });
+    const by = `it.madeup@${ORG}`;
+    assert.match((await svc.setClassroom({ teacherGroups: 'teachers@other.example' }, by)).error, /isn't a group address of your own domains/);
+    assert.match((await svc.setClassroom({ teacherGroups: `staff@${ORG}`, studentGroups: `staff@${ORG}` }, by)).error, /both a teacher group and a student group/);
+    assert.match((await svc.setClassroom({ allowedDomains: 'gmail.com' }, by)).error, /personal mail provider/);
+    assert.match((await svc.setClassroom({ allowedDomains: ORG }, by)).error, /is your own/);
+    const ok = await svc.setClassroom({ teacherGroups: `teachers@${ORG}`, studentGroups: `students@${ORG}`, allowedDomains: '@Partner-School.example\nregional.example' }, by);
+    assert.deepEqual(ok.settings.allowedDomains, ['partner-school.example', 'regional.example']);
+    const ev = (await svc.store.listEvents(0)).find(e => /Settings → Google Classroom/.test(e.text));
+    assert.match(ev.text, /Only Google Classroom's invitation emails are judged by these/);
+    await svc.colleagueNames();
+    const cr = await svc.classroomContext();
+    assert.deepEqual([[...cr.teachers], cr.students.size, cr.teacherNames.size], [[`jordan.placeholder@${ORG}`], 2, 1]);
+    assert.deepEqual(asked, [`teachers@${ORG}`, `students@${ORG}`]);
+    await svc.classroomContext();
+    assert.equal(asked.length, 2, 'read once, kept 12 hours');
+    const st = await svc.store.getState('classroomGroups');
+    assert.deepEqual([st.teachers, st.students, st.error], [1, 2, null], 'only counts are stored');
+    // Without DIRECTORY_ADMIN: said so, nothing read.
+    const svc2 = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER }), store: new MemoryStore(), gmail, log: { error() {}, warn() {} } });
+    await svc2.setClassroom({ teacherGroups: `teachers@${ORG}` }, by);
+    assert.match((await svc2.classroomGroups()).error, /DIRECTORY_ADMIN isn't set/);
 });
 
 test('link-protection wrappers aren\'t taken whole from a broad domain list; an exact link entry still counts', () => {

@@ -2184,7 +2184,7 @@
     // Update): updated every STILL_MS, not every LIVE_MS. And after IDLE_MS with no key, click, touch or scroll,
     // nothing is fetched (a dashboard left open on a screen or overnight) until the person is back.
     const STILL_MS = 5 * 60 * 1000, IDLE_MS = 15 * 60 * 1000;
-    const STILL_PAGES = /^#\/?(help\w*|credits|about|update|settings|allowlist|safebrowsing|spamhaus|abusech|summary|clicks|phishtraining|retraining|backup)(\?|$)/;
+    const STILL_PAGES = /^#\/?(help\w*|credits|about|update|settings|allowlist|safebrowsing|spamhaus|abusech|summary|clicks|phishtraining|classroom|retraining|backup)(\?|$)/;
     let lastInput = Date.now();
     const away = () => Date.now() - lastInput > IDLE_MS;
     for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
@@ -3751,6 +3751,51 @@
     // Training emails (KnowBe4, Wizer…) let through unchecked: header rules (a secret value and/or the vendor's
     // sending addresses) and the vendor's link domains; with instructions.
     let editingRule = null;   // (0.5.61) the rule being edited (its id), or null
+    // (0.6.113) Settings → Google Classroom: who teaches, who learns, and whose outside classes are allowed. Only Google
+    // Classroom's own invitation emails are judged by these (notifications.js classroomInviteSigns).
+    async function classroomPage() {
+        const d = await api('/api/classroom');
+        const field = (label, input, note) => h('label', { class: 'project' }, h('span', { text: label }), input, note ? h('span', { class: 'small muted', text: note }) : null);
+        const area = (value, placeholder, label) => { const t = h('textarea', { rows: 3, spellcheck: 'false', placeholder, 'aria-label': label }); t.value = value.join('\n'); return t; };
+        const org = (d.orgDomains || [])[0] || 'your-district.example';
+        const teachers = area(d.teacherGroups, `teachers@${org}\nstaff@${org}`, 'Teacher groups');
+        const students = area(d.studentGroups, `students@${org}`, 'Student groups');
+        const domains = area(d.allowedDomains, 'partner-school.example\nregional-program.example', 'Allowed Classroom domains');
+        const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+        const err = h('div', { class: 'policy-error', role: 'alert' });
+        const save = h('button', { class: 'btn primary', type: 'button' }, 'Save');
+        save.addEventListener('click', async () => {
+            err.textContent = ''; save.disabled = true; acting++; const bt = busyStart();
+            try { await api('/api/classroom', { method: 'POST', body: { teacherGroups: teachers.value, studentGroups: students.value, allowedDomains: domains.value, projectId: project.value } }); toast('Saved: Google Classroom invitations are judged by these within a minute; the groups are read now.'); project.value = ''; render(); }
+            catch (e) { err.textContent = e.message; }
+            finally { save.disabled = false; acting--; busyEnd(bt); }
+        });
+        pageBusy = () => !!(project.value || teachers.value !== d.teacherGroups.join('\n') || students.value !== d.studentGroups.join('\n') || domains.value !== d.allowedDomains.join('\n'));
+        const set = d.teacherGroups.length || d.studentGroups.length || d.allowedDomains.length;
+        const g = d.groups;
+        const read = !(d.teacherGroups.length || d.studentGroups.length) ? 'No groups set.'
+            : !d.directoryAdmin ? 'The groups can\'t be read: DIRECTORY_ADMIN isn\'t set (deploy/settings.env).'
+            : !g ? 'Not read yet: they are read with the next Classroom email, or after Save.'
+            : `${g.error ? 'The last read failed: ' + g.error + '. ' : ''}${g.teachers != null ? `${num(g.teachers)} teacher${g.teachers === 1 ? '' : 's'}` : 'no teacher group'}, ${g.students != null ? `${num(g.students)} student${g.students === 1 ? '' : 's'}` : 'no student group'}, read ${when(g.at)} (every 12 hours).`;
+        return [serviceTitle('Google Classroom', set ? 'on' : 'off', set ? 'On: Classroom invitations are checked against these' : 'Groups not set: Classroom invitations are checked against the directory'),
+            h('p', { class: 'sub', text: 'Scam "classes" and rogue classes reach students through Google Classroom\'s own invitation emails, which come from Google and pass its checks. These settings apply only to those invitations (to join a class or to co-teach); nothing else is judged by them.' }),
+            h('section', { class: 'card' }, h('h2', { text: 'What happens to a Classroom invitation' }), h('ul', { class: 'rules-list' },
+                h('li', { text: 'From a personal account (gmail.com…): flagged and moved, as since 0.5.17.' }),
+                h('li', { text: 'From an account of your own domains that isn\'t in a teacher group (a student\'s class, for example): suspicious, for review.' }),
+                h('li', { text: 'From an account at another organization that isn\'t an allowed Classroom domain: suspicious; flagged and moved when it is sent to someone in a student group.' }),
+                h('li', { text: 'When Classroom shows only the teacher\'s name: suspicious if the name isn\'t a teacher\'s (in your teacher groups, or in your directory when no teacher group is set).' }),
+                h('li', { text: 'From your own domains\' teachers, or an allowed Classroom domain: nothing.' }))),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'Groups and domains' }),
+                h('div', { class: 'policy-form sb-form' },
+                    field('Teacher groups (Google Groups of your domains, one per line)', teachers, 'Who may run classes. Groups inside them count too.'),
+                    field('Student groups', students, 'Whose invitations from outside count more (they are the ones scam classes look for).'),
+                    field('Allowed Classroom domains (outside schools and programs whose classes are expected)', domains, 'Your own domains are always allowed; a personal mail provider never can be.'),
+                    field('Google Cloud project ID, to confirm', project),
+                    d.demoProjectId ? h('div', { class: 'small muted', text: `Demo mode: the project ID is ${d.demoProjectId}.` }) : null,
+                    h('div', { class: 'actions' }, save), err),
+                h('dl', { class: 'kv' }, kvRow('Groups last read', read), d.by ? kvRow('Last changed', `${d.by}, ${when(d.at)}`) : null),
+                h('p', { class: 'small muted', text: 'The groups are read as DIRECTORY_ADMIN with the access the service already has for its admin and moderator groups; their members are kept in memory only, never stored.' }))];
+    }
     async function phishTrainingPage() {
         const d = await api('/api/phish-training');
         if (editingRule && !d.rules.some(r => r.id === editingRule)) editingRule = null;
@@ -4139,7 +4184,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4154,7 +4199,7 @@
         health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch']]],
-            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training']]],
+            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
             ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
             ['helpinstall', 'Install & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'About & credits']]]] }

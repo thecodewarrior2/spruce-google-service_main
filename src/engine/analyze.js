@@ -259,7 +259,7 @@ async function analyze(facts, ctx = {}) {
         // A platform's notification for a person (Classroom, a Drive share, DocuSign…: notifications.js) is
         // judged by the person's own address, never by the platform's (0.5.16); any other email by its own.
         // (0.6.111) A Classroom invitation from someone the district doesn't know (an outside account, or no account shown).
-        ...safe(() => (relay && relay.invitation ? N.classroomInviteSigns(E, relay, { colleagues: ctx.colleagues || null, trusted: typeof ctx.isTrusted === 'function' ? ctx.isTrusted : null }) : [])),
+        ...safe(() => (relay && relay.invitation ? N.classroomInviteSigns(E, relay, { colleagues: ctx.colleagues || null, classroom: ctx.classroom || null, mailbox }) : [])),
         ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null) : E.nameAddressSigns(facts.senderName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
         // The same names in the other address lines: replies going to an outside address under a
         // colleague's name, a colleague copied in at an outside or look-alike address (0.5.14). A

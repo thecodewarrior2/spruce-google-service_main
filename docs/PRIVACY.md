@@ -46,6 +46,10 @@ protect.
     replaced), sentence by sentence, with each sentence that weighed most between the one before and after it.
   - Nothing of it is stored, and Activity notes who looked at which email.
 
+- (0.6.113) For Settings → Google Classroom, the members of the teacher and student groups set there, read every 12
+  hours as `DIRECTORY_ADMIN` (the same access as the admin and moderator groups): kept in memory only, to tell whether a
+  Classroom invitation came from a teacher or went to a student. Only the groups' names and the counts are stored.
+
 ## What it keeps (Firestore, in your own project and region)
 
 For emails the policy moved, would have moved, or found suspicious, it keeps:

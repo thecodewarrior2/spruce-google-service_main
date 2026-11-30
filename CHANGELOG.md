@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.113: Settings → Google Classroom: teacher groups, student groups, allowed Classroom domains
+
+- **A Google Classroom section of its own** (Settings → Organization → Google Classroom), for Classroom's own invitation
+  emails only (to join a class or to co-teach): nothing else is judged by it. It holds the teacher groups and the
+  student groups (Google Groups of your own domains; groups inside them count) and the allowed Classroom domains (outside
+  schools and programs whose classes are expected). An invitation from an account of your own domains that isn't in a
+  teacher group (a "rogue" class, a student's for example) counts 3; from an account at another organization that isn't an
+  allowed Classroom domain, 3, and 5 (flagged and moved) when it is sent to someone in a student group; one that shows
+  only a name that isn't in your teacher groups, 3 (the directory's names when no teacher group is set). A personal
+  account shown in it is flagged and moved as before (0.5.17). Trusted senders no longer stand in for the allowed
+  Classroom domains (0.6.111).
+- The groups are read every 12 hours (every hour after a failure, and at once after a change) as `DIRECTORY_ADMIN`, with
+  the access the admin and moderator groups already use: no install change. Their members are kept in memory only; the
+  page shows how many teachers and students were read, and when.
+- Judging change: the checks level is raised (80).
+
 ## 0.6.112: Settings: on and off at a glance; About says what Follow links does
 
 - **Settings → Policy: every setting shows its current value the same way**, beside its name: **On** (filled), **Off**

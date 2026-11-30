@@ -41,8 +41,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   Norton, Geek Squad, Amazon…) and gives a phone number to cancel or dispute the charge. Such a bill from a personal
   account, or a payment service's invoice whose note says to call about a charge, counts 5; from another company's
   domain, 3 (5 when Gmail couldn't confirm the sender); in an attached document or picture with an all-but-empty email,
-  3. A Google Apps Script web app link counts 3, and so does a Classroom invitation from a teacher your district doesn't
-  know (an outside account not on Trusted senders, or no account shown and a name not in your directory). (0.6.94) Inside too: a staff
+  3. A Google Apps Script web app link counts 3.
+- (0.6.113) **Google Classroom invitations** are judged by Settings → Google Classroom: your teacher groups, student
+  groups and allowed Classroom domains. An invitation from your own domains' account that isn't a teacher's (a student's
+  class) counts 3; from another organization that isn't allowed, 3 (5 when it is sent to a student); one that shows only
+  a name that isn't a teacher's, 3. From a personal account, 5, as before. Nothing but Classroom's invitations is judged
+  by these settings. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). The directory also says
   which mailboxes are watched (Settings → Mailboxes).

@@ -817,7 +817,7 @@ class Service {
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
         let decision = decide(result, this.cfg, {});
         // (a phishing-training email is let through, unchecked, on arrival: said so, 0.5.44)
@@ -842,6 +842,94 @@ class Service {
         };
     }
 
+    // (0.6.113) Settings → Google Classroom (state/classroom): the teacher groups and student groups (Google Groups of the
+    // organization's own domains) and the outside domains whose classes are allowed. Only Google Classroom's own invitation
+    // emails are judged by them (notifications.js classroomInviteSigns). Read at most once a minute.
+    async classroomSettings() {
+        const c = this._classroomSettings;
+        if (c && this.now() - c.read < 60 * 1000) return c.value;
+        const st = await this.store.getState('classroom').catch(() => null);
+        const value = { teacherGroups: [], studentGroups: [], allowedDomains: [], by: null, at: null };
+        if (st) for (const k of ['teacherGroups', 'studentGroups', 'allowedDomains']) value[k] = Array.isArray(st[k]) ? st[k] : [];
+        if (st) Object.assign(value, { by: st.by || null, at: st.at || null });
+        this._classroomSettings = { value, read: this.now() };
+        return value;
+    }
+    async setClassroom(body = {}, by) {
+        const E = require('./engine/spruce').load();
+        const items = (v) => (Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase().replace(/\.$/, '')).filter(Boolean);
+        const own = (d) => this.cfg.orgDomains.some(o => d === o || d.endsWith(`.${o}`));
+        const groups = (v, what) => {
+            const out = [...new Set(items(v))];
+            for (const g of out) if (!/^[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(g) || !own(g.split('@')[1])) return { error: `${what}: ${g} isn't a group address of your own domains (${this.cfg.orgDomains.join(', ')}).`, status: 400 };
+            return out.length > 10 ? { error: `${what}: at most 10 groups.`, status: 400 } : out;
+        };
+        const teacherGroups = groups(body.teacherGroups, 'Teacher groups');
+        if (teacherGroups.error) return teacherGroups;
+        const studentGroups = groups(body.studentGroups, 'Student groups');
+        if (studentGroups.error) return studentGroups;
+        if (teacherGroups.some(g => studentGroups.includes(g))) return { error: 'A group can\'t be both a teacher group and a student group.', status: 400 };
+        const allowedDomains = [...new Set(items(body.allowedDomains).map(d => d.replace(/^@/, '').replace(/^\*\./, '')))];
+        for (const d of allowedDomains) {
+            if (!E.SENDER_DOMAIN_RE.test(d)) return { error: `Allowed Classroom domains: ${d} isn't a domain.`, status: 400 };
+            if (own(d)) return { error: `Allowed Classroom domains: ${d} is your own (your own domains' classes are always allowed).`, status: 400 };
+            if (E.isPersonalMailDomain(d)) return { error: `Allowed Classroom domains: ${d} is a personal mail provider, everyone's: a class run from a personal account is never allowed this way.`, status: 400 };
+        }
+        if (allowedDomains.length > 200) return { error: 'Allowed Classroom domains: at most 200.', status: 400 };
+        const before = await this.classroomSettings();
+        const value = { teacherGroups, studentGroups, allowedDomains, by, at: this.now() };
+        await this.store.setState('classroom', value);
+        this._classroomSettings = null; this._classroomGroups = null;
+        const list = (a) => (a.length ? a.join(', ') : 'none');
+        await this.adminNotice('settings', `${by} changed Settings → Google Classroom: teacher groups ${list(teacherGroups)}; student groups ${list(studentGroups)}; allowed Classroom domains ${list(allowedDomains)} (before: ${list(before.teacherGroups)}; ${list(before.studentGroups)}; ${list(before.allowedDomains)}). Only Google Classroom's invitation emails are judged by these.`);
+        return { ok: true, settings: value };
+    }
+    // (0.6.113) The members of the teacher and student groups (with the members of groups inside them), read as DIRECTORY_ADMIN
+    // every 12 hours (after a failure, every hour) and again when the settings change. Addresses are kept in memory only;
+    // state/classroomGroups keeps the counts, when, and any error, for the settings page.
+    async classroomGroups() {
+        const s = await this.classroomSettings();
+        if (!s.teacherGroups.length && !s.studentGroups.length) return null;
+        const key = JSON.stringify([s.teacherGroups, s.studentGroups]);
+        const now = this.now(), c = this._classroomGroups;
+        if (c && c.key === key && now - c.at < (c.error ? HOUR : 12 * HOUR)) return c;
+        if (!this.cfg.directoryAdmin || !this.gmail || typeof this.gmail.groupMembers !== 'function') {
+            this._classroomGroups = { key, at: now, teachers: null, students: null, error: 'DIRECTORY_ADMIN isn\'t set: the groups can\'t be read (deploy/settings.env).' };
+            return this._classroomGroups;
+        }
+        if (this._classroomLoading) return this._classroomLoading;
+        this._classroomLoading = (async () => {
+            const read = async (groups) => { const out = new Set(); for (const g of groups) for (const u of await this.gmail.groupMembers(this.cfg.directoryAdmin, g, this.cfg.orgDomains)) out.add(String(u).toLowerCase()); return out; };
+            try {
+                const teachers = s.teacherGroups.length ? await read(s.teacherGroups) : null;
+                const students = s.studentGroups.length ? await read(s.studentGroups) : null;
+                this._classroomGroups = { key, at: now, teachers, students, error: null };
+            } catch (e) {
+                const error = String(e && e.message || e).slice(0, 300);
+                this._classroomGroups = { key, at: now, teachers: c && c.key === key ? c.teachers : null, students: c && c.key === key ? c.students : null, error };
+                this.log.warn(JSON.stringify({ message: `Couldn't read the Google Classroom groups: ${error}` }));
+            } finally { this._classroomLoading = null; }
+            const g = this._classroomGroups;
+            await this.store.setState('classroomGroups', { at: now, teachers: g.teachers ? g.teachers.size : null, students: g.students ? g.students.size : null, error: g.error }).catch(() => {});
+            return g;
+        })();
+        return this._classroomLoading;
+    }
+    // (0.6.113) What the Classroom check is given: { allowedDomains, teachers, students, teacherNames } (teacherNames: the
+    // teachers' names as colleague-name hashes, from the directory, for an invitation that shows only a name).
+    async classroomContext() {
+        const s = await this.classroomSettings();
+        const g = await this.classroomGroups().catch(() => null);
+        const out = { allowedDomains: s.allowedDomains, teachers: (g && g.teachers) || null, students: (g && g.students) || null, teacherNames: null };
+        const col = this.colleagues;
+        if (out.teachers && col && col.byEmail) {
+            if (!this._teacherNames || this._teacherNames.teachers !== out.teachers || this._teacherNames.byEmail !== col.byEmail) {
+                this._teacherNames = { teachers: out.teachers, byEmail: col.byEmail, names: new Set([...out.teachers].map(t => col.byEmail.get(t)).filter(Boolean)) };
+            }
+            out.teacherNames = this._teacherNames.names;
+        }
+        return out;
+    }
     // The colleague-name check's list: the full name of everyone in the directory, kept only as one-way hashes
     // (the extension's colleagueNameHash: "Notreal, Avery" = "Avery Notreal"), in memory, read again every 12 hours
     // (after a failure, every hour). Off (null) without DIRECTORY_ADMIN or with COLLEAGUE_NAMES=off; a
@@ -1016,7 +1104,7 @@ class Service {
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             threadSize: await this.threadSizeOf(rec.user, rec.threadId, facts) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
@@ -1153,7 +1241,7 @@ class Service {
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
-            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
         // (0.6.55) In Gmail's Promotions tab: never moved on the AI's spam answer alone (policy.js aiSpamOf).
@@ -3141,7 +3229,7 @@ class Service {
         const [allowLinkDomains, colleagues, lookalikes, brandSenders, threadInfo0, standingDoc, recipients] = await Promise.all([this.allowLinkDomainsNow(), this.colleagueNames(), this.lookalikeMap(), this.brandSenderSet(), this.threadInfoOf(user, msg.threadId, facts),
             this.standingDocFor(facts), this.copiesSoFar(campaignKey, this.dayOf(this.now())).catch(() => null)]);
         const threadInfo = threadInfo0 && this.threadUnknown(user, facts) ? null : threadInfo0;   // (0.6.96, 0.6.97)
-        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
+        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
             threadSize: threadInfo ? threadInfo.size : null, extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, now: this.now(),
             correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache };
     }

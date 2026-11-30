@@ -979,3 +979,6 @@ dialog.popup .popup-body > .card > h2:first-child { display: none; }
 .rv-more > summary { cursor: pointer; font-weight: 600; color: var(--text-2); }
 .rv-more-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 12px; }
 .rv-more-grid h3 { margin: 0 0 8px; font-size: 15px; }
+/* (0.6.113) Settings → Google Classroom: the rules, one sentence a line */
+ul.rules-list { margin: 6px 0 0; padding-left: 18px; }
+ul.rules-list li { padding: 2px 0; }

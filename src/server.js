@@ -20,11 +20,11 @@
 //     Mail                     GET messages, message, users, export.csv; POST check, message/context
 //     Health                   GET status, readiness, health, dmarc, reputation, activity, activity.csv;
 //                              POST training-export
-//     Settings                 GET settings, mailboxes, scope-preview, clicks, user-reports, phish-training, digest/preview,
+//     Settings                 GET settings, mailboxes, scope-preview, clicks, user-reports, phish-training, classroom, digest/preview,
 //                              update; POST policy, renew-watches (runs the Cloud Scheduler job: src/scheduler.js),
 //                              lists/recheck, keys/save, keys/remove, safe-browsing/key, safe-browsing/remove,
 //                              clicks, clicks/test, user-reports, user-reports/test, phish-training/rule, …/rule/edit, …/rule/remove,
-//                              phish-training/domains, digest, digest/send, update, update/check,
+//                              phish-training/domains, classroom, digest, digest/send, update, update/check,
 //                              training-export/allow, settings-backup/export, settings-backup/preview, settings-backup/import
 //     Every page, Help         GET session, help
 //   GET  /*                        the dashboard's files (public/)
@@ -558,6 +558,20 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const bad = await projectCheck(admin, body, 'a phishing-training rule (remove it)');
             if (bad) return bad;
             return service.removeTrainingRule(String(body.id || ''), admin.email);
+        },
+        // (0.6.113) Settings → Google Classroom: the teacher and student groups, the allowed Classroom domains, and how the
+        // groups were last read (counts only, never the members).
+        'GET /api/classroom': async () => {
+            const s = await service.classroomSettings();
+            return { teacherGroups: s.teacherGroups, studentGroups: s.studentGroups, allowedDomains: s.allowedDomains, by: s.by, at: s.at,
+                     groups: (await store.getState('classroomGroups')) || null, directoryAdmin: !!cfg.directoryAdmin, orgDomains: cfg.orgDomains, demoProjectId: cfg.demo ? DEMO_PROJECT : null };
+        },
+        'POST /api/classroom': async (q, body, admin) => {
+            const bad = await projectCheck(admin, body, 'the Google Classroom settings');
+            if (bad) return bad;
+            const out = await service.setClassroom(body, admin.email);
+            if (out && out.ok) service.classroomGroups().catch(() => {});   // (read the groups now, for the page)
+            return out;
         },
         'POST /api/phish-training/domains': async (q, body, admin) => {
             const bad = await projectCheck(admin, body, 'the phishing-training link domains');

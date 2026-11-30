@@ -119,9 +119,14 @@ For each new Inbox message:
      (3), and numbers written to slip past filters (the letter O for a zero, invisible characters);
    - (0.6.111) a link to a Google Apps Script web app (`script.google.com/macros/…`): anyone with a Google account can
      publish one on Google's own address: 3, suspicious on its own; not your own Workspace's scripts;
-   - (0.6.111) a Google Classroom invitation from a teacher the district doesn't know: an account at another organization
-     not on Trusted senders, or no account shown and a name that isn't in your directory: 3 (a personal account shown in
-     it was already 5, since 0.5.17);
+   - (0.6.111; 0.6.113 **Settings → Google Classroom**) a Google Classroom invitation (to join a class or to co-teach)
+     from someone the district doesn't expect, judged by the teacher groups, the student groups and the allowed Classroom
+     domains set there (only Classroom's own invitation emails are): an account of your own domains that isn't in a
+     teacher group (a student's "rogue" class), 3; an account at another organization that isn't an allowed Classroom
+     domain, 3, or 5 when sent to someone in a student group; only a name shown, and not a teacher's (the teacher groups'
+     names, or the directory's when none is set), 3. A personal account shown in it was already 5 (0.5.17). The groups are
+     read every 12 hours as `DIRECTORY_ADMIN`, with the access the admin and moderator groups already use; their members
+     are kept in memory only;
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).
 
    A score of 3 is amber, 5 is flagged.
