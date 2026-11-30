@@ -3154,6 +3154,22 @@
     // records are kept) and ALLOW_ROWS (the allowlists). Each Change opens a form under its row; it
     // needs the project ID, and switching to enforce mode the agreement too. Live updates wait while a form
     // is open. deploy/install.sh asks which to keep when settings.env says otherwise (deploy/dashboard-policy.sh).
+    // (0.6.112) A Policy row's current value as a chip: { text, state: 'on' | 'off' | 'partial' | 'value' }, or null.
+    function pillOf(key, v) {
+        const hours = (n) => (n % 24 ? `${num(n)} hours` : `${num(n / 24)} day${n === 24 ? '' : 's'}`);
+        if (typeof v === 'boolean') return { text: v ? 'On' : 'Off', state: v ? 'on' : 'off' };
+        switch (key) {
+            case 'mode': return v === 'enforce' ? { text: 'Enforce', state: 'on' } : { text: 'Monitor', state: 'partial' };
+            case 'followLinks': return v === 'all' ? { text: 'All links', state: 'on' } : v === 'short' ? { text: 'Short links', state: 'partial' } : { text: 'Off', state: 'off' };
+            case 'senderStanding': return v === 'on' ? { text: 'On', state: 'on' } : v === 'off' ? { text: 'Off', state: 'off' } : { text: 'Show only', state: 'partial' };
+            case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
+            case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
+            case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'value' };
+            case 'retentionDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
+            case 'timeZone': return v ? { text: String(v).replace(/_/g, ' '), state: 'value' } : null;
+            default: return v == null || v === '' ? null : { text: String(v), state: 'value' };
+        }
+    }
     const POLICY_ROWS = [
         { key: 'mode', label: 'Mode', show: (v) => (v === 'enforce' ? 'Enforce: emails the policy flags are moved to Spam' : 'Monitor: emails are checked and recorded, nothing is moved') },
         { key: 'aiThreshold', label: 'AI move level', show: (v, d) => (d.aiMovesInside ? `${pct(v)}: an email the AI scores this high or higher is moved on the AI score alone, whatever the rules find, from any sender, inside the organization too ("Let the AI alone move staff email" is on)`
@@ -3240,8 +3256,10 @@
             });
             buttons[r.key] = button;
             // (0.6.0) On or off at a glance, and whether it is the default (the safe one, for the mode, the AI alone and the brake).
-            const flag = typeof value === 'boolean' ? h('span', { class: `pol-pill ${value ? 'on' : 'off'}`, text: value ? 'On' : 'Off' })
-                : r.key === 'followLinks' ? h('span', { class: `pol-pill ${value === 'all' || value === 'short' ? 'on' : 'off'}`, text: value === 'all' ? 'All links' : value === 'short' ? 'Short links' : 'Off' }) : null;
+            // (0.6.112) Every row says its current value at a glance, the same way: On (filled), Off (grey), part-way (amber,
+            // e.g. Sender standing's "Show only"), or a value (outlined: a level, a time zone).
+            const pv = pillOf(r.key, value);
+            const flag = pv ? h('span', { class: `pol-pill ${pv.state}`, text: pv.text, title: pv.state === 'on' ? 'On' : pv.state === 'off' ? 'Off' : pv.state === 'partial' ? 'Partly on' : 'Current value' }) : null;
             const dflt = Object.prototype.hasOwnProperty.call(POLICY_DEFAULTS, r.key) && POLICY_DEFAULTS[r.key][0] === value ? h('span', { class: 'safe-badge', text: POLICY_DEFAULTS[r.key][1] }) : null;
             return h('div', { class: 'policy-row' },
                 h('div', { class: 'policy-head' }, h('div', { class: 'policy-label' }, h('div', { text: r.label }), flag || dflt ? h('div', { class: 'pol-badges' }, flag, dflt) : null),

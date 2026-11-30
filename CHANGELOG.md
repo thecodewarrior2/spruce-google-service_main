@@ -1,7 +1,11 @@
 # Changelog
 
-## 0.6.112: Settings → About says what Follow links does
+## 0.6.112: Settings: on and off at a glance; About says what Follow links does
 
+- **Settings → Policy: every setting shows its current value the same way**, beside its name: **On** (filled), **Off**
+  (grey, outlined), part-way (amber: Sender standing's Show only, monitor mode, Follow links' short links only), or its
+  value (outlined: the AI levels, the brake, the time zone, how long records are kept). Before, only the plain on/off
+  settings had a chip, so Sender standing, the mode or Re-check after an update had to be read from their text.
 - **Settings → About → Network checks** still said "Short links: not looked up (no outside unshortening service)" after
   0.6.111 added Follow links. Its row, now "Following links", says what the setting does (off, short links only, or all
   links) and links to Settings → Policy → Follow links.
