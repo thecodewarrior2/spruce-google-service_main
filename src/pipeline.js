@@ -3890,10 +3890,12 @@ class Service {
     // the people taken out (src/training.js). Nothing of them is stored: the rows are only returned.
     // Judged again (without the colleague, look-alike and thread lookups) for the facts the model reads;
     // nothing is counted.
-    async trainingExport({ days = 90, falseAlarms = false, by = '', max = 100, budgetMs = 150000 } = {}) {
+    // (0.6.123) records: the dashboard's own list of the period's records, when it has one: the export read every record of
+    // the period again (up to 100,000) beside the dashboard's copy, on a 1 GB instance.
+    async trainingExport({ days = 90, falseAlarms = false, by = '', max = 100, budgetMs = 150000, records: given = null } = {}) {
         const st = (await this.store.getState('trainingExport')) || {};
         if (!st.enabled) return { error: 'off' };
-        const records = await this.store.listRecords({ sinceMs: this.now() - days * DAY, limit: 100000 });
+        const records = Array.isArray(given) ? given.filter(r => r && r.processedAt >= this.now() - days * DAY) : await this.store.listRecords({ sinceMs: this.now() - days * DAY, limit: 100000 });
         const { groups, conflicting } = training.pickRecords(records, { falseAlarms });
         const rows = [], counts = { phishing: 0, genuine: 0, gone: 0, failed: 0, notReached: 0, notEnglish: 0, conflicting, candidates: groups.length };
         const started = Date.now();
@@ -3909,7 +3911,8 @@ class Service {
             return null;
         };
         // (0.6.122) Two at a time (four ran a 1 GB instance out of memory with large pictures to read: HTTP 503).
-        await pool(groups, 2, async (copies) => {
+        // (0.6.123) One at a time: decoding an email's photos alone (looking for QR codes) peaks at about 500 MB.
+        await pool(groups, 1, async (copies) => {
             reached++;
             try {
                 const got = await readOne(copies);
@@ -3921,7 +3924,8 @@ class Service {
                 // 0.6.85: Gmail's category and the unsubscribe marker read now, the rest unknown), and the words in its
                 // documents and pictures, read now (never stored).
                 const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
-                    extraFacts: rec.aiContext || this.arrivalFacts(msg, facts, null, null), readPictures: true, now: rec.receivedAt || this.now() });
+                    // (0.6.123) Pictures read for words as on arrival (an email of pictures only), not every email's photos.
+                    extraFacts: rec.aiContext || this.arrivalFacts(msg, facts, null, null), now: rec.receivedAt || this.now() });
                 // The model learns English only (an email clearly in another language is left out, and counted).
                 if (!result.language.english) { counts.notEnglish++; return; }
                 const label = rec.falseAlarm === false ? 1 : 0;

@@ -191,6 +191,15 @@ test('the export: off by default; confirmed phishing only unless false alarms ar
         assert.ok(!/it\.head|jordan|testwood|avery|mockwell@/i.test(JSON.stringify(r)), JSON.stringify(r));
         assert.ok(E.modelInputText(r.facts).length > 50, 'make-dataset.js can build the model\'s input from it');
     }
+    // (0.6.123) Given the dashboard's records, it doesn't read the period's records again (a second copy, on a 1 GB instance).
+    const given = await store.listRecords({ sinceMs: 0, limit: 100000 });
+    const realList = store.listRecords.bind(store);
+    let listed = 0;
+    store.listRecords = async (...x) => { listed++; return realList(...x); };
+    const viaCache = await svc.trainingExport({ by: `it.head@${ORG}`, records: given });
+    store.listRecords = realList;
+    assert.equal(listed, 0, 'the dashboard\'s records used');
+    assert.deepEqual(viaCache.rows.map(r => r.facts.senderAddress).sort(), a.rows.map(r => r.facts.senderAddress).sort(), 'the same examples');
     const b = await svc.trainingExport({ by: `it.head@${ORG}`, falseAlarms: true });
     assert.equal(b.rows.filter(r => r.label === 0).length, 1, 'the false alarm, once');
     assert.equal(b.rows.find(r => r.label === 0).facts.senderName, '[SENDER]');
@@ -203,9 +212,9 @@ test('the export: off by default; confirmed phishing only unless false alarms ar
     const c = await svc.trainingExport({ by: 'x' });
     assert.equal(c.counts.gone, 1); assert.equal(c.rows.length, 1);
     const ev = (await store.listEvents()).filter(e => e.kind === 'training').sort((x, y) => x.at - y.at);
-    assert.equal(ev.length, 3);
+    assert.equal(ev.length, 4, '(the one from the dashboard\'s records too)');
     assert.match(ev[0].text, /^it\.head@maple-schools\.example downloaded the retraining export: \d examples? \(\d phishing or spam\) from the last 90 days/);
-    assert.match(ev[1].text, /\(\d phishing or spam, 1 false alarm\)/);
+    assert.match(ev[2].text, /\(\d phishing or spam, 1 false alarm\)/);
     // At most max examples.
     assert.equal((await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1 })).rows.length, 1);
 });

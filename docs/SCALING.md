@@ -170,7 +170,7 @@ once a minute, shared by every open dashboard; large answers are sent compressed
 - **The dashboard:** every record of the period, as slim copies with shared strings; no copy of the
   records per page; past days' counters read once.
 - **Tokens:** calls for the same mailbox's token at once share one request.
-- **Cloud Run and Pub/Sub:** the worker up to 30 instances, gen2, startup CPU boost; the dashboard 1 GiB;
+- **Cloud Run and Pub/Sub:** the worker up to 30 instances, gen2, startup CPU boost; the dashboard 2 GiB (0.6.123; 1 GiB before);
   Pub/Sub retries after 10 s instead of 30.
 
 ## The plan for the rest, most useful first

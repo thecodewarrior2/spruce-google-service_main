@@ -1107,7 +1107,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             exporting = true;
             try {
                 const days = Math.min(Math.max(Math.round(Number(body.days) || 90), 1), cfg.retentionDays || 365);
-                const out = await service.trainingExport({ days, falseAlarms: body.falseAlarms === true, by: admin.email });
+                const out = await service.trainingExport({ days, falseAlarms: body.falseAlarms === true, by: admin.email, records: await cache.list(Date.now() - days * A.DAY).catch(() => null) });
                 const c = out.counts;
                 if (!out.rows.length) {
                     return { error: c.candidates ? `None of the ${c.candidates} marked emails could be read (${c.gone} no longer in a mailbox${c.failed ? `, ${c.failed} failed` : ''}).`

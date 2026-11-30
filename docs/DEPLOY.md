@@ -185,13 +185,13 @@ gcloud run services add-iam-policy-binding spruce-worker --region=REGION --membe
   the form `/projects/PROJECT_NUMBER/locations/REGION/services/spruce-admin`.
 
 ```bash
-gcloud run deploy spruce-admin --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --memory=1Gi --cpu-boost --set-env-vars=ROLE=admin,MODE=monitor,ORG_DOMAINS=ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,IAP_AUDIENCE=AUDIENCE,ADMIN_EMAILS=it.director@ORG;it.helpdesk@ORG
+gcloud run deploy spruce-admin --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --memory=2Gi --cpu-boost --set-env-vars=ROLE=admin,MODE=monitor,ORG_DOMAINS=ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,IAP_AUDIENCE=AUDIENCE,ADMIN_EMAILS=it.director@ORG;it.helpdesk@ORG
 ```
 
 `ADMIN_EMAILS` (like every list setting) takes commas or semicolons. Use semicolons in
 `--set-env-vars`, where commas separate the variables.
 
-**From 10,000 watched mailboxes, keep one dashboard instance running** (`--min-instances=1`, about $13 a
+**From 10,000 watched mailboxes, keep one dashboard instance running** (`--min-instances=1`, about $20 a
 month): its copy of the records stays in memory, so pages open at once instead of first reading the
 last 32 days of records (about 96,000 reads at 3,000 recorded emails a day, each time it starts).
 `deploy/install.sh` and Settings → Update set it from the count of watched mailboxes (`state/watchedCount`,

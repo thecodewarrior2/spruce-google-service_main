@@ -571,7 +571,7 @@ in `docs/COSTS.md`:
 | 500 | 5,000 | $0 (within the free allowances) |
 | 2,000 | 20,000 | about $4 |
 | 5,000 | 50,000 | about $16 |
-| 10,000 | 100,000 | about $50, of which $13 keeps the dashboard always on |
+| 10,000 | 100,000 | about $57, of which $20 keeps the dashboard always on |
 
 Cloud Run bills an instance for all the time it has a request open, waiting for Gmail included; the
 estimates before 0.5.0 counted only processor time, and were too low (about $14 for Cloud Run at 10,000
@@ -587,7 +587,7 @@ What keeps it low:
 - **`RETENTION_DAYS`** (35 by default, also in Settings → Policy): storage costs little. At 10,000
   mailboxes, about $0.50 a month for 35 days and $6–7 for a year (`docs/COSTS.md`); below 2,000 mailboxes
   35 days fit in Firestore's free GiB. So this is about privacy more than cost.
-- **The dashboard is always on only from 10,000 watched mailboxes** (about $13 a month). Below that it
+- **The dashboard is always on only from 10,000 watched mailboxes** (about $20 a month). Below that it
   starts when opened and stops after, at no cost; it then reads the last 32 days of records once
   (about 10,000 reads per 1,000 mailboxes, at about 300 recorded emails a day per 1,000).
 

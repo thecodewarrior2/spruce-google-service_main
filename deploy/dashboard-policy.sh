@@ -84,7 +84,7 @@ dashboard_base() { echo "${SPRUCE_FIRESTORE_URL:-https://firestore.googleapis.co
 # How many mailboxes are watched (state/watchedCount, from the last watch renewal), or nothing when it
 # can't be read (none yet, no access). From DASHBOARD_ALWAYS_ON_AT, install.sh (and Settings → Update,
 # deploy/cloud-update.sh) keep one dashboard instance running: its copy of the records stays warm, so pages
-# open at once instead of reading the last 32 days of records first (about $13 a month). Below it, the
+# open at once instead of reading the last 32 days of records first (about $20 a month with its 2 GiB, 0.6.123). Below it, the
 # dashboard starts when opened and stops after, at no cost.
 DASHBOARD_ALWAYS_ON_AT=10000
 dashboard_watched_count() {

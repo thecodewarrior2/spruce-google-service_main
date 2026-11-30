@@ -33,7 +33,7 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 | 500 | $0 | $0 | $0 | no | $0 | **$0** |
 | 2,000 | about $2 / $4 | $0 | about $2 | no | $0 | **about $4 / $6** |
 | 5,000 | about $6 / $12 | under $0.25 | about $10 | no | $0 | **about $16 / $22** |
-| 10,000 | about $15 / $30 | about $0.45 / $0.55 | about $21 | about $13 | about $0.35 | **about $50 / $65** |
+| 10,000 | about $15 / $30 | about $0.45 / $0.55 | about $21 | about $20 | about $0.35 | **about $57 / $72** |
 
 - **Firestore reads, writes and deletes.** Per email: about 3 reads and 3 writes for the notification
   that brings it, 1 read for each of the two later notifications that bring nothing new (it was read,
@@ -47,7 +47,7 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   million instance-seconds a month at 10,000 mailboxes, one instance busy most of the school day. It
   costs the same in every US region.
 - **Cloud Run: the dashboard always on.** From 10,000 watched mailboxes, one dashboard instance is kept
-  running (`--min-instances=1`): about $13 a month for 1 vCPU and 1 GiB while idle. Its pages open at once,
+  running (`--min-instances=1`): about $20 a month for 1 vCPU and 2 GiB while idle (2 GiB since 0.6.123; about $13 with 1 GiB). Its pages open at once,
   and it doesn't read the last 32 days of records again (about 96,000 reads) each time it is opened after
   going idle. A dashboard opened 5–10 times a day would spend $4–9 a month on those reads in `us-central1`
   ($9–17 in `us-east1`), so the always-on instance pays for part of itself. Below 10,000 mailboxes, the
@@ -61,7 +61,7 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the
   only US region that does. The region is chosen at install and can't be changed later: a district
   moving out of `us-east1` installs again in a new project.
-- **The dashboard always on** (from 10,000 watched mailboxes): about $13 a month. Without it, a
+- **The dashboard always on** (from 10,000 watched mailboxes): about $20 a month. Without it, a
   10,000-mailbox district pays about $37 / $52.
 - **How long records are kept** (Settings → Policy, or `RETENTION_DAYS`). At 10,000 mailboxes, roughly:
   35 days, about 4 GiB stored ($0.45 / $0.55 a month); 90 days, about 10 GiB ($1.40 / $1.60); a year,

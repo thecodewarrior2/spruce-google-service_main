@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.123: the retraining export works within the dashboard's memory; the dashboard gets 2 GiB
+
+0.6.122 wasn't enough: Health → Retraining examples still stopped with HTTP 503 (the dashboard's server ran out of
+memory). Measured: decoding one email's two large photos (looking for QR codes, before any reading for words) peaks at
+about 500 MB, and the export did that for many emails, two at a time, beside the AI model and the dashboard's records.
+
+- **The export reads one email at a time**, and reads pictures for words only in an email of pictures only, as on arrival
+  (it read every example's photos).
+- **It uses the dashboard's own list of the period's records** instead of reading them all again (up to 100,000): a second
+  copy of every record beside the dashboard's.
+- **The dashboard (spruce-admin) gets 2 GiB** (1 GiB before): it reads emails for the export, Check an email and an
+  email's page. Settings → Update gives it (deploy/cloud-update.sh), as does install.sh: no install.sh run needed. An
+  always-on dashboard (from 10,000 watched mailboxes) costs about $20 a month instead of $13; below that, it is billed
+  only while it is used, and the difference is pennies.
+- Nothing is judged differently: the checks level is not raised.
+
 ## 0.6.122: the retraining export doesn't run out of memory on large pictures
 
 - **Health → Retraining examples failed with HTTP 503.** The export reads every example's pictures for words, four emails

@@ -60,7 +60,7 @@ test('install.sh: the whole install in order, and what each step sets up', { ski
         }
         assert.match(r.out, /Old documents expire by themselves \(Firestore TTL policies\)/);
         assert.ok(has(r.calls, /run deploy spruce-worker .*--max-instances=30 --execution-environment=gen2 --cpu-boost/));
-        assert.ok(has(r.calls, /run deploy spruce-admin .*--memory=1Gi .*--cpu-boost/));
+        assert.ok(has(r.calls, /run deploy spruce-admin .*--memory=2Gi .*--cpu-boost/));
         // 0.4.1: three scheduled jobs (Cloud Scheduler's free ones): the cleanup runs with the hourly job.
         const made = r.calls.filter(c => /scheduler jobs create http /.test(c)).map(c => c.match(/create http (\S+)/)[1]);
         assert.deepEqual(made.sort(), ['spruce-renew-watches', 'spruce-sync-feeds', 'spruce-update']);
@@ -104,7 +104,7 @@ test('install.sh: RETENTION_DAYS (14 to 365) reaches both services; the dashboar
         assert.equal(r.code, 0, r.out);
         assert.ok(has(r.calls, /run deploy spruce-admin .*--max-instances=3 --min-instances=1 --cpu-boost/));
         assert.ok(!has(r.calls, /run deploy spruce-worker .*--min-instances/));
-        assert.match(r.out, /10000 mailboxes watched: the dashboard stays on \(one instance always running, about \$13 a month\)/);
+        assert.match(r.out, /10000 mailboxes watched: the dashboard stays on \(one instance always running, about \$20 a month\)/);
         r = w.run('install.sh', { FAKE_WATCHED: '7' });
         assert.ok(has(r.calls, /run deploy spruce-admin .*--min-instances=0 /));
         assert.match(r.out, /7 mailboxes watched: the dashboard starts when opened \(always on from 10000\)/);

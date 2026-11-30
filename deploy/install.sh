@@ -302,11 +302,11 @@ AF="$(env_file admin ROLE admin "${COMMON[@]}" IAP_AUDIENCE "$IAP_AUD" ADMIN_EMA
 WATCHED="$(dashboard_watched_count "$PROJECT")"
 ADMIN_MIN=()
 if [[ "$WATCHED" =~ ^[0-9]+$ ]]; then
-    if [ "$WATCHED" -ge "$DASHBOARD_ALWAYS_ON_AT" ]; then ADMIN_MIN=(--min-instances=1); echo "  $WATCHED mailboxes watched: the dashboard stays on (one instance always running, about \$13 a month), so its pages open at once."
+    if [ "$WATCHED" -ge "$DASHBOARD_ALWAYS_ON_AT" ]; then ADMIN_MIN=(--min-instances=1); echo "  $WATCHED mailboxes watched: the dashboard stays on (one instance always running, about \$20 a month), so its pages open at once."
     else ADMIN_MIN=(--min-instances=0); echo "  $WATCHED mailboxes watched: the dashboard starts when opened (always on from $DASHBOARD_ALWAYS_ON_AT)."; fi
 fi
 gcloud run deploy spruce-admin --image="$IMAGE" --region="$REGION" --service-account="$SA_RUN" --no-allow-unauthenticated \
-    --memory=1Gi --max-instances=3 "${ADMIN_MIN[@]}" --cpu-boost --env-vars-file="$AF" --update-labels="$LABELS" --quiet
+    --memory=2Gi --max-instances=3 "${ADMIN_MIN[@]}" --cpu-boost --env-vars-file="$AF" --update-labels="$LABELS" --quiet
 gcloud run services update-traffic spruce-admin --region="$REGION" --to-latest --quiet >/dev/null
 # Settings → Update deploys new builds of both services (deploy/cloud-update.sh), as spruce-updater.
 for s in spruce-worker spruce-admin; do

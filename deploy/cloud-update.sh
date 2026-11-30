@@ -125,7 +125,9 @@ if n is not None: print(int(float(n)))' 2>/dev/null || true)"
     admin_min=()
     if [[ "$watched" =~ ^[0-9]+$ ]]; then if [ "$watched" -ge 10000 ]; then admin_min=(--min-instances=1); else admin_min=(--min-instances=0); fi; fi
     for s in spruce-worker spruce-admin; do
-        extra=(); [ "$s" != spruce-admin ] || extra=("${admin_min[@]}")
+        # (0.6.123) The dashboard 2 GiB (it reads emails for the retraining export, Check an email and an email's page): 1 GiB
+        # ran out of memory. Set here too, so Settings → Update gives it without install.sh.
+        extra=(); [ "$s" != spruce-admin ] || extra=("${admin_min[@]}" --memory=2Gi)
         gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null || failed "$s couldn't be deployed"
         gcloud run services update-traffic "$s" --region="$REGION" --to-latest --quiet >/dev/null || failed "$s's traffic couldn't be moved to the new build"
     done
