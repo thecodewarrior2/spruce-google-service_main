@@ -151,9 +151,9 @@ test('a sign-in request Google leaves hanging is tried again at once, and its er
 });
 
 // Pat Fakewell writing to her own school address from her personal account.
-const selfMail = ({ from = `Pat Fakewell <coach.pat.sample@gmail.com>`, dmarc = 'pass', extra = [], body = 'Pictures from the field trip for the slideshow.' } = {}) =>
+const selfMail = ({ from = `Pat Fakewell <coach.pat.sample@gmail.com>`, dmarc = 'pass', auth = null, extra = [], body = 'Pictures from the field trip for the slideshow.' } = {}) =>
     readMessage(Buffer.from([`From: ${from}`, `To: ${PAT}`, 'Subject: field trip pictures', 'Message-ID: <s1@mail.gmail.com>', ...extra,
-        `Authentication-Results: mx.google.com; dkim=${dmarc}; spf=${dmarc}; dmarc=${dmarc} header.from=gmail.com`, 'Content-Type: text/plain; charset=utf-8', '', body].join('\r\n')));
+        `Authentication-Results: mx.google.com; ${auth || `dkim=${dmarc}; spf=${dmarc}; dmarc=${dmarc}`} header.from=gmail.com`, 'Content-Type: text/plain; charset=utf-8', '', body].join('\r\n')));
 const colleagues = new Set([E.colleagueNameHash('Pat Fakewell'), E.colleagueNameHash('Misty Samplefield')]);
 const ctx = (extra = {}) => Object.assign({ mailbox: PAT, orgDomains: [ORG], colleagues, selfNameHash: E.colleagueNameHash('Pat Fakewell') }, extra);
 
@@ -166,8 +166,8 @@ test('the reader\'s own name on a personal account Gmail verified: not counted a
     assert.equal(r.selfPersonal, true);
     // Even with words about pay (staff send themselves their own pay stubs): still the reader's own.
     assert.equal((await analyze(await selfMail({ body: 'My direct deposit form, to print at school.' }), ctx())).selfPersonal, true);
-    // Not when Gmail's check failed (anyone can write the From line), replies go elsewhere, or it is someone else's name.
-    for (const [why, mail] of [['dmarc failed', selfMail({ dmarc: 'fail' })], ['reply elsewhere', selfMail({ extra: ['Reply-To: pat.f@quickmail-box.example'] })],
+    // Not when replies go elsewhere, or it is someone else's name.
+    for (const [why, mail] of [['reply elsewhere', selfMail({ extra: ['Reply-To: pat.f@quickmail-box.example'] })],
         ['a colleague\'s name', selfMail({ from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>' })]]) {
         const x = await analyze(await mail, ctx());
         assert.ok(!x.selfPersonal && x.signals.some(y => y.kind === 'sender-colleague-name'), why);
@@ -181,4 +181,23 @@ test('the reader\'s own name on a personal account Gmail verified: not counted a
     assert.match(d.why, /would have moved it, but it comes from the reader's own name on a personal email account Gmail verified/);
     assert.equal(decide(Object.assign({}, base, { confirmedBy: ['a link is blocked or on a phishing list'] }), cfg).action, 'move');
     assert.equal(decide(Object.assign({}, base, { selfPersonal: undefined }), cfg).action, 'move', 'anyone else: as before');
+});
+
+test('0.6.110: the reader\'s own name on a personal account whose sender checks failed: someone else wrote the From line; flagged and moved', async () => {
+    const cfg = loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, MODE: 'enforce' });
+    for (const [why, opts] of [['DMARC failed', { dmarc: 'fail' }], ['nothing passed', { auth: 'dkim=none; spf=softfail; dmarc=none' }]]) {
+        const r = await analyze(await selfMail(opts), ctx());
+        const s = r.signals.find(x => x.kind === 'self-personal-forged');
+        assert.ok(s && s.weight === 5, `${why}: ${JSON.stringify(r.signals)}`);
+        assert.match(s.text, /reader's own name on a personal email account \(coach\.pat\.sample@gmail\.com\), but Gmail's sender check failed for it/);
+        assert.ok(!r.selfPersonal, why);
+        assert.equal(r.status, 'flagged', why);
+        assert.equal(decide(r, cfg).action, 'move', why);
+    }
+    // DKIM passing alone (a forward that broke SPF and DMARC's alignment kept the provider's signature): not forged.
+    const fwd = await analyze(await selfMail({ auth: 'dkim=pass; spf=fail; dmarc=none' }), ctx());
+    assert.ok(!fwd.signals.some(x => x.kind === 'self-personal-forged'));
+    // Someone else's name with a failed check: as before (a colleague's name, 3).
+    const other = await analyze(await selfMail({ dmarc: 'fail', from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>' }), ctx());
+    assert.ok(other.signals.some(x => x.kind === 'sender-colleague-name' && x.weight === 3));
 });

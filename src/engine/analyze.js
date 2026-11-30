@@ -494,8 +494,16 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
     // staff send themselves files, pictures and notes from home. Not a colleague's name being borrowed: it doesn't count, and
     // the policy never moves such an email on the checks alone (policy.js decide: suspicious at most, for review). The AI
     // still reads it, and a link on a phishing list or blocked still counts in full.
-    const self = !!ctx.selfNameHash && E.colleagueNameHash(name) === ctx.selfNameHash && E.isPersonalMailDomain(domain)
-        && !!facts.auth && facts.auth.dmarc === 'pass' && !reply;
+    const selfName = !!ctx.selfNameHash && E.colleagueNameHash(name) === ctx.selfNameHash && E.isPersonalMailDomain(domain);
+    // (0.6.110) The same, but Gmail's sender checks failed (DMARC failed, or nothing passed: not DMARC, SPF nor DKIM): someone
+    // else wrote that From line. Flagged on its own (5), and moved like any flagged email.
+    const auth = facts.auth || null;
+    const checksFailed = !!auth && (auth.dmarc === 'fail' || (auth.dmarc !== 'pass' && auth.spf !== 'pass' && auth.dkim !== 'pass'));
+    if (selfName && checksFailed) {
+        signals[i] = Object.assign({}, signals[i], { kind: 'self-personal-forged', weight: 5, text: `The sender uses the reader's own name on a personal email account (${address.slice(0, 120)}), but Gmail's sender check failed for it${auth.dmarc === 'fail' ? ' (DMARC)' : ' (neither DMARC, SPF nor DKIM passed)'}: someone else wrote this From line.` });
+        return;
+    }
+    const self = selfName && !!auth && auth.dmarc === 'pass' && !reply;
     if (self) {
         signals[i] = Object.assign({}, signals[i], { kind: 'self-personal', weight: 0, text: `The sender has the reader's own name and writes from a personal email account (${address.slice(0, 120)}) that Gmail verified: people send themselves files and pictures from home, so it doesn't count. The checks alone never move such an email; at most it is left for review.` });
         return;

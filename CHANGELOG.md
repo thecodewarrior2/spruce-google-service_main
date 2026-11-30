@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.110: the reader's own name on a personal account that fails Gmail's sender checks is moved
+
+- **Forged "from yourself" mail is flagged and moved.** 0.6.109 stopped counting an email to someone from their own name on
+  a personal account Gmail verified. When Gmail's sender checks fail for such an email instead (DMARC failed, or neither
+  DMARC, SPF nor DKIM passed), someone else wrote that From line: it now counts 5 ("someone else wrote this From line"),
+  enough to flag it on its own, and it is moved like any flagged email (recorded only in monitor mode). Before, it counted
+  3 as a colleague's name with a failed sender check. A provider's DKIM signature that still passes (a forward that broke
+  SPF) isn't taken for a forgery. Someone else's name is judged as before.
+- Judging change: the checks level is raised (76).
+
 ## 0.6.109: a stopped re-check stays stopped; Spam senders holds 10,000; staff writing to themselves from home (bugs)
 
 What an admin's notes found.
