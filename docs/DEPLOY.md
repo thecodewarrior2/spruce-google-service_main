@@ -185,7 +185,7 @@ gcloud run services add-iam-policy-binding spruce-worker --region=REGION --membe
   the form `/projects/PROJECT_NUMBER/locations/REGION/services/spruce-admin`.
 
 ```bash
-gcloud run deploy spruce-admin --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --memory=2Gi --cpu-boost --set-env-vars=ROLE=admin,MODE=monitor,ORG_DOMAINS=ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,IAP_AUDIENCE=AUDIENCE,ADMIN_EMAILS=it.director@ORG;it.helpdesk@ORG
+gcloud run deploy spruce-admin --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --memory=2Gi --cpu-boost --set-env-vars=ROLE=admin,NODE_OPTIONS=--max-old-space-size=1280,MODE=monitor,ORG_DOMAINS=ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,IAP_AUDIENCE=AUDIENCE,ADMIN_EMAILS=it.director@ORG;it.helpdesk@ORG
 ```
 
 `ADMIN_EMAILS` (like every list setting) takes commas or semicolons. Use semicolons in

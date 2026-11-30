@@ -127,7 +127,7 @@ if n is not None: print(int(float(n)))' 2>/dev/null || true)"
     for s in spruce-worker spruce-admin; do
         # (0.6.123) The dashboard 2 GiB (it reads emails for the retraining export, Check an email and an email's page): 1 GiB
         # ran out of memory. Set here too, so Settings → Update gives it without install.sh.
-        extra=(); [ "$s" != spruce-admin ] || extra=("${admin_min[@]}" --memory=2Gi)
+        extra=(); [ "$s" != spruce-admin ] || extra=("${admin_min[@]}" --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280)
         gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null || failed "$s couldn't be deployed"
         gcloud run services update-traffic "$s" --region="$REGION" --to-latest --quiet >/dev/null || failed "$s's traffic couldn't be moved to the new build"
     done

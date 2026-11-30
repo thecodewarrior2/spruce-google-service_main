@@ -10,7 +10,9 @@ about 500 MB, and the export did that for many emails, two at a time, beside the
   (it read every example's photos).
 - **It uses the dashboard's own list of the period's records** instead of reading them all again (up to 100,000): a second
   copy of every record beside the dashboard's.
-- **The dashboard (spruce-admin) gets 2 GiB** (1 GiB before): it reads emails for the export, Check an email and an
+- **The dashboard (spruce-admin) gets 2 GiB** (1 GiB before), and its JavaScript heap is set to 1,280 MB of it
+  (`NODE_OPTIONS=--max-old-space-size=1280`): the dashboard's log said "Reached heap limit … JavaScript heap out of
+  memory" at about 520 MB, the share Node chose by itself on 1 GiB. It reads emails for the export, Check an email and an
   email's page. Settings → Update gives it (deploy/cloud-update.sh), as does install.sh: no install.sh run needed. An
   always-on dashboard (from 10,000 watched mailboxes) costs about $20 a month instead of $13; below that, it is billed
   only while it is used, and the difference is pennies.

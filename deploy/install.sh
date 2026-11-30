@@ -258,6 +258,9 @@ fi
 echo "  $IMAGE"
 
 # Settings for both services, as YAML (no comma escaping).
+# (0.6.123) The dashboard's JavaScript heap, of its 2 GiB: Node's own choice on 1 GiB was about 520 MB, and the retraining
+# export ran out of it ("JavaScript heap out of memory"). The rest is for the AI model, pictures being read and Node itself.
+ADMIN_HEAP_MB=1280
 env_file() {
     local f="$TMP/$1.yaml"; shift
     : > "$f"
@@ -296,7 +299,8 @@ gcloud run services add-iam-policy-binding spruce-worker --region="$REGION" --me
 step "8/9 Dashboard (behind Identity-Aware Proxy, for ADMIN_GROUP and ADMIN_EMAILS, and MODERATOR_GROUP for the review pages)"
 AF="$(env_file admin ROLE admin "${COMMON[@]}" IAP_AUDIENCE "$IAP_AUD" ADMIN_EMAILS "$ADMIN_EMAILS" ADMIN_GROUP "$ADMIN_GROUP" MODERATOR_GROUP "${MODERATOR_GROUP:-off}" DIRECTORY_ADMIN "$DIRECTORY_ADMIN" \
     RENEW_JOB "projects/$PROJECT/locations/$REGION/jobs/spruce-renew-watches" ALERT_EMAIL "$ALERT_TO" \
-    UPDATE_JOB "projects/$PROJECT/locations/$REGION/jobs/spruce-update" RELEASES_REPO "$RELEASES" MODEL_REPO "$MODEL_REPO")"
+    UPDATE_JOB "projects/$PROJECT/locations/$REGION/jobs/spruce-update" RELEASES_REPO "$RELEASES" MODEL_REPO "$MODEL_REPO" \
+    NODE_OPTIONS "--max-old-space-size=$ADMIN_HEAP_MB")"
 # Always on from 10,000 watched mailboxes (deploy/dashboard-policy.sh); not known yet (a first install,
 # before the first watch renewal): left as it is, and the next install or Settings → Update decides.
 WATCHED="$(dashboard_watched_count "$PROJECT")"

@@ -61,6 +61,8 @@ test('install.sh: the whole install in order, and what each step sets up', { ski
         assert.match(r.out, /Old documents expire by themselves \(Firestore TTL policies\)/);
         assert.ok(has(r.calls, /run deploy spruce-worker .*--max-instances=30 --execution-environment=gen2 --cpu-boost/));
         assert.ok(has(r.calls, /run deploy spruce-admin .*--memory=2Gi .*--cpu-boost/));
+        // (0.6.123) The dashboard's JavaScript heap is set for its 2 GiB.
+        assert.match(fs.readFileSync(path.join(w.fake, 'env-spruce-admin.yaml'), 'utf8'), /NODE_OPTIONS: "--max-old-space-size=1280"/);
         // 0.4.1: three scheduled jobs (Cloud Scheduler's free ones): the cleanup runs with the hourly job.
         const made = r.calls.filter(c => /scheduler jobs create http /.test(c)).map(c => c.match(/create http (\S+)/)[1]);
         assert.deepEqual(made.sort(), ['spruce-renew-watches', 'spruce-sync-feeds', 'spruce-update']);

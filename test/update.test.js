@@ -277,10 +277,10 @@ test('cloud-update.sh: nothing asked, nothing done; asked, the exact approved co
         // 0.5.0: the dashboard always on from 10,000 watched mailboxes (state/watchedCount), else not; the
         // worker as it is.
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WATCHED: '12000' });
-        assert.match(r.calls, /run deploy spruce-admin .*--min-instances=1 --memory=2Gi --quiet/);
+        assert.match(r.calls, /run deploy spruce-admin .*--min-instances=1 --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280 --quiet/);
         assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--min-instances/);
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WATCHED: '9999' });
-        assert.match(r.calls, /run deploy spruce-admin .*--min-instances=0 --memory=2Gi --quiet/);
+        assert.match(r.calls, /run deploy spruce-admin .*--min-instances=0 --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280 --quiet/);
         assert.deepEqual(r.states.map(s => s.phase), ['building', 'done']);
         // The job run twice (the button, and by hand): a build that finds another one building leaves it
         // alone, and changes nothing. One building for longer than the build's timeout has stopped.
