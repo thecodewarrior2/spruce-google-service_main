@@ -112,6 +112,16 @@ For each new Inbox message:
    - "call this number" scams: a phone number to call about a purchase you didn't make (also "if this looks
      unfamiliar"), and (0.6.18) a bill or renewal for security software or a tech-support plan (McAfee, Norton,
      Geek Squad…) with an amount and a number to call, sent from a free mail account: flagged on its own;
+     (0.6.111) the same for the other companies the scam bills under (PayPal, Venmo, Coinbase, Amazon, Apple, Microsoft…),
+     an invoice sent through a real payment service whose note says to call about a charge (5), such a bill from another
+     company's domain (3; 5 when Gmail couldn't confirm the sender; never from a company the checks know, so a bank's
+     fraud alert naming a shop isn't one), the scam's text in an attached document or picture with the email all but empty
+     (3), and numbers written to slip past filters (the letter O for a zero, invisible characters);
+   - (0.6.111) a link to a Google Apps Script web app (`script.google.com/macros/…`): anyone with a Google account can
+     publish one on Google's own address: 3, suspicious on its own; not your own Workspace's scripts;
+   - (0.6.111) a Google Classroom invitation from a teacher the district doesn't know: an account at another organization
+     not on Trusted senders, or no account shown and a name that isn't in your directory: 3 (a personal account shown in
+     it was already 5, since 0.5.17);
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).
 
    A score of 3 is amber, 5 is flagged.
@@ -190,9 +200,13 @@ Since 0.5.51 two more things start a re-check:
   a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check after an update: Off turns them
   off).
 
-A lookup that fails leaves an email "not checked", never "safe". Short links are **not** looked up:
-there is no outside unshortening service. A short link is judged by its own host and by what decodes
-offline.
+A lookup that fails leaves an email "not checked", never "safe". Short links are **not** looked up unless an admin turns
+on **Settings → Policy → Follow short links** (0.6.111, off by default): then the short-link service itself (bit.ly,
+tinyurl…) is asked where a short link in an outside email leads (its redirect only: the page at the end is never opened),
+and the destination is checked like any link. Its risks and safeguards are on the setting's page and in
+`docs/PRIVACY.md`. Otherwise a short link is judged by its own host and by what decodes offline. (0.6.111) Email
+security gateways' link-protection hosts (`url.emailprotection.link`, `urldefense.com`, Safe Links…) are never taken
+whole from a broad domain list such as HaGeZi's: one listed whole flagged every protected link.
 
 **The AI model reads English only** (it was trained on English mail). An email clearly in another
 language (its writing system, or the commonest words of Spanish, French, Vietnamese, Haitian Creole and

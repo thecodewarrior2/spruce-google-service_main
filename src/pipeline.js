@@ -237,7 +237,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -340,11 +340,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'followLinks') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.' }[key]);
+            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', followLinks: 'Follow short links is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.' }[key]);
     }
     if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
@@ -363,7 +363,7 @@ function policyWords(key, v) {
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'followLinks') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -645,6 +645,9 @@ class Service {
             : key === 'aiMovesInside' ? (value
                 ? `${by} turned on "Let the AI alone move staff email" on the dashboard (${how}): an email from inside the organization that the AI scores ${policyWords('aiThreshold', this.cfg.aiThreshold)} or more is ${this.cfg.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} on the AI score alone, as outside mail is. The AI reads inside mail for it.`
                 : `${by} turned off "Let the AI alone move staff email" on the dashboard (${how}): the AI score alone no longer moves mail from inside the organization; the rules still can (a staff account taken over).${this.cfg.aiScansInside ? '' : ' The AI stops reading inside mail ("AI reads staff email" is off).'}`)
+            : key === 'followLinks' ? (value
+                ? `${by} turned on Follow short links on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is now asked of the short-link service, and the destination is checked like any link. The page it leads to is never opened; unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never asked about; at most 5 links an email and 300 lookups an hour, each answer kept a day. The short-link service sees that the link was looked up (from Google Cloud, not the reader).`
+                : `${by} turned off Follow short links on the dashboard (${how}): short links are judged by their own host again, and nothing is asked of the short-link services.`)
             : key === 'suspiciousLabel' ? (value
                 ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too. Nothing is moved by it.`
                 : `${by} turned off the Suspicious label on the dashboard (${how}): no more emails get it; the ones that have it keep it.`)
@@ -810,7 +813,7 @@ class Service {
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
         let decision = decide(result, this.cfg, {});
         // (a phishing-training email is let through, unchecked, on arrival: said so, 0.5.44)
@@ -927,6 +930,12 @@ class Service {
         return { ok: true, list: await this.staffNameSenderList() };
     }
     // The recipient's own name's hash (colleagueNames), or ''.
+    // (0.6.111) The short-link follower (src/intel/follow.js) when Settings → Policy → Follow short links is on; else null.
+    linkFollower() {
+        if (!this.cfg.followLinks) return null;
+        if (!this._follower) this._follower = (this.intel && this.intel.follower) || require('./intel/follow').createFollower({ engine: spruce.load(), store: this.store, log: this.log, now: () => this.now() });
+        return this._follower;
+    }
     selfNameHash(user) { const c = this.colleagues; return (c && c.byEmail && c.byEmail.get(String(user || '').toLowerCase())) || ''; }
 
     // Whether the AI model reads mail from inside the organization (verified: your domains, DMARC passing):
@@ -1000,7 +1009,7 @@ class Service {
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             threadSize: await this.threadSizeOf(rec.user, rec.threadId, facts) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
@@ -1137,7 +1146,7 @@ class Service {
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
-            colleagues, selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
         // (0.6.55) In Gmail's Promotions tab: never moved on the AI's spam answer alone (policy.js aiSpamOf).
@@ -1895,7 +1904,8 @@ class Service {
     // null. A re-check never puts an answered email back in Review. Campaigns' answered copies are read at most once a
     // minute per campaign.
     forgetAnsweredCopies(campaignKey) { if (this._answeredCopies && campaignKey) this._answeredCopies.delete(campaignKey); }
-    async earlierAnswerOf(fingerprint, campaignKey, { result = null, verified = false } = {}) {
+    // (0.6.111) sender, receivedAt: this copy's, for the copies whose fingerprint differs (below).
+    async earlierAnswerOf(fingerprint, campaignKey, { result = null, verified = false, sender = '', receivedAt = 0 } = {}) {
         if (!campaignKey) return null;
         const cs = await this.store.getCampaign(campaignKey).catch(() => null);
         if (cs && cs.decision === 'confirmed') return { safe: false, spam: false, by: cs.decidedBy || 'an admin' };
@@ -1907,15 +1917,28 @@ class Service {
         let c = this._answeredCopies.get(campaignKey);
         if (!c || this.now() - c.at > 60000) {
             const recs = await this.store.listCampaignRecords(campaignKey, this.now() - 35 * DAY).catch(() => []);
-            c = { at: this.now(), list: recs.filter(r => r.markedBy && !r.unclear && r.falseAlarm != null && r.fingerprint).map(r => ({ fp: r.fingerprint, safe: r.falseAlarm === true, spam: !!r.spam, by: r.markedBy, at: (r.undo && r.undo.at) || 0 })) };
+            c = { at: this.now(), list: recs.filter(r => r.markedBy && !r.unclear && r.falseAlarm != null).map(r => ({ fp: r.fingerprint || '', safe: r.falseAlarm === true, spam: !!r.spam, by: r.markedBy, at: (r.undo && r.undo.at) || 0,
+                sender: String((r.sender && r.sender.address) || '').toLowerCase(), receivedAt: Number(r.receivedAt) || Number(r.processedAt) || 0 })) };
             if (this._answeredCopies.size > 500) this._answeredCopies.clear();
             this._answeredCopies.set(campaignKey, c);
         }
-        const hit = c.list.filter(x => x.fp === fingerprint).sort((a, b) => b.at - a.at)[0];
+        const hit = c.list.filter(x => x.fp && x.fp === fingerprint).sort((a, b) => b.at - a.at)[0];
         // (0.6.108) A Not phishing answer on another copy counts only as a remembered answer does: Gmail confirmed this copy's
         // sender, and nothing outside the email or a dangerous link says otherwise. A Phishing answer counts as before.
         if (hit && hit.safe && (!verified || (result && (result.strong || (result.links || []).some(l => l && l.severity === 'danger'))))) return null;
-        return hit ? { safe: hit.safe, spam: hit.spam, by: hit.by } : null;
+        if (hit) return { safe: hit.safe, spam: hit.spam, by: hit.by };
+        // (0.6.111) A copy whose fingerprint differs (a greeting, a code or an amount written for each reader): an admin answered
+        // Phishing or Spam in Review, and a re-check that found another copy put it back in Review, unanswered. Now it gets that
+        // answer when the answered copies of its campaign (the same sender domain and subject) came from this very address
+        // within 3 days of it, all with the same answer, and none of the campaign's copies was marked safe. Never a Mark safe
+        // answer this way: that one needs the email itself (above).
+        const from = String(sender || '').toLowerCase();
+        if (!from || !receivedAt) return null;
+        if (c.list.some(x => x.safe)) return null;
+        const near = c.list.filter(x => x.sender === from && x.receivedAt && Math.abs(x.receivedAt - receivedAt) <= 3 * DAY);
+        if (!near.length || new Set(near.map(x => (x.spam ? 'spam' : 'phishing'))).size !== 1) return null;
+        const last = near.sort((a, b) => b.at - a.at)[0];
+        return { safe: false, spam: last.spam, by: last.by, sameSender: true };
     }
     // (0.6.105) Whether an admin's dismissal of a campaign covers this copy. The campaign's key is only its From domain and
     // subject, which any sender can write, so a dismissal counts for a copy only when Gmail confirmed its sender (DMARC)
@@ -3111,7 +3134,7 @@ class Service {
         const [allowLinkDomains, colleagues, lookalikes, brandSenders, threadInfo0, standingDoc, recipients] = await Promise.all([this.allowLinkDomainsNow(), this.colleagueNames(), this.lookalikeMap(), this.brandSenderSet(), this.threadInfoOf(user, msg.threadId, facts),
             this.standingDocFor(facts), this.copiesSoFar(campaignKey, this.dayOf(this.now())).catch(() => null)]);
         const threadInfo = threadInfo0 && this.threadUnknown(user, facts) ? null : threadInfo0;   // (0.6.96, 0.6.97)
-        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
+        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, isTrusted: (a) => isAllowed(this.cfg, a), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
             threadSize: threadInfo ? threadInfo.size : null, extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, now: this.now(),
             correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache };
     }
@@ -3165,13 +3188,13 @@ class Service {
         // this copy gets the same answer and is moved as that answer would move it.
         const fingerprint = remember.fingerprintOf(facts, user);
         result.fingerprint = fingerprint;   // (kept on the record, as on arrival)
-        const earlier = await this.earlierAnswerOf(fingerprint, campaign.key, { result, verified }).catch(() => null);
+        const earlier = await this.earlierAnswerOf(fingerprint, campaign.key, { result, verified, sender: facts.senderAddress, receivedAt: Number(msg.internalDate) || facts.date || 0 }).catch(() => null);
         const auto = earlier && earlier.safe ? null : await this.autoAnswerOf(result, verified, decision, campaign.key).catch(() => null);
         const strongNow = result.strong || (result.links || []).some(l => l.severity === 'danger');
         if ((earlier && earlier.safe && !strongNow) || auto) return { item, outcome: 'answered', action: decision.action };
         const answer = earlier && !earlier.safe ? earlier : null;
         if (answer && (decision.action === 'flag' || decision.action === 'none')) decision = Object.assign({}, decision, { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move' });
-        if (answer) decision = Object.assign({}, decision, { trigger: answer.spam ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger, why: `${decision.why}; ${answer.by} answered this email ${answer.spam ? 'Spam' : 'Phishing'} on another copy, so this copy is answered the same way` });
+        if (answer) decision = Object.assign({}, decision, { trigger: answer.spam ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger, why: `${decision.why}; ${answer.by} answered this email ${answer.spam ? 'Spam' : 'Phishing'} on another copy${answer.sameSender ? ' (the same sender and subject, written a little differently for each reader)' : ''}, so this copy is answered the same way` });
         let held = decision.braked ? 'brake' : null;
         if ((decision.action === 'move' || decision.action === 'would-move') && where !== 'inbox') {
             decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; it had already left the Inbox (${WHERE_WORDS[where]}), so it wasn't moved` };

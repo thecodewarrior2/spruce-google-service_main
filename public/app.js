@@ -3162,6 +3162,9 @@
             : 'Off: the AI score alone never moves mail from inside the organization (your domains, Gmail confirming the sender is real (DMARC)); the rules still can (a staff account taken over), and a forged inside address is outside mail') },
         { key: 'suspiciousLabel', label: 'Suspicious label', show: (v, d) => (v ? `On: an email that is suspicious but not moved gets the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'} in its mailbox, so its reader sees it (in monitor mode too). Nothing is moved by it${d.ignoreSuspicious ? '. None get it while Ignore suspicious is on' : ''}`
             : 'Off: suspicious emails that aren\'t moved stay in the Inbox unmarked; only the dashboard lists them (Review)') },
+        // (0.6.111) Off by default (src/intel/follow.js): where short links lead, asked of the short-link service.
+        { key: 'followLinks', label: 'Follow short links', show: (v) => (v ? 'On: where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service, and the destination is checked like any link; the page it leads to is never opened. Unsubscribe, sign-in and one-time links, mailing services\' click tracking, Trusted senders and mail from inside are never asked about; at most 5 links an email and 300 lookups an hour, each answer kept a day'
+            : 'Off: a short link is judged by its own host, and nothing is asked of the short-link services (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
         { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${d.suspiciousLabel ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
             : 'Off: emails that are suspicious but not moved are listed in Review → Suspicious for an answer (the default)') },
@@ -3185,7 +3188,7 @@
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: [false, 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3198,20 +3201,20 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'followLinks' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
             if (p.changed) return `Changed here by ${p.changed.by}, ${when(p.changed.at)}. settings.env (${ENV_NAME[key]}) says ${short(key, p.env)}.`;
             if (p.replaced) return `From settings.env (${ENV_NAME[key]}). It replaced ${short(key, p.replaced.value)}, set here by ${p.replaced.by}.`;
             // (install.sh doesn't pass these: off, or for recheck on, unless changed here or set in the services' environment)
-            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
+            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'followLinks') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'allowLinkDomains') return (p.env || []).length ? `From the services' environment (${ENV_NAME[key]}).` : 'None: the default. Added here.';
@@ -3300,6 +3303,16 @@
             choices.addEventListener('change', () => { agreeBox.hidden = !(choices.querySelector('input:checked').value === 'on' && !value); update(); });
             read = () => choices.querySelector('input:checked').value === 'on';
             extra = [choices, agreeBox, h('div', { class: 'small muted', text: 'Inside: your domains, with Gmail confirming the sender is real (DMARC); a forged staff address is outside mail, and the AI can move it either way. Off by default (AI_MOVES_INSIDE).' })];
+        } else if (key === 'followLinks') {
+            // (0.6.111) Off by default; turning it on means agreeing to its risks, which are spelled out with its safeguards.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-follow-links', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio(false, 'Off: short links are judged by their own host; nothing is asked of the short-link services (the default)'), radio(true, 'On: ask the short-link service where each short link leads, and check the destination'));
+            agreeBox = h('div', { class: 'agree', hidden: true },
+                h('div', { class: 'alert warning' }, h('div', {}, h('b', { text: 'Before you turn it on. ' }), 'Risks: the short-link service sees that the link was looked up (from Google Cloud, never the reader), and a sender watching its own short link\'s click count may learn the email arrived; a short-link service could answer the service differently than a reader.')),
+                h('label', { class: 'choice' }, h('input', { type: 'checkbox', onchange: update }), h('span', { text: 'I understand the risks: ask the short-link services where short links lead.' })));
+            choices.addEventListener('change', () => { agreeBox.hidden = !(choices.querySelector('input:checked').value === 'on' && !value); update(); });
+            read = () => choices.querySelector('input:checked').value === 'on';
+            extra = [choices, agreeBox, h('div', { class: 'small muted', text: 'Safeguards: only the known public short-link services are asked, only for where a link goes: the page at the end is never opened. Never asked about: unsubscribe, sign-in, password-reset and one-time links, mailing services\' per-reader click tracking, Trusted senders, mail from inside your organization. Addresses inside a private network are refused. At most 5 links an email and 300 lookups an hour; each answer is kept a day, so a campaign\'s link is asked about once. No cookies and nothing about the reader is sent. A failure changes nothing: the link is judged as before.' })];
         } else if (key === 'suspiciousLabel') {
             // (0.5.33) Off by default; visible to the email's reader, never moves anything.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-suspicious-label', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));

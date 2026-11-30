@@ -89,3 +89,4 @@ msgid-test-12@zohomail.eu
 msgid-test-13@zoho.com
 msgid-test-14=@proton.me
 msgid-test-15=@pm.me
+@bit.ly                 # a public link shortener's domain: the user part of a URL in the link-follower tests, no one's address

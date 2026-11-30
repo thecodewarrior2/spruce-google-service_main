@@ -36,7 +36,13 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   the AI still reads it, but the checks alone never move it; at most it is left for review as suspicious. Only a link on
   a phishing list or blocked, or a sender on a list, still moves it. (0.6.110) Your own name on a personal account whose
   sender checks failed (DMARC failed, or neither DMARC, SPF nor DKIM passed) is the opposite: someone else wrote that From
-  line. It counts 5, enough to flag it on its own, and it is moved like any flagged email. (0.6.94) Inside too: a staff
+  line. It counts 5, enough to flag it on its own, and it is moved like any flagged email.
+- (0.6.111) **No link to block:** the "call this number" scam bills you under a well-known company's name (PayPal,
+  Norton, Geek Squad, Amazon…) and gives a phone number to cancel or dispute the charge. Such a bill from a personal
+  account, or a payment service's invoice whose note says to call about a charge, counts 5; from another company's
+  domain, 3 (5 when Gmail couldn't confirm the sender); in an attached document or picture with an all-but-empty email,
+  3. A Google Apps Script web app link counts 3, and so does a Classroom invitation from a teacher your district doesn't
+  know (an outside account not on Trusted senders, or no account shown and a name not in your directory). (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). The directory also says
   which mailboxes are watched (Settings → Mailboxes).

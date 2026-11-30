@@ -45,6 +45,13 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
 
     // The extension's sanitizeFeed: what an entry must look like, and what a list may never contain (the
     // protected brands' own domains, cloud-storage hosts, whole personal-mail domains).
+    // (0.6.111) Email security gateways' click-time link protection (each rewrites every link of the mail it protects through
+    // its own host): a broad domain list that lists the wrapper's host whole flagged every protected link (a vendor's own
+    // signature link through url.emailprotection.link). A domain entry for one of them is left out; an exact URL entry
+    // still counts, and the destination a wrapper names is judged as any link.
+    const LINK_WRAPPERS = ['emailprotection.link', 'urldefense.com', 'urldefense.proofpoint.com', 'safelinks.protection.outlook.com', 'mimecastprotect.com',
+        'protect-us.mimecast.com', 'protect-eu.mimecast.com', 'protect-au.mimecast.com', 'linkprotect.cudasvc.com', 'secure-web.cisco.com', 'clicktime.symantec.com', 'scanner.topsec.com'];
+    const wrapperHost = (d) => LINK_WRAPPERS.some(w => d === w || d.endsWith(`.${w}`));
     function sanitize(feed, text) {
         const out = new Set();
         for (const raw of linesOf(feed, text)) {
@@ -57,7 +64,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 out.add(n);
             } else if (feed.kind === 'domain') {
                 const d = line.split(/\s+/).pop().toLowerCase().replace(/^\*\./, '');
-                if (!E.SENDER_DOMAIN_RE.test(d) || E.PROTECTED_DOMAINS.has(E.registrableDomain(d)) || E.cloudStoragePage(`https://${d}/x.html`)) continue;
+                if (!E.SENDER_DOMAIN_RE.test(d) || E.PROTECTED_DOMAINS.has(E.registrableDomain(d)) || E.cloudStoragePage(`https://${d}/x.html`) || wrapperHost(d)) continue;
                 out.add(d);
             } else if (feed.kind === 'address') {
                 const a = E.normalizeSenderEntry(line.split(/[\s,;]+/)[0]);

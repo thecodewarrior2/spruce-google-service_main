@@ -137,6 +137,21 @@ function shareSource(facts, orgDomains = []) {
     return ((facts && facts.links) || []).some(l => isShareLink(l.href)) ? { address: sender, relay: null } : null;
 }
 
+// (0.6.111) A Google Classroom invitation from someone the district doesn't know. A personal account shown in it is
+// relaySigns' (5, above). Otherwise: an account at another organization shown in it that isn't on Trusted senders, 3; no
+// account shown (Classroom often writes only the teacher's name) and a name that isn't in your directory, 3. Suspicious, for
+// review: students are invited to scam "classes" this way. trusted: the Trusted senders test (address → bool).
+function classroomInviteSigns(E, relay, { colleagues = null, trusted = null } = {}) {
+    if (!relay || !relay.classroom || !relay.invitation) return [];
+    if (relay.address) {
+        if (relay.inside !== false || E.isPersonalMailDomain(domainOf(relay.address))) return [];
+        if (trusted && trusted(relay.address)) return [];
+        return [{ weight: 3, kind: 'classroom-invite-outside', text: `A Google Classroom invitation from an account at another organization (${relay.address}) that isn't on Trusted senders: make sure the class is one your school expects. A school you work with can go on Trusted senders (Settings → Sender lists).` }];
+    }
+    if (relay.name && colleagues && colleagues.size && colleagues.has(E.colleagueNameHash(relay.name))) return [];
+    return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't in your directory` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam "classes" invite students this way: join only a class your school expects.` }];
+}
+
 // The person behind a platform notification, under a colleague's name, with an account outside the
 // organization: an account taken over or made up elsewhere, sharing "as" your colleague. At another
 // organization's domain: 5 (flagged); at a personal mail provider (gmail.com…), where staff do have their own
@@ -207,4 +222,4 @@ function massShareSigns(reach) {
     return reach >= MASS_SHARE ? [{ weight: 2, kind: 'mass-share', text: `The same outside account sent this to ${reach} of your people within the hour.` }] : [];
 }
 
-module.exports = { platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { classroomInviteSigns, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

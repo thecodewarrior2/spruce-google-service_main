@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.111: answered emails stay answered; the callback scam; Apps Script links; Classroom invitations; Follow short links (opt-in)
+
+- **An email answered in Review came back after a re-check.** An answer reached a re-checked copy only through the
+  email's exact fingerprint, and copies written a little differently for each reader (a greeting, a code, an amount)
+  didn't match, so each one waited in Review again. Now a re-checked copy gets the Phishing or Spam answer given in Review
+  when the answered copies of its campaign (the same sender domain and subject) came from this very address within 3
+  days of it, all with the same answer, and none was marked safe. A Mark safe answer still needs the email itself.
+- **The "call this number" scam, beyond security software.** It bills you under a well-known company's name and gives a
+  number to cancel or dispute the charge; with no link, link checks never see it. New: a bill under PayPal, Venmo,
+  Coinbase, Amazon, Apple, Microsoft, Geek Squad and the other companies it borrows, with an amount and a number, from a
+  personal account (5); an invoice sent through a real payment service (PayPal, Venmo, Square, QuickBooks…) whose note
+  says to call about a charge you didn't make (5: those services never ask that); such a bill from another company's
+  domain saying to call if it wasn't you or to cancel (3; 5 when Gmail couldn't confirm the sender; never from a company
+  the checks know, so a bank's fraud alert naming a shop isn't one); the scam's text in an attached document or picture,
+  the email all but empty (3). Numbers written to slip past filters (the letter O for a zero, invisible characters, odd
+  dashes) are read as numbers. Nothing is looked up and no number is called.
+- **Google Apps Script links:** a link to an Apps Script web app (`script.google.com/macros/…`,
+  `script.googleusercontent.com/macros/…`) counts 3, suspicious on its own: anyone with a Google account can publish one
+  on Google's own address, and phishing pages use them. Not a script of your own Workspace (`/a/macros/<your domain>/`).
+- **Google Classroom invitations from a teacher the district doesn't know:** an account at another organization shown in
+  the invitation that isn't on Trusted senders, or no account shown and a teacher's name that isn't in your directory,
+  counts 3 (suspicious, for review). A personal account shown in it was already flagged and moved (0.5.17). A school you
+  work with can go on Trusted senders.
+- **Link-protection wrappers aren't taken whole from broad lists:** a domain list that listed an email security gateway's
+  link-protection host whole (`url.emailprotection.link`, `urldefense.com`, Safe Links, Mimecast, Barracuda…) flagged
+  every link it protects, a vendor's own signature link included. Such a domain entry is now left out; an exact link
+  entry still counts.
+- **Settings → Policy → Follow short links (off by default).** When an admin turns it on (agreeing to its risks, which
+  the setting spells out), the short-link service itself (bit.ly, tinyurl…) is asked where a short link in an outside
+  email leads, and the destination is checked like any link; the record says where each led. Safeguards: only the known
+  public short-link services are asked, and only for the redirect, so the page at the end is never opened; never
+  unsubscribe, sign-in, password-reset or one-time links, mailing services' per-reader click tracking, Trusted senders or
+  mail from inside; a host resolving to a private address is refused as the connection is made; at most 5 links an
+  email and 300 requests an hour per instance; each answer kept a day; no cookies, no Referer, nothing about the reader.
+  The risk that remains: a sender watching its own short link's count may learn the email arrived (`docs/PRIVACY.md`).
+- Judging changes: the checks level is raised (77).
+
 ## 0.6.110: the reader's own name on a personal account that fails Gmail's sender checks is moved
 
 - **Forged "from yourself" mail is flagged and moved.** 0.6.109 stopped counting an email to someone from their own name on

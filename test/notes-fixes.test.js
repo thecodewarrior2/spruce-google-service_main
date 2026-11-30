@@ -201,3 +201,24 @@ test('0.6.110: the reader\'s own name on a personal account whose sender checks 
     const other = await analyze(await selfMail({ dmarc: 'fail', from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>' }), ctx());
     assert.ok(other.signals.some(x => x.kind === 'sender-colleague-name' && x.weight === 3));
 });
+
+test('0.6.111: a re-checked copy written a little differently for each reader gets the Phishing or Spam answer given in Review', async () => {
+    const { svc } = make('monitor');
+    const now = Date.now();
+    svc.now = () => now;
+    const save = (id, extra) => svc.store.saveRecord(Object.assign({ key: `${PAT}|${id}`, user: PAT, messageId: id, processedAt: now - HOUR, receivedAt: now - 2 * HOUR, state: 'inbox', action: 'flag',
+        campaign: 'k-offer', sender: { address: 'offers@deals-mail.example' }, fingerprint: `fp-${id}`, markedBy: ADMIN, falseAlarm: false, spam: true }, extra));
+    await save('a1');
+    await save('a2', { fingerprint: 'fp-a2' });
+    const ask = (o = {}) => svc.earlierAnswerOf('fp-other', 'k-offer', Object.assign({ verified: true, sender: 'Offers@deals-mail.example', receivedAt: now - 3 * HOUR }, o));
+    assert.deepEqual(await ask(), { safe: false, spam: true, by: ADMIN, sameSender: true });
+    assert.equal(await ask({ sender: 'other@deals-mail.example' }), null, 'another address');
+    assert.equal(await ask({ receivedAt: now - 9 * DAY }), null, 'days apart: another mailing');
+    // Copies answered differently, or one marked safe: left for an admin.
+    await save('a3', { spam: false });
+    svc.forgetAnsweredCopies('k-offer');
+    assert.equal(await ask(), null, 'Spam and Phishing both');
+    await svc.store.updateRecord(`${PAT}|a3`, { spam: true, falseAlarm: true });
+    svc.forgetAnsweredCopies('k-offer');
+    assert.equal(await ask(), null, 'a copy marked safe');
+});

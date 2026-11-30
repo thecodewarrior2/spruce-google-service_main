@@ -69,6 +69,30 @@ async function judgeLinks(E, links) {
     return out;
 }
 
+// (0.6.111) Each short link not decoded offline, at most follower.PER_EMAIL asked about an email: its destination becomes the
+// link's finalUrl (looked up by the network checks as any link's), and the link is judged again with it (a well-known site's
+// name on a short link to another site). [{ from, to }] for the record's information line.
+async function followShortLinks(E, judged, follower) {
+    const out = [];
+    let tried = 0;
+    for (const j of judged) {
+        if (tried >= follower.PER_EMAIL) break;
+        if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '')) continue;
+        tried++;
+        const r = await follower.follow(j.url, j.text || '').catch(() => null);
+        if (!r || !r.final) continue;
+        j.finalUrl = dotless(r.final);
+        j.followed = { hops: r.hops.length };
+        let reason = null;
+        try { reason = E.detectLinkProblem(j.text || '', j.url, j.finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
+        if (reason) { const sev = E.linkProblemSeverity(reason); if (!j.severity || sev === 'danger') { j.reason = reason; j.severity = sev; } }
+        if (!j.severity) { const cloud = E.cloudStoragePage(j.finalUrl); if (cloud) { j.reason = cloud.reason; j.severity = 'caution'; } }
+        const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+        out.push({ from: host(j.url), to: host(j.finalUrl) });
+    }
+    return out;
+}
+
 // The extension's emailContentSignals: links flagged dangerous (hidden links not counted). 5 when two or more,
 // or every link, are dangerous; else 3.
 // (0.6.25) The links sign has one weight however many links are flagged, set by the worst of them:
@@ -208,6 +232,9 @@ async function analyze(facts, ctx = {}) {
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
     // none for its QR code or attached page.
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
+    // (0.6.111) Settings → Policy → Follow short links (off by default; src/intel/follow.js): where a short link leads, asked of
+    // the short-link service, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followShortLinks(E, judged, ctx.follow).catch(() => []) : [];
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
@@ -231,6 +258,8 @@ async function analyze(facts, ctx = {}) {
         // ctx.colleagues: one-way hashes of the organization's people's names (Service.colleagueNames).
         // A platform's notification for a person (Classroom, a Drive share, DocuSign…: notifications.js) is
         // judged by the person's own address, never by the platform's (0.5.16); any other email by its own.
+        // (0.6.111) A Classroom invitation from someone the district doesn't know (an outside account, or no account shown).
+        ...safe(() => (relay && relay.invitation ? N.classroomInviteSigns(E, relay, { colleagues: ctx.colleagues || null, trusted: typeof ctx.isTrusted === 'function' ? ctx.isTrusted : null }) : [])),
         ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null) : E.nameAddressSigns(facts.senderName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
         // The same names in the other address lines: replies going to an outside address under a
         // colleague's name, a colleague copied in at an outside or look-alike address (0.5.14). A
@@ -247,6 +276,9 @@ async function analyze(facts, ctx = {}) {
         ...safe(() => E.bodyScamSigns(bodyText)),
         // (0.6.18) A security-software bill with a number to call, from a free mail account: the callback scam.
         ...safe(() => (relay ? [] : E.freeMailBillSigns(facts.subject, bodyText, facts.senderAddress, E.isPersonalMailDomain))),
+        // (0.6.111) The callback scam under other companies' names, through a payment service's note, or in a file (callback.js).
+        ...safe(() => require('./callback').callbackSigns(E, { subject: facts.subject, bodyText, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
+            senderAddress: facts.senderAddress, verified, inside, relay: !!relay })),
         ...safe(() => E.selfVouchingSigns(allText)),
         ...safe(() => E.layoutSigns(facts.layout)),
         ...safe(() => E.highRiskRequestSigns(bodyText)),
@@ -264,6 +296,10 @@ async function analyze(facts, ctx = {}) {
         // (0.6.32) The organization's own domain written inside another domain, and a hidden decoy link.
         ...safe(() => orgDomainInsideSigns(E, facts, judged, ctx.orgDomains || [])),
         ...safe(() => hiddenDecoyLinkSigns(E, judged, facts, verified)),
+        // (0.6.111) Short links followed (Settings → Policy → Follow short links): where they led, for the reader of the record.
+        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Short link${followed.length === 1 ? '' : 's'} followed to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow short links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; its page wasn't opened.` }] : []),
+        // (0.6.111) A link to a Google Apps Script web app (anyone's, on Google's own address).
+        ...safe(() => appsScriptSigns(judged, ctx.orgDomains || [])),
         // (0.6.87) A look-alike of a company that mails you (src/correspondents.js): ctx.correspondents, the standing keys of
         // the companies with clean mail here. Not for a platform's notification, nor mail from inside.
         ...safe(() => (relay || inside ? [] : require('../correspondents').lookalikeSigns(E, facts, judged, { keys: ctx.correspondents || null, orgDomains: ctx.orgDomains || [],
@@ -430,6 +466,30 @@ async function analyze(facts, ctx = {}) {
         // Only for the retraining export (src/training.js), which takes the people out: never stored.
         aiFacts: ctx.keepAiFacts ? aiFacts : undefined
     };
+}
+
+// (0.6.111) Google Apps Script web apps: script.google.com/macros/s/…/exec (and /a/macros/<domain>/s/… for a Workspace
+// account's), and script.googleusercontent.com/macros/echo, the address one answers from. Anyone with a Google account can
+// publish one on Google's own address, so the link checks, which trust google.com, never doubted it, and phishing pages
+// use them to collect passwords and form answers. 3: suspicious on its own (for review), more with any other sign. Not a
+// script of the organization's own Workspace (/a/macros/<your domain>/), which only its own accounts can publish.
+const APPS_SCRIPT_PATH = /^\/(?:a\/macros\/([^/]+)\/|a\/([^/]+)\/macros\/|macros\/)(?:u\/\d+\/)?s\//i;
+function appsScriptOf(url, orgDomains) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    const host = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (host === 'script.googleusercontent.com') return /^\/macros\//i.test(u.pathname) ? 'script.googleusercontent.com/macros' : null;
+    if (host !== 'script.google.com') return null;
+    const m = APPS_SCRIPT_PATH.exec(u.pathname);
+    if (!m) return null;
+    const owner = String(m[1] || m[2] || '').toLowerCase();
+    if (owner && (orgDomains || []).some(o => owner === String(o).toLowerCase() || owner.endsWith(`.${String(o).toLowerCase()}`))) return null;
+    return 'script.google.com/macros';
+}
+function appsScriptSigns(judged, orgDomains) {
+    const hits = [...new Set(judged.map(j => appsScriptOf(j.finalUrl || j.url, orgDomains) || appsScriptOf(j.url, orgDomains)).filter(Boolean))];
+    if (!hits.length) return [];
+    return [{ weight: 3, kind: 'apps-script-link', text: `It links to a Google Apps Script web app (${hits[0]}/…): anyone with a Google account can publish one on Google's own address, and phishing pages use them to collect passwords and form answers. Open it only if you expected it from someone you know.` }];
 }
 
 // colleagueInContext: a colleague's name on an outside address (the engine's nameAddressSigns, 3) counts only
@@ -746,4 +806,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { analyze, aiReading, judgeLinks, linkSignals, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { analyze, aiReading, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

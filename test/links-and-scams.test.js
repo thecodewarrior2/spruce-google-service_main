@@ -1,0 +1,146 @@
+'use strict';
+// 0.6.111: Google Apps Script links; the "call this number" scam under other companies' names, through a payment service's
+// note, or in a file; Classroom invitations from teachers the district doesn't know; link-protection wrappers left out of
+// broad lists; and Follow short links (off by default). Every name, address, number (the fictional 555 ones) and email
+// here is made up.
+const test = require('node:test');
+const assert = require('node:assert');
+const spruce = require('../src/engine/spruce');
+const { readMessage } = require('../src/engine/mime');
+const { analyze } = require('../src/engine/analyze');
+const { callbackSigns, plainNumbers } = require('../src/engine/callback');
+const N = require('../src/engine/notifications');
+const { createFollower, privateAddress, checkedLookup } = require('../src/intel/follow');
+const { createFeeds } = require('../src/intel/feeds');
+const { createHttp } = require('../src/intel/http');
+const { loadConfig } = require('../src/config');
+const { Service } = require('../src/pipeline');
+const { MemoryStore } = require('../src/store/memory');
+
+const E = spruce.load();
+const ORG = 'maple-schools.example', USER = `pat.fakewell@${ORG}`;
+const mail = ({ from = 'Billing <billing@renewal-desk.example>', subject = 'Your receipt', body = '', html = false, dmarc = 'pass' } = {}) =>
+    readMessage(Buffer.from([`From: ${from}`, `To: ${USER}`, `Subject: ${subject}`, 'Message-ID: <m1@renewal-desk.example>',
+        `Authentication-Results: mx.google.com; dkim=${dmarc}; spf=${dmarc}; dmarc=${dmarc} header.from=${from.replace(/.*@|>.*/g, '')}`,
+        `Content-Type: ${html ? 'text/html' : 'text/plain'}; charset=utf-8`, '', body].join('\r\n')));
+const kinds = (r) => r.signals.map(s => [s.kind, s.weight]);
+
+test('a link to a Google Apps Script web app: suspicious (3); the district\'s own Workspace scripts are not', async () => {
+    const r = await analyze(await mail({ html: true, body: '<p>Please fill in the staff survey.</p><p><a href="https://script.google.com/macros/s/AKfycbxMadeUp123/exec">Open the survey</a></p>' }), { mailbox: USER, orgDomains: [ORG] });
+    const s = r.signals.find(x => x.kind === 'apps-script-link');
+    assert.ok(s && s.weight === 3, JSON.stringify(kinds(r)));
+    assert.match(s.text, /Google Apps Script web app \(script\.google\.com\/macros\/…\): anyone with a Google account can publish one/);
+    const own = await analyze(await mail({ html: true, body: `<p><a href="https://script.google.com/a/macros/${ORG}/s/AKfyOwn/exec">Bus sign-up</a></p>` }), { mailbox: USER, orgDomains: [ORG] });
+    assert.ok(!own.signals.some(x => x.kind === 'apps-script-link'));
+});
+
+test('the callback scam: a bill under a company\'s name with a number to call, from a personal account, through a payment service\'s note, from another domain', () => {
+    const at = (o) => callbackSigns(E, Object.assign({ subject: 'Your receipt', bodyText: '', senderAddress: 'billing@renewal-desk.example', verified: true }, o));
+    // A personal account billing for PayPal (not one of the security companies the engine already knew).
+    let s = at({ senderAddress: 'someone@gmail.com', bodyText: 'Your PayPal invoice INV-2207 total $499.99 was paid. Questions? Call +1 (808) 555-0142.' });
+    assert.deepEqual(s.map(x => [x.kind, x.weight]), [['callback-bill-free-mail', 5]]);
+    assert.match(s[0].text, /A bill for PayPal .* from a personal email account \(gmail\.com\)/);
+    // A real payment service's invoice whose note says to call about a charge you didn't make.
+    s = at({ senderAddress: 'service@paypal.com', bodyText: 'Fakewell Supplies sent you an invoice for $399.00. Note from seller: If you did not authorize this payment, call 1-808-555-0142 to cancel.' });
+    assert.deepEqual(s.map(x => [x.kind, x.weight]), [['callback-pay-note', 5]]);
+    // Another company's domain billing for Norton: 3 when Gmail confirmed the sender, 5 when it didn't.
+    const norton = 'Your Norton 360 renewal of $299.99 was processed today. If you did not authorize this charge, call 808-555-0142.';
+    assert.deepEqual(at({ bodyText: norton }).map(x => [x.kind, x.weight]), [['callback-bill-other', 3]]);
+    assert.deepEqual(at({ bodyText: norton, verified: false }).map(x => [x.kind, x.weight]), [['callback-bill-other', 5]]);
+    // The billing company's own domain: a PayPal receipt from PayPal with its support number is no scam.
+    assert.deepEqual(at({ bodyText: 'Your PayPal receipt: payment of $25.00 sent. Questions? Call 1-808-555-0142.', senderAddress: 'service@paypal.com' }), [], 'PayPal\'s own domain');
+    // A bank's fraud alert names the shop you paid, not a bill from it: nothing, from a bank the checks don't know too.
+    assert.deepEqual(at({ bodyText: 'A purchase at Amazon of $59.99 was made with your card. Not you? Call 1-808-555-0142.', senderAddress: 'alerts@harbor-credit-union.example' }), []);
+    // A company the checks know (a protected domain here) is never taken for the scam's sender.
+    assert.deepEqual(at({ bodyText: norton, senderAddress: 'noreply@github.com' }), [], 'a known company');
+    // Inside mail, a platform's notification for a person, or no number: nothing.
+    assert.deepEqual(at({ bodyText: norton, inside: true }), []);
+    assert.deepEqual(at({ bodyText: norton, relay: true }), []);
+    assert.deepEqual(at({ bodyText: norton.replace(/call .*$/, 'contact us.') }), []);
+    // A number written to slip past filters (the letter O for a zero, an invisible character).
+    assert.equal(plainNumbers('call 1-8O8-555-O1​42'), 'call 1-808-555-0142');
+    assert.deepEqual(at({ bodyText: norton.replace('808-555-0142', '8O8-555-O142') }).map(x => x.kind), ['callback-bill-other']);
+    // The scam's text only in an attached document, the email itself all but empty.
+    s = at({ bodyText: 'Please see the attached.', attachmentText: 'INVOICE. Geek Squad protection plan renewal. Amount charged: $389.99. To cancel this order, call our billing department at +1 808 555 0142.' });
+    assert.ok(s.some(x => x.kind === 'callback-in-file' && x.weight === 3), JSON.stringify(s));
+    assert.ok(s.some(x => x.kind === 'callback-bill-other'), 'the bill in the file counts too');
+});
+
+test('the callback check runs in the analysis, and a forged bill from a personal account is flagged', async () => {
+    const r = await analyze(await mail({ from: 'Billing Desk <someone@gmail.com>', subject: 'Order confirmation', body: 'Thank you for your Coinbase order. Total charged: $1,249.00. If you did not make this purchase, call +1 808 555 0142 immediately.' }), { mailbox: USER, orgDomains: [ORG] });
+    assert.ok(r.signals.some(s => s.kind === 'callback-bill-free-mail'), JSON.stringify(kinds(r)));
+    assert.equal(r.status, 'flagged');
+});
+
+test('a Classroom invitation from a teacher the district doesn\'t know: suspicious (3); a colleague\'s or a trusted school\'s isn\'t', () => {
+    const colleagues = new Set([E.colleagueNameHash('Jordan Placeholder')]);
+    const inv = (o) => N.classroomInviteSigns(E, Object.assign({ classroom: true, invitation: true, name: 'Coach Pat', address: null, inside: null }, o), { colleagues, trusted: (a) => a.endsWith('@partner-school.example') });
+    assert.deepEqual(inv({}).map(s => [s.kind, s.weight]), [['classroom-invite-unknown', 3]]);
+    assert.match(inv({})[0].text, /"Coach Pat", a name that isn't in your directory; Classroom doesn't show which account sent it/);
+    assert.deepEqual(inv({ name: 'Jordan Placeholder' }), [], 'a name in the directory');
+    assert.deepEqual(inv({ address: 'coach.pat@other-district.example', inside: false }).map(s => s.kind), ['classroom-invite-outside']);
+    assert.deepEqual(inv({ address: 'coach.pat@partner-school.example', inside: false }), [], 'on Trusted senders');
+    assert.deepEqual(inv({ address: `coach.pat@${ORG}`, inside: true }), [], 'your own school');
+    assert.deepEqual(inv({ address: 'coach.pat.sample@gmail.com', inside: false }), [], 'a personal account: relaySigns says it (5)');
+    assert.deepEqual(inv({ invitation: false }), [], 'a post, not an invitation');
+});
+
+test('link-protection wrappers aren\'t taken whole from a broad domain list; an exact link entry still counts', () => {
+    const feeds = createFeeds({ http: createHttp({ fetch: async () => { throw new Error('offline'); } }), store: new MemoryStore(), engine: E, log: { error() {}, warn() {} } });
+    const got = feeds.sanitize({ kind: 'domain' }, 'url.emailprotection.link\nurldefense.com\nfresh-phish.example\n');
+    assert.deepEqual([...got], ['fresh-phish.example']);
+    const urls = feeds.sanitize({ kind: 'url' }, 'https://url.emailprotection.link/?abc123\n');
+    assert.equal(urls.size, 1);
+});
+
+test('Follow short links: only known short-link services, never one-time links, a private address or the page at the end', async () => {
+    assert.ok(['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '100.64.0.1', '::1', '::ffff:127.0.0.1', 'fd00::1', 'fe80::1'].every(privateAddress));
+    assert.ok(!['8.8.8.8', '2001:4860:4860::8888'].some(privateAddress));
+    // The lookup refuses a host that resolves inside, whatever its name.
+    const lookup = checkedLookup((h, o, cb) => cb(null, h === 'inside.example' ? [{ address: '10.0.0.5', family: 4 }] : [{ address: '93.184.216.34', family: 4 }]));
+    await assert.rejects(new Promise((ok, no) => lookup('inside.example', {}, (e, a) => (e ? no(e) : ok(a)))), /private address/);
+    assert.equal(await new Promise((ok, no) => lookup('bit.ly', {}, (e, a) => (e ? no(e) : ok(a)))), '93.184.216.34');
+
+    const asked = [];
+    let now = Date.UTC(2026, 10, 30, 12);
+    const answers = { 'https://bit.ly/abc': { status: 301, location: 'https://tinyurl.com/def' }, 'https://tinyurl.com/def': { status: 302, location: 'https://login.fresh-phish.example/x?u=1' },
+        'https://bit.ly/head': { status: 405 }, 'GET https://bit.ly/head': { status: 301, location: 'https://news.example/story' } };
+    const request = async (url, method) => { asked.push(`${method} ${url}`); return answers[method === 'GET' ? `GET ${url}` : url] || answers[url] || { status: 404 }; };
+    const f = createFollower({ engine: E, store: new MemoryStore(), request, log: { warn() {} }, now: () => now });
+    assert.equal(f.eligible('https://bit.ly/abc'), true);
+    for (const u of ['https://evil.example/x', 'https://bit.ly/reset?token=abc123', 'https://bit.ly:8443/x', 'http://93.184.216.34/x', 'ftp://bit.ly/x', 'https://user:pw@bit.ly/x']) assert.equal(f.eligible(u), false, u);
+    assert.equal(f.eligible('https://bit.ly/x', 'Unsubscribe'), false, 'an unsubscribe link');
+    const r = await f.follow('https://bit.ly/abc');
+    assert.deepEqual([r.final, r.hops, r.from], ['https://login.fresh-phish.example/x?u=1', ['bit.ly', 'tinyurl.com'], 'network']);
+    assert.deepEqual(asked, ['HEAD https://bit.ly/abc', 'HEAD https://tinyurl.com/def'], 'the page at the end is never requested');
+    assert.equal((await f.follow('https://bit.ly/abc')).from, 'cache');
+    assert.equal(asked.length, 2, 'asked once a day');
+    assert.equal((await f.follow('https://bit.ly/head')).final, 'https://news.example/story', 'a GET when HEAD is refused');
+    assert.equal(await f.follow('https://evil.example/x'), null);
+    // At most PER_HOUR requests an hour per instance.
+    for (let i = 0; i < 400; i++) await f.follow(`https://bit.ly/n${i}`);
+    assert.ok(asked.length <= 2 + 2 + 300, String(asked.length));
+    assert.ok(f.stats.refused > 0);
+});
+
+test('Follow short links in the analysis: the destination is judged; never for a Trusted sender; off unless set', async () => {
+    const follow = { PER_EMAIL: 5, eligible: (u) => u.startsWith('https://bit.ly/'), follow: async () => ({ final: 'https://login.fresh-phish.example/x', hops: ['bit.ly'] }) };
+    const body = '<p>Your account needs attention.</p><p><a href="https://bit.ly/abc">paypal.com</a></p>';
+    const r = await analyze(await mail({ html: true, body }), { mailbox: USER, orgDomains: [ORG], follow });
+    assert.ok(r.signals.some(s => s.kind === 'links-followed' && s.weight === 0 && /bit\.ly → login\.fresh-phish\.example/.test(s.text)), JSON.stringify(kinds(r)));
+    assert.ok(r.links.some(l => l.finalUrl === 'https://login.fresh-phish.example/x' && l.severity === 'danger'), 'a well-known site\'s name on a short link to another site');
+    const trusted = await analyze(await mail({ html: true, body }), { mailbox: USER, orgDomains: [ORG], follow, trusted: true });
+    assert.ok(!trusted.signals.some(s => s.kind === 'links-followed'));
+    const off = await analyze(await mail({ html: true, body }), { mailbox: USER, orgDomains: [ORG] });
+    assert.ok(!off.signals.some(s => s.kind === 'links-followed'));
+    // The setting: off by default; on from Settings → Policy, said in Activity with its risks.
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
+    assert.equal(svc.cfg.followLinks, false);
+    assert.equal(svc.linkFollower(), null);
+    await svc.setPolicy('followLinks', true, `it.madeup@${ORG}`);
+    await svc.refreshPolicy({ force: true });
+    assert.equal(svc.cfg.followLinks, true);
+    assert.ok(svc.linkFollower() && typeof svc.linkFollower().follow === 'function');
+    const ev = (await svc.store.listEvents(0)).find(e => /Follow short links/.test(e.text));
+    assert.match(ev.text, /The page it leads to is never opened/);
+});
