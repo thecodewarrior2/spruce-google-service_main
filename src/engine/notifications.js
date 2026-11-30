@@ -141,6 +141,8 @@ function shareSource(facts, orgDomains = []) {
 // the district doesn't expect. Only Classroom's own invitation emails: nothing else is judged by these. A personal account
 // shown in it is relaySigns' (5, above). classroom: { allowedDomains, teachers (Set of addresses), students (Set),
 // teacherNames (Set of colleague-name hashes) }; mailbox: the reader's address.
+//   - (0.6.116) An account of one of your own domains that isn't allowed to run classes (when any of your own domains is on
+//     the allowed list, only those may: a students-only domain left off can't): 3.
 //   - An account of your own domains that isn't in the teacher groups (set): a class someone made who doesn't teach, such as
 //     a student's (a "rogue" class): 3.
 //   - An account at another organization not on the allowed Classroom domains: 3; 5 when the reader is in a student group.
@@ -156,6 +158,9 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
         const address = String(relay.address).toLowerCase(), d = domainOf(address);
         if (E.isPersonalMailDomain(d)) return [];
         if (relay.inside) {
+            if (cr.ownAllowed && cr.ownAllowed.length && !allowed(d)) {
+                return [{ weight: 3, kind: 'classroom-invite-domain-not-allowed', text: `A Google Classroom invitation from an account of ${d} (${address}), one of your domains that isn't allowed to run classes (Settings → Google Classroom): a class made by someone who shouldn't run one, such as a student.` }];
+            }
             if (cr.teachers && cr.teachers.size && !cr.teachers.has(address)) {
                 return [{ weight: 3, kind: 'classroom-invite-not-teacher', text: `A Google Classroom invitation from an account of yours (${address}) that isn't in a teacher group (Settings → Google Classroom): a class made by someone who doesn't teach, such as a student's. Make sure it's expected.` }];
             }

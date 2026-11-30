@@ -127,7 +127,9 @@ For each new Inbox message:
    - (0.6.111; 0.6.113 **Settings → Google Classroom**) a Google Classroom invitation (to join a class or to co-teach)
      from someone the district doesn't expect, judged by the teacher groups, the student groups and the allowed Classroom
      domains set there (only Classroom's own invitation emails are): an account of your own domains that isn't in a
-     teacher group (a student's "rogue" class), 3; an account at another organization that isn't an allowed Classroom
+     teacher group (a student's "rogue" class), 3; (0.6.116) an account of one of your own domains that isn't on the
+     allowed list, once any of yours is (a students-only domain whose accounts shouldn't run classes), 3; an account at
+     another organization that isn't an allowed Classroom
      domain, 3, or 5 when sent to someone in a student group; only a name shown, and not a teacher's (the teacher groups'
      names, or the directory's when none is set), 3. A personal account shown in it was already 5 (0.5.17). The groups are
      read every 12 hours as `DIRECTORY_ADMIN`, with the access the admin and moderator groups already use; their members

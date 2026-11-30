@@ -3760,7 +3760,7 @@
         const org = (d.orgDomains || [])[0] || 'your-district.example';
         const teachers = area(d.teacherGroups, `teachers@${org}\nstaff@${org}`, 'Teacher groups');
         const students = area(d.studentGroups, `students@${org}`, 'Student groups');
-        const domains = area(d.allowedDomains, 'partner-school.example\nregional-program.example', 'Allowed Classroom domains');
+        const domains = area(d.allowedDomains, `${org}\npartner-school.example`, 'Allowed Classroom domains');
         const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
         const err = h('div', { class: 'policy-error', role: 'alert' });
         const save = h('button', { class: 'btn primary', type: 'button' }, 'Save');
@@ -3781,15 +3781,16 @@
             h('p', { class: 'sub', text: 'Scam "classes" and rogue classes reach students through Google Classroom\'s own invitation emails, which come from Google and pass its checks. These settings apply only to those invitations (to join a class or to co-teach); nothing else is judged by them.' }),
             h('section', { class: 'card' }, h('h2', { text: 'What happens to a Classroom invitation' }), h('ul', { class: 'rules-list' },
                 h('li', { text: 'From a personal account (gmail.com…): flagged and moved, as since 0.5.17.' }),
+                h('li', { text: 'From an account of one of your domains that isn\'t allowed to run classes (a students-only domain left off the list below): suspicious, for review.' }),
                 h('li', { text: 'From an account of your own domains that isn\'t in a teacher group (a student\'s class, for example): suspicious, for review.' }),
                 h('li', { text: 'From an account at another organization that isn\'t an allowed Classroom domain: suspicious; flagged and moved when it is sent to someone in a student group.' }),
                 h('li', { text: 'When Classroom shows only the teacher\'s name: suspicious if the name isn\'t a teacher\'s (in your teacher groups, or in your directory when no teacher group is set).' }),
-                h('li', { text: 'From your own domains\' teachers, or an allowed Classroom domain: nothing.' }))),
+                h('li', { text: 'From a teacher of an allowed domain of yours, or an allowed outside domain: nothing.' }))),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Groups and domains' }),
                 h('div', { class: 'policy-form sb-form' },
                     field('Teacher groups (Google Groups of your domains, one per line)', teachers, 'Who may run classes. Groups inside them count too.'),
                     field('Student groups', students, 'Whose invitations from outside count more (they are the ones scam classes look for).'),
-                    field('Allowed Classroom domains (outside schools and programs whose classes are expected)', domains, 'Your own domains are always allowed; a personal mail provider never can be.'),
+                    field('Domains allowed to run classes (yours that may, and outside schools and programs)', domains, `List each of your own domains whose accounts may run classes (${(d.orgDomains || []).join(', ')}): once one is listed, a domain of yours left off, such as a students-only one, can't, and its classes are flagged. With none of yours listed, all of them may. A personal mail provider never can be.`),
                     field('Google Cloud project ID, to confirm', project),
                     d.demoProjectId ? h('div', { class: 'small muted', text: `Demo mode: the project ID is ${d.demoProjectId}.` }) : null,
                     h('div', { class: 'actions' }, save), err),

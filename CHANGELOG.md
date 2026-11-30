@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.116: Google Classroom: your own domains are listed too, so a students-only domain can't run classes
+
+- **Settings → Google Classroom → Domains allowed to run classes** now takes your own domains as well (before, saving
+  one was refused: "your own domains' classes are always allowed"). Once any of your own domains is on the list, only
+  those may run classes: an invitation from an account of a domain of yours left off (a students-only domain, whose
+  accounts should attend classes, not make them) counts 3, suspicious, for review. With none of your own domains listed,
+  all of them may, as before. The teacher groups still apply within an allowed domain.
+- Judging change: the checks level is raised (83).
+
 ## 0.6.115: the picture-only lure: a message in picture pieces, a file named after the reader
 
 A new kind of lure: no text in the email, a dozen small pictures that stack into what looks like one page (a store's

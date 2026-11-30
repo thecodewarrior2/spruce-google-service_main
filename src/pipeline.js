@@ -872,7 +872,6 @@ class Service {
         const allowedDomains = [...new Set(items(body.allowedDomains).map(d => d.replace(/^@/, '').replace(/^\*\./, '')))];
         for (const d of allowedDomains) {
             if (!E.SENDER_DOMAIN_RE.test(d)) return { error: `Allowed Classroom domains: ${d} isn't a domain.`, status: 400 };
-            if (own(d)) return { error: `Allowed Classroom domains: ${d} is your own (your own domains' classes are always allowed).`, status: 400 };
             if (E.isPersonalMailDomain(d)) return { error: `Allowed Classroom domains: ${d} is a personal mail provider, everyone's: a class run from a personal account is never allowed this way.`, status: 400 };
         }
         if (allowedDomains.length > 200) return { error: 'Allowed Classroom domains: at most 200.', status: 400 };
@@ -920,7 +919,10 @@ class Service {
     async classroomContext() {
         const s = await this.classroomSettings();
         const g = await this.classroomGroups().catch(() => null);
-        const out = { allowedDomains: s.allowedDomains, teachers: (g && g.teachers) || null, students: (g && g.students) || null, teacherNames: null };
+        // (0.6.116) ownAllowed: the organization's own domains on the list, the only ones of yours that may run classes (none
+        // listed: all of yours may, as before).
+        const own = (d) => (this.cfg.orgDomains || []).some(o => d === o || d.endsWith(`.${o}`));
+        const out = { allowedDomains: s.allowedDomains, ownAllowed: s.allowedDomains.filter(own), teachers: (g && g.teachers) || null, students: (g && g.students) || null, teacherNames: null };
         const col = this.colleagues;
         if (out.teachers && col && col.byEmail) {
             if (!this._teacherNames || this._teacherNames.teachers !== out.teachers || this._teacherNames.byEmail !== col.byEmail) {

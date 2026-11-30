@@ -109,7 +109,6 @@ test('0.6.113: Settings → Google Classroom: groups of your own domains, allowe
     assert.match((await svc.setClassroom({ teacherGroups: 'teachers@other.example' }, by)).error, /isn't a group address of your own domains/);
     assert.match((await svc.setClassroom({ teacherGroups: `staff@${ORG}`, studentGroups: `staff@${ORG}` }, by)).error, /both a teacher group and a student group/);
     assert.match((await svc.setClassroom({ allowedDomains: 'gmail.com' }, by)).error, /personal mail provider/);
-    assert.match((await svc.setClassroom({ allowedDomains: ORG }, by)).error, /is your own/);
     const ok = await svc.setClassroom({ teacherGroups: `teachers@${ORG}`, studentGroups: `students@${ORG}`, allowedDomains: '@Partner-School.example\nregional.example' }, by);
     assert.deepEqual(ok.settings.allowedDomains, ['partner-school.example', 'regional.example']);
     const ev = (await svc.store.listEvents(0)).find(e => /Settings → Google Classroom/.test(e.text));
@@ -299,4 +298,22 @@ test('Follow links\' answers: shared by every instance; a failure kept 30 minute
     await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], follow });
     await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], follow, followFresh: true });
     assert.deepEqual(seen, [false, true]);
+});
+
+test('0.6.116: your own domains on the allowed list: only those may run classes; a students-only domain left off can\'t', async () => {
+    const STUDENTS = 'maple-students.example';
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: `${ORG},${STUDENTS}`, PILOT_USERS: USER }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
+    const ok = await svc.setClassroom({ allowedDomains: `${ORG}\npartner-school.example` }, `it.madeup@${ORG}`);
+    assert.ok(ok.ok, JSON.stringify(ok));
+    const cr = await svc.classroomContext();
+    assert.deepEqual(cr.ownAllowed, [ORG]);
+    const inv = (address, c = cr) => N.classroomInviteSigns(E, { classroom: true, invitation: true, name: 'Sky Placeholder', address, inside: address.endsWith(ORG) || address.endsWith(STUDENTS) }, { classroom: c, mailbox: USER });
+    const k = (x) => x.map(s => [s.kind, s.weight]);
+    assert.deepEqual(k(inv(`sky.placeholder@${STUDENTS}`)), [['classroom-invite-domain-not-allowed', 3]], 'a student made a class');
+    assert.match(inv(`sky.placeholder@${STUDENTS}`)[0].text, /an account of maple-students\.example .*one of your domains that isn't allowed to run classes/);
+    assert.deepEqual(inv(`jordan.placeholder@${ORG}`), [], 'the staff domain may');
+    assert.deepEqual(inv('coach.pat@partner-school.example'), [], 'an allowed outside school');
+    // None of your own domains listed: all of yours may, as before.
+    const outsideOnly = Object.assign({}, cr, { allowedDomains: ['partner-school.example'], ownAllowed: [] });
+    assert.deepEqual(inv(`sky.placeholder@${STUDENTS}`, outsideOnly), []);
 });

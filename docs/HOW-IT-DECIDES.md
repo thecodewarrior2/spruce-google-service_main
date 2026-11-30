@@ -48,7 +48,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   personal account or a sender Gmail couldn't confirm, 1 from a company it confirmed.
 - (0.6.113) **Google Classroom invitations** are judged by Settings → Google Classroom: your teacher groups, student
   groups and allowed Classroom domains. An invitation from your own domains' account that isn't a teacher's (a student's
-  class) counts 3; from another organization that isn't allowed, 3 (5 when it is sent to a student); one that shows only
+  class) counts 3; (0.6.116) from one of your own domains left off the allowed list, once any of yours is on it (a
+  students-only domain), 3; from another organization that isn't allowed, 3 (5 when it is sent to a student); one that shows only
   a name that isn't a teacher's, 3. From a personal account, 5, as before. Nothing but Classroom's invitations is judged
   by these settings. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
