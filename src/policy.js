@@ -131,7 +131,8 @@ function decide(result, cfg, state = {}) {
     const p = result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : null;
     const ruleMove = cfg.moveOnRules && result.status === 'flagged';
     const aiHigh = p !== null && p >= cfg.aiThreshold;
-    const aiMove = aiHigh && (!result.inside || cfg.aiMovesInside);
+    // (0.6.121) A Classroom notification about someone of yours counts as inside here: the AI's score alone doesn't move it.
+    const aiMove = aiHigh && ((!result.inside && !result.classroomInside) || cfg.aiMovesInside);
     // Why an allowlisted or staff address didn't count as one (said on the record).
     const notes = [result.allowlistedUnverified ? 'the sender is on Trusted senders, but Gmail couldn\'t confirm the sender is real (DMARC), so it was checked like any other' : '',
                    result.ownAddress && !result.inside ? 'the address is your organization\'s, but Gmail couldn\'t confirm the sender is real (DMARC), so it isn\'t treated as staff mail' : ''].filter(Boolean);

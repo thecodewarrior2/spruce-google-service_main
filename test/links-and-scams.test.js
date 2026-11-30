@@ -317,3 +317,28 @@ test('0.6.116: your own domains on the allowed list: only those may run classes;
     const outsideOnly = Object.assign({}, cr, { allowedDomains: ['partner-school.example'], ownAllowed: [] });
     assert.deepEqual(inv(`sky.placeholder@${STUDENTS}`, outsideOnly), []);
 });
+
+test('0.6.121: a Classroom notification about one of your teachers or students is your organization\'s for the AI, and the AI alone doesn\'t move it', async () => {
+    const { decide } = require('../src/policy');
+    const classroom = { allowedDomains: [ORG], ownAllowed: [ORG], teachers: new Set([`jordan.placeholder@${ORG}`]), students: new Set([`sky.student@${ORG}`]),
+        teacherNames: new Set([E.colleagueNameHash('Jordan Placeholder')]), studentNames: new Set([E.colleagueNameHash('Sky Studentson')]) };
+    const rel = (o) => Object.assign({ classroom: true, invitation: false, name: 'Sky Studentson', address: null, inside: null }, o);
+    assert.equal(N.classroomPersonInside(E, rel({}), classroom), true, 'a student of yours, by name (a late submission)');
+    assert.equal(N.classroomPersonInside(E, rel({ name: 'Jordan Placeholder' }), classroom), true, 'a teacher of yours');
+    assert.equal(N.classroomPersonInside(E, rel({ name: 'Coach Pat' }), classroom), false, 'a name that isn\'t in your groups');
+    assert.equal(N.classroomPersonInside(E, rel({ invitation: true, name: 'Jordan Placeholder' }), classroom), false, 'an invitation showing only a name: never (a fake class can copy it)');
+    assert.equal(N.classroomPersonInside(E, rel({ invitation: true, address: `jordan.placeholder@${ORG}`, inside: true }), classroom), true, 'an invitation from your teacher\'s own account');
+    assert.equal(N.classroomPersonInside(E, rel({ address: 'coach.pat@other-district.example', inside: false }), classroom), false);
+    assert.equal(N.classroomPersonInside(E, rel({}), {}), false, 'no Classroom settings: as before');
+    // In the analysis: the AI is told "your organization"; the policy doesn't move it on the AI alone.
+    const raw = Buffer.from(['From: "Sky Studentson (Classroom)" <no-reply@classroom.google.com>', `To: ${USER}`, 'Subject: Submitted late: "Unit 3 review"', 'Message-ID: <cl1@classroom.google.com>',
+        'X-Notifications: SUBMISSION_LATE:1:2-3', 'Authentication-Results: mx.google.com; dkim=pass header.d=classroom.google.com; spf=pass; dmarc=pass header.from=classroom.google.com',
+        'Content-Type: text/html', '', '<p>Sky Studentson submitted late.</p><p><a href="https://notifications.googleapis.com/email/redirect?t=x">View their work</a></p>'].join('\r\n'));
+    const r = await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], classroom, keepAiFacts: true });
+    assert.equal(r.classroomInside, true, JSON.stringify(r.signals.map(s => s.kind)));
+    assert.equal(r.aiFacts.org, 'inside');
+    const cfg = loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, MODE: 'enforce' });
+    const d = decide({ status: 'clean', score: 0, signals: [], classroomInside: true, ai: { probability: 0.98 } }, cfg);
+    assert.equal(d.action, 'flag', 'suspicious at most');
+    assert.equal(decide({ status: 'clean', score: 0, signals: [], ai: { probability: 0.98 } }, cfg).action, 'move', 'anyone else: as before');
+});

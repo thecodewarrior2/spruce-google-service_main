@@ -176,6 +176,26 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
     return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't ${names ? 'in your teacher groups' : 'in your directory'}` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam and rogue classes invite students this way: join only a class your school expects.` }];
 }
 
+// (0.6.121) Whether a Google Classroom notification is about someone of yours, by Settings → Google Classroom: an account of
+// an allowed domain of yours shown in it (and, for an invitation, a teacher's when teacher groups are set), or, for a post,
+// a submission or a comment, a name that is a teacher's or a student's in your groups. An invitation that shows no account
+// never is (a fake class can copy a teacher's name). classroom: classroomContext's.
+function classroomPersonInside(E, relay, classroom) {
+    const cr = classroom || {};
+    if (!relay || !relay.classroom) return false;
+    const has = (set) => !!(set && set.size);
+    if (relay.address) {
+        if (!relay.inside) return false;
+        const address = String(relay.address).toLowerCase(), d = domainOf(address);
+        if ((cr.ownAllowed || []).length && !cr.ownAllowed.some(a => d === a || d.endsWith(`.${a}`))) return false;
+        if (relay.invitation && has(cr.teachers) && !cr.teachers.has(address)) return false;
+        return has(cr.teachers) || has(cr.students) || (cr.ownAllowed || []).length > 0;
+    }
+    if (relay.invitation || !relay.name) return false;
+    const h = E.colleagueNameHash(relay.name);
+    return !!h && ((has(cr.teacherNames) && cr.teacherNames.has(h)) || (has(cr.studentNames) && cr.studentNames.has(h)));
+}
+
 // The person behind a platform notification, under a colleague's name, with an account outside the
 // organization: an account taken over or made up elsewhere, sharing "as" your colleague. At another
 // organization's domain: 5 (flagged); at a personal mail provider (gmail.com…), where staff do have their own
@@ -246,4 +266,4 @@ function massShareSigns(reach) {
     return reach >= MASS_SHARE ? [{ weight: 2, kind: 'mass-share', text: `The same outside account sent this to ${reach} of your people within the hour.` }] : [];
 }
 
-module.exports = { classroomInviteSigns, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { classroomInviteSigns, classroomPersonInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

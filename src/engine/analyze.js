@@ -339,10 +339,15 @@ async function analyze(facts, ctx = {}) {
         facts.auth && facts.auth.dmarc === 'fail' ? 'Gmail\'s DMARC check failed' : ''
     ].filter(Boolean);
 
+    // (0.6.121) A Google Classroom notification about someone of yours (Settings → Google Classroom: your teachers' and
+    // students' groups, your allowed domains), Gmail confirming Google sent it: your organization's, for the AI ("from …
+    // (your organization)", not "outside your organization", which made genuine Classroom notifications read as phishing)
+    // and for the policy (the AI's score alone never moves it, as for staff mail). Every check still reads it.
+    const classroomInside = !!(relay && relay.classroom && verified && N.classroomPersonInside(E, relay, ctx.classroom || null));
     // The model reads what the extension gives it for an opened email (modelInputParts in ai.js).
     const aiFacts = {
         subject: facts.subject, senderName: facts.senderName, senderAddress: facts.senderAddress,
-        org: (ctx.orgDomains || []).length ? (ownAddress ? 'inside' : 'outside') : undefined,
+        org: (ctx.orgDomains || []).length ? (ownAddress || classroomInside ? 'inside' : 'outside') : undefined,
         auth: facts.auth ? { dmarc: facts.auth.dmarc, spf: facts.auth.spf || undefined, dkim: facts.auth.dkim || undefined } : null,
         // Input format 2 (phish-tiny 0.16.0; a format-1 model doesn't read them): what the sender checks found,
         // so the model judges the words in context. Who the sender's name claims to be and whether the domain
@@ -450,6 +455,7 @@ async function analyze(facts, ctx = {}) {
         senderAddress: String(facts.senderAddress || '').toLowerCase().slice(0, 320),   // (0.6.108) for a campaign dismissal (releasedCovers)
         confirmedBy,
         strong: verdict.status === 'flagged' && confirmedBy.length > 0,
+        classroomInside: classroomInside || undefined,
         // (0.6.109) From the reader's own name on a verified personal account (colleagueInContext): policy.js never moves it on
         // the checks alone.
         selfPersonal: signals.some(x => x && x.kind === 'self-personal') || undefined,

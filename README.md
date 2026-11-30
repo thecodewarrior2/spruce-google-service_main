@@ -131,7 +131,9 @@ For each new Inbox message:
      allowed list, once any of yours is (a students-only domain whose accounts shouldn't run classes), 3; an account at
      another organization that isn't an allowed Classroom
      domain, 3, or 5 when sent to someone in a student group; only a name shown, and not a teacher's (the teacher groups'
-     names, or the directory's when none is set), 3. A personal account shown in it was already 5 (0.5.17). The groups are
+     names, or the directory's when none is set), 3. A personal account shown in it was already 5 (0.5.17). (0.6.121) A
+     Classroom notification about someone in those groups, or from an allowed domain of yours, is your organization's:
+     the AI reads "(your organization)", not "outside your organization", and its score alone never moves it. The groups are
      read every 12 hours as `DIRECTORY_ADMIN`, with the access the admin and moderator groups already use; their members
      are kept in memory only;
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).

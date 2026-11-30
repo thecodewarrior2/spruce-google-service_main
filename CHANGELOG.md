@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.121: a Google Classroom notification about your own teachers and students is your organization's
+
+- **Genuine Classroom notifications read as phishing to the AI** (98% for a student's late submission): it was told they
+  came from outside your organization, as every Classroom email comes from classroom.google.com, with a different
+  person's name each time. With Settings → Google Classroom set, a Classroom notification (Gmail confirming Google sent
+  it) about someone in your teacher or student groups (by name: a late submission, a comment, a post), or from an account
+  of an allowed domain of yours, is your organization's: the AI reads "(your organization)", and its score alone doesn't
+  move it, as for staff mail (it can still make it suspicious). The AI still reads it and every check still runs.
+  An invitation that shows only a name never counts as yours (a fake class can copy a teacher's name).
+- "What the AI reads" also gives the AI the directory's names and the Classroom settings, as on arrival.
+- Judging change: the checks level is raised (85).
+
 ## 0.6.120: "What the AI reads" reads what the AI read on arrival, and says what its numbers mean
 
 - **The AI's score "now" and "when it was checked" can be compared.** An email's page re-reads it for the AI, but without

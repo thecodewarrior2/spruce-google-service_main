@@ -51,7 +51,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   class) counts 3; (0.6.116) from one of your own domains left off the allowed list, once any of yours is on it (a
   students-only domain), 3; from another organization that isn't allowed, 3 (5 when it is sent to a student); one that shows only
   a name that isn't a teacher's, 3. From a personal account, 5, as before. Nothing but Classroom's invitations is judged
-  by these settings. (0.6.94) Inside too: a staff
+  by these settings. (0.6.121) A Classroom notification about someone in your teacher or student groups (a late
+  submission, a comment, a post), or from an account of an allowed domain of yours, counts as your organization's: the
+  AI is told so, and its score alone doesn't move it (it can still make it suspicious). Every check still reads it; an
+  invitation that shows only a name never counts as yours. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). (0.6.114) The account owner's own name
   shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says

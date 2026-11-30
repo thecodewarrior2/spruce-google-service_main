@@ -922,13 +922,21 @@ class Service {
         // (0.6.116) ownAllowed: the organization's own domains on the list, the only ones of yours that may run classes (none
         // listed: all of yours may, as before).
         const own = (d) => (this.cfg.orgDomains || []).some(o => d === o || d.endsWith(`.${o}`));
-        const out = { allowedDomains: s.allowedDomains, ownAllowed: s.allowedDomains.filter(own), teachers: (g && g.teachers) || null, students: (g && g.students) || null, teacherNames: null };
+        const out = { allowedDomains: s.allowedDomains, ownAllowed: s.allowedDomains.filter(own), teachers: (g && g.teachers) || null, students: (g && g.students) || null, teacherNames: null, studentNames: null };
         const col = this.colleagues;
         if (out.teachers && col && col.byEmail) {
             if (!this._teacherNames || this._teacherNames.teachers !== out.teachers || this._teacherNames.byEmail !== col.byEmail) {
                 this._teacherNames = { teachers: out.teachers, byEmail: col.byEmail, names: new Set([...out.teachers].map(t => col.byEmail.get(t)).filter(Boolean)) };
             }
             out.teacherNames = this._teacherNames.names;
+        }
+        // (0.6.121) The students' names too: a Classroom notification about one of them (a late submission, a comment) is
+        // about someone of yours.
+        if (out.students && col && col.byEmail) {
+            if (!this._studentNames || this._studentNames.students !== out.students || this._studentNames.byEmail !== col.byEmail) {
+                this._studentNames = { students: out.students, byEmail: col.byEmail, names: new Set([...out.students].map(t => col.byEmail.get(t)).filter(Boolean)) };
+            }
+            out.studentNames = this._studentNames.names;
         }
         return out;
     }
@@ -1056,7 +1064,7 @@ class Service {
         // them a Classroom notification scored 98% on arrival and 32% here, and the two numbers couldn't be compared.
         const facts = await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains });
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         const skipped = result.ai && result.ai.skipped;
         // (0.5.66) The whole email: every sentence of its visible text (the service reads at most about 20,000
         // characters of any email), not only the 8,000 the model is given; the model's own cut of a long text keeps
