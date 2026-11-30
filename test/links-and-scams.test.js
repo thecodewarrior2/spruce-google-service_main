@@ -144,3 +144,25 @@ test('Follow short links in the analysis: the destination is judged; never for a
     const ev = (await svc.store.listEvents(0)).find(e => /Follow short links/.test(e.text));
     assert.match(ev.text, /The page it leads to is never opened/);
 });
+
+test('Follow short links respects each short-link service\'s limits: an hourly share per service, a pause after "too many requests"', async () => {
+    let now = Date.UTC(2026, 11, 1, 9);
+    const asked = [];
+    let busy = true;
+    const request = async (url, method) => { asked.push(`${method} ${url}`); return busy && url.startsWith('https://tinyurl.com/') ? { status: 429, retryAfter: '120' } : { status: 301, location: `https://news.example/${asked.length}` }; };
+    const f = createFollower({ engine: E, request, log: { warn() {} }, now: () => now });
+    assert.equal(await f.follow('https://tinyurl.com/a1'), null, '429: no answer');
+    assert.ok(f.pausedUntil('tinyurl.com') >= now + 10 * 60 * 1000, 'paused at least 10 minutes, even when it says 2');
+    assert.equal(await f.follow('https://tinyurl.com/a2'), null);
+    assert.equal(asked.length, 1, 'not asked again while paused');
+    assert.ok((await f.follow('https://bit.ly/b1')).final, 'another service is still asked');
+    busy = false;
+    now += 11 * 60 * 1000;
+    assert.ok((await f.follow('https://tinyurl.com/a3')).final, 'asked again after the pause');
+    // At most 100 requests an hour to one service.
+    const before = asked.length;
+    for (let i = 0; i < 150; i++) await f.follow(`https://bit.ly/c${i}`);
+    assert.equal(asked.length - before, 99, 'bit.ly\'s hourly share (1 used above)');
+    now += 3600 * 1000;
+    assert.ok((await f.follow('https://bit.ly/d1')).final, 'a new hour');
+});

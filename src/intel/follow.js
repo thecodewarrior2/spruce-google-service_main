@@ -16,6 +16,10 @@
 //     link-local or reserved address is refused, so DNS can't point a short link inside.
 //   - Load and cost. → At most PER_EMAIL links an email, PER_HOUR requests an hour per instance, HOP_MS per request,
 //     HEAD (no body); a GET only when HEAD is refused, closed as soon as its headers arrive.
+//   - A short-link service's own limits. → No service's API is used (no key, no API terms): only the request a reader's
+//     click makes. At most PER_HOST_HOUR requests an hour to any one service; a service that answers "too many requests"
+//     (429) or "unavailable" (503) isn't asked again for its Retry-After, at least PAUSE_MIN_MS and at most PAUSE_MAX_MS
+//     (an hour when it doesn't say).
 //   - Privacy. → No cookies, no Referer, a generic User-Agent: nothing about the reader or the district is sent; only a
 //     link's host is ever logged.
 // A failure (a timeout, a refusal, a limit reached) changes nothing: the link is judged as before, by its own host.
@@ -26,6 +30,7 @@ const net = require('net');
 const crypto = require('crypto');
 
 const MAX_HOPS = 5, HOP_MS = 3000, PER_EMAIL = 5, PER_HOUR = 300, CACHE_MS = 24 * 3600 * 1000, MEMORY_MAX = 2000;
+const PER_HOST_HOUR = 100, PAUSE_MIN_MS = 10 * 60 * 1000, PAUSE_DEFAULT_MS = 3600 * 1000, PAUSE_MAX_MS = 6 * 3600 * 1000;
 const UA = 'Mozilla/5.0 (compatible; link-check)';
 
 // Addresses a request must never reach: private, loopback, link-local (the cloud metadata server), carrier-grade NAT,
@@ -64,7 +69,26 @@ function createFollower({ engine, store = null, log = console, request = null, r
     const isShortener = (host) => { const h = String(host || '').toLowerCase().replace(/\.$/, ''); for (const d of shorteners) if (h === d || h.endsWith(`.${d}`)) return true; return false; };
     const memory = new Map();
     let hour = { start: now(), n: 0 };
-    const stats = { asked: 0, cached: 0, refused: 0, failed: 0 };
+    const perHost = new Map(), paused = new Map();   // host → { start, n }; host → paused until
+    const stats = { asked: 0, cached: 0, refused: 0, failed: 0, paused: 0 };
+    // Whether a service may be asked now (its own hourly share, not paused), counting the request when it may.
+    const hostMayAsk = (host) => {
+        if ((paused.get(host) || 0) > now()) { stats.paused++; return false; }
+        let c = perHost.get(host);
+        if (!c || now() - c.start >= 3600 * 1000) { c = { start: now(), n: 0 }; perHost.set(host, c); }
+        if (c.n >= PER_HOST_HOUR) { stats.refused++; return false; }
+        c.n++;
+        if (perHost.size > 200) perHost.delete(perHost.keys().next().value);
+        return true;
+    };
+    // "Too many requests" or "unavailable": not asked again for its Retry-After (seconds or a date), within bounds.
+    const pause = (host, retryAfter) => {
+        let ms = PAUSE_DEFAULT_MS;
+        const n = Number(retryAfter);
+        if (Number.isFinite(n) && n > 0) ms = n * 1000;
+        else if (retryAfter && Number.isFinite(Date.parse(retryAfter))) ms = Date.parse(retryAfter) - now();
+        paused.set(host, now() + Math.min(PAUSE_MAX_MS, Math.max(PAUSE_MIN_MS, ms)));
+    };
 
     const lookup = resolve || checkedLookup(dns.lookup);
 
@@ -73,7 +97,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const u = new URL(url);
         const lib = u.protocol === 'https:' ? https : http;
         const req = lib.request(u, { method, lookup, timeout: HOP_MS, headers: { 'user-agent': UA, accept: '*/*' }, agent: false }, (res) => {
-            const out = { status: res.statusCode, location: res.headers.location || null };
+            const out = { status: res.statusCode, location: res.headers.location || null, retryAfter: res.headers['retry-after'] || null };
             res.destroy();   // the body is never read
             resolveP(out);
         });
@@ -109,13 +133,15 @@ function createFollower({ engine, store = null, log = console, request = null, r
         for (let i = 0; i < MAX_HOPS; i++) {
             if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
             if (hour.n >= PER_HOUR) { stats.refused++; return null; }
-            hour.n++;
             const host = new URL(cur).hostname.toLowerCase();
+            if (!hostMayAsk(host)) return null;
+            hour.n++;
             let r;
             try {
                 stats.asked++;
                 r = await ask(cur, 'HEAD');
-                if ([400, 403, 405, 501].includes(r.status)) r = await ask(cur, 'GET');
+                if ([400, 403, 405, 501].includes(r.status) && hostMayAsk(host)) r = await ask(cur, 'GET');
+                if (r.status === 429 || r.status === 503) { pause(host, r.retryAfter); log.warn && log.warn(`follow ${host}: answered ${r.status}, not asked again for a while`); return null; }
             } catch (e) {
                 stats.failed++;
                 log.warn && log.warn(`follow ${host}: ${String(e && e.message || e).slice(0, 120)}`);
@@ -136,7 +162,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});
         return value && Object.assign({}, value, { from: 'network' });
     }
-    return { follow, eligible, stats, PER_EMAIL };
+    return { follow, eligible, stats, PER_EMAIL, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
 }
 
-module.exports = { createFollower, privateAddress, checkedLookup, MAX_HOPS, PER_EMAIL, PER_HOUR, CACHE_MS };
+module.exports = { createFollower, privateAddress, checkedLookup, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS };

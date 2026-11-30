@@ -34,7 +34,11 @@
   unsubscribe, sign-in, password-reset or one-time links, mailing services' per-reader click tracking, Trusted senders or
   mail from inside; a host resolving to a private address is refused as the connection is made; at most 5 links an
   email and 300 requests an hour per instance; each answer kept a day; no cookies, no Referer, nothing about the reader.
-  The risk that remains: a sender watching its own short link's count may learn the email arrived (`docs/PRIVACY.md`).
+  No outside unshortening service or short-link API is used (no key, no API terms): only the request a reader's click
+  makes, sent by the service itself. Each short-link service's own limits are kept: at most 100 requests an hour to any
+  one service, and one that answers "too many requests" or "unavailable" isn't asked again for the time it gives (10
+  minutes to 6 hours; an hour when it doesn't say). The risk that remains: a sender watching its own short link's count
+  may learn the email arrived (`docs/PRIVACY.md`).
 - Judging changes: the checks level is raised (77).
 
 ## 0.6.110: the reader's own name on a personal account that fails Gmail's sender checks is moved
