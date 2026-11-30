@@ -218,8 +218,11 @@ async function analyze(facts, ctx = {}) {
     // Pictures the email only links to are never fetched (that would tell the sender it was read). A format-3 model: only
     // the retraining export reads pictures (readPictures).
     const modelFormat = (E.model && E.model.meta && E.model.meta.inputFormat) || 1;
-    const pictureOnly = (facts.layout || []).includes('images only')
-        || (String(facts.visibleText || '').replace(/\s+/g, '').length < 60 && (facts.attachmentFiles || []).some(a => /^image\/(png|jpe?g)/i.test(String(a.type || ''))));
+    // (0.6.118) Not a reply that quotes its conversation ("Here are 17 photos" above an earlier message): that isn't an email
+    // of pictures, and reading its photos for words gave the AI noise.
+    const quotedChars = String(facts.quotedText || '').replace(/\s+/g, '').length;
+    const pictureOnly = quotedChars < 60 && ((facts.layout || []).includes('images only')
+        || (String(facts.visibleText || '').replace(/\s+/g, '').length < 60 && (facts.attachmentFiles || []).some(a => /^image\/(png|jpe?g)/i.test(String(a.type || '')))));
     const readPictures = !!ctx.readPictures || (modelFormat >= 4 && pictureOnly && !(inside && !ctx.aiInside));
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
         : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
@@ -283,7 +286,7 @@ async function analyze(facts, ctx = {}) {
         ...safe(() => E.layoutSigns(facts.layout)),
         // (0.6.115) A message cut into picture pieces with no text, and a file named after the reader (attachments.js reads the
         // pieces as one picture, so the callback and other checks see its words).
-        ...safe(() => (inside || relay ? [] : pictureTrickSigns(E, facts, att, { mailbox, verified }))),
+        ...safe(() => (inside || relay ? [] : pictureTrickSigns(E, facts, att, { mailbox, verified, thread: realThread }))),
         ...safe(() => E.highRiskRequestSigns(bodyText)),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
@@ -479,12 +482,13 @@ async function analyze(facts, ctx = {}) {
 //     confirmed (payslips and reports are named after their reader too: it counts only with other signs).
 // Never for mail from inside or a platform's notification for a person.
 const SLICE_SIGN_MIN = 5;
-function pictureTrickSigns(E, facts, att, { mailbox = '', verified = false } = {}) {
+function pictureTrickSigns(E, facts, att, { mailbox = '', verified = false, thread = false } = {}) {
     const out = [];
     const domain = String(facts.senderAddress || '').toLowerCase().split('@')[1] || '';
     let personal = false;
     try { personal = E.isPersonalMailDomain(domain); } catch (e) { personal = false; }
-    const noText = String(facts.visibleText || '').replace(/\s+/g, '').length < 60;
+    // (0.6.118) No text at all: nothing written, nothing quoted, not an answer in a real conversation.
+    const noText = !thread && String(facts.visibleText || '').replace(/\s+/g, '').length < 60 && String(facts.quotedText || '').replace(/\s+/g, '').length < 60;
     const n = Number(att && att.slices) || 0;
     if (noText && n >= SLICE_SIGN_MIN) {
         out.push({ weight: personal ? 3 : 2, kind: 'sliced-picture-body', text: `Its message is ${n} picture pieces and no text${att.pictureText ? ' (put back together and read as one picture for these checks)' : ''}: a way to keep its words away from filters that only read text. Real companies' mail isn't cut up like this.` });

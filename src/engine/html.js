@@ -161,7 +161,8 @@ const textOf = (node) => {
     if (!node.children) return '';
     return node.children.map(textOf).join('');
 };
-const hasMedia = (node) => !!node.children && node.children.some(c => (c.type === 'tag' && ['img', 'video', 'svg', 'canvas', 'iframe'].includes(c.name)) || hasMedia(c));
+const MEDIA_TAGS = new Set(['img', 'video', 'svg', 'canvas', 'iframe', 'picture', 'object', 'embed']);
+const hasMedia = (node) => !!node.children && node.children.some(c => (c.type === 'tag' && MEDIA_TAGS.has(c.name)) || hasMedia(c));
 // (non-breaking spaces as plain spaces)
 const decode = (s) => String(s || '').replace(/ /g, ' ');
 
@@ -207,7 +208,9 @@ function readHtml(html, { reply = true } = {}) {
             if (!preheader && t.length >= 10 && t.length <= 300 && !visible.trim()) preheader = t;
         }
         // An empty spacer at least GAP_PX tall: everything after it is out of the reader's sight.
-        if (where === 'visible' && !gapSeen && name && heightPx(node) >= GAP_PX && !textOf(node).trim() && !hasMedia(node)) { gapSeen = true; return; }
+        // (0.6.118) Never a picture itself: a tall photo (an <img height="1440">) was taken for a blank spacer, and a reply's
+        // quoted conversation below it for hidden filler.
+        if (where === 'visible' && !gapSeen && name && !MEDIA_TAGS.has(name) && heightPx(node) >= GAP_PX && !textOf(node).trim() && !hasMedia(node)) { gapSeen = true; return; }
         // A picture counts as content when visible, not a tracking pixel (3 px or less) and PICTURE_MIN_PX wide or
         // of no stated width.
         if (name === 'img') {

@@ -2724,7 +2724,8 @@
         // (0.6.55) The AI's spam answer, where it reads as bulk marketing.
         const aiSpam = m.ai && typeof m.ai.spam === 'number' ? m.ai.spam : null;
         if (aiSpam !== null && aiSpam >= 0.5) against.unshift([aiSpam >= aiThreshold ? 4 : 2, `The AI scores it ${pct(aiSpam)} spam: it reads as a business's bulk marketing`, `spam ${pct(aiSpam)}`]);
-        const againstTitle = spamItem ? 'Points to spam' : 'Points to phishing';
+        // (0.6.118) The column's title says what is in it: the AI's spam answer among phishing signs is "phishing or spam".
+        const againstTitle = spamItem ? 'Points to spam' : aiSpam !== null && aiSpam >= 0.5 ? 'Points to phishing or spam' : 'Points to phishing';
         for (const l of m.links || []) against.push([l.severity === 'danger' ? 5 : 2, `Link: ${l.reason || l.url}`, 'link']);
         if (ai !== null && ai >= 0.5) against.unshift([ai >= aiThreshold ? 5 : ai >= aiSuspicious ? 3 : 1.5, `The AI scores it ${pct(ai)}: it reads like phishing`, `AI ${pct(ai)}`]);
         const pro = (m.signals || []).filter(x => x.weight < 0).map(x => [x.weight, x.text, `−${Math.abs(x.weight)}`]);
@@ -2740,7 +2741,9 @@
         const list = (items, tone, none) => (items.length ? h('ul', { class: 'ev-list' }, items.map(([w, t, label]) => h('li', {}, heatBox(w, tone, label), h('span', { text: t }))))
             : h('p', { class: 'small muted', text: none }));
         const lean = ai === null ? null : h('div', { class: 'lean-box' },
-            h('div', { class: 'lean-ends', 'aria-hidden': 'true' }, h('span', { text: 'Reads as genuine' }), h('span', { text: 'Reads like phishing' })),
+            // (0.6.118) The bar is the AI's score only (the rules are said below it): its ends say so, so an email the rules
+            // flagged doesn't seem to "read as genuine" overall.
+            h('div', { class: 'lean-ends', 'aria-hidden': 'true' }, h('span', { text: 'The AI: reads as genuine' }), h('span', { text: 'The AI: reads like phishing' })),
             (() => { const b = h('div', { class: 'lean-bar', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(ai * 100), 'aria-label': 'AI score' }, h('span', { class: 'lean-mark' })); b.firstChild.style.left = pct(ai, 1); return b; })(),
             h('div', { class: 'small', text: `AI ${pct(ai)} (moves at ${pct(aiThreshold)}) · rules score ${m.score === null || m.score === undefined ? '–' : m.score} (suspicious from 3, moved from 5) · ${num(against.length)} sign${against.length === 1 ? '' : 's'} against, ${num(pro.length)} for` }));
         const users = g.users.length ? g.users : [m.user].filter(Boolean);

@@ -33,6 +33,10 @@ const LIMITS = {
     // together and read for words as one picture, when there are at least sliceMin pieces, at most slicePixels in all.
     sliceMin: 3,
     slicePixels: 12e6,
+    // (0.6.118) A piece is a strip: no taller than slicesTall × its width, at most sliceBytes (photos of one camera share a
+    // width too: 17 photos of a building site, a megabyte each, were taken for a cut-up picture).
+    sliceTall: 0.5,
+    sliceBytes: 400 * 1024,
     sliceOcrMs: 8000
 };
 const HEAVY_AT_ONCE = 2;
@@ -521,7 +525,7 @@ function sliceGroup(files) {
         const kind = pictureKind(f.content);
         if (kind !== 'png' && kind !== 'jpeg') continue;
         const d = pictureSize(kind, f.content);
-        if (d && d.width >= 200 && d.width <= 2000 && d.height >= 8) pics.push({ f, kind, width: d.width, height: d.height });
+        if (d && d.width >= 200 && d.width <= 2000 && d.height >= 8 && d.height <= LIMITS.sliceTall * d.width && f.content.length <= LIMITS.sliceBytes) pics.push({ f, kind, width: d.width, height: d.height });
     }
     const groups = new Map();
     for (const p of pics) { const k = Math.round(p.width / 4); groups.set(k, (groups.get(k) || []).concat([p])); }

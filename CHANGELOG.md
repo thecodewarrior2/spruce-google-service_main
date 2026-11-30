@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.118: a reply with photos isn't a picture lure; a tall photo isn't a blank gap; clearer evidence
+
+A false alarm: a contractor's reply in a long conversation ("Here are 17 photos from the last two weeks", the photos in the
+email, the earlier messages quoted below) scored 6 and would have been moved.
+
+- **A tall photo isn't a blank gap.** The "hides a block of unrelated text below a large blank space" check took a picture
+  itself (an `<img height="1440">`) for an empty spacer, so the quoted conversation below it read as hidden filler (3).
+  Pictures are content now; a real empty spacer still counts.
+- **Photos aren't picture pieces.** The 0.6.115 check took photos of one camera (they share a width) for one picture cut
+  into pieces (2), and read them stacked together for words, which gave the AI noise. A piece must now be a strip (no
+  taller than half its width) and a small file (400 KB at most), and the email must have no text at all: nothing quoted,
+  and not an answer in a real conversation. Such an email's photos aren't read for words either.
+- **The evidence says what it shows.** The bar above an email's evidence is the AI's score only, and its ends now say so
+  ("The AI: reads as genuine"), so an email the rules flagged doesn't seem to read as genuine overall. The column of signs
+  against an email is titled "Points to phishing or spam" when it holds the AI's spam answer. "It comes from outside your
+  organization" names the sender's domain ("from builder-firm.example") rather than yours.
+- Judging change: the checks level is raised (84).
+
 ## 0.6.117: Sender lists: the value chip shows how many entries, not the entries
 
 - **Settings → Sender lists → Trusted senders (Domains, Addresses) and Link sites** looked broken since 0.6.112: the new

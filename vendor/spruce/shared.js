@@ -1653,7 +1653,8 @@ function senderContextSigns(address, own, firstTime) {
     const domain = String(domainOfAddress(address) || '').toLowerCase();
     if (!domain) return out;
     const outside = !!own && !isOwnDomain(domain, own);
-    if (outside) out.push({ weight: SENDER_CONTEXT_WEIGHTS.outsideOrg, kind: 'outside-org', text: `It comes from outside your organization (${own}).` });
+    // (service 0.6.118) It names the sender's domain: "(your-district.example)" read as if that were where it came from.
+    if (outside) out.push({ weight: SENDER_CONTEXT_WEIGHTS.outsideOrg, kind: 'outside-org', text: `It comes from outside your organization (from ${domain}).` });
     if (firstTime && (!own || outside)) out.push({ weight: SENDER_CONTEXT_WEIGHTS.firstTime, kind: 'first-time', text: `It's the first email you've received from ${String(address).trim().toLowerCase()}.` });
     return out;
 }

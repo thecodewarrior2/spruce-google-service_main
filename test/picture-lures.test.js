@@ -82,3 +82,30 @@ test('the lure\'s tricks count: a message of picture pieces with no text, and a 
     const other = await analyze(await readMessage(lure({ pdfName: 'Statement 1130.pdf' })), ctx);
     assert.ok(!other.signals.some(s => s.kind === 'file-named-for-reader'));
 });
+
+test('0.6.118: a reply with photos isn\'t a picture lure, and a tall photo isn\'t a blank gap hiding filler', async (t) => {
+    t.after(() => ocr.stop());
+    const { readHtml } = require('../src/engine/html');
+    const quote = `<blockquote>${'On Monday the site crew poured the east wing slab and set the forms for the gym walls. '.repeat(5)}</blockquote>`;
+    // A tall photo between the short message and the quoted conversation: content, not a spacer.
+    const photos = readHtml(`<p>Here are 9 photos from the last two weeks.</p><img src="cid:a" width="1920" height="1440"><img src="cid:b" width="1920" height="1440">${quote}`, { reply: true });
+    assert.ok(!photos.layout.includes('text after a large blank gap'), JSON.stringify(photos.layout));
+    // A real empty spacer still is one.
+    const spacer = readHtml(`<p>Hello</p><div style="height:1400px"></div><p>${'unrelated words to fool a filter '.repeat(10)}</p>`);
+    assert.ok(spacer.layout.includes('text after a large blank gap'));
+    // Photos of one camera share a width, but they aren't strips of one picture (nor are big files).
+    const photo = blank(600, 450);
+    assert.equal(sliceGroup(Array.from({ length: 6 }, (_, i) => ({ name: `image00${i}.png`, content: photo, inline: true }))).length, 0);
+    assert.equal(sliceGroup(Array.from({ length: 6 }, (_, i) => ({ name: `s${i}.png`, content: blank(600, 90), inline: true }))).length, 6, 'strips still are');
+    // The whole email: an answer in a real conversation, with its earlier messages quoted: no picture-trick sign.
+    const b = 'rel_r';
+    const imgs = Array.from({ length: 6 }, (_, i) => `<img src="cid:r${i}@x" width="600">`).join('');
+    const parts = Array.from({ length: 6 }, (_, i) => [`--${b}`, 'Content-Type: image/png', 'Content-Transfer-Encoding: base64', `Content-ID: <r${i}@x>`, `Content-Disposition: inline; filename="image00${i}.png"`, '', blank(600, 90).toString('base64'), '']).flat();
+    const raw = Buffer.from(['From: Site Manager <site.manager@builder-firm.example>', `To: "Pat Fakewell" <${USER}>`, 'Subject: RE: Monthly report: east wing', 'Message-ID: <r2@builder-firm.example>',
+        'In-Reply-To: <r1@maple-schools.example>', 'References: <r1@maple-schools.example>', 'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=builder-firm.example',
+        'MIME-Version: 1.0', `Content-Type: multipart/related; boundary="${b}"`, '', `--${b}`, 'Content-Type: text/html; charset=utf-8', '', `<p>Here are 6 photos.</p>${imgs}${quote}`, '', ...parts, `--${b}--`, ''].join('\r\n'));
+    const r = await analyze(await readMessage(raw), { mailbox: USER, orgDomains: [ORG], threadSize: 2 });
+    assert.ok(!r.signals.some(s => ['sliced-picture-body', 'hidden-filler'].includes(s.kind)), JSON.stringify(r.signals.map(s => [s.kind, s.weight])));
+    // The outside sign names where it came from, not your own domain.
+    assert.match(r.signals.find(s => s.kind === 'outside-org').text, /outside your organization \(from builder-firm\.example\)/);
+});
