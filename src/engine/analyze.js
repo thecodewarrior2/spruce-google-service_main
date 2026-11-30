@@ -281,6 +281,9 @@ async function analyze(facts, ctx = {}) {
             senderAddress: facts.senderAddress, verified, inside, relay: !!relay })),
         ...safe(() => E.selfVouchingSigns(allText)),
         ...safe(() => E.layoutSigns(facts.layout)),
+        // (0.6.115) A message cut into picture pieces with no text, and a file named after the reader (attachments.js reads the
+        // pieces as one picture, so the callback and other checks see its words).
+        ...safe(() => (inside || relay ? [] : pictureTrickSigns(E, facts, att, { mailbox, verified }))),
         ...safe(() => E.highRiskRequestSigns(bodyText)),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
@@ -466,6 +469,47 @@ async function analyze(facts, ctx = {}) {
         // Only for the retraining export (src/training.js), which takes the people out: never stored.
         aiFacts: ctx.keepAiFacts ? aiFacts : undefined
     };
+}
+
+// (0.6.115) Two tricks of the picture-only lure (a fake invoice with a number to call):
+//   - its message is many picture pieces (at least SLICE_SIGN_MIN inline pictures of one width, attachments.js sliceGroup)
+//     and no text: filters that read text see nothing, and no one picture looks like a lure. 2; 3 from a personal account.
+//   - a file attached under the reader's own name ("<First> <Last>.pdf", or their address's name): made for each target to
+//     look addressed and expected. 3 from a personal account or a sender Gmail couldn't confirm; 1 from a company Gmail
+//     confirmed (payslips and reports are named after their reader too: it counts only with other signs).
+// Never for mail from inside or a platform's notification for a person.
+const SLICE_SIGN_MIN = 5;
+function pictureTrickSigns(E, facts, att, { mailbox = '', verified = false } = {}) {
+    const out = [];
+    const domain = String(facts.senderAddress || '').toLowerCase().split('@')[1] || '';
+    let personal = false;
+    try { personal = E.isPersonalMailDomain(domain); } catch (e) { personal = false; }
+    const noText = String(facts.visibleText || '').replace(/\s+/g, '').length < 60;
+    const n = Number(att && att.slices) || 0;
+    if (noText && n >= SLICE_SIGN_MIN) {
+        out.push({ weight: personal ? 3 : 2, kind: 'sliced-picture-body', text: `Its message is ${n} picture pieces and no text${att.pictureText ? ' (put back together and read as one picture for these checks)' : ''}: a way to keep its words away from filters that only read text. Real companies' mail isn't cut up like this.` });
+    }
+    const file = fileForReader(facts, mailbox);
+    if (file) out.push({ weight: personal || !verified ? 3 : 1, kind: 'file-named-for-reader', text: `It attaches a file named after you (${file.slice(0, 80)})${personal ? `, from a personal account (${domain})` : !verified ? ' from a sender Gmail couldn\'t confirm' : ''}: lures are made for each target to look addressed and expected. Don't open it unless you expected it.` });
+    return out;
+}
+// The name of an attached file (not a picture in the email) that carries the reader's name: both words of their name in
+// the To line, or their address's name (5 letters or more), or ''.
+function fileForReader(facts, mailbox) {
+    const box = String(mailbox || '').toLowerCase();
+    const local = box.split('@')[0] || '';
+    const flat = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+    const wordsOf = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+    const to = ((facts.people && facts.people.to) || []).find(p => String(p.address || '').toLowerCase() === box);
+    const nameWords = wordsOf(to && to.name).filter(w => w.length >= 3);
+    for (const a of facts.attachmentFiles || []) {
+        if (!a || a.inline || !a.name) continue;
+        const base = String(a.name).replace(/\.[a-z0-9]{1,5}$/i, '');
+        const words = wordsOf(base);
+        if (nameWords.length >= 2 && nameWords.every(w => words.includes(w))) return a.name;
+        if (flat(local).length >= 5 && flat(base).includes(flat(local))) return a.name;
+    }
+    return '';
 }
 
 // (0.6.111) Google Apps Script web apps: script.google.com/macros/s/…/exec (and /a/macros/<domain>/s/… for a Workspace

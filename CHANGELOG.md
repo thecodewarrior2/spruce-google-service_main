@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.115: the picture-only lure: a message in picture pieces, a file named after the reader
+
+A new kind of lure: no text in the email, a dozen small pictures that stack into what looks like one page (a store's
+receipt for a gift card, with a phone number to call "to cancel"), and a PDF named after the reader.
+
+- **The pieces are put back together and read as one picture.** When an email is pictures only, its inline pictures of
+  one width (at least 3) are stacked in their order and read for words as one picture (at most 12 megapixels, 8
+  seconds). Before, only the first two pictures were read, one by one: the top of the receipt, never its amount or its
+  number. Now the "call this number" checks (0.6.111) and the AI see the whole page.
+- **The trick itself counts:** a message of 5 or more picture pieces and no text, 2; 3 from a personal account.
+- **A file named after the reader** (both words of their name in the To line, or their address's name, in an attached
+  file's name): 3 from a personal account or a sender Gmail couldn't confirm; 1 from a company Gmail confirmed (payslips
+  and reports are named after their reader too, so it counts only with other signs). Never for mail from inside.
+- Judging change: the checks level is raised (82).
+
 ## 0.6.114: a staff member signing with her own name, shortened, isn't taken for a colleague
 
 - **A false alarm:** a staff member whose directory name has three words ("Avery Testwood Madeup", amadeup1@) signed an

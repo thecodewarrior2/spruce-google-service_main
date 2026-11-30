@@ -42,6 +42,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   account, or a payment service's invoice whose note says to call about a charge, counts 5; from another company's
   domain, 3 (5 when Gmail couldn't confirm the sender); in an attached document or picture with an all-but-empty email,
   3. A Google Apps Script web app link counts 3.
+- (0.6.115) **The picture-only lure:** an email whose message is a dozen picture pieces and no text (filters that read
+  text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
+  so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a
+  personal account or a sender Gmail couldn't confirm, 1 from a company it confirmed.
 - (0.6.113) **Google Classroom invitations** are judged by Settings → Google Classroom: your teacher groups, student
   groups and allowed Classroom domains. An invitation from your own domains' account that isn't a teacher's (a student's
   class) counts 3; from another organization that isn't allowed, 3 (5 when it is sent to a student); one that shows only

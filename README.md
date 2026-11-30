@@ -117,6 +117,11 @@ For each new Inbox message:
      company's domain (3; 5 when Gmail couldn't confirm the sender; never from a company the checks know, so a bank's
      fraud alert naming a shop isn't one), the scam's text in an attached document or picture with the email all but empty
      (3), and numbers written to slip past filters (the letter O for a zero, invisible characters);
+   - (0.6.115) the picture-only lure: a message cut into picture pieces with no text (a fake invoice in a dozen slices,
+     so that no one picture reads as a lure and filters that read text see nothing) counts 2, 3 from a personal account,
+     and its pieces are put back together and read as one picture, so the other checks (the "call this number" scam, the
+     AI) see its words; a file named after the reader (their name in the To line, or their address's name) counts 3 from
+     a personal account or an unconfirmed sender, 1 from a company Gmail confirmed;
    - (0.6.111) a link to a Google Apps Script web app (`script.google.com/macros/…`): anyone with a Google account can
      publish one on Google's own address: 3, suspicious on its own; not your own Workspace's scripts;
    - (0.6.111; 0.6.113 **Settings → Google Classroom**) a Google Classroom invitation (to join a class or to co-teach)

@@ -28,7 +28,12 @@ const LIMITS = {
     htmlBytes: 2 * 1024 * 1024,
     budgetMs: 10000,
     ocrPictures: 2,                // (0.6.85) pictures read for words per email (readPictures: the retraining export)
-    ocrMs: 4000
+    ocrMs: 4000,
+    // (0.6.115) An email whose message is one picture cut into pieces (inline pictures of one width, stacked): put back
+    // together and read for words as one picture, when there are at least sliceMin pieces, at most slicePixels in all.
+    sliceMin: 3,
+    slicePixels: 12e6,
+    sliceOcrMs: 8000
 };
 const HEAVY_AT_ONCE = 2;
 
@@ -419,6 +424,17 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // before inline pictures. Before, only the first 12 files were looked at at all, so 12 tiny inline pictures put an
     // attached sign-in page past every check.
     const ordered = [...(files || []).filter(f => !f.inline), ...(files || []).filter(f => f.inline)].slice(0, 200);
+    // (0.6.115) A message cut into picture pieces (a fake invoice in 12 slices, so that no one picture reads as a lure and
+    // only the first two would have been read for words): the pieces of one width, in their order, put back together and
+    // read as one picture. slices: how many pieces there were (analyze.js counts the trick itself).
+    const slices = sliceGroup(files || []);
+    if (readPictures && slices.length >= LIMITS.sliceMin && deadline - Date.now() > 2000) {
+        const whole = stitch(slices);
+        if (whole) {
+            pictureText = addText(pictureText, await require('./ocr').textIn(whole, { timeoutMs: Math.min(LIMITS.sliceOcrMs, deadline - Date.now() - 500) }));
+            ocrRead = LIMITS.ocrPictures;   // (its pieces aren't read one by one as well)
+        }
+    }
     for (const [index, f] of ordered.entries()) {
         const name = String(f.name || '').slice(0, 120) || (f.inline ? 'a picture in the email' : 'an attachment');
         const ext = extOf(f.name);
@@ -484,7 +500,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, attachmentText, pictureText };
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, attachmentText, pictureText, slices: slices.length };
 }
 // A picture's format by its first bytes ('' when it isn't one).
 function pictureKind(b) {
@@ -495,6 +511,50 @@ function pictureKind(b) {
 }
 
 // A picture that can hold words worth reading: not a logo, an icon or a tracking pixel (at least 200 by 60 pixels).
+// (0.6.115) The inline PNG and JPEG pictures that look like one picture cut into pieces: the largest group of the same width
+// (within 2 pixels; 200 to 2,000 wide), in the email's order, when it has at least LIMITS.sliceMin and at most
+// LIMITS.slicePixels in all. [] otherwise.
+function sliceGroup(files) {
+    const pics = [];
+    for (const f of files) {
+        if (!f || !f.inline || !f.content || !f.content.length || f.content.length > LIMITS.fileBytes) continue;
+        const kind = pictureKind(f.content);
+        if (kind !== 'png' && kind !== 'jpeg') continue;
+        const d = pictureSize(kind, f.content);
+        if (d && d.width >= 200 && d.width <= 2000 && d.height >= 8) pics.push({ f, kind, width: d.width, height: d.height });
+    }
+    const groups = new Map();
+    for (const p of pics) { const k = Math.round(p.width / 4); groups.set(k, (groups.get(k) || []).concat([p])); }
+    let best = [];
+    for (const g of groups.values()) if (g.length > best.length) best = g;
+    const width = best.length ? Math.max(...best.map(p => p.width)) : 0;
+    if (best.length < LIMITS.sliceMin || best.some(p => Math.abs(p.width - width) > 2)) return [];
+    if (width * best.reduce((a, p) => a + p.height, 0) > LIMITS.slicePixels) return [];
+    return best;
+}
+// The pieces stacked into one PNG (narrower ones padded with white), or null when one can't be read.
+function stitch(pieces) {
+    const { PNG } = require('pngjs');
+    const jpeg = require('jpeg-js');
+    const width = Math.max(...pieces.map(p => p.width));
+    const decoded = [];
+    for (const p of pieces) {
+        try {
+            const img = p.kind === 'png' ? PNG.sync.read(p.f.content) : jpeg.decode(p.f.content, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 24, maxMemoryUsageInMB: 256 });
+            decoded.push(img);
+        } catch (e) { return null; }
+    }
+    const height = decoded.reduce((a, d) => a + d.height, 0);
+    const out = new PNG({ width, height });
+    out.data.fill(255);
+    let y = 0;
+    for (const d of decoded) {
+        for (let r = 0; r < d.height; r++) d.data.copy ? d.data.copy(out.data, ((y + r) * width) * 4, r * d.width * 4, (r + 1) * d.width * 4)
+            : out.data.set(d.data.subarray(r * d.width * 4, (r + 1) * d.width * 4), ((y + r) * width) * 4);
+        y += d.height;
+    }
+    return PNG.sync.write(out);
+}
 function pictureWorthReading(kind, buf) {
     const d = pictureSize(kind, buf);
     return !!d && d.width >= 200 && d.height >= 60 && d.width * d.height <= LIMITS.imagePixels;
@@ -511,4 +571,4 @@ function pictureSize(kind, b) {
     return null;
 }
 
-module.exports = { readAttachments, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { readAttachments, sliceGroup, stitch, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
