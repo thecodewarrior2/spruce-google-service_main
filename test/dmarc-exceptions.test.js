@@ -79,3 +79,30 @@ test('an SPF pin, and the refusals: no proof, your own domain, a personal provid
     assert.match(svc.dmarcExceptionPlan({ sender: { address: FROM }, auth: verified.facts.auth }).error, /already verifies/);
     assert.deepEqual(await svc.dmarcExceptionList(), []);
 });
+
+test('0.6.131: by hand on Sender lists: the proof found on a recorded email, or typed; never without one', async () => {
+    const svc = make({ ALLOW_ADDRESSES: FROM });
+    // Nothing recorded yet: the proof must be typed.
+    const none = await svc.addDmarcExceptionByHand(FROM, {}, ADMIN);
+    assert.equal(none.needsProof, true);
+    assert.deepEqual(await svc.dmarcExceptionList(), []);
+    assert.equal((await svc.addDmarcExceptionByHand(FROM, { kind: 'dkim', domain: 'not a domain' }, ADMIN)).status, 400);
+    for (const bad of [`office@${ORG}`, 'busroutes-madeup.example', 'someone@gmail.com']) assert.equal((await svc.addDmarcExceptionByHand(bad, { kind: 'dkim', domain: 'x-madeup.example' }, ADMIN)).status, 400, bad);
+    // Typed: the DKIM domain from the email's Authentication-Results.
+    const typed = await svc.addDmarcExceptionByHand(` ${FROM.toUpperCase()} `, { kind: 'dkim', domain: '@notify.busroute-mailer-madeup.example' }, ADMIN);
+    assert.deepEqual([typed.address, typed.pin.domain, typed.pin.shared, typed.from], [FROM, 'notify.busroute-mailer-madeup.example', false, 'typed']);
+    const later = await judged(svc);
+    assert.equal(later.facts.auth.dmarc, 'pass');
+    assert.equal(later.status, 'trusted', 'on Trusted senders too: never moved, never in Review');
+    assert.notEqual((await judged(svc, { dkim: null })).status, 'trusted', 'a forged copy without the proof: judged as usual');
+    await svc.removeDmarcException(FROM, ADMIN);
+});
+
+test('0.6.131: by hand, the proof found on the newest recorded email from the address', async () => {
+    const svc = make();
+    await judged(svc, { dkim: null, spf: 'mail.busroute-mailer-madeup.example' });
+    assert.deepEqual((await svc.dmarcProofFromRecords(FROM)).pin, { kind: 'spf', domain: 'mail.busroute-mailer-madeup.example', shared: false });
+    const r = await svc.addDmarcExceptionByHand(FROM, {}, ADMIN);
+    assert.deepEqual([r.pin.kind, r.from], ['spf', 'record']);
+    assert.equal((await svc.dmarcExceptionList())[0].from, 'record');
+});

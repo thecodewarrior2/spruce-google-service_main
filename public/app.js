@@ -1711,7 +1711,7 @@
         let list = [];
         try { list = (await api('/api/dmarc-exceptions')).list || []; } catch (e) { return null; }
         const card = h('section', { class: 'card spaced' }, h('h2', { text: 'DMARC exceptions' }),
-            h('p', { class: 'sub', text: 'Single addresses whose mail fails Gmail\'s DMARC check, counted as verified when it carries the proof the email they were made from carried (a DKIM signature by one domain, or SPF passing for one). A forged copy without it is judged as unverified, and every other check still runs. Made only from an email (Review, or the email\'s page: "Make a DMARC exception"), with a warning and the project ID. One on a shared sending service never makes the address a Trusted sender.' }));
+            h('p', { class: 'sub', text: 'Single addresses whose mail fails Gmail\'s DMARC check, counted as verified when it carries the proof the email they were made from carried (a DKIM signature by one domain, or SPF passing for one). A forged copy without it is judged as unverified, and every other check still runs. Made from an email (Review, or the email\'s page: "Make a DMARC exception"), or below by hand, with a warning and the project ID. One on a shared sending service never makes the address a Trusted sender.' }));
         const draw = (rows) => {
             card.querySelectorAll('table, p.empty').forEach(t => t.remove());
             card.append(rows.length ? h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Address', 'Proof it needs', 'Added', 'By', ''].map(t => h('th', { text: t })))),
@@ -1725,7 +1725,62 @@
                 : h('p', { class: 'empty', text: 'None.' }));
         };
         draw(list);
+        // (0.6.131) A typed entry: one address; its proof found on a recorded email, or typed from Gmail's "Show original". The
+        // same warning, "I understand" box and project ID as from an email.
+        if (!isModerator()) card.append(dmarcExceptionForm((rows) => { draw(rows); card.append(card.querySelector('.dmarc-exc-add')); }));
         return card;
+    }
+    function dmarcExceptionForm(redraw) {
+        const addr = h('input', { type: 'text', placeholder: 'noreply@vendor.example', 'aria-label': 'Address for a DMARC exception', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
+        const find = h('button', { class: 'btn', type: 'button' }, 'Find its proof');
+        const step2 = h('div', { class: 'dmarc-exc-step2' });
+        const form = h('details', { class: 'dmarc-exc-add spaced' }, h('summary', { text: 'Add an address by hand…' }),
+            h('p', { class: 'small muted', text: 'One exact address only. Its proof is taken from the newest email recorded from it, or typed by you from one of its emails.' }),
+            h('div', { class: 'row' }, addr, ' ', find), step2);
+        const kindSel = h('select', { 'aria-label': 'Which proof' }, h('option', { value: 'dkim', text: 'DKIM signing domain' }), h('option', { value: 'spf', text: 'SPF envelope domain' }));
+        const domainIn = h('input', { type: 'text', placeholder: 'mail.vendor.example', 'aria-label': 'Proof domain', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
+        const show = (address, pin, note) => {
+            const understood = h('input', { type: 'checkbox' });
+            const proj = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+            const go = h('button', { class: 'btn danger', type: 'button', disabled: true }, 'Make the DMARC exception');
+            const typed = !pin;
+            const proofText = () => { const k = typed ? kindSel.value : pin.kind, d = typed ? domainIn.value.trim().toLowerCase() : pin.domain; return d ? (k === 'dkim' ? `a DKIM signature by ${d}` : `SPF passing for ${d}`) : 'the proof you type'; };
+            const label = h('span');
+            const ready = () => { label.textContent = `I understand: mail from ${address} carrying ${proofText()} will count as verified, though Gmail's DMARC check fails.`; go.disabled = !(understood.checked && proj.value.trim() && (!typed || domainIn.value.trim())); };
+            for (const el of [understood, proj, domainIn, kindSel]) { el.addEventListener('input', ready); el.addEventListener('change', ready); }
+            go.addEventListener('click', async () => {
+                go.disabled = true;
+                try {
+                    const out = await api('/api/dmarc-exceptions', { method: 'POST', body: Object.assign({ address, understood: true, projectId: proj.value.trim() }, typed ? { kind: kindSel.value, domain: domainIn.value.trim() } : {}) });
+                    toast(`DMARC exception made for ${out.address}: its mail with ${out.pin.kind === 'dkim' ? `a DKIM signature by ${out.pin.domain}` : `SPF passing for ${out.pin.domain}`} counts as verified from now on.${out.pin.shared ? ' It is a shared sending service: it never makes the address a Trusted sender.' : ''}`);
+                    addr.value = ''; step2.replaceChildren(); form.open = false; redraw(out.list || []);
+                } catch (e) { toast(`Couldn't make the exception: ${e.message}`, { error: true }); ready(); }
+            });
+            step2.replaceChildren(
+                note ? h('p', { class: 'small', text: note }) : null,
+                typed ? h('div', {},
+                    h('p', { class: 'small muted', text: 'In Gmail, open one of its emails, then ⋮ → Show original. In the Authentication-Results line, "dkim=pass header.i=@…" (or header.d=…) names the DKIM signing domain; "spf=pass … smtp.mailfrom=…@…" names the SPF envelope domain (the part after @). Prefer DKIM. If neither says pass, no exception is possible: ask the sender to fix its mail.' }),
+                    h('div', { class: 'row' }, kindSel, ' ', domainIn)) : h('p', { class: 'small', text: `Found on a recorded email: ${pin.kind === 'dkim' ? `a DKIM signature by ${pin.domain}` : `SPF passing for ${pin.domain}`}.` }),
+                h('div', { class: 'alert warning' }, h('div', {},
+                    h('b', { text: 'Only for a sender you know and expect, and only this one address. ' }),
+                    `Its mail fails Gmail's DMARC check, so Gmail can't confirm it is real. The exception counts its mail as verified when it carries the proof above; a forged copy without it is still judged as unverified, and every other check still runs. A Trusted senders entry for the address then applies to that mail (never through a shared sending service: SendGrid, Amazon SES and the like, whose proof anyone with an account there can produce). If the sender can fix its DMARC, that is better: ask them.`)),
+                h('label', { class: 'choice' }, understood, label),
+                h('div', { class: 'row' }, h('label', { class: 'small', text: 'Google Cloud project ID ' }), proj, ' ', go));
+            ready();
+        };
+        find.addEventListener('click', async () => {
+            const a = addr.value.trim().toLowerCase();
+            if (!a) return;
+            find.disabled = true;
+            try {
+                const r = await api(`/api/dmarc-exception-find?address=${encodeURIComponent(a)}`);
+                if (r.pin) show(a, r.pin, r.pin.shared ? `${r.pin.domain} is a shared sending service: anyone with an account there can produce that proof, so this exception is weaker, and it never makes the address a Trusted sender.` : '');
+                else if (r.needsProof) show(a, null, r.note);
+                else step2.replaceChildren(h('p', { class: 'small', text: `No exception is possible: ${r.refused || 'no answer'}` }));
+            } catch (e) { step2.replaceChildren(h('p', { class: 'small', text: `Couldn't look it up: ${e.message}` })); }
+            finally { find.disabled = false; }
+        });
+        return form;
     }
     // (0.6.49) Settings → Sender lists → Company domains: the domains public records proved a company's (learned by the
     // service, read-only here), and those an admin confirmed from a registry's own web page, for registries the service

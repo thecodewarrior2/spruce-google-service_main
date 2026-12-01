@@ -323,6 +323,9 @@ not on `SHARED_SENDING`, then SPF's). Records keep the proof (`auth.dkimDomains`
 whose proof holds (`pinHolds`) gets `auth.dmarc = 'pass'` and `auth.dmarcException` (`was`, the pin, `shared`), so every
 check treats it as verified. Trusted senders never apply through a shared pin (`viaSharedException` at each `allowedNow`).
 The server's `POST /api/dmarc-exceptions` needs `understood` and the project ID (`projectCheck`); admins only.
+(0.6.131.) Typed on Sender lists: `addDmarcExceptionByHand(address, { kind, domain })`, its proof typed or, without one, taken
+from the newest recent record from that address that kept it (`dmarcProofFromRecords`, also `GET /api/dmarc-exception-find`);
+the same refusals (`dmarcAddressRefusal`), never without a proof. The entry keeps `from: 'typed' | 'record'`.
 
 (0.6.40.) Keys: a Spam answer adds `spamListKey(address)` (the sending subdomain, or the address at a main or personal
 domain); the page adds a domain as typed. `spamListMatch` looks up the address, then its domain and each parent domain.

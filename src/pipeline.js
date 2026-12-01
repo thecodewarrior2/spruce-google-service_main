@@ -2007,7 +2007,7 @@ class Service {
     }
     async dmarcExceptionList() {
         const all = (await this.store.getState('dmarcExceptions')) || {};
-        return Object.entries(all).map(([address, v]) => ({ address, kind: v.pin && v.pin.kind, domain: v.pin && v.pin.domain, shared: !!v.shared, by: v.by, at: v.at }))
+        return Object.entries(all).map(([address, v]) => ({ address, kind: v.pin && v.pin.kind, domain: v.pin && v.pin.domain, shared: !!v.shared, by: v.by, at: v.at, from: v.from || 'email' }))
             .sort((x, y) => (y.at || 0) - (x.at || 0));
     }
     // What an exception made from this record would be, or why none can be: { pin } or { error }.
@@ -2015,9 +2015,10 @@ class Service {
         if (!rec || !rec.sender || !rec.sender.address) return { error: 'This email has no sender address.' };
         const addr = String(rec.sender.address).toLowerCase(), d = addr.split('@')[1] || '';
         if (rec.auth && rec.auth.dmarc === 'pass' && !rec.auth.dmarcException) return { error: 'Gmail already verifies this sender (DMARC passed): no exception is needed.' };
-        if (rec.inside || rec.classroomInside || this.cfg.orgDomains.some(o => d === o || d.endsWith('.' + o))) return { error: 'Your own domains can\'t have a DMARC exception: fix their DMARC records instead (Health → DMARC).' };
-        if (rec.platformNote || isPlatformDomain(addr)) return { error: 'A platform\'s notification address sends for everyone: it can\'t have an exception.' };
-        if (spruce.load().isPersonalMailDomain(d)) return { error: 'A personal mail provider\'s address can\'t have an exception: its own DMARC check is the only proof.' };
+        if (rec.inside || rec.classroomInside) return { error: 'Your own domains can\'t have a DMARC exception: fix their DMARC records instead (Health → DMARC).' };
+        if (rec.platformNote) return { error: 'A platform\'s notification address sends for everyone: it can\'t have an exception.' };
+        const refusal = this.dmarcAddressRefusal(addr);
+        if (refusal) return { error: refusal };
         if (rec.auth && rec.auth.headerFrom && !sameOrgDomain(rec.auth.headerFrom, d)) return { error: 'Gmail checked a different From domain than the one shown: no exception.' };
         const pin = dmarcPinOf(rec.auth);
         if (!pin) return { error: rec.auth && (rec.auth.dkim === 'pass' || rec.auth.spf === 'pass') ? 'This email was recorded before 0.6.130, which keeps what proved it: use Check again on it first.' : 'Nothing in this email proves where it came from (no DKIM signature or SPF check passed), so an exception would let anyone use this address. Ask the sender to set up DKIM or SPF for it.' };
@@ -2036,6 +2037,57 @@ class Service {
         const proof = plan.pin.kind === 'dkim' ? `a DKIM signature by ${plan.pin.domain}` : `SPF passing for ${plan.pin.domain}`;
         await this.store.addEvent({ kind: 'settings', text: `${by} made a DMARC exception for ${addr}: its mail that fails Gmail's DMARC check but carries ${proof} counts as verified; every other check still runs${plan.pin.shared ? `. ${plan.pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}.` });
         return { ok: true, address: addr, pin: plan.pin, list: await this.dmarcExceptionList() };
+    }
+    // (0.6.131) Why an address can't have an exception (your own domains, a personal mail provider, a platform's notification
+    // address), or null. The same for one made from an email or typed on the page.
+    dmarcAddressRefusal(address) {
+        const addr = String(address || '').trim().toLowerCase(), d = addr.split('@')[1] || '';
+        if (!/^[^\s@]+@[^\s@]+$/.test(addr) || !DOMAIN_RE.test(d)) return 'Give one email address (noreply@vendor.example): an exception is for a single address, never a whole domain.';
+        if (this.cfg.orgDomains.some(o => d === o || d.endsWith('.' + o))) return 'Your own domains can\'t have a DMARC exception: fix their DMARC records instead (Health → DMARC).';
+        if (isPlatformDomain(addr)) return 'A platform\'s notification address sends for everyone: it can\'t have an exception.';
+        if (spruce.load().isPersonalMailDomain(d)) return 'A personal mail provider\'s address can\'t have an exception: its own DMARC check is the only proof.';
+        return null;
+    }
+    // (0.6.131) The proof the newest recorded email from an address kept (records: the dashboard's recent records, else read):
+    // { pin }, { needsProof, note } (type it), or { refused } (none possible). (Not "error": the page reads that as a failure.)
+    async dmarcProofFromRecords(address, records = null) {
+        const addr = String(address || '').trim().toLowerCase();
+        const refusal = this.dmarcAddressRefusal(addr);
+        if (refusal) return { refused: refusal };
+        const list = records || await this.store.listRecords({ sinceMs: this.now() - 35 * DAY, limit: 20000 });
+        const mine = list.filter(r => r && r.sender && String(r.sender.address || '').toLowerCase() === addr && r.auth && !(r.auth.dmarc === 'pass' && !r.auth.dmarcException))
+            .sort((x, y) => (y.processedAt || 0) - (x.processedAt || 0));
+        const withProof = mine.find(r => dmarcPinOf(r.auth));
+        if (!withProof) return { needsProof: true, note: mine.length ? `The emails recorded from ${addr} in the last 35 days don't say what proved them (recorded before 0.6.130, or nothing passed). Use Check again on one, or type the proof from the email's "Show original" in Gmail.` : `No email from ${addr} that failed DMARC was recorded in the last 35 days. Type the proof from one of its emails' "Show original" in Gmail.` };
+        return { pin: dmarcPinOf(withProof.auth), seen: mine.length };
+    }
+    // (0.6.131) An exception typed on Settings → Sender lists → DMARC exceptions. Its proof: taken from the newest recorded email
+    // from that address that kept one (records: the dashboard's recent records), or typed by the admin (kind 'dkim' or 'spf' and
+    // the domain, read from the email's Authentication-Results in Gmail's "Show original"). Never without a proof.
+    async addDmarcExceptionByHand(address, proof, by, records = null) {
+        const addr = String(address || '').trim().toLowerCase();
+        const refusal = this.dmarcAddressRefusal(addr);
+        if (refusal) return { error: refusal, status: 400 };
+        let pin = null, from = null;
+        const kind = proof && proof.kind, domain = String((proof && proof.domain) || '').trim().toLowerCase().replace(/^@/, '').replace(/\.$/, '');
+        if (kind === 'dkim' || kind === 'spf') {
+            if (!DOMAIN_RE.test(domain)) return { error: `"${domain.slice(0, 80)}" isn't a domain: type the domain after "header.i=@" or "header.d=" (DKIM), or after the @ of "smtp.mailfrom=" (SPF).`, status: 400 };
+            pin = { kind, domain, shared: sharedSending(domain) };
+            from = 'typed';
+        } else {
+            const found = await this.dmarcProofFromRecords(addr, records);
+            if (!found.pin) return { error: found.refused || found.note, needsProof: !!found.needsProof, status: found.refused ? 400 : 404 };
+            pin = found.pin;
+            from = 'record';
+        }
+        const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});
+        if (!all[addr] && Object.keys(all).length >= DMARC_EXCEPTIONS_MAX) return { error: `The list is full (${DMARC_EXCEPTIONS_MAX} addresses): remove some first.`, status: 409 };
+        all[addr] = { pin: { kind: pin.kind, domain: pin.domain }, shared: pin.shared, by, at: this.now(), from };
+        await this.store.setState('dmarcExceptions', all);
+        this._dmarcExc = null;
+        const proofText = pin.kind === 'dkim' ? `a DKIM signature by ${pin.domain}` : `SPF passing for ${pin.domain}`;
+        await this.store.addEvent({ kind: 'settings', text: `${by} made a DMARC exception for ${addr} on Sender lists (its proof ${from === 'typed' ? 'typed by hand' : 'taken from a recorded email'}): its mail that fails Gmail's DMARC check but carries ${proofText} counts as verified; every other check still runs${pin.shared ? `. ${pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}.` });
+        return { ok: true, address: addr, pin, from, list: await this.dmarcExceptionList() };
     }
     async removeDmarcException(address, by) {
         const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.131: a DMARC exception typed on Sender lists
+
+- **Add an address by hand:** Settings → Sender lists → DMARC exceptions has "Add an address by hand…". Type the one
+  address; **Find its proof** takes the proof (a DKIM signature by one domain, or SPF passing for one) from the newest
+  email recorded from it in the last 35 days. When none kept it (recorded before 0.6.130, or nothing recorded), you type
+  it from one of its emails (Gmail: ⋮ → Show original, the Authentication-Results line), with how to read it. Never
+  without a proof: an exception that needs none would let anyone use the address. The same warning, "I understand" box
+  and Google Cloud project ID as from an email; your own domains, personal mail providers and platforms' notification
+  addresses are refused as before.
+- With the address also on Trusted senders and a proof of the sender's own (not a shared sending service), its mail that
+  carries the proof is never moved and never listed in Review; a copy without the proof is judged as usual.
+- Judges nothing differently by itself (the checks level stays): an exception made this way works as one made from an email.
+
 ## 0.6.130: DMARC exceptions, for a service you know whose mail fails DMARC
 
 - **A DMARC exception for one address:** a vendor's notifications that fail Gmail's DMARC check (sent through a service the

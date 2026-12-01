@@ -856,10 +856,14 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // Admins only (not moderators: not in MODERATOR_ROUTES). Adding one needs the warning ticked and the project ID.
         'GET /api/dmarc-exceptions': async () => ({ list: await service.dmarcExceptionList() }),
         'GET /api/dmarc-exception-plan': async (q) => service.dmarcExceptionPlan(await service.store.getRecord(String(q.get('key') || ''))),
+        // (0.6.131) The proof recorded for an address (Sender lists' typed entry looks it up before asking for anything).
+        'GET /api/dmarc-exception-find': async (q) => service.dmarcProofFromRecords(String(q.get('address') || ''), await cache.list(Date.now() - 35 * A.DAY)),
         'POST /api/dmarc-exceptions': async (q, body, admin) => {
             if (body.remove) return service.removeDmarcException(String(body.address || ''), admin.email);
             if (body.understood !== true) return { error: 'Tick that you understand what a DMARC exception does first.', status: 400 };
             const bad = await projectCheck(admin, body, 'a DMARC exception'); if (bad) return bad;
+            // (0.6.131) Typed on the page: an address, and its proof typed (kind, domain) or taken from a recorded email.
+            if (body.address) return service.addDmarcExceptionByHand(String(body.address), { kind: body.kind, domain: body.domain }, admin.email, await cache.list(Date.now() - 35 * A.DAY));
             return service.addDmarcException(String(body.key || ''), admin.email);
         },
         // (0.6.49) Company domains: proven by public records (read-only), and confirmed by an admin from a registry's own page.
