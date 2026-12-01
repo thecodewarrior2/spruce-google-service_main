@@ -29,6 +29,13 @@ const YOUNG_SENDER_DAYS = 30, LOOKALIKE_YOUNG_DAYS = 90;
 
 // (0.6.108) Without a trailing dot (phish.example. is the same site): the lookups key their answers without it.
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };
+// (0.6.125) A link flagged only because its domain's name is one letter from a protected brand's (shared.js lookalikeOf's
+// "is one letter away from"): the host, else ''. Look-alike characters, a brand's name before another domain and a brand's
+// name with sign-in words are other findings, never settled by age.
+const typoLookalikeHost = (reason) => (/^look-alike domain: (\S+) is one letter away from \S+$/.exec(String(reason || '')) || [])[1] || '';
+// An established domain: registered at least this long ago. Look-alikes made for phishing are usually days or weeks old,
+// and Cloudflare Security blocks the ones that have been used.
+const ESTABLISHED_TYPO_DAYS = 730;
 const { sendingService, mismatchHost, companyWordOf, MAILER_MIN_AGE_DAYS } = require('./mailers');
 // (0.6.25) A link site registered in the last 90 days has a low reputation (the engine's LINK_RECENT_DAYS).
 const LOW_REPUTATION_DAYS = 90;
@@ -76,7 +83,14 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.6.19) And a domain behind a well-known brand's text: its age decides whether it is another established company's.
     const brandReg = new Set(web.filter(j => /\(a well-known brand\)/.test(String(j.reason || ''))).map(j => mismatchHost(j.reason)).filter(Boolean).map(h => E.registrableDomain(h)));
     const ownReg = new Set(web.filter(own).map(j => E.registrableDomain(hostOf(j.finalUrl || j.url))));
-    const rank = (d) => (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
+    // (0.6.125) And a link domain only one letter from a brand's (targetq.example beside target.com): its age decides whether
+    // it is a look-alike or another established company's name.
+    const typoReg = new Set(web.map(j => typoLookalikeHost(j.reason)).filter(Boolean).map(h => E.registrableDomain(h)).filter(Boolean));
+    // (0.6.125) And the site of a hidden, empty link beside visible ones to it (analyze.js hiddenDecoyLinkSigns): its age
+    // tells a sending platform's click tracking from a decoy.
+    const visibleReg = new Set(web.filter(j => own(j) && String(j.text || '').trim()).map(j => E.registrableDomain(hostOf(j.url))).filter(Boolean));
+    const decoyReg = new Set(web.filter(j => j.hidden && !String(j.text || '').trim()).map(j => E.registrableDomain(hostOf(j.url))).filter(d => d && visibleReg.has(d)));
+    const rank = (d) => (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) || typoReg.has(d) || decoyReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
     const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a)).slice(0, LINK_AGE_LOOKUPS);
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and
     // no-reply addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
@@ -359,6 +373,47 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         const days = host ? ageOf.get(E.registrableDomain(host)) : null;
         const sh = shOf(j.finalUrl || j.url) || shOf(j.url);
         if ((typeof days === 'number' && days >= 0 && days < LOW_REPUTATION_DAYS) || (sh && (sh.dbl || typeof sh.zrdHours === 'number'))) j.lowRep = true;
+    }
+    // (0.6.125) A site the lookups vouch for: every link to it checked clean by Cloudflare Security, none blocked or listed
+    // (j.network) or reported, not on Spamhaus's lists, and registered at least MAILER_MIN_AGE_DAYS ago. Marked on its
+    // links (j.siteAge, days) for the look-alike settlement below and analyze.js hiddenDecoyLinkSigns.
+    const siteAgeOf = new Map();
+    for (const reg of new Set(web.flatMap(j => [hostOf(j.url), hostOf(j.finalUrl)]).filter(Boolean).map(h => E.registrableDomain(h)).filter(Boolean))) {
+        const days = ageOf.get(reg);
+        if (typeof days !== 'number' || days < MAILER_MIN_AGE_DAYS) continue;
+        const to = web.filter(j => [j.url, j.finalUrl].some(u => u && E.registrableDomain(hostOf(u)) === reg));
+        const hosts = [...new Set(to.flatMap(j => [hostOf(j.url), hostOf(j.finalUrl)]).filter(h => h && E.registrableDomain(h) === reg))];
+        if (to.some(j => j.network || j.lowRep || reported.some(r => r.j === j))) continue;
+        if (!hosts.length || hosts.some(h => { const r = hostResults.get(h); return !r || r.verdict !== 'clean' || (shResults.get(h) && (shResults.get(h).dbl || typeof shResults.get(h).zrdHours === 'number')); })) continue;
+        siteAgeOf.set(reg, days);
+    }
+    for (const j of web) { const d = siteAgeOf.get(E.registrableDomain(hostOf(j.url))); if (typeof d === 'number') j.siteAge = d; }
+    // (0.6.125) A link flagged only because its domain is one letter from a protected brand's (api.targetq.example beside
+    // target.com): decided by the lookups, not by the spelling alone. Another established company whose name happens to be
+    // one letter off (a college admissions platform beside a store) is not a look-alike when: its site is vouched for
+    // (above) and registered at least ESTABLISHED_TYPO_DAYS ago, Gmail's DMARC check passed for the sender, the link isn't
+    // about signing in or paying, and the sender's name doesn't claim the brand the domain resembles. Then not counted;
+    // one note. A new one-letter domain, or any of those missing, stays dangerous.
+    const typoSettled = [];
+    let claimedBrand = '';
+    try { claimedBrand = String(((E.displayNameBrand(facts.senderName, facts.senderAddress) || {}).name) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); } catch (e) { claimedBrand = ''; }
+    for (const j of web) {
+        if (j.severity !== 'danger' || j.network || j.lowRep || !fromVerified) continue;
+        const host = typoLookalikeHost(j.reason);
+        const reg = host && E.registrableDomain(host);
+        const days = reg ? siteAgeOf.get(reg) : null;
+        if (!reg || typeof days !== 'number' || days < ESTABLISHED_TYPO_DAYS || signInOf.get(reg)) continue;
+        const brand = (/is one letter away from (\S+)$/.exec(j.reason) || [])[1] || '';
+        const brandLabel = brand.split('.')[0].replace(/[^a-z0-9]/g, '');
+        if ((claimedBrand && brandLabel === claimedBrand) || new RegExp(`\\b${brandLabel}\\b`, 'i').test(String(facts.senderName || ''))) continue;
+        typoSettled.push({ reg, brand, days, own: own(j) });
+        j.severity = null;
+        j.reason = `${j.reason}, but ${reg} is an established site (registered ${Math.floor(days / 365)} years ago, not blocked or listed): another company's name, not a look-alike; not counted`;
+        j.typoSettled = reg;
+    }
+    if (typoSettled.length) {
+        const t = typoSettled[0], n = typoSettled.filter(x => x.own).length || typoSettled.length, regs = [...new Set(typoSettled.map(x => x.reg))];
+        signals.push({ weight: 0, kind: 'established-typo-link', text: `${n === 1 ? 'A link goes' : `${n} links go`} to ${regs.join(', ')}, one letter from ${t.brand}, but the lookups show an established site: registered ${Math.floor(t.days / 365)} years ago, not blocked by Cloudflare Security or on a phishing list, nothing about signing in, and Gmail's DMARC check passed for the sender. Another company's name, not a look-alike. Not counted.` });
     }
     // (0.6.27) The sender's domain's age (days, or null when unknown), for analyze.js's spam exception.
     return { signals, checks, senderAge: typeof senderAge === 'number' ? senderAge : null };

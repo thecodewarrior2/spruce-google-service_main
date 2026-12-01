@@ -715,6 +715,17 @@ function hiddenDecoyLinkSigns(E, judged, facts = {}, verified = false) {
         return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the click tracking of the mailing service it was sent with (${tracker}); Gmail verified the sender, so it isn't counted.` }]
             : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, a mailing service's click tracking (${tracker}); Gmail couldn't confirm the sender, so it counts a little.` }];
     }
+    // (0.6.125) Every visible link of the email goes to that same site, and the lookups vouch for it (network.js j.siteAge:
+    // clean at Cloudflare Security, not blocked, listed or reported, registered at least 180 days ago): the platform the
+    // email was sent with, wrapping every link through its own click tracking (a college's admissions CRM), not a decoy
+    // beside a real link. Nothing when Gmail confirmed the sender, else 2. A decoy's point is a hidden link to somewhere
+    // else than the reader's; a new or unchecked site still counts 5.
+    const visibleOwn = web.filter(j => ownLink(j) && String(j.text || '').trim());
+    if (typeof decoy.siteAge === 'number' && visibleOwn.length && visibleOwn.every(j => reg(j.url) === site)) {
+        const years = decoy.siteAge >= 730 ? `${Math.floor(decoy.siteAge / 365)} years` : `${decoy.siteAge} days`;
+        return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (a sending platform's click tracking: registered ${years} ago, not blocked or listed); Gmail verified the sender, so it isn't counted.` }]
+            : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (registered ${years} ago, not blocked or listed); Gmail couldn't confirm the sender, so it counts a little.` }];
+    }
     return [{ weight: 5, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one: a trick to fool link scanners. It goes to another site than the sender's.` }];
 }
 

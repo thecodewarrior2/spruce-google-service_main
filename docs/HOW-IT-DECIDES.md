@@ -77,7 +77,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   clean mail here (`tallpine-furniture.example` for `tallpinefurniture.example`). A new such domain, or one Gmail couldn't
   confirm, counts 5 points, enough to move it.
 - **Links:** phishing lists downloaded daily, Google Safe Browsing, Cloudflare's malware blocking, Spamhaus and abuse.ch
-  when turned on, the site's age, hidden decoy links, and link text that names a different site.
+  when turned on, the site's age, hidden decoy links, and link text that names a different site. A link domain one
+  letter from a brand's (`targetq.example` beside target.com) is decided by those lookups (since 0.6.125): an established
+  site (two years or more, not blocked or listed, nothing about signing in, the sender verified by Gmail) is another
+  company's name, not counted; a new one counts 5.
 - **Attachments:** the kinds of files, and the links inside them: QR codes in pictures and links in documents are read and
   checked like any other link.
 - **History and shares:** the first email from an address to anyone in your organization counts a little. A Drive or

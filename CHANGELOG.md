@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.125: a link domain one letter from a brand's is decided by the lookups, not by its spelling
+
+An admin's report: a college's verified newsletter was marked phishing (rules score 11, moved from 5) because all its links
+went through its admissions platform's click tracking, whose domain is one letter from target.com. The link check counted
+every link as a look-alike of Target (5), and the hidden, empty link the platform adds beside the visible ones as a decoy
+(5). The AI scored it 0%.
+
+- **One letter from a brand's name is a question, not an answer:** the link check still flags it, and the lookups the
+  service already makes decide. When the site is clean at Cloudflare Security, not blocked, listed or reported, registered
+  at least two years ago (its registry's public record), the link isn't about signing in or paying, the sender's name
+  doesn't claim that brand, and Gmail's DMARC check passed for the sender, it is another company's name: the links aren't
+  counted, and one note says why. A new one-letter domain (look-alikes made for phishing are days or weeks old), one the
+  lookups couldn't check, or any of the rest missing: still dangerous (5). Look-alike characters (`paypa1`), a brand's
+  name before another domain (`paypal.com.other.example`) and a brand's name with sign-in words are never settled this way.
+  Such a domain's age is now looked up first among the link sites.
+- **A hidden, empty link to the site every visible link goes to** is a sending platform's click tracking when the lookups
+  vouch for that site (clean, not blocked, listed or reported, registered 180 days ago or more): nothing when Gmail
+  confirmed the sender, else 2. To a new or unchecked site, or beside a visible link to another site: still 5.
+- Raises the checks level: recent delivered mail is checked again after the update.
+
 ## 0.6.124: a Google Classroom notification about one of your people is inside mail in every way
 
 An admin's report: the AI kept scoring a student's late-submission notice from Google Classroom 100% phishing, flagging it
