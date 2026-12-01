@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.126: one footer link no longer keeps an established site's other links flagged as look-alikes
+
+0.6.125 didn't settle the reported college newsletter: re-checked, its links were still "one letter away from target.com"
+(rules score 6, moved from 5), although the site is decades old and clean, and the hidden empty link was settled.
+
+- **The sign-in question is asked of each link, with the credential words only:** 0.6.125 asked it of the whole domain,
+  with the wider words of the site-age check ("update", "account", "secure", "confirm"), in each link's text and full
+  address. One footer link ("Update your email preferences", "Manage your account"), or such a word in a tracking
+  address's query string, kept every link of the email flagged. Now each link's own text and address (not the query
+  string) is read for signing in, logging in, passwords, verifying, unlocking or paying; such a link stays dangerous,
+  the others are settled.
+- **A one-letter link the lookups don't settle says why** on its row ("not settled by the lookups: …"): the sender not
+  confirmed by Gmail, the domain's age, Spamhaus, an unknown lookup, a sign-in link, or the sender's name claiming the brand.
+- Raises the checks level: recent delivered mail is checked again after the update.
+
 ## 0.6.125: a link domain one letter from a brand's is decided by the lookups, not by its spelling
 
 An admin's report: a college's verified newsletter was marked phishing (rules score 11, moved from 5) because all its links

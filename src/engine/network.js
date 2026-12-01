@@ -36,6 +36,9 @@ const typoLookalikeHost = (reason) => (/^look-alike domain: (\S+) is one letter 
 // An established domain: registered at least this long ago. Look-alikes made for phishing are usually days or weeks old,
 // and Cloudflare Security blocks the ones that have been used.
 const ESTABLISHED_TYPO_DAYS = 730;
+// (0.6.126) A link about signing in or paying, read from its own text and address: such a link to a one-letter domain stays
+// dangerous however old the domain is.
+const CREDENTIAL_LINK_RE = /\b(sign[\s_-]?in|log[\s_-]?in|log[\s_-]?on|password|passcode|verify|verification|authenticat|mfa|2fa|unlock|reactivate|suspended|pay[\s_-]?now|payment|billing|wallet)/i;
 const { sendingService, mismatchHost, companyWordOf, MAILER_MIN_AGE_DAYS } = require('./mailers');
 // (0.6.25) A link site registered in the last 90 days has a low reputation (the engine's LINK_RECENT_DAYS).
 const LOW_REPUTATION_DAYS = 90;
@@ -398,14 +401,27 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     let claimedBrand = '';
     try { claimedBrand = String(((E.displayNameBrand(facts.senderName, facts.senderAddress) || {}).name) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); } catch (e) { claimedBrand = ''; }
     for (const j of web) {
-        if (j.severity !== 'danger' || j.network || j.lowRep || !fromVerified) continue;
+        if (j.severity !== 'danger' || j.network) continue;
         const host = typoLookalikeHost(j.reason);
         const reg = host && E.registrableDomain(host);
-        const days = reg ? siteAgeOf.get(reg) : null;
-        if (!reg || typeof days !== 'number' || days < ESTABLISHED_TYPO_DAYS || signInOf.get(reg)) continue;
+        if (!reg) continue;
+        const days = siteAgeOf.get(reg), known = ageOf.get(reg);
         const brand = (/is one letter away from (\S+)$/.exec(j.reason) || [])[1] || '';
         const brandLabel = brand.split('.')[0].replace(/[^a-z0-9]/g, '');
-        if ((claimedBrand && brandLabel === claimedBrand) || new RegExp(`\\b${brandLabel}\\b`, 'i').test(String(facts.senderName || ''))) continue;
+        // (0.6.126) Whether THIS link is about signing in or paying: its own text and address (not the query string, where
+        // a platform's tracking writes anything), with the credential words only. 0.6.125 asked it of the whole domain with
+        // the wider site-age words ("update", "account", "secure", "confirm"), so one footer link ("Update your
+        // preferences") kept every link of the email flagged.
+        let path = '';
+        try { const u = new URL(j.finalUrl || j.url); path = `${u.hostname}${u.pathname}`; } catch (e) { path = ''; }
+        const why = !fromVerified ? 'Gmail couldn\'t confirm the sender'
+            : typeof known === 'number' && known < ESTABLISHED_TYPO_DAYS ? `${reg} was registered only ${known} days ago${known >= MAILER_MIN_AGE_DAYS ? ' (under two years)' : ''}`
+            : j.lowRep ? 'its site is on Spamhaus\'s lists'
+            : typeof days !== 'number' ? (`the lookups couldn't vouch for ${reg} (its age or Cloudflare Security's answer unknown, or a link to it blocked, listed or reported)`)
+            : CREDENTIAL_LINK_RE.test(`${j.text || ''} ${path}`) ? 'the link is about signing in or paying'
+            : ((claimedBrand && brandLabel === claimedBrand) || (brandLabel && new RegExp(`\\b${brandLabel}\\b`, 'i').test(String(facts.senderName || '')))) ? `the sender's name claims ${brand}`
+            : '';
+        if (why) { j.reason = `${j.reason} (not settled by the lookups: ${why})`; continue; }
         typoSettled.push({ reg, brand, days, own: own(j) });
         j.severity = null;
         j.reason = `${j.reason}, but ${reg} is an established site (registered ${Math.floor(days / 365)} years ago, not blocked or listed): another company's name, not a look-alike; not counted`;

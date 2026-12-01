@@ -65,3 +65,22 @@ test('a hidden empty link to an established site that not every visible link goe
     const html = `<p>News.</p><p><a href="https://api.${CRM}/t/1">Story</a></p><p><a href="https://www.cedarhill-college.example/">Our site</a></p><a href="https://api.${CRM}/t/0" style="display:none"></a>`;
     assert.equal(sign(await judge({ html }), 'hidden-decoy-link').weight, 5);
 });
+
+test('0.6.126: one footer link with "update" or "account", or such words in the tracking query, keeps no other link flagged', async () => {
+    const html = `<p>Champions for life.</p>${[1, 2, 3].map(i => `<p><a href="https://api.${CRM}/t/${i}?account=77&action=update&secure=1">Read story ${i}</a></p>`).join('')}`
+        + `<p><a href="https://suite.${CRM}/prefs?u=9">Update your email preferences</a> | <a href="https://suite.${CRM}/acct">Manage your account</a></p>`
+        + `<a href="https://api.${CRM}/t/0" style="display:none"></a>`;
+    const r = await judge({ html });
+    assert.ok(!sign(r, 'dangerous-links'), JSON.stringify(r.signals));
+    assert.equal(sign(r, 'established-typo-link').weight, 0);
+    assert.match(sign(r, 'established-typo-link').text, /^5 links go to targetq\.example/);
+});
+
+test('0.6.126: a sign-in link stays flagged alone, and an unsettled link says why', async () => {
+    const html = `<p>News.</p><p><a href="https://api.${CRM}/t/1">Read the story</a></p><p><a href="https://portal.${CRM}/login">Log in to your portal</a></p>`;
+    const r = await judge({ html });
+    assert.equal(sign(r, 'dangerous-links').weight, 5);
+    assert.match(sign(r, 'dangerous-links').text, /^1 of its 2 links is flagged as dangerous \(look-alike domain: portal\.targetq\.example is one letter away from target\.com \(not settled by the lookups: the link is about signing in or paying\)\)/);
+    const young = await judge({}, intelOf({ days: 40 }));
+    assert.match(sign(young, 'dangerous-links').text, /not settled by the lookups: targetq\.example was registered only 40 days ago/);
+});
