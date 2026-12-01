@@ -55,3 +55,42 @@ test('the reader emailing themselves under a shorter form of their name (no coll
     const forged = await analyze(await readMessage(Buffer.from(raw.toString().replace('dmarc=pass', 'dmarc=fail'))), ctx);
     assert.ok(!forged.selfPersonal, 'Gmail\'s check failed: not the reader');
 });
+
+test('0.6.128: only a file shared counts as sharing with yourself: a signature request or a calendar invitation doesn\'t', async () => {
+    for (const via of ['Google Docs', 'Google Sheets']) assert.equal((await judge({ via })).selfPersonal, true, via);
+    const DOCUSIGN = 'Authentication-Results: mx.google.com; dkim=pass header.i=@docusign.net; spf=pass; dmarc=pass (p=REJECT) header.from=docusign.net';
+    const envelope = await analyze(await readMessage(Buffer.from([`From: "Dana Madeup via Docusign" <dse@docusign.net>`, `Reply-To: "Dana Madeup" <dana.madeup.1985@gmail.com>`, `To: ${USER}`,
+        'Subject: Please DocuSign: Contract.pdf', 'Message-ID: <d1@docusign.net>', DOCUSIGN, 'Content-Type: text/html; charset=utf-8', '',
+        '<p>Dana Madeup sent you a document to review and sign.</p><p><a href="https://na3.docusign.net/Signing/EmailStart.aspx?a=1">REVIEW DOCUMENT</a></p>'].join('\r\n'))),
+        { mailbox: USER, orgDomains: [ORG], colleagues, staff, firstTime: true, selfNameHash: E.colleagueNameHash('Dana Samplefield Madeup') });
+    assert.ok(!envelope.selfPersonal, JSON.stringify(envelope.signals));
+    assert.equal(sign(envelope, 'relay-colleague-personal').weight, 3, 'judged as DocuSign sending for a colleague\'s name');
+    assert.ok(!(await judge({ via: 'Google Calendar' })).selfPersonal, 'a calendar invitation');
+});
+
+test('0.6.128: proven the reader\'s own account (they wrote to it from this mailbox): the AI alone doesn\'t even leave it for review', async () => {
+    const r = await judge({});
+    const proven = Object.assign({}, r, { selfProven: true });
+    for (const p of [0.99, 0.8]) {
+        assert.equal(decide(withAi(r, p), enforce, {}).action, 'flag', `unproven, AI ${p}: left for review`);
+        const d = decide(withAi(proven, p), enforce, {});
+        assert.equal(d.action, 'none', `proven, AI ${p}`);
+        assert.match(d.why, /the reader's own personal account, which they have written to from this mailbox; not left for review/);
+    }
+    // The rules' own signs still leave it for review; a link confirmed bad still moves it.
+    assert.equal(decide(Object.assign({}, withAi(proven, 0.99), { status: 'flagged', score: 6 }), enforce, {}).action, 'flag');
+    assert.equal(decide(Object.assign({}, withAi(proven, 0.99), { status: 'flagged', score: 6, confirmedBy: ['OpenPhish'] }), enforce, {}).action, 'move');
+});
+
+test('0.6.128: the proof is the reader\'s own Sent mail, asked of their mailbox only and kept for it alone', async () => {
+    const { MailboxHistory } = require('../src/mailbox-history');
+    const { MemoryStore } = require('../src/store/memory');
+    const asked = [];
+    const gmail = { searchCount: async (user, q) => { asked.push([user, q]); return { any: user === USER, estimate: 1 }; } };
+    const h = new MailboxHistory({ gmail, store: new MemoryStore(), log: { warn() {} } });
+    assert.equal(await h.readerWrote(USER, 'dana.madeup.1985@gmail.com', 'k1', 'box-dana'), true);
+    assert.deepEqual(asked[0], [USER, 'in:sent to:dana.madeup.1985@gmail.com']);
+    assert.equal(await h.readerWrote(USER, 'dana.madeup.1985@gmail.com', 'k1', 'box-dana'), true);
+    assert.equal(asked.length, 1, 'kept');
+    assert.equal(await h.readerWrote(`misty@${ORG}`, 'dana.madeup.1985@gmail.com', 'k1', 'box-misty'), false, 'another mailbox\'s answer is its own');
+});

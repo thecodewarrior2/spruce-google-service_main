@@ -85,3 +85,32 @@ test('0.6.126: a sign-in link stays flagged alone, and an unsettled link says wh
     const young = await judge({}, intelOf({ days: 40 }));
     assert.match(sign(young, 'dangerous-links').text, /not settled by the lookups: targetq\.example was registered only 40 days ago/);
 });
+
+test('0.6.128: an email naming the brand the domain resembles keeps its one-letter links flagged', async () => {
+    const flagged = (r) => !!sign(r, 'dangerous-links') && !sign(r, 'established-typo-link');
+    const story = (text) => `<p>${text}</p>${links}`;
+    const named = await judge({ html: story('Your Target order is delayed. View the details below.') });
+    assert.ok(flagged(named), JSON.stringify(named.signals));
+    assert.match(sign(named, 'dangerous-links').text, /not settled by the lookups: the email names Target \(target\.com\)/);
+    assert.ok(flagged(await judge({ html: story('Shop at target.com for the season.') })), 'its domain in the text');
+    // Not the ordinary word, nor the established company's own name.
+    assert.ok(!flagged(await judge({ html: story('Our target audience is first-year students.') })), 'the ordinary word');
+    assert.ok(!flagged(await judge({ html: story('Sent with TargetQ, our admissions platform.') })), 'the platform\'s own name');
+});
+
+test('0.6.128: a registrar transfer in the last 90 days keeps an old one-letter domain flagged', async () => {
+    const withTransfer = (d) => Object.assign(intelOf(), { rdap: { ageDays: async () => 6000, transferDays: async () => d } });
+    const recent = await judge({}, withTransfer(30));
+    assert.match(sign(recent, 'dangerous-links').text, /not settled by the lookups: targetq\.example changed registrar 30 days ago/);
+    assert.equal(sign(await judge({}, withTransfer(400)), 'established-typo-link').weight, 0, 'an old transfer says nothing');
+});
+
+test('0.6.128: a link left flagged only because a lookup didn\'t answer is marked for a later check; one found against isn\'t', async () => {
+    const unanswered = await judge({}, intelOf({ verdict: 'unknown' }));
+    assert.equal(unanswered.checks.typoUnvouched, 5, JSON.stringify(unanswered.checks));
+    assert.match(sign(unanswered, 'dangerous-links').text, /Cloudflare Security didn't answer for it\); checked again later/);
+    assert.equal((await judge({}, intelOf({ days: null }))).checks.typoUnvouched, 5, 'no age from the registry');
+    assert.equal((await judge({}, intelOf({ verdict: 'unsafe' }))).checks.typoUnvouched, undefined, 'blocked: nothing to wait for');
+    assert.equal((await judge({}, intelOf({ days: 40 }))).checks.typoUnvouched, undefined, 'new: nothing to wait for');
+    assert.equal((await judge({ dmarc: 'fail' }, intelOf({ verdict: 'unknown' }))).checks.typoUnvouched, undefined, 'the sender not verified');
+});

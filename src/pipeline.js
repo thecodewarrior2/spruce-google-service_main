@@ -819,6 +819,7 @@ class Service {
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
+        await this.selfProof(mailbox, facts, result);
         let decision = decide(result, this.cfg, {});
         // (a phishing-training email is let through, unchecked, on arrival: said so, 0.5.44)
         const training = await this.trainingOf(facts);
@@ -1041,6 +1042,17 @@ class Service {
         const f = this._follower, opts = { mode, orgDomains: this.cfg.orgDomains || [] };
         return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)) };
     }
+    // (0.6.128) The reader's own name on a personal account (result.selfPersonal): proven theirs when they have written to that
+    // account from this mailbox (mailbox-history.js readerWrote); then the AI's score alone doesn't even leave it for review
+    // (policy.js). The account: a platform share's person, or the sender.
+    async selfProof(user, facts, result) {
+        if (!result || !result.selfPersonal || !this.mailboxHistory || typeof this.mailboxHistory.readerWrote !== 'function') return;
+        const relay = platformNotification(facts, this.cfg.orgDomains);
+        const address = String((relay && relay.address) || facts.senderAddress || '').toLowerCase();
+        if (!address) return;
+        const wrote = await this.mailboxHistory.readerWrote(user, address, senderHash(address), senderHash(user)).catch(() => null);
+        if (wrote) result.selfProven = true;
+    }
     selfNameHash(user) { const c = this.colleagues; return (c && c.byEmail && c.byEmail.get(String(user || '').toLowerCase())) || ''; }
 
     // Whether the AI model reads mail from inside the organization (verified: your domains, DMARC passing):
@@ -1121,6 +1133,7 @@ class Service {
             threadSize: await this.threadSizeOf(rec.user, rec.threadId, facts) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
+        await this.selfProof(rec.user, facts, result);
         const decision = decide(result, this.cfg, {});
         const ai = aiRecord(result.ai, this.cfg);
         // What it was on arrival: kept from the first re-scan on (a record re-scanned by 0.5.3 still has it in ai).
@@ -1271,6 +1284,7 @@ class Service {
         result.allowSuspended = await this.allowSuspendedFor((facts.senderAddress.split('@')[1] || '').toLowerCase());
         // (0.6.7) The brake is read only when it matters: when the email would be moved (enforce mode). It was read
         // for every email; the decision is the same.
+        await this.selfProof(user, facts, result);
         let decision = this.withTrustNote(decide(result, this.cfg, { brake: false }), result);
         // (0.6.35) A sender on Spam senders: straight to Spam, as spam (monitor mode: would be).
         const spamSender = await this.spamSenderFor(user, facts, result, allowlisted).catch(() => null);
@@ -3054,7 +3068,10 @@ class Service {
         // never reached, and a gone email was asked for again every hour for two days.
         const [hourOld, dayOld] = await Promise.all([this.store.listRecords({ sinceMs: now - 6 * HOUR, untilMs: now - HOUR, limit: 3000 }),
             this.store.listRecords({ sinceMs: now - 30 * HOUR, untilMs: now - DAY, limit: 3000 })]);
-        const open = (r) => r.action === 'flag' && r.state === 'inbox' && !settled(r) && !r.recheck;
+        // (0.6.128) And mail that would be moved (monitor mode, or held) only because a link one letter from a brand's couldn't be
+        // vouched for: a lookup (the domain's age, Cloudflare Security) didn't answer (network.js checks.typoUnvouched). The
+        // second look can settle it. Moved mail isn't: an admin releases it.
+        const open = (r) => (r.action === 'flag' || (r.action === 'would-move' && !!(r.checks && r.checks.typoUnvouched))) && r.state === 'inbox' && !settled(r) && !r.recheck;
         const due = [...hourOld.filter(r => open(r) && (r.laterChecks || 0) === 0), ...dayOld.filter(r => open(r) && (r.laterChecks || 0) <= 1)];
         return this.queueRechecks(due.slice(0, 1000).map(r => ({ user: r.user, id: r.messageId, receivedAt: r.receivedAt || null, source: 'later', round: (r.laterChecks || 0) + 1 })));
     }
@@ -3339,6 +3356,7 @@ class Service {
         await this.applySpamMemory(user, facts, result);
         // (0.6.82) As on arrival: a sender on Trusted senders whose domain the 30-day check suspended is said so.
         result.allowSuspended = await this.allowSuspendedFor((facts.senderAddress.split('@')[1] || '').toLowerCase());
+        await this.selfProof(user, facts, result);
         let decision = this.withTrustNote(decide(result, this.cfg, { brake: await this.brakeOn() }), result);
         // (0.6.76) Sender standing, as on arrival: a re-check doesn't move what standing keeps in Review.
         if (!(before && before.userPlaced)) ({ decision } = await this.applyStanding(facts, result, decision, { relay: !!platformNotification(facts, this.cfg.orgDomains), now }).catch(() => ({ decision })));

@@ -36,6 +36,8 @@ const typoLookalikeHost = (reason) => (/^look-alike domain: (\S+) is one letter 
 // An established domain: registered at least this long ago. Look-alikes made for phishing are usually days or weeks old,
 // and Cloudflare Security blocks the ones that have been used.
 const ESTABLISHED_TYPO_DAYS = 730;
+// (0.6.128) A registrar transfer this recent (when the registry reports one) leaves an established one-letter domain flagged.
+const TRANSFER_RECENT_DAYS = 90;
 // (0.6.126) A link about signing in or paying, read from its own text and address: such a link to a one-letter domain stays
 // dangerous however old the domain is.
 const CREDENTIAL_LINK_RE = /\b(sign[\s_-]?in|log[\s_-]?in|log[\s_-]?on|password|passcode|verify|verification|authenticat|mfa|2fa|unlock|reactivate|suspended|pay[\s_-]?now|payment|billing|wallet)/i;
@@ -398,6 +400,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // about signing in or paying, and the sender's name doesn't claim the brand the domain resembles. Then not counted;
     // one note. A new one-letter domain, or any of those missing, stays dangerous.
     const typoSettled = [];
+    let typoUnvouched = 0;
     let claimedBrand = '';
     try { claimedBrand = String(((E.displayNameBrand(facts.senderName, facts.senderAddress) || {}).name) || '').toLowerCase().replace(/[^a-z0-9]/g, ''); } catch (e) { claimedBrand = ''; }
     for (const j of web) {
@@ -414,13 +417,32 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         // preferences") kept every link of the email flagged.
         let path = '';
         try { const u = new URL(j.finalUrl || j.url); path = `${u.hostname}${u.pathname}`; } catch (e) { path = ''; }
+        // (0.6.128) Which lookup is missing, when one is: no age (the registry didn't answer, or has no RDAP), or no answer
+        // from Cloudflare Security for a host of the site. Only then is the email checked again later (checks.typoUnvouched).
+        const siteHosts = [...new Set(web.flatMap(x => [hostOf(x.url), hostOf(x.finalUrl)]).filter(h => h && E.registrableDomain(h) === reg))];
+        const against = web.some(x => [x.url, x.finalUrl].some(u => u && E.registrableDomain(hostOf(u)) === reg) && (x.network || reported.some(r => r.j === x)))
+            || siteHosts.some(h => { const r = hostResults.get(h); return r && r.verdict === 'unsafe'; });
+        const unanswered = !against && (typeof known !== 'number' || siteHosts.some(h => { const r = hostResults.get(h); return !r || r.verdict === 'unknown'; }));
+        // (0.6.128) The email itself naming the brand the domain resembles: its domain ("target.com") anywhere, or its name
+        // as a capitalized word in the subject or visible text ("Your Target order"; not "our target audience", not
+        // "TargetX"). An imitation's lure, whatever the domain's age.
+        const brandName = brandLabel ? brandLabel[0].toUpperCase() + brandLabel.slice(1) : '';
+        const shownText = `${facts.subject || ''}\n${facts.visibleText || ''}`;
+        const namesBrand = !!brandLabel && (shownText.toLowerCase().includes(brand.toLowerCase()) || new RegExp(`(^|[^\\p{L}\\p{N}])${brandName}(?![\\p{L}\\p{N}])`, 'u').test(shownText));
+        // (0.6.128) A registrar transfer in the last TRANSFER_RECENT_DAYS (when the registry reports one): an old domain
+        // can be bought, and its age then says nothing about who has it now.
+        const moved = typeof days === 'number' && intel.rdap && intel.rdap.transferDays ? await intel.rdap.transferDays(reg).catch(() => null) : null;
         const why = !fromVerified ? 'Gmail couldn\'t confirm the sender'
             : typeof known === 'number' && known < ESTABLISHED_TYPO_DAYS ? `${reg} was registered only ${known} days ago${known >= MAILER_MIN_AGE_DAYS ? ' (under two years)' : ''}`
             : j.lowRep ? 'its site is on Spamhaus\'s lists'
-            : typeof days !== 'number' ? (`the lookups couldn't vouch for ${reg} (its age or Cloudflare Security's answer unknown, or a link to it blocked, listed or reported)`)
+            : against ? `a link to ${reg} is blocked, listed or reported`
+            : typeof days !== 'number' ? `the lookups couldn't vouch for ${reg} (${typeof known !== 'number' ? 'its registry didn\'t give its age' : 'Cloudflare Security didn\'t answer for it'}); checked again later`
+            : typeof moved === 'number' && moved < TRANSFER_RECENT_DAYS ? `${reg} changed registrar ${moved} day${moved === 1 ? '' : 's'} ago (its age says nothing about who has it now)`
             : CREDENTIAL_LINK_RE.test(`${j.text || ''} ${path}`) ? 'the link is about signing in or paying'
             : ((claimedBrand && brandLabel === claimedBrand) || (brandLabel && new RegExp(`\\b${brandLabel}\\b`, 'i').test(String(facts.senderName || '')))) ? `the sender's name claims ${brand}`
+            : namesBrand ? `the email names ${brandName} (${brand})`
             : '';
+        if (why && fromVerified && unanswered && typeof days !== 'number' && intel.rdap && intel.threats) typoUnvouched++;   // (lookups turned off: nothing to wait for)
         if (why) { j.reason = `${j.reason} (not settled by the lookups: ${why})`; continue; }
         typoSettled.push({ reg, brand, days, own: own(j) });
         j.severity = null;
@@ -428,6 +450,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         j.reason = `${host}: an established site (registered ${Math.floor(days / 365)} years ago, not blocked or listed); its name is one letter from ${brand}, but it isn't a look-alike. Not counted`;
         j.typoSettled = reg;
     }
+    if (typoUnvouched) checks.typoUnvouched = typoUnvouched;
     if (typoSettled.length) {
         const t = typoSettled[0], n = typoSettled.filter(x => x.own).length || typoSettled.length, regs = [...new Set(typoSettled.map(x => x.reg))];
         signals.push({ weight: 0, kind: 'established-typo-link', text: `${regs.join(', ')} (${n === 1 ? '1 link' : `${n} links`}): an established site, registered ${Math.floor(t.days / 365)} years ago, not blocked by Cloudflare Security or on a phishing list, nothing about signing in, and Gmail's DMARC check passed for the sender. Its name is one letter from ${t.brand}, but it isn't a look-alike. Not counted.` });

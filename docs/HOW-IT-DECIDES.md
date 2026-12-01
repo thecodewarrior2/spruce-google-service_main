@@ -35,8 +35,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   name on a personal email account Gmail verified, writing to you (staff send themselves files and pictures from home):
   the AI still reads it, but the checks alone never move it; at most it is left for review as suspicious. Only a link on
   a phishing list or blocked, or a sender on a list, still moves it. (0.6.127) The same for a file you share with
-  yourself from a personal account (a Google Drive share under your own name), and for your name with a middle name or
-  second surname left out. (0.6.110) Your own name on a personal account whose
+  yourself from a personal account (a file shared under your own name: Google Drive, Docs, Sheets, Slides, Forms,
+  Dropbox, OneDrive, Box; since 0.6.128 not a signature request or a calendar invitation), and for your name with a
+  middle name or second surname left out. (0.6.128) When you have written to that personal account from your school
+  mailbox (your Sent mail), it is proven yours: the AI's score alone doesn't even leave it for review; the rules' own
+  signs still do. (0.6.110) Your own name on a personal account whose
   sender checks failed (DMARC failed, or neither DMARC, SPF nor DKIM passed) is the opposite: someone else wrote that From
   line. It counts 5, enough to flag it on its own, and it is moved like any flagged email.
 - (0.6.111) **No link to block:** the "call this number" scam bills you under a well-known company's name (PayPal,

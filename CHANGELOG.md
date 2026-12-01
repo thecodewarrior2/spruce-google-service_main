@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.128: closing the gaps a review of 0.6.125–0.6.127 found
+
+- **An email naming the brand keeps its one-letter links flagged:** an established domain one letter from a brand's
+  (`targetq.example` beside target.com) was settled even in an email that names the brand ("Your Target order is
+  delayed"), the lure an imitation sends. Now the brand's domain anywhere in the subject or text, or its name as a
+  capitalized word, keeps them dangerous ("our target audience" and the company's own name, "TargetQ", don't).
+- **A recent registrar transfer keeps an old domain flagged:** a domain's age says nothing about who has it when it was
+  just bought. The registry's record of the last registrar transfer is now read with its age (where the registry reports
+  one: not every registry does, and a sale within one registrar shows none); one in the last 90 days keeps the links
+  dangerous.
+- **A lookup that didn't answer is asked again:** a one-letter link left flagged only because the registry or Cloudflare
+  Security didn't answer says so ("checked again later"), and the email is checked again an hour and a day later, as
+  suspicious mail is, also when it would be moved (monitor mode, or held by the brake). A moved email isn't: an admin
+  releases it.
+- **Sharing with yourself means a file:** 0.6.127's rule covered every platform's notification; now only file shares
+  (Google Drive, Docs, Sheets, Slides, Forms; Dropbox; OneDrive and SharePoint; Box). A signature request (DocuSign, Adobe
+  Acrobat Sign) or a calendar invitation "from yourself" is a known phishing look and is judged as any other.
+- **Proof the personal account is the reader's:** the reader's own name on a personal account is left for review when
+  the AI or the spam signs would move it (0.6.109), as anyone can make an account under a name. Now, when the reader has
+  written to that account from their own mailbox (Gmail's Sent, asked of their mailbox only, kept 30 days by one-way
+  hashes), it is proven theirs: the AI's score alone doesn't leave it for review. The rules' own signs still do, and a
+  link confirmed bad still moves it.
+- Raises the checks level: recent delivered mail is checked again after the update.
+
+The model itself still reads one-letter sender domains as imitations and can't tell the reader's own name on a share: both
+need a new input fact, so they wait for the next model (TinyPhishLLM_Private_Training).
+
 ## 0.6.127: sharing a file with yourself from a personal account is judged like emailing yourself
 
 An admin's report: a Google Drive share from a staff member's own personal account, under their own name, to their school

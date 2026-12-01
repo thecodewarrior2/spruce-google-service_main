@@ -46,11 +46,21 @@ function createRdap({ http, store, engine, now = () => Date.now() }) {
         const res = await http.request(`${base}domain/${encodeURIComponent(reg)}`, { headers: { accept: 'application/rdap+json' } }, WAIT_MS);
         if (!res.ok) return { created: null };
         const data = await res.json();
-        const ev = (data.events || []).find(e => e && e.eventAction === 'registration' && e.eventDate);
-        const t = ev ? Date.parse(ev.eventDate) : NaN;
-        return { created: Number.isFinite(t) ? t : null };
+        const at = (action) => { const ev = (data.events || []).find(e => e && e.eventAction === action && e.eventDate); const t = ev ? Date.parse(ev.eventDate) : NaN; return Number.isFinite(t) ? t : null; };
+        // (0.6.128) And the last registrar transfer, when the registry reports one ("transfer": not every registry does).
+        const transferred = at('transfer');
+        return Object.assign({ created: at('registration') }, transferred ? { transferred } : {});
     }
 
+    // (0.6.128) Days since the domain's last registrar transfer, or null (none reported, unknown, or an answer kept from
+    // before 0.6.128). The same answer as ageDays (kept 30 days), so it costs no request after ageDays.
+    async function transferDays(domain) {
+        const reg = engine.registrableDomain(String(domain || '').toLowerCase());
+        if (!reg) return null;
+        const mem = memo.get(reg);
+        const v = mem !== undefined ? mem : await store.getCached('age', reg).catch(() => null);
+        return v && v.transferred ? Math.max(0, Math.floor((now() - v.transferred) / DAY)) : null;
+    }
     // Age in days of a domain's registrable part, or null when unknown.
     async function ageDays(domain) {
         const reg = engine.registrableDomain(String(domain || '').toLowerCase());
@@ -98,7 +108,7 @@ function createRdap({ http, store, engine, now = () => Date.now() }) {
         } catch (e) { return null; }
     }
     // (0.5.64) The registry's RDAP base for an ending, for the ownership lookups (src/intel/ownership.js).
-    return { ageDays, serverFor, record };
+    return { ageDays, transferDays, serverFor, record };
 }
 
 module.exports = { createRdap };

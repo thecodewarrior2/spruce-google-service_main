@@ -153,12 +153,23 @@ function decide(result, cfg, state = {}) {
         const byRules = (result.status === 'caution' && !rulesOnlyVerified(result, cfg)) || result.status === 'flagged';
         const byAi = p !== null && p >= line;
         const suspicious = byRules || aiHigh || byAi;
+        // (0.6.128) The reader's own personal account, proven (selfProven: they have written to it from this mailbox): only
+        // the rules' own signs leave it for review; the AI's score doesn't.
+        if (suspicious && result.selfPersonal && result.selfProven && !byRules && !(result.confirmedBy && result.confirmedBy.length)) {
+            return { action: 'none', trigger: null, why: noted(`the AI scored it ${p === null ? '' : `${Math.round(p * 100)}% `}phishing, but it comes from the reader's own personal account, which they have written to from this mailbox; not left for review`) };
+        }
         return { action: suspicious ? 'flag' : 'none', trigger: null, why: noted(suspicious ? suspiciousWhy(result, cfg) : '') };
     }
     // (0.6.109) The reader's own name on a personal account Gmail verified (analyze.js colleagueInContext): staff send themselves
     // files and pictures. The rules, the AI, the spam signs and Skip review never move it; it is left for review, suspicious.
     // Only something confirmed from outside the email (a link on a phishing list or blocked, the sender on a list) still moves it.
     if (result.selfPersonal && !(result.confirmedBy && result.confirmedBy.length)) {
+        // (0.6.128) Proven the reader's own (they have written to the account from this mailbox) and only the AI, the spam signs
+        // or Skip review would have moved it: nothing. The rules' own signs still leave it for review.
+        if (result.selfProven && !ruleMove) {
+            const by = strict ? `Skip review (${strict})` : spamMove ? `the spam signs (${spamWhy.why})` : `the AI (${Math.round(p * 100)}% sure)`;
+            return { action: 'none', trigger: null, why: noted(`${by} would have moved it, but it comes from the reader's own personal account, which they have written to from this mailbox; not left for review`) };
+        }
         const would = strict ? `Skip review (${strict})` : spamMove ? `the spam signs (${spamWhy.why})` : [ruleMove ? `the rule checks (score ${result.score})` : '', aiMove ? `the AI (${Math.round(p * 100)}% sure)` : ''].filter(Boolean).join(' and ');
         return { action: 'flag', trigger: null, why: noted(`suspicious: ${would} would have moved it, but it comes from the reader's own name on a personal email account Gmail verified (people send themselves files and pictures), which the checks alone never move; left for review`) };
     }

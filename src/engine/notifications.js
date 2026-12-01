@@ -218,13 +218,21 @@ function classroomPersonInside(E, relay, classroom) {
 // platform itself writes the account's name and address. A note of no weight, kind self-personal: the policy never moves it on
 // the checks alone (at most left for review). Not for Classroom (above: 5 whatever the name) nor an account at another
 // organization (5).
+function fileSharePlatform(relay) {
+    if (!relay) return false;
+    if (relay.platform === 'Google') return /\b(drive|docs?|sheets|slides|forms)\b/i.test(String(relay.via || ''));
+    return ['Dropbox', 'SharePoint', 'Box'].includes(relay.platform);
+}
 function relaySigns(E, relay, colleagues, { isSelf = null } = {}) {
     if (!relay || !relay.address || relay.inside !== false) return [];
     const personal = E.isPersonalMailDomain(domainOf(relay.address));
     if (relay.classroom && personal) {
         return [{ weight: 5, kind: 'classroom-personal', text: `A Google Classroom ${relay.invitation ? 'invitation' : 'email'} from a personal account (${relay.address}), not a school's: classes run from personal accounts are a known way to send scams through Classroom.` }];
     }
-    if (personal && relay.name && isSelf && isSelf(relay.name)) {
+    // (0.6.128) Only a file shared (Google Drive, Docs, Sheets, Slides, Forms; Dropbox; OneDrive and SharePoint; Box): people
+    // share files with themselves. Not a signature request (DocuSign, Adobe Acrobat Sign) or another Google notification
+    // (Calendar, Chat…): one "from yourself" is a known phishing look, judged as any other.
+    if (personal && relay.name && isSelf && isSelf(relay.name) && fileSharePlatform(relay)) {
         return [{ weight: 0, kind: 'self-personal', text: `${relay.via} sent it for someone with the reader's own name, from a personal account (${relay.address}): people share files with themselves from home, so it doesn't count. The checks alone never move such an email; at most it is left for review.` }];
     }
     if (!relay.name || !colleagues || !colleagues.size) return [];

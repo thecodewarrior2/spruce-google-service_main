@@ -40,6 +40,23 @@ class MailboxHistory {
         this.inFlight.set(memKey, p);
         return p;
     }
+    // (0.6.128) Whether the reader has written to this address from their own mailbox (Gmail's Sent: "in:sent to:"): for the
+    // reader's own name on a personal account, proof the account is theirs, which no impersonator can give. Asked of this
+    // mailbox only and cached for it alone (yes 30 days, no a day), by one-way hashes; true, false, or null (couldn't tell,
+    // within BUDGET_MS).
+    async readerWrote(user, address, key, box) {
+        if (!this.gmail || typeof this.gmail.searchCount !== 'function' || !address || !key || !box) return null;
+        const k = `${key}|${box}`;
+        const c = await this.store.getCached('mbself', k).catch(() => null);
+        if (c && typeof c.wrote === 'boolean') return c.wrote;
+        const a = String(address).replace(/["\\\s]/g, '');
+        const late = new Promise((res) => { const t = setTimeout(() => res(null), BUDGET_MS); if (t.unref) t.unref(); });
+        const r = await Promise.race([this.gmail.searchCount(user, `in:sent to:${a}`).catch(() => null), late]);
+        if (!r) return null;
+        const wrote = !!r.any;
+        await this.store.setCached('mbself', k, { wrote }, wrote ? KNOWN_MS : UNKNOWN_MS).catch(() => {});
+        return wrote;
+    }
     // Whether a mailbox holds mail over DEEP_DAYS old: a new Google Workspace, a new hire's mailbox, has none, and there
     // "nothing from this sender" says nothing. Cached per mailbox (holds old mail: 30 days; not yet: a day).
     async deep(user, box) {

@@ -585,3 +585,15 @@ test('0.6.100: stopped with nothing else waiting, the batch under way ends (Toda
     await t.svc.stopUpdateRecheck(`it@${ORG}`);
     assert.equal((await t.svc.recheckStatus()).progress.endedAt, null);
 });
+
+test('0.6.128: would-move mail whose one-letter look-alike links a lookup couldn\'t answer for is checked again later; other would-move mail isn\'t', async () => {
+    const t = setup({ mode: 'monitor' });
+    const base = { processedAt: t.clock.get(), receivedAt: t.clock.get(), action: 'would-move', state: 'inbox', falseAlarm: null, sender: { address: 'notices@payroll-center.example', domain: 'payroll-center.example' }, signals: [], score: 6 };
+    const pending = Object.assign({ key: `ana@${ORG}|p1`, user: `ana@${ORG}`, messageId: 'p1', checks: { typoUnvouched: 3 } }, base);
+    const plain = Object.assign({ key: `ana@${ORG}|p2`, user: `ana@${ORG}`, messageId: 'p2', checks: {} }, base);
+    for (const r of [pending, plain]) await t.store.saveRecord(r);
+    t.clock.add(2 * HOUR);
+    await t.svc.queueLaterChecks();
+    const ids = ((await t.store.getState('recheckQueue')) || []).map(i => i.id);
+    assert.deepEqual(ids, ['p1']);
+});
