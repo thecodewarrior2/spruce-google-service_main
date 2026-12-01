@@ -176,20 +176,29 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
     return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't ${names ? 'in your teacher groups' : 'in your directory'}` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam and rogue classes invite students this way: join only a class your school expects.` }];
 }
 
-// (0.6.121) Whether a Google Classroom notification is about someone of yours, by Settings → Google Classroom: an account of
-// an allowed domain of yours shown in it (and, for an invitation, a teacher's when teacher groups are set), or, for a post,
-// a submission or a comment, a name that is a teacher's or a student's in your groups. An invitation that shows no account
-// never is (a fake class can copy a teacher's name). classroom: classroomContext's.
+// (0.6.121) Whether a Google Classroom notification is about someone of yours, once Settings → Google Classroom is set (its
+// groups or its allowed domains): an account of one of your domains shown in it, or, for a post, a submission or a comment,
+// a name that is a teacher's or a student's in your groups. An invitation that shows no account never is (a fake class can
+// copy a teacher's name). classroom: classroomContext's.
+//   (0.6.124) Who may run a class (an allowed domain of yours, a teacher when teacher groups are set) is asked of an
+//   invitation only: a late submission or a comment showing a student's own account at a students-only domain is a student
+//   of yours (the allowed list made every such notification outside). A name counts only from the groups, not the whole
+//   directory: a class run from a personal account posts under its owner's name, and a student's real name on such a post
+//   must not make it inside (a personal account shown is 5 in relaySigns, and never inside).
 function classroomPersonInside(E, relay, classroom) {
     const cr = classroom || {};
     if (!relay || !relay.classroom) return false;
     const has = (set) => !!(set && set.size);
+    const configured = has(cr.teachers) || has(cr.students) || (cr.allowedDomains || []).length > 0;
+    if (!configured) return false;
     if (relay.address) {
         if (!relay.inside) return false;
         const address = String(relay.address).toLowerCase(), d = domainOf(address);
-        if ((cr.ownAllowed || []).length && !cr.ownAllowed.some(a => d === a || d.endsWith(`.${a}`))) return false;
-        if (relay.invitation && has(cr.teachers) && !cr.teachers.has(address)) return false;
-        return has(cr.teachers) || has(cr.students) || (cr.ownAllowed || []).length > 0;
+        if (relay.invitation) {
+            if ((cr.ownAllowed || []).length && !cr.ownAllowed.some(a => d === a || d.endsWith(`.${a}`))) return false;
+            if (has(cr.teachers) && !cr.teachers.has(address)) return false;
+        }
+        return true;
     }
     if (relay.invitation || !relay.name) return false;
     const h = E.colleagueNameHash(relay.name);
@@ -266,4 +275,8 @@ function massShareSigns(reach) {
     return reach >= MASS_SHARE ? [{ weight: 2, kind: 'mass-share', text: `The same outside account sent this to ${reach} of your people within the hour.` }] : [];
 }
 
-module.exports = { classroomInviteSigns, classroomPersonInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+// (0.6.124) A platform's own notification domain (classroom.google.com, docusign.net…): it sends every organization's
+// notifications, so Spam senders never holds it (one Spam answer on a Classroom notification sent all of them to Spam).
+const isPlatformDomain = (d) => { const x = String(d || '').toLowerCase().replace(/^.*@/, ''); return !!x && PLATFORMS.some(p => x === p.domain || x.endsWith(`.${p.domain}`)); };
+
+module.exports = { isPlatformDomain, classroomInviteSigns, classroomPersonInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

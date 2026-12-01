@@ -1024,6 +1024,10 @@
             if (m.ai && m.ai.skipped === 'inside') return h('div', { class: 'ai-none' },
                 h('b', { text: 'Not scored: the sender is inside your organization.' }),
                 h('div', { text: 'The AI doesn\'t read mail from inside (your domains, Gmail confirmed the sender is real (DMARC)): Settings → Policy, "AI reads staff email", turns it on. The rule checks read it as usual: its links, its headers and the rest.' }));
+            // (0.6.124) A Google Classroom notification about one of your teachers or students: inside mail.
+            if (m.ai && m.ai.skipped === 'classroom') return h('div', { class: 'ai-none' },
+                h('b', { text: 'Not scored: a Google Classroom notification about one of your teachers or students.' }),
+                h('div', { text: 'It is mail from inside (Settings → Google Classroom: your teacher and student groups and your domains), and the AI doesn\'t read mail from inside: Settings → Policy, "AI reads staff email", turns it on. The rule checks read it as usual: its links, its headers and the rest.' }));
             if (m.ai && m.ai.skipped === 'bounce') return h('div', { class: 'ai-none' },
                 h('b', { text: 'Not scored: a delivery report from a mail provider.' }),
                 h('div', { text: 'A "couldn\'t be delivered" report from a mail provider\'s own mail system (its sender check passed): the AI reads its failure wording as a lure, so it gives no opinion. The rule checks read it as usual, the returned copy included.' }));
@@ -1032,9 +1036,10 @@
                 h('div', { text: `This email looks like it is in ${m.ai.language || 'another language'}, so the AI gives no opinion of it. The rule checks don't depend on the language and ran as usual; decide from the signs and the email itself.` }));
             return h('div', { class: 'empty', text: m.ai && m.ai.error ? `The model gave no score (${m.ai.error}).` : 'The model gave no score.' });
         }
-        const inside = !!m.inside;
-        const where = ai >= aiThreshold ? (inside ? (aiMovesInside ? `at or over the move line (${pct(aiThreshold)}): the AI score alone moves it, though the sender is inside your organization ("Let the AI alone move staff email" is on)`
-                : `at or over the move line (${pct(aiThreshold)}), but the sender is inside your organization, so the AI score alone doesn't move it ("Let the AI alone move staff email" is off)`) : `at or over the move line (${pct(aiThreshold)}): the AI score alone moves an outside email`)
+        const inside = !!m.inside || !!m.classroomInside;
+        const who = m.classroomInside && !m.inside ? 'it is a Google Classroom notification about one of your teachers or students (mail from inside)' : 'the sender is inside your organization';
+        const where = ai >= aiThreshold ? (inside ? (aiMovesInside ? `at or over the move line (${pct(aiThreshold)}): the AI score alone moves it, though ${who} ("Let the AI alone move staff email" is on)`
+                : `at or over the move line (${pct(aiThreshold)}), but ${who}, so the AI score alone doesn't move it ("Let the AI alone move staff email" is off)`) : `at or over the move line (${pct(aiThreshold)}): the AI score alone moves an outside email`)
             : ai >= aiSuspicious ? `over the suspicious line (${pct(aiSuspicious)}), under the move line (${pct(aiThreshold)}): recorded as suspicious, not moved`
             : ai >= 0.5 ? `50% or more, so it leans toward phishing, but under the suspicious line (${pct(aiSuspicious)}): the AI alone does nothing`
             : `under 50%: the AI reads it as genuine`;
@@ -1105,6 +1110,7 @@
             if (email) body.append(emailAsReceived(email, m));
             body.append(h('h3', { class: 'ai-part', text: 'What the AI reads' }));
             if (skipped === 'inside') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: the sender is inside your organization.' }), h('div', { text: 'The AI doesn\'t read mail from inside (Settings → Policy, "AI reads staff email").' }))); return; }
+            if (skipped === 'classroom') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: a Google Classroom notification about one of your teachers or students.' }), h('div', { text: 'It is mail from inside (Settings → Google Classroom), and the AI doesn\'t read mail from inside (Settings → Policy, "AI reads staff email").' }))); return; }
             if (skipped === 'bounce') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: a delivery report from a mail provider.' }), h('div', { text: 'The AI doesn\'t score a mail provider\'s own "couldn\'t be delivered" reports; the rule checks read it as usual.' }))); return; }
             body.append(h('p', { class: 'sub', text: 'Read from Gmail just now; nothing is kept, and Activity notes that you looked. Addresses keep only their domain, and phone numbers and long numbers are replaced, as the model sees them. Each part is also scored on its own: how much that part alone reads like phishing.' }));
             if (!r) { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: the AI model reads English only.' }), h('div', { text: `This email looks like it is in ${language && language.name || 'another language'}.` }))); return; }
@@ -1781,7 +1787,7 @@
             card.querySelectorAll('table, p.empty').forEach(t => t.remove());
             const at = card.querySelector('.spam-add');
             const tbl = rows.length ? h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Sender', 'Added', 'By', ''].map(t => h('th', { text: t })))),
-                h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, h('span', { class: 'list-label spam small-label', text: 'Always to Spam' }), ' ', h('b', { text: r.key })),
+                h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, r.platform ? h('span', { class: 'list-label small-label', text: 'Not used', title: 'A platform\'s notification domain (Google Classroom, shares, signature requests): it sends everyone\'s notifications, so it is never used as a spam sender (0.6.124). Remove it.' }) : h('span', { class: 'list-label spam small-label', text: 'Always to Spam' }), ' ', h('b', { text: r.key })),
                     h('td', { 'data-sort': String(r.at || 0), text: `${dayOf(r.at)}${r.from === 'review' ? ', from a Spam answer' : r.from === 'learning' ? ', by Spam learning' : ''}` }), h('td', { text: r.by || '–' }),
                     h('td', {}, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
                         e.target.disabled = true;
@@ -2410,6 +2416,7 @@
         if (notAdded.full) t += ` ${sendersNot('full')} added to Spam senders: the list is full. Remove some in Settings → Sender lists → Spam senders.`;
         if (notAdded.unverified) t += ` ${sendersNot('unverified')} added to Spam senders: Gmail's sender check (DMARC) didn't pass, so the address could be anyone's. A domain can still be added by hand in Settings → Sender lists → Spam senders.`;
         if (notAdded.inside) t += ` ${sendersNot('inside')} added to Spam senders: mail from inside your organization never goes on it.`;
+        if (notAdded.platform) t += ` ${sendersNot('platform')} added to Spam senders: a platform's notifications (Google Classroom, shares, signature requests) come from one address for everyone.`;
         // (0.6.40) A Spam answer also answers the same address's other emails waiting for review.
         const same = o.sameSender;
         if (same && same.done) t += ` Also answered Spam: ${num(same.done)} other email${same.done === 1 ? '' : 's'} from the same address waiting for review${same.moved ? ` (${num(same.moved)} moved to the Spam folder)` : ''}.`;
@@ -2817,13 +2824,15 @@
             opts.extra || null,
             // (0.6.35) The Spam answer can add the sender to Spam senders (admins; a verified outside sender only).
             isModerator() ? null : (() => {
+                // (0.6.124) Nor a platform's notification (classroom.google.com, docusign.net…): its domain sends everyone's.
+                if (m.platformNote || m.classroomInside) return h('p', { class: 'small muted spam-sender-opt', text: `Spam here labels this email only: ${m.sender && m.sender.address ? m.sender.address.split('@')[1] : 'its sender'} sends everyone's notifications (Google Classroom, shares, signature requests), so it can't go on Spam senders.` });
                 const can = m.auth && m.auth.dmarc === 'pass' && !m.inside && m.sender && m.sender.address;
                 if (!can) return h('p', { class: 'small muted spam-sender-opt', text: 'Spam here labels this email only: its sender can\'t be added to Spam senders, as Gmail couldn\'t confirm the sender is real (or it is from inside).' });
                 const box = h('input', { type: 'checkbox', checked: spamAddSender });
                 box.addEventListener('change', () => { spamAddSender = box.checked; });
                 return h('label', { class: 'choice spam-sender-opt' }, box, h('span', {}, 'With Spam, also send future mail from ', h('b', { text: m.spamKey || m.sender.address }), ' straight to Spam (Settings → Sender lists → Spam senders; it skips the other checks).'));
             })(),
-            h('p', { class: 'small muted rv-help', text: `${g.keys.length > 1 ? `One answer covers all ${num(g.keys.length)} copies. ` : ''}Spam also answers this address's other emails waiting here. Not sure takes it out of the queue and keeps it out of AI training; Skip leaves it here, undecided.${canRead ? ' Show the email reads it from Gmail now, the whole email and what the AI reads of it: nothing is kept.' : ''}${st.mode === 'enforce' ? '' : ' Monitor mode: nothing is moved.'}` }),
+            h('p', { class: 'small muted rv-help', text: `${g.keys.length > 1 ? `One answer covers all ${num(g.keys.length)} copies. ` : ''}${m.platformNote ? '' : 'Spam also answers this address\'s other emails waiting here. '}Not sure takes it out of the queue and keeps it out of AI training; Skip leaves it here, undecided.${canRead ? ' Show the email reads it from Gmail now, the whole email and what the AI reads of it: nothing is kept.' : ''}${st.mode === 'enforce' ? '' : ' Monitor mode: nothing is moved.'}` }),
             // (0.6.92) What the email's own page (More details, retired) showed beside this: the answer, the AI's view, the IDs.
             emailDetails(m, { open: !!opts.detailsOpen, mode: st.mode }));
     }

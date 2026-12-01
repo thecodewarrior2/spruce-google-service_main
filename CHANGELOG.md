@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.124: a Google Classroom notification about one of your people is inside mail in every way
+
+An admin's report: the AI kept scoring a student's late-submission notice from Google Classroom 100% phishing, flagging it
+for review, although Settings → Google Classroom was set and it was between a teacher and a student.
+
+- **The AI doesn't read it** when "AI reads staff email" is off (the default), as it doesn't read staff mail: 0.6.121 told
+  the AI "your organization" and kept its score from moving the email, but the AI still read it, and an inside email the AI
+  scores high is recorded as suspicious. Read alone, such a notice's sender part (Classroom's links through Google's
+  account chooser, a colleague's name on Google's address) scores 100% phishing; only its text says otherwise. The AI's
+  panel says "Not scored: a Google Classroom notification about one of your teachers or students".
+- **Inside in every way:** neither the spam signs nor Skip review move it, and the card no longer says its AI score "moves
+  an outside email".
+- **A student's own account counts:** who may run a class (an allowed domain of yours, a teacher in the teacher groups) is
+  asked of an invitation only. A late submission or a comment showing a student's account at a students-only domain (left
+  off the allowed list on purpose) counted as outside. A name still counts only from the teacher and student groups (not
+  the whole directory), and an invitation that shows only a name never does: a class run from a personal account posts
+  under its owner's real name. A Classroom email showing a personal account (a student's own Gmail class, or a stranger
+  inviting staff to join theirs) is still 5, flagged, never inside, and read by the AI (now tested end to end).
+- **Spam senders never holds a platform's notification domain** (`classroom.google.com`, `docusign.net`, the other
+  platforms'): the Spam answer offered (ticked) "also send future mail from classroom.google.com straight to Spam", which
+  would have sent every Classroom email to Spam. It is no longer offered for a platform's notification, the page refuses
+  one, an entry added before is never used (shown as "Not used": remove it), and a Spam answer no longer answers the
+  platform address's other emails waiting in Review.
+
 ## 0.6.123: the retraining export works within the dashboard's memory; the dashboard gets 2 GiB
 
 0.6.122 wasn't enough: Health → Retraining examples still stopped with HTTP 503 (the dashboard's server ran out of

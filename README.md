@@ -133,7 +133,12 @@ For each new Inbox message:
      domain, 3, or 5 when sent to someone in a student group; only a name shown, and not a teacher's (the teacher groups'
      names, or the directory's when none is set), 3. A personal account shown in it was already 5 (0.5.17). (0.6.121) A
      Classroom notification about someone in those groups, or from an allowed domain of yours, is your organization's:
-     the AI reads "(your organization)", not "outside your organization", and its score alone never moves it. The groups are
+     the AI reads "(your organization)", not "outside your organization", and its score alone never moves it. (0.6.124) It
+     is inside mail in every way: with "AI reads staff email" off (the default) the AI doesn't read it at all, and neither
+     the spam signs nor Skip review move it; a notification showing an account of any of your domains (a student's at a
+     students-only domain too) counts, and a name only from the groups; only an invitation is asked who may run classes.
+     A class run from a personal account (a student's own Gmail, or a stranger inviting staff) is never inside: 5 and read
+     by the AI, as before. A platform's notification domain (`classroom.google.com`, `docusign.net`…) never goes on Spam senders. The groups are
      read every 12 hours as `DIRECTORY_ADMIN`, with the access the admin and moderator groups already use; their members
      are kept in memory only;
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).

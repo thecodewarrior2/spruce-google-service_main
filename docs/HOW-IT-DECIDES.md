@@ -54,7 +54,14 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   by these settings. (0.6.121) A Classroom notification about someone in your teacher or student groups (a late
   submission, a comment, a post), or from an account of an allowed domain of yours, counts as your organization's: the
   AI is told so, and its score alone doesn't move it (it can still make it suspicious). Every check still reads it; an
-  invitation that shows only a name never counts as yours. (0.6.94) Inside too: a staff
+  invitation that shows only a name never counts as yours. (0.6.124) It is inside mail in every way: with "AI reads staff
+  email" off (the default) the AI doesn't read it, as it doesn't read staff mail (its sign-in links through Google's account
+  chooser and a colleague's name on Google's address read like phishing to the AI), and neither the spam signs nor Skip
+  review move it. Who may run a class (an allowed domain of yours, a teacher) is asked of an invitation only: a late
+  submission showing a student's own account at a students-only domain is a student of yours. A name counts only from your
+  groups, never the whole directory: a class run from a personal account posts under its owner's real name. A Classroom
+  email showing a personal account (a student's own Gmail class, a stranger inviting staff to join theirs) is 5 and never
+  inside, so the AI reads it. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). (0.6.114) The account owner's own name
   shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says

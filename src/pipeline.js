@@ -13,7 +13,7 @@
 const crypto = require('crypto');
 const { readMessage } = require('./engine/mime');
 const { analyze, aiReading, senderVerified, sameOrgDomain, platformNotification, shareSource } = require('./engine/analyze');
-const { MASS_SHARE } = require('./engine/notifications');
+const { MASS_SHARE, isPlatformDomain } = require('./engine/notifications');
 const { decide, isAllowed, suspiciousWhy, STRICT_KINDS, strictKinds, AI_SUSPICIOUS } = require('./policy');
 const { GoogleApiError } = require('./gmail/client');
 const { compareHistoryIds, movesForward } = require('./store/history');
@@ -1131,7 +1131,7 @@ class Service {
             model: ai ? ai.model : null, ai: ai && typeof ai.probability === 'number' ? ai.probability : null,
             score: result.score, status: result.status, action: decision.action, trigger: decision.trigger, why: decision.why
         };
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1406,6 +1406,8 @@ class Service {
             ownAddressUnverified: !!(result.ownAddress && !result.inside), userPlaced: userPlaced || undefined,
             // From inside the organization (your domains, DMARC passing), as the policy judged it (Model health).
             inside: !!result.inside,
+            // (0.6.124) A Google Classroom notification about one of your teachers or students: inside mail (the dashboard says so).
+            ...(result.classroomInside ? { classroomInside: true } : {}),
             state, releasedBy: null, releasedAt: null, falseAlarm: null, markedBy: null,
             suspiciousLabel: labeled || undefined,
             // (0.6.56) The fingerprint (a hash: src/remember.js) and whether Gmail confirmed the sender, for remembered answers;
@@ -1636,7 +1638,8 @@ class Service {
     }
     async spamSenderList() {
         const all = (await this.store.getState('spamSenders')) || {};
-        return Object.entries(all).map(([key, v]) => ({ key, by: v.by, at: v.at, from: v.from || 'page', count: v.count || 0, last: v.last || null }))
+        // (0.6.124) platform: a platform's notification domain added before 0.6.124, never used (spamSenderFor).
+        return Object.entries(all).map(([key, v]) => Object.assign({ key, by: v.by, at: v.at, from: v.from || 'page', count: v.count || 0, last: v.last || null }, isPlatformDomain(key) ? { platform: true } : {}))
             .sort((a, b) => (b.at || 0) - (a.at || 0));
     }
     // (0.6.40) The Spam senders entry a Spam answer adds for an address: the address's own domain when it is a subdomain
@@ -1667,6 +1670,9 @@ class Service {
         if (!key || /\s/.test(key) || !/\.[a-z]{2,}$/.test(key)) return { error: 'Give a domain (newsletter.example) or, at a personal mail provider, an address.', status: 400 };
         if (this.cfg.orgDomains.some(o => key === o || key.endsWith('.' + o) || key.endsWith('@' + o))) return { error: 'Your own domains can\'t be spam senders.', status: 400 };
         if (!key.includes('@') && E.isPersonalMailDomain(key)) return { error: 'A personal mail provider is everyone\'s: give the address instead.', status: 400 };
+        // (0.6.124) A platform's own notification domain (classroom.google.com, docusign.net…) sends every organization's
+        // notifications: on the list, all of them (Classroom, shares, signature requests) would go straight to Spam.
+        if (isPlatformDomain(key)) return { error: `${key} sends everyone's notifications (Google Classroom, shares, signature requests): it can't be a spam sender. Answer Spam on each email instead.`, status: 400, platform: true };
         const all = Object.assign({}, (await this.store.getState('spamSenders')) || {});
         const had = all[key];
         all[key] = Object.assign({ by, at: this.now(), from, count: 0 }, had);
@@ -1884,7 +1890,9 @@ class Service {
     }
     // The spam-sender entry an email's sender is on, or null (the conditions above).
     async spamSenderFor(user, facts, result, allowlisted) {
-        if (allowlisted || !result || result.inside || !result.verified) return null;
+        // (0.6.124) Nor a platform's notification (classroom.google.com and the like, on the list before 0.6.124), nor a
+        // Classroom notification about one of your people.
+        if (allowlisted || !result || result.inside || result.classroomInside || result.platformNote || !result.verified || isPlatformDomain(facts.senderAddress)) return null;
         if (!this._spamSenders || this.now() - this._spamSenders.at > 60000) this._spamSenders = { at: this.now(), all: (await this.store.getState('spamSenders')) || {} };
         const key = this.spamListMatch(this._spamSenders.all, facts.senderAddress);
         const e = key && this._spamSenders.all[key];
@@ -2346,7 +2354,8 @@ class Service {
     async answerSameSender(keys, by, records = null) {
         const out = { done: 0, moved: 0, keys: [] };
         const answered = new Set(keys), addrs = new Set();
-        for (const k of keys) { const r = await this.store.getRecord(k); if (r && r.spam && r.sender && r.sender.address) addrs.add(String(r.sender.address).toLowerCase()); }
+        // (0.6.124) Never a platform's notification address (no-reply@classroom.google.com writes for every teacher and student).
+        for (const k of keys) { const r = await this.store.getRecord(k); if (r && r.spam && r.sender && r.sender.address && !r.platformNote && !isPlatformDomain(r.sender.address)) addrs.add(String(r.sender.address).toLowerCase()); }
         if (!addrs.size) return out;
         const list = records || await this.store.listRecords({ sinceMs: this.now() - 35 * DAY, limit: 20000 });
         // (0.6.68) Not a reported one: it waits in Review → Reported for an answer of its own (review-queues.js).
@@ -2549,7 +2558,8 @@ class Service {
         // silently, however often the email was answered Spam): 'full', 'unverified', 'inside'.
         let spamSenderAdded = null, spamSenderNotAdded = null;
         if (!falseAlarm && spam && addSender && rec.sender && rec.sender.address) {
-            if (rec.inside) spamSenderNotAdded = 'inside';
+            if (rec.inside || rec.classroomInside) spamSenderNotAdded = 'inside';
+            else if (rec.platformNote || isPlatformDomain(rec.sender.address)) spamSenderNotAdded = 'platform';
             else if (!(rec.auth && rec.auth.dmarc === 'pass')) spamSenderNotAdded = 'unverified';
             else {
                 const r = await this.addSpamSender(rec.sender.address, by, { from: 'review' }).catch(() => null);

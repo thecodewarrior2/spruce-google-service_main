@@ -44,7 +44,9 @@ function suspiciousWhy(result, cfg) {
         parts.push(result.score >= 3 ? `the rule checks scored it ${result.score} (suspicious from 3, moved from 5)${off}`
             : `a link check found ${result.status === 'flagged' ? 'a dangerous' : 'a suspicious'} link${off}`);
     }
-    if (p !== null && p >= cfg.aiThreshold && result.inside && !cfg.aiMovesInside) {
+    if (p !== null && p >= cfg.aiThreshold && result.classroomInside && !result.inside && !cfg.aiMovesInside) {
+        parts.push(`the AI scored it ${pct(p)}, but it is a Google Classroom notification about one of your teachers or students (Settings → Google Classroom), mail from inside, so the AI score alone doesn't move it`);
+    } else if (p !== null && p >= cfg.aiThreshold && result.inside && !cfg.aiMovesInside) {
         parts.push(`the AI scored it ${pct(p)}, but the sender is inside the organization and "Let the AI alone move staff email" is off, so the AI score alone doesn't move it`);
     } else if (p !== null && p >= line) {
         parts.push(`the AI scored it ${pct(p)} (suspicious from ${pct(line)}, moved from ${pct(cfg.aiThreshold)})`);
@@ -80,7 +82,7 @@ function rulesOnlyVerified(r, cfg) {
 function aiSpamOf(result, cfg) {
     const ai = result && result.ai;
     const q = ai && typeof ai.spam === 'number' ? ai.spam : null;
-    if (q === null || q < cfg.aiThreshold || result.inside || result.verified || result.gmailPromotions || result.status !== 'clean') return null;
+    if (q === null || q < cfg.aiThreshold || result.inside || result.classroomInside || result.verified || result.gmailPromotions || result.status !== 'clean') return null;
     const p = typeof ai.probability === 'number' ? ai.probability : null;
     const line = typeof cfg.aiSuspicious === 'number' ? cfg.aiSuspicious : AI_SUSPICIOUS;
     if (p === null || p >= line) return null;
@@ -114,7 +116,8 @@ function strictWhy(result, cfg) {
     // from elsewhere (a test, a caller) is read the same way.
     const on = Array.isArray(cfg.strictSpam) && cfg.strictSpam.every(k => STRICT_KINDS.includes(k)) ? cfg.strictSpam : strictKinds(cfg.strictSpam);
     const s = result && result.strictSigns;
-    if (!on.length || !s || result.inside || result.status === 'trusted') return null;
+    // (0.6.124) Nor a Google Classroom notification about one of your people (classroomInside): inside mail.
+    if (!on.length || !s || result.inside || result.classroomInside || result.status === 'trusted') return null;
     const why = [];
     if (on.includes('forged-headers') && (s.forgedHeaders || []).length) why.push(`forged headers (${s.forgedHeaders.map(k => HEADER_WORDS[k] || k).join(', ')})`);
     if (on.includes('spam-headers') && (s.spamHeaders || []).length) why.push(`spam headers (${s.spamHeaders.map(k => HEADER_WORDS[k] || k).join(', ')})`);
@@ -142,7 +145,7 @@ function decide(result, cfg, state = {}) {
     // the rules (MOVE_ON_RULES), monitor mode and the brake; never from inside the organization.
     // (0.6.55) Or the AI's spam answer for an unverified sender (aiSpamOf), by the same rules.
     const spamWhy = result.spam || aiSpamOf(result, cfg);
-    const spamMove = !ruleMove && !aiMove && cfg.moveOnRules && !!spamWhy && !result.inside;
+    const spamMove = !ruleMove && !aiMove && cfg.moveOnRules && !!spamWhy && !result.inside && !result.classroomInside;
     // (0.6.59) Skip review (strictWhy; Straight to Spam before 0.6.65): moved by the policy's own choice, counted with the rules (trigger 'rules').
     const strict = !ruleMove && !aiMove && !spamMove ? strictWhy(result, cfg) : null;
     if (!ruleMove && !aiMove && !spamMove && !strict) {

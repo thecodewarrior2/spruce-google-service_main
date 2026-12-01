@@ -308,6 +308,10 @@ taken back by this person, not suspended by the 30-day check) gets trigger `spam
 (0.6.40.) Keys: a Spam answer adds `spamListKey(address)` (the sending subdomain, or the address at a main or personal
 domain); the page adds a domain as typed. `spamListMatch` looks up the address, then its domain and each parent domain.
 `answerSameSender` answers the same From address's other emails waiting for review (the server passes its record cache).
+(0.6.124) Never a platform's notification domain (`isPlatformDomain`, notifications.js: `classroom.google.com`, `docusign.net`
+and the other `PLATFORMS`): it sends every organization's notifications, so `addSpamSender` refuses it (a Spam answer says
+`platform`), `spamSenderFor` ignores an entry added before, the list shows it as not used, and `answerSameSender` doesn't
+answer the platform address's other emails.
 `senderListTest` gives the server a test that leaves out of Review the emails of senders on Trusted, Spam or Brand
 senders (DMARC passing). `rulesOnlyVerified` (`src/policy.js`) keeps a rules-only score of 3 or more from a verified
 outside sender out of "suspicious" unless the AI agrees; the server applies it to waiting records from before too.

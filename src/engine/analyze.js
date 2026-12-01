@@ -406,10 +406,12 @@ async function analyze(facts, ctx = {}) {
     // so it gives none, and says why (the rule checks above don't depend on the language).
     const language = detectLanguage(`${facts.subject}\n${facts.visibleText}`);
     let ai = null;
-    if (inside && !ctx.aiInside) {
+    if ((inside || classroomInside) && !ctx.aiInside) {
         // Mail from inside the organization (your domains, DMARC passing) isn't read by the AI unless the
         // policy says so (AI_SCANS_INSIDE): the rules above (its links, headers and the rest) read it.
-        ai = { probability: null, skipped: 'inside', model: `${E.modelInfo.name} ${E.modelInfo.version}` };
+        // (0.6.124) Nor a Google Classroom notification about one of your teachers or students (classroomInside): inside
+        // mail in every way. Its sign-in links and a colleague's name on Google's address read like phishing to the AI.
+        ai = { probability: null, skipped: inside ? 'inside' : 'classroom', model: `${E.modelInfo.name} ${E.modelInfo.version}` };
     } else if (providerBounce(E, facts, verified)) {
         // (0.6.22) A delivery report from a mail provider's own mail system: the AI reads its failure wording as a
         // lure. The rule checks read it as usual (the returned copy's links and attachments too).
