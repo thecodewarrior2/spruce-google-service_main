@@ -37,9 +37,10 @@ test('without the lookups, one letter from target.com is still a look-alike (5) 
 test('an established site one letter from a brand, every link through it, the sender verified: not a look-alike, not moved', async () => {
     const r = await judge();
     assert.ok(!sign(r, 'dangerous-links'), JSON.stringify(r.signals));
+    assert.ok(!r.signals.some(x => /look-alike domain/.test(x.text)), 'a settled link is never called a look-alike');
     const t = sign(r, 'established-typo-link');
     assert.equal(t.weight, 0);
-    assert.match(t.text, /^4 links go to targetq\.example, one letter from target\.com, but the lookups show an established site: registered 16 years ago/);
+    assert.match(t.text, /^targetq\.example \(4 links\): an established site, registered 16 years ago, .* Its name is one letter from target\.com, but it isn't a look-alike\. Not counted\.$/);
     const h = sign(r, 'hidden-decoy-link');
     assert.equal(h.weight, 0);
     assert.match(h.text, /the site every link of the email goes through/);
@@ -73,7 +74,7 @@ test('0.6.126: one footer link with "update" or "account", or such words in the 
     const r = await judge({ html });
     assert.ok(!sign(r, 'dangerous-links'), JSON.stringify(r.signals));
     assert.equal(sign(r, 'established-typo-link').weight, 0);
-    assert.match(sign(r, 'established-typo-link').text, /^5 links go to targetq\.example/);
+    assert.match(sign(r, 'established-typo-link').text, /^targetq\.example \(5 links\): an established site/);
 });
 
 test('0.6.126: a sign-in link stays flagged alone, and an unsettled link says why', async () => {

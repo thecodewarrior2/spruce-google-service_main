@@ -424,12 +424,13 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         if (why) { j.reason = `${j.reason} (not settled by the lookups: ${why})`; continue; }
         typoSettled.push({ reg, brand, days, own: own(j) });
         j.severity = null;
-        j.reason = `${j.reason}, but ${reg} is an established site (registered ${Math.floor(days / 365)} years ago, not blocked or listed): another company's name, not a look-alike; not counted`;
+        // (0.6.126) Said as the lookups found it: the spelling check's "look-alike domain" isn't repeated once they settle it.
+        j.reason = `${host}: an established site (registered ${Math.floor(days / 365)} years ago, not blocked or listed); its name is one letter from ${brand}, but it isn't a look-alike. Not counted`;
         j.typoSettled = reg;
     }
     if (typoSettled.length) {
         const t = typoSettled[0], n = typoSettled.filter(x => x.own).length || typoSettled.length, regs = [...new Set(typoSettled.map(x => x.reg))];
-        signals.push({ weight: 0, kind: 'established-typo-link', text: `${n === 1 ? 'A link goes' : `${n} links go`} to ${regs.join(', ')}, one letter from ${t.brand}, but the lookups show an established site: registered ${Math.floor(t.days / 365)} years ago, not blocked by Cloudflare Security or on a phishing list, nothing about signing in, and Gmail's DMARC check passed for the sender. Another company's name, not a look-alike. Not counted.` });
+        signals.push({ weight: 0, kind: 'established-typo-link', text: `${regs.join(', ')} (${n === 1 ? '1 link' : `${n} links`}): an established site, registered ${Math.floor(t.days / 365)} years ago, not blocked by Cloudflare Security or on a phishing list, nothing about signing in, and Gmail's DMARC check passed for the sender. Its name is one letter from ${t.brand}, but it isn't a look-alike. Not counted.` });
     }
     // (0.6.27) The sender's domain's age (days, or null when unknown), for analyze.js's spam exception.
     return { signals, checks, senderAge: typeof senderAge === 'number' ? senderAge : null };

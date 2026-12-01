@@ -13,6 +13,10 @@
   the others are settled.
 - **A one-letter link the lookups don't settle says why** on its row ("not settled by the lookups: …"): the sender not
   confirmed by Gmail, the domain's age, Spamhaus, an unknown lookup, a sign-in link, or the sender's name claiming the brand.
+- **A settled link is no longer called a look-alike:** its note leads with what the lookups found ("targetq.example
+  (10 links): an established site, registered 28 years ago, not blocked by Cloudflare Security or on a phishing list…
+  Its name is one letter from target.com, but it isn't a look-alike. Not counted."). 0.6.125's note began with the
+  spelling check's finding. Only links the lookups don't settle say "look-alike domain", with the reason.
 - Raises the checks level: recent delivered mail is checked again after the update.
 
 ## 0.6.125: a link domain one letter from a brand's is decided by the lookups, not by its spelling
