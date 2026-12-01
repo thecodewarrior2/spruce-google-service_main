@@ -305,6 +305,14 @@ after the policy's decision, a verified outside sender on it (`spamSenderFor`: D
 taken back by this person, not suspended by the 30-day check) gets trigger `spam`: moved (enforce) or would be
 (monitor), the brake holding it like any move.
 
+(0.6.129.) Each entry has a `match`: none or `verified` (every entry before 0.6.129) covers mail whose DMARC passed;
+`unverified` covers only mail whose DMARC didn't pass; `both` either (`spamMatchCovers`). A Spam answer on an unverified
+email adds the sender only with Review's "Add it anyway" (`mark`'s `addUnverified`, also through `bulk` and
+`answerCampaign`), as an `unverified` entry, or widens a `verified` one to `both`; Undo removes the entry it added or
+gives a widened one back its match (`undo.spamSenderMatch`). An unverified entry never catches the real sender's verified
+mail, so a forged From address can't send someone else's mail to Spam. Review's list test (`buildSenderListTest`) leaves
+out unverified emails an `unverified` or `both` entry covers.
+
 (0.6.40.) Keys: a Spam answer adds `spamListKey(address)` (the sending subdomain, or the address at a main or personal
 domain); the page adds a domain as typed. `spamListMatch` looks up the address, then its domain and each parent domain.
 `answerSameSender` answers the same From address's other emails waiting for review (the server passes its record cache).

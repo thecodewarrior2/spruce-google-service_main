@@ -123,6 +123,12 @@ function aiRecord(ai, cfg) {
 }
 
 // At most n at once; the others wait their turn, first come first served.
+
+// (0.6.129) What a Spam senders entry matches: 'verified' (an entry without match: every entry before 0.6.129), 'unverified'
+// or 'both' (the comment at spamSenderList's state). spamMatchCovers: whether it covers mail Gmail verified (DMARC) or not.
+const spamMatchOf = (e) => (e && (e.match === 'unverified' || e.match === 'both') ? e.match : 'verified');
+const spamMatchCovers = (e, verified) => { const m = spamMatchOf(e); return m === 'both' || m === (verified ? 'verified' : 'unverified'); };
+
 class Slots {
     constructor(n) { this.free = n; this.waiting = []; }
     async run(fn) {
@@ -1564,6 +1570,10 @@ class Service {
     // on the page; an entry covers its subdomains (spamListMatch). Only when Gmail's DMARC
     // check passed for it (a forged copy is judged as usual), never mail from inside or an allowlisted sender, not for a
     // person who took that sender's spam back out of Spam, nor while the 30-day check has it suspended. State spamSenders.
+    // (0.6.129) An entry's match: 'verified' (or none, as every entry before 0.6.129): the sender's mail Gmail verified (DMARC
+    // passed), as above; 'unverified': only its mail Gmail couldn't verify, added from a Spam answer on such an email when the
+    // admin ticked "Add it anyway" (its From address can be forged, so the real sender's verified mail is never caught by
+    // it); 'both': either.
     // (0.6.59) Spam learning (Settings → Sender lists → Spam learning; off until an admin starts it). For the days chosen
     // (1 to SPAM_LEARN_MAX_DAYS), promotional mail (promotionalOf: Gmail's Promotions tab, a signed one-click unsubscribe,
     // the AI's spam answer) and mail the AI is at least SPAM_LEARN_SURE sure is spam (nothing else suspicious) from a
@@ -1653,7 +1663,7 @@ class Service {
     async spamSenderList() {
         const all = (await this.store.getState('spamSenders')) || {};
         // (0.6.124) platform: a platform's notification domain added before 0.6.124, never used (spamSenderFor).
-        return Object.entries(all).map(([key, v]) => Object.assign({ key, by: v.by, at: v.at, from: v.from || 'page', count: v.count || 0, last: v.last || null }, isPlatformDomain(key) ? { platform: true } : {}))
+        return Object.entries(all).map(([key, v]) => Object.assign({ key, by: v.by, at: v.at, from: v.from || 'page', count: v.count || 0, last: v.last || null, match: spamMatchOf(v) }, isPlatformDomain(key) ? { platform: true } : {}))
             .sort((a, b) => (b.at || 0) - (a.at || 0));
     }
     // (0.6.40) The Spam senders entry a Spam answer adds for an address: the address's own domain when it is a subdomain
@@ -1676,7 +1686,7 @@ class Service {
         for (let i = 0; i < parts.length - 1; i++) { const k = parts.slice(i).join('.'); if (all[k]) return k; }
         return null;
     }
-    async addSpamSender(sender, by, { from = 'page' } = {}) {
+    async addSpamSender(sender, by, { from = 'page', unverified = false } = {}) {
         const E = spruce.load();
         const raw = String(sender || '').trim().toLowerCase().replace(/\.$/, '');
         // An address: spamListKey. A domain typed on the page: kept as typed (a whole domain, or one subdomain of it).
@@ -1689,7 +1699,12 @@ class Service {
         if (isPlatformDomain(key)) return { error: `${key} sends everyone's notifications (Google Classroom, shares, signature requests): it can't be a spam sender. Answer Spam on each email instead.`, status: 400, platform: true };
         const all = Object.assign({}, (await this.store.getState('spamSenders')) || {});
         const had = all[key];
-        all[key] = Object.assign({ by, at: this.now(), from, count: 0 }, had);
+        // (0.6.129) What the entry matches (spamMatchOf): an unverified add widens a verified entry to 'both', and the other way round.
+        const prevMatch = had ? spamMatchOf(had) : null;
+        const want = unverified ? 'unverified' : 'verified';
+        const match = !had ? want : prevMatch === want ? prevMatch : 'both';
+        all[key] = Object.assign({ by, at: this.now(), from, count: 0 }, had, match === 'verified' ? {} : { match });
+        if (match === 'verified') delete all[key].match;
         if (Object.keys(all).length > SPAM_SENDERS_MAX) return { error: `The list is full (${SPAM_SENDERS_MAX.toLocaleString('en-US')} senders): remove some first.`, status: 409, full: true };
         await this.store.setState('spamSenders', all);
         // (0.6.66) An admin adding a sender again: it is no longer one an admin took off the list.
@@ -1700,9 +1715,13 @@ class Service {
         // (0.6.67) The cached list gets the new entry (it was dropped, so the next email read it again).
         if (this._spamSenders) this._spamSenders.all = all;
         this._senderListTest = null;
-        if (!had && from !== 'learning') await this.store.addEvent({ kind: 'settings', text: `${by} added ${key} to Spam senders${from === 'review' ? ' (answering Spam on an email)' : ''}: its verified mail goes straight to Spam, as spam.` });
+        const widened = !!had && prevMatch !== match;
+        if ((!had || widened) && from !== 'learning') await this.store.addEvent({ kind: 'settings', text: unverified
+            ? `${by} added ${key} to Spam senders for its unverified mail${from === 'review' ? ' (answering Spam on an email Gmail couldn\'t verify, with "Add it anyway")' : ''}: its mail that Gmail can't verify (DMARC) goes straight to Spam, as spam; mail Gmail verifies is checked as usual.`
+            : `${by} added ${key} to Spam senders${from === 'review' ? ' (answering Spam on an email)' : ''}: its verified mail goes straight to Spam, as spam.` });
         // (0.6.59) Spam learning adds many: it reads no list back.
-        return from === 'learning' ? { ok: true, key, added: !had } : { ok: true, key, added: !had, list: await this.spamSenderList() };
+        const extra = widened ? { widenedFrom: prevMatch } : {};
+        return from === 'learning' ? Object.assign({ ok: true, key, added: !had }, extra) : Object.assign({ ok: true, key, added: !had, list: await this.spamSenderList() }, extra);
     }
     async removeSpamSender(key, by) {
         const all = Object.assign({}, (await this.store.getState('spamSenders')) || {});
@@ -1719,6 +1738,15 @@ class Service {
         this._spamRemoved = null;
         await this.store.addEvent({ kind: 'settings', text: `${by} removed ${k} from Spam senders: its mail is checked as usual${(await this.spamLearningInfo()).active ? '; Spam learning won\'t add it again' : ''}.` });
         return { ok: true, list: await this.spamSenderList() };
+    }
+    // (0.6.129) Undo of an answer that widened an entry (verified to both, or unverified to both): it matches what it did before.
+    async restoreSpamSenderMatch(key, match) {
+        const all = Object.assign({}, (await this.store.getState('spamSenders')) || {});
+        if (!all[key] || !['verified', 'unverified'].includes(match)) return;
+        all[key] = Object.assign({}, all[key]);
+        if (match === 'verified') delete all[key].match; else all[key].match = match;
+        await this.store.setState('spamSenders', all);
+        this._spamSenders = null; this._senderListTest = null;
     }
     // (0.6.52) Promotional mail (src/promotional.js), from a verified sender outside the organization the checks found nothing
     // in: { company, signs }, or null. Not when the sender is allowlisted, a platform's notification for a person (a
@@ -1906,11 +1934,12 @@ class Service {
     async spamSenderFor(user, facts, result, allowlisted) {
         // (0.6.124) Nor a platform's notification (classroom.google.com and the like, on the list before 0.6.124), nor a
         // Classroom notification about one of your people.
-        if (allowlisted || !result || result.inside || result.classroomInside || result.platformNote || !result.verified || isPlatformDomain(facts.senderAddress)) return null;
+        if (allowlisted || !result || result.inside || result.classroomInside || result.platformNote || isPlatformDomain(facts.senderAddress)) return null;
         if (!this._spamSenders || this.now() - this._spamSenders.at > 60000) this._spamSenders = { at: this.now(), all: (await this.store.getState('spamSenders')) || {} };
         const key = this.spamListMatch(this._spamSenders.all, facts.senderAddress);
         const e = key && this._spamSenders.all[key];
-        if (!e) return null;
+        // (0.6.129) Verified mail by a 'verified' or 'both' entry; mail Gmail couldn't verify only by an 'unverified' or 'both' one.
+        if (!e || !spamMatchCovers(e, !!result.verified)) return null;
         if (await this.allowSuspendedFor(String(facts.senderAddress || '').toLowerCase().split('@')[1] || '')) return null;
         if (await this.store.getCached('spamok', `${senderHash(user)}|${senderHash(this.spamSenderKey(facts.senderAddress))}`)) return null;
         // (0.6.59) Learned by Spam learning, not an admin's choice: once several people took its mail back, for everyone.
@@ -2317,14 +2346,14 @@ class Service {
     }
     // (0.6.39) Spam, or Not sure, for every copy of a campaign (its records of the last 90 days, as confirm and release
     // use), each as one email is answered. { done, moved, failed, spamSendersAdded }.
-    async answerCampaign(key, action, by, { addSender = false } = {}) {
+    async answerCampaign(key, action, by, { addSender = false, addUnverified = false } = {}) {
         if (!['spam', 'unclear'].includes(action)) return { error: 'Spam or Not sure only.', status: 400 };
         const recs = await this.campaignRecords(key);
         if (!recs.length) return { error: 'not found', status: 404 };
         const out = { done: 0, moved: 0, failed: 0, spamSendersAdded: [] };
         await pool(recs, 10, async (r) => {
             try {
-                const m = action === 'spam' ? await this.mark(r.key, false, by, { move: true, quiet: true, spam: true, addSender }) : await this.setAside(r.key, by, { quiet: true });
+                const m = action === 'spam' ? await this.mark(r.key, false, by, { move: true, quiet: true, spam: true, addSender, addUnverified }) : await this.setAside(r.key, by, { quiet: true });
                 if (m && m.record) out.done++; else out.failed++;
                 if (m && m.moved === 'moved') out.moved++;
                 if (m && m.spamSenderAdded && !out.spamSendersAdded.includes(m.spamSenderAdded)) out.spamSendersAdded.push(m.spamSenderAdded);
@@ -2351,11 +2380,17 @@ class Service {
         const suspended = [...(await this.allowSuspendedSet())];
         const promoSpam = await this.promoSpamMap().catch(() => ({}));
         return (r) => {
-            if (!r || !r.sender || !r.auth || r.auth.dmarc !== 'pass') return null;
+            if (!r || !r.sender) return null;
+            // (0.6.129) Mail Gmail couldn't verify: only a Spam senders entry for unverified mail covers it.
+            if (!r.auth || r.auth.dmarc !== 'pass') {
+                if (r.inside || r.classroomInside || r.platformNote || isPlatformDomain(r.sender.address)) return null;
+                const k = this.spamListMatch(spam, String(r.sender.address || '').toLowerCase());
+                return k && spamMatchCovers(spam[k], false) ? 'Spam senders' : null;
+            }
             const a = String(r.sender.address || '').toLowerCase(), d = a.split('@')[1] || '';
             if (!d || (r.auth.headerFrom && !sameOrgDomain(r.auth.headerFrom, d))) return null;   // (0.6.51) as DMARC compares them
             if (isAllowed(this.cfg, a) && !suspended.some(x => d === x || d.endsWith('.' + x))) return 'Trusted senders';
-            if (!r.inside && this.spamListMatch(spam, a)) return 'Spam senders';
+            if (!r.inside && (() => { const k = this.spamListMatch(spam, a); return k && spamMatchCovers(spam[k], true); })()) return 'Spam senders';
             if (!r.inside && r.promoSpam && promoSpam[r.promoSpam]) return 'Promotional senders sent to Spam';   // (0.6.90)
             if (!r.inside && brands.has(E.registrableDomain(d) || d)) return 'Brand senders';
             return null;
@@ -2547,7 +2582,7 @@ class Service {
     // mode); 'not-in-inbox' (already in Spam, or moved back by an admin, whose decision stands); or null.
     // (0.6.26) spam: confirmed, as spam rather than phishing (falseAlarm false, spam true): Review's "Spam", and the
     // retraining export's class.
-    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, noRemember = false } = {}) {
+    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, addUnverified = false, noRemember = false } = {}) {
         const rec = await this.store.getRecord(key);
         if (!rec) return { error: 'not found' };
         this.forgetAnsweredCopies(rec.campaign);   // (0.6.92) the re-checks' lookup reads the answer again
@@ -2570,20 +2605,27 @@ class Service {
         // (0.6.35) A Spam answer with "Also send future mail from this sender straight to Spam": a verified outside sender only.
         // (0.6.109) And why it wasn't added, said with the answer (before, a full list or an unverified sender added nothing,
         // silently, however often the email was answered Spam): 'full', 'unverified', 'inside'.
-        let spamSenderAdded = null, spamSenderNotAdded = null;
-        if (!falseAlarm && spam && addSender && rec.sender && rec.sender.address) {
+        // (0.6.129) addUnverified: the admin's "Add it anyway" for a sender Gmail couldn't verify: its entry matches only mail Gmail
+        // can't verify (spamMatchCovers), so a forged copy of a real sender's address never sends that sender's verified mail to Spam.
+        let spamSenderAdded = null, spamSenderNotAdded = null, spamSenderUnverified = false, spamSenderWidened = null;
+        if (!falseAlarm && spam && (addSender || addUnverified) && rec.sender && rec.sender.address) {
+            const verified = !!(rec.auth && rec.auth.dmarc === 'pass');
             if (rec.inside || rec.classroomInside) spamSenderNotAdded = 'inside';
             else if (rec.platformNote || isPlatformDomain(rec.sender.address)) spamSenderNotAdded = 'platform';
-            else if (!(rec.auth && rec.auth.dmarc === 'pass')) spamSenderNotAdded = 'unverified';
+            else if (!verified && !addUnverified) spamSenderNotAdded = 'unverified';
+            else if (verified && !addSender) spamSenderNotAdded = null;
             else {
-                const r = await this.addSpamSender(rec.sender.address, by, { from: 'review' }).catch(() => null);
-                if (r && r.ok) spamSenderAdded = r.key;
+                const r = await this.addSpamSender(rec.sender.address, by, { from: 'review', unverified: !verified }).catch(() => null);
+                if (r && r.ok) { spamSenderAdded = r.key; spamSenderUnverified = !verified; spamSenderWidened = r.widenedFrom || null; }
                 else if (r && r.full) spamSenderNotAdded = 'full';
+                else if (r && r.error) spamSenderNotAdded = 'refused';
             }
         }
-        // (0.6.39) Undo takes back what this answer added to a list too.
-        if ((spamSenderAdded && !(await this.spamSenderWas(spamSenderAdded, rec))) || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded)
-            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, spamSenderAdded ? { spamSender: spamSenderAdded } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}) });
+        // (0.6.39) Undo takes back what this answer added to a list too. (0.6.129) An entry this answer only widened (verified to
+        // both, or unverified to both) goes back to what it matched.
+        const newSpamSender = spamSenderAdded && !spamSenderWidened && !(await this.spamSenderWas(spamSenderAdded, rec));
+        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded)
+            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}) });
         // A false alarm loses the Suspicious label it was given (0.5.33).
         if (falseAlarm && rec.suspiciousLabel) {
             try { const sl = await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName, { create: false }); if (sl) await this.gmail.modify(rec.user, rec.messageId, [], [sl]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
@@ -2611,7 +2653,7 @@ class Service {
                 if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as} and moved it to Spam.` });
             }
         }
-        return Object.assign({ record: out, moved, released, spamSenderAdded }, spamSenderNotAdded ? { spamSenderNotAdded } : {});
+        return Object.assign({ record: out, moved, released, spamSenderAdded }, spamSenderNotAdded ? { spamSenderNotAdded } : {}, spamSenderUnverified ? { spamSenderUnverified } : {});
     }
 
     // (0.6.39) Undo an answer (Review, Mail, an email's page, a campaign's copies): within UNDO_MS, the answer it had before
@@ -2636,6 +2678,7 @@ class Service {
             }
         } catch (e) { this.log.error(`undo ${key}:`, e); return { error: 'Gmail didn\'t take the email back: try again.', status: 502 }; }
         if (u.spamSender) await this.removeSpamSender(u.spamSender, by).catch(() => {});
+        if (u.spamSenderMatch) await this.restoreSpamSenderMatch(u.spamSenderMatch.key, u.spamSenderMatch.match).catch(() => {});   // (0.6.129)
         if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true }).catch(() => {});   // (0.6.94)
         if (u.remembered) await this.forgetAnswer(u.remembered, by, { quiet: true }).catch(() => {});
         if (u.standing) await this.standingUndo(u.standing).catch(() => {});
@@ -3980,7 +4023,7 @@ class Service {
     // action: release | false-alarm | phishing | unclear (set aside). { done, skipped, failed }. Each works as
     // for one email: phishing still in the Inbox is moved to Spam too (enforce mode; moved says how many), a
     // false alarm in Spam goes back to the Inbox (released says how many). One Activity line for all of them.
-    async bulk(keys, action, by, { addSender = false } = {}) {
+    async bulk(keys, action, by, { addSender = false, addUnverified = false } = {}) {
         const out = { done: 0, skipped: 0, failed: 0, spamSendersAdded: [] };
         if (action === 'phishing' || action === 'spam') out.moved = 0;
         if (action === 'false-alarm') out.released = 0;
@@ -3993,11 +4036,12 @@ class Service {
             const t0 = Date.now();
             try {
                 const r = await limit(action === 'release' ? this.release(key, by, { quiet: true }) : action === 'unclear' ? this.setAside(key, by, { quiet: true })
-                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender }));
+                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender, addUnverified: action === 'spam' && addUnverified }));
                 if (r && r.record) out.done++; else out.skipped++;
                 if (r && r.moved === 'moved') out.moved++;
                 if (r && r.released) out.released++;
                 if (r && r.spamSenderAdded && !out.spamSendersAdded.includes(r.spamSenderAdded)) out.spamSendersAdded.push(r.spamSenderAdded);
+                if (r && r.spamSenderAdded && r.spamSenderUnverified) { out.spamSendersUnverified = out.spamSendersUnverified || []; if (!out.spamSendersUnverified.includes(r.spamSenderAdded)) out.spamSendersUnverified.push(r.spamSenderAdded); }
                 if (r && r.spamSenderNotAdded) { out.spamSendersNotAdded = out.spamSendersNotAdded || {}; out.spamSendersNotAdded[r.spamSenderNotAdded] = (out.spamSendersNotAdded[r.spamSenderNotAdded] || 0) + 1; }
             } catch (e) { out.failed++; this.log.error(`bulk ${action} ${key}:`, e); }
             finally { slowest = Math.max(slowest, Date.now() - t0); }

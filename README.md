@@ -274,7 +274,10 @@ visible one counts 5 (0.6.33: flagged on its own) when it goes to another site t
 
 **Sender lists** (0.6.35; was Allowlist; 0.6.45: each list shows 8 entries, **Show all** opens the whole list, with its search, sorting and buttons, in a popup): Trusted senders (never moved), Spam senders (always to Spam: added with a Spam
 answer in Review, ticked by default for admins, or on the page; verified mail only; up to 10,000 since 0.6.109, 2,000 before,
-and an answer that couldn't add its sender says why: the list full, or Gmail's DMARC check not passing), brand senders your reviewers
+and an answer that couldn't add its sender says why: the list full, or Gmail's DMARC check not passing; (0.6.129) for a sender Gmail
+couldn't verify, Review says why it isn't added by itself (its From address may be forged) and offers **Add it anyway**, unticked:
+with a Spam answer, the sender goes on the list for its **unverified mail only** ("Unverified mail to Spam"), so a forged copy of
+a real sender's address never sends that sender's verified mail to Spam), brand senders your reviewers
 confirmed, link sites, and spam people took back, each labeled with what it does. One search box looks through every list; each list has its own search and sorting (0.6.36).
 **Spam learning** (0.6.59), off until an admin starts it on Sender lists: for the days chosen (1 to 30), promotional mail
 (Gmail's Promotions tab, a signed one-click unsubscribe, the AI's spam answer) and mail the AI is at least 99% sure is

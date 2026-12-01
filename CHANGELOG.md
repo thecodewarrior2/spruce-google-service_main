@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.129: adding a sender Gmail couldn't verify to Spam senders, on purpose
+
+- **"Add it anyway" in Review:** a Spam answer adds its sender to Spam senders only when Gmail verified the sender
+  (DMARC), as a forged From address could otherwise put someone else on the list; an unverified sender was simply not
+  added. Now Review says why under such an email ("Gmail couldn't confirm this sender is real … the From address may be
+  forged") and offers **Add it anyway**, unticked, for that email only. With it, a Spam answer puts the sender on Spam
+  senders for its **unverified mail only**: its later mail that Gmail can't verify goes straight to Spam (monitor mode:
+  would), while mail from the same address that Gmail verifies, the real sender's, is checked as usual. Spam senders shows
+  such an entry as "Unverified mail to Spam"; an entry added both ways covers both. Undo takes it back, and never for mail
+  from inside or a platform's notification, as before. Admins only (moderators can't add senders).
+- The answer's message says which it was: added for unverified mail only, or not added and how to add it anyway.
+- Raises the checks level: what a Spam senders entry matches changed, so recent delivered mail is checked again after the
+  update.
+
 ## 0.6.128: closing the gaps a review of 0.6.125–0.6.127 found
 
 - **An email naming the brand keeps its one-letter links flagged:** an established domain one letter from a brand's

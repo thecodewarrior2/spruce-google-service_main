@@ -1239,6 +1239,7 @@
             m.falseAlarm !== true || !reviewed ? btn('false-alarm', answerLabel('false-alarm', m.state === 'moved')) : null,
             !(m.unclear && reviewed) ? btn('unclear', ANSWER.unclear.label) : null,
             (!isSpam || moves) && canSender ? spamSenderBox(m.spamKey ? `${m.spamKey}'s` : 'its sender\'s') : null,
+            (!isSpam || moves) && !canSender ? unverifiedSenderOpt(m) : null,
             rescanButton(m, 'btn'));
         const verdictText = pasted ? 'Checked from a pasted copy: nothing was stored, moved or counted.'
             : m.userReported && !m.markedBy ? `Its reader reported it as phishing with Gmail's Report phishing${m.userReported.at ? `, ${when(m.userReported.at)}` : ''}. No admin has answered it yet: answer it below (Review → Reported lists it).`
@@ -1787,7 +1788,7 @@
             card.querySelectorAll('table, p.empty').forEach(t => t.remove());
             const at = card.querySelector('.spam-add');
             const tbl = rows.length ? h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Sender', 'Added', 'By', ''].map(t => h('th', { text: t })))),
-                h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, r.platform ? h('span', { class: 'list-label small-label', text: 'Not used', title: 'A platform\'s notification domain (Google Classroom, shares, signature requests): it sends everyone\'s notifications, so it is never used as a spam sender (0.6.124). Remove it.' }) : h('span', { class: 'list-label spam small-label', text: 'Always to Spam' }), ' ', h('b', { text: r.key })),
+                h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, r.platform ? h('span', { class: 'list-label small-label', text: 'Not used', title: 'A platform\'s notification domain (Google Classroom, shares, signature requests): it sends everyone\'s notifications, so it is never used as a spam sender (0.6.124). Remove it.' }) : h('span', { class: 'list-label spam small-label', text: r.match === 'unverified' ? 'Unverified mail to Spam' : 'Always to Spam', title: r.match === 'unverified' ? 'Added with "Add it anyway" for a sender Gmail couldn\'t verify: only its mail Gmail can\'t confirm (DMARC) goes to Spam; mail Gmail confirms from it is checked as usual.' : r.match === 'both' ? 'Its mail goes to Spam whether or not Gmail confirms the sender (added both ways).' : 'Its mail Gmail confirms (DMARC) goes to Spam.' }), ' ', h('b', { text: r.key }), r.match === 'both' ? h('span', { class: 'small muted', text: ' (verified and unverified mail)' }) : null),
                     h('td', { 'data-sort': String(r.at || 0), text: `${dayOf(r.at)}${r.from === 'review' ? ', from a Spam answer' : r.from === 'learning' ? ', by Spam learning' : ''}` }), h('td', { text: r.by || '–' }),
                     h('td', {}, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
                         e.target.disabled = true;
@@ -2409,12 +2410,15 @@
         if (action === 'unclear') t += one ? ': left as it is, and not used to train the AI' : ', left as they are and not used to train the AI';
         t += '.';
         const added = one ? (o.spamSenderAdded ? [o.spamSenderAdded] : []) : (o.spamSendersAdded || []);
-        if (added.length) t += ` ${added.join(', ')} ${added.length === 1 ? 'is' : 'are'} now on Spam senders: future mail goes straight to the Spam folder.`;
+        const unv = one ? (o.spamSenderUnverified ? 1 : 0) : (o.spamSendersUnverified || []).length;
+        if (added.length === 1 && unv) t += ` ${added[0]} is now on Spam senders for mail Gmail can't confirm: that mail goes straight to the Spam folder; mail from it that Gmail confirms is still checked as usual.`;
+        else if (added.length) t += ` ${added.join(', ')} ${added.length === 1 ? 'is' : 'are'} now on Spam senders: future mail goes straight to the Spam folder.${unv ? ` (${num(unv)} of them for mail Gmail can't confirm only, as "Add it anyway" was ticked.)` : ''}`;
         // (0.6.109) Why a sender wasn't put on Spam senders (before, nothing was said, however often it was answered Spam).
         const notAdded = one ? (o.spamSenderNotAdded ? { [o.spamSenderNotAdded]: 1 } : {}) : (o.spamSendersNotAdded || {});
         const sendersNot = (k) => (one ? 'The sender wasn\'t' : `${num(notAdded[k])} sender${notAdded[k] === 1 ? ' wasn\'t' : 's weren\'t'}`);
         if (notAdded.full) t += ` ${sendersNot('full')} added to Spam senders: the list is full. Remove some in Settings → Sender lists → Spam senders.`;
-        if (notAdded.unverified) t += ` ${sendersNot('unverified')} added to Spam senders: Gmail's sender check (DMARC) didn't pass, so the address could be anyone's. A domain can still be added by hand in Settings → Sender lists → Spam senders.`;
+        if (notAdded.unverified) t += ` ${sendersNot('unverified')} added to Spam senders: Gmail's sender check (DMARC) didn't pass, so the address could be anyone's. To add ${one ? 'it' : 'one'} anyway (for its unverified mail only), tick "Add it anyway" under the email in Review before answering Spam; a domain can also be added by hand in Settings → Sender lists → Spam senders.`;
+        if (notAdded.refused) t += ` ${sendersNot('refused')} added to Spam senders: it can't go on the list (your own domain, or a personal mail provider's whole domain).`;
         if (notAdded.inside) t += ` ${sendersNot('inside')} added to Spam senders: mail from inside your organization never goes on it.`;
         if (notAdded.platform) t += ` ${sendersNot('platform')} added to Spam senders: a platform's notifications (Google Classroom, shares, signature requests) come from one address for everyone.`;
         // (0.6.40) A Spam answer also answers the same address's other emails waiting for review.
@@ -2426,9 +2430,10 @@
     }
     // Answers emails (one: its own call, so Activity names it; several: in batches of 500), asking first when it is many
     // or moves several back to the Inbox. Returns { text, keys } for the message and its Undo, or null when cancelled.
-    async function answerKeys(keys, action, { addSender = action === 'spam' && spamAddSender && !isModerator(), forget = true } = {}) {
+    async function answerKeys(keys, action, { addSender = action === 'spam' && spamAddSender && !isModerator(), addUnverified = action === 'spam' && keys.length > 0 && keys.every(k => spamUnverifiedKeys.has(k)) && !isModerator(), forget = true } = {}) {
         const n = keys.length;
         if (!n) return null;
+        keys.forEach(k => spamUnverifiedKeys.delete(k));   // (0.6.129) one answer's choice
         const enforce = currentMode === 'enforce';
         if (n > 50 || (n > 1 && action === 'false-alarm' && enforce)) {
             const effect = !enforce ? '' : action === 'false-alarm' ? ' Those in the Spam folder go back to the Inbox.' : action === 'unclear' ? '' : ' Those still in the Inbox are moved to the Spam folder.';
@@ -2437,7 +2442,7 @@
         let o;
         if (n === 1) {
             o = action === 'unclear' ? await api('/api/unclear', { method: 'POST', body: { key: keys[0] } })
-                : await api('/api/mark', { method: 'POST', body: { key: keys[0], falseAlarm: action === 'false-alarm', spam: action === 'spam', move: (action === 'phishing' || action === 'spam') && enforce, addSender } });
+                : await api('/api/mark', { method: 'POST', body: { key: keys[0], falseAlarm: action === 'false-alarm', spam: action === 'spam', move: (action === 'phishing' || action === 'spam') && enforce, addSender, addUnverified } });
         } else {
             o = { done: 0, moved: 0, released: 0, failed: 0, skipped: 0, spamSendersAdded: [], sameSender: { done: 0, moved: 0, keys: [] } };
             // (0.6.44) In batches of 50, saying how far it got: a long wait shows progress, and a slow batch delays only itself.
@@ -2445,9 +2450,10 @@
             try {
             for (let i = 0; i < n; i += 50) {
                 if (n > 50) { if (ticket) busyEnd(ticket); ticket = busyStart(`Saving your answers: ${num(i)} of ${num(n)} done…`); }
-                const r = await api('/api/bulk', { method: 'POST', body: { keys: keys.slice(i, i + 50), action, addSender } });
+                const r = await api('/api/bulk', { method: 'POST', body: { keys: keys.slice(i, i + 50), action, addSender, addUnverified } });
                 for (const k of ['done', 'moved', 'released', 'failed', 'skipped']) o[k] += r[k] || 0;
                 for (const x of r.spamSendersAdded || []) if (!o.spamSendersAdded.includes(x)) o.spamSendersAdded.push(x);
+                for (const x of r.spamSendersUnverified || []) { o.spamSendersUnverified = o.spamSendersUnverified || []; if (!o.spamSendersUnverified.includes(x)) o.spamSendersUnverified.push(x); }   // (0.6.129)
                 for (const [k, c] of Object.entries(r.spamSendersNotAdded || {})) { o.spamSendersNotAdded = o.spamSendersNotAdded || {}; o.spamSendersNotAdded[k] = (o.spamSendersNotAdded[k] || 0) + c; }
                 if (r.sameSender) { o.sameSender.done += r.sameSender.done || 0; o.sameSender.moved += r.sameSender.moved || 0; o.sameSender.keys.push(...(r.sameSender.keys || [])); }
             }
@@ -2480,6 +2486,24 @@
     // (0.6.35) "Also send future mail from this sender straight to Spam", under Review's buttons: ticked by default for
     // admins, remembered while the page is open; a Spam answer adds the sender (verified, outside) to Spam senders.
     let spamAddSender = true;
+    // (0.6.129) "Add it anyway", for a sender Gmail couldn't verify (DMARC): ticked for the emails it sits under only (their
+    // keys), unticked when shown again and after their answer, as it is a choice about that one sender. A Spam answer then
+    // puts the sender on Spam senders for its unverified mail only (mail Gmail verifies from it, the real sender's, stays
+    // checked as usual).
+    const spamUnverifiedKeys = new Set();
+    // Why an unverified sender isn't added by itself, and the box that adds it anyway (null when it doesn't apply).
+    const unverifiedSenderOpt = (m, keys = [m && m.key]) => {
+        if (isModerator() || !m || !m.sender || !m.sender.address || m.inside || m.classroomInside || m.platformNote) return null;
+        if (m.auth && m.auth.dmarc === 'pass') return null;
+        const ks = keys.filter(Boolean);
+        ks.forEach(k => spamUnverifiedKeys.delete(k));
+        const who = m.spamKey || m.sender.address, dm = (m.auth && m.auth.dmarc) || 'none';
+        const box = h('input', { type: 'checkbox', checked: false });
+        box.addEventListener('change', () => { ks.forEach(k => (box.checked ? spamUnverifiedKeys.add(k) : spamUnverifiedKeys.delete(k))); });
+        return h('div', { class: 'spam-sender-opt spam-unverified' },
+            h('p', { class: 'small muted', text: `Not added to Spam senders by itself: Gmail couldn't confirm this sender is real (DMARC ${dm}), so the From address may be forged, and adding it as usual could send someone else's mail to Spam.` }),
+            h('label', { class: 'choice' }, box, h('span', {}, 'Add it anyway: with Spam, send future mail from ', h('b', { text: who }), ' that Gmail can\'t confirm straight to Spam. Mail from it that Gmail confirms (the real sender\'s) is still checked as usual.')));
+    };
     // (0.6.37) The same choice where several emails are answered at once (Mail's selection, a campaign's copies).
     const spamSenderBox = (whose) => {
         if (isModerator()) return null;
@@ -2827,7 +2851,9 @@
                 // (0.6.124) Nor a platform's notification (classroom.google.com, docusign.net…): its domain sends everyone's.
                 if (m.platformNote || m.classroomInside) return h('p', { class: 'small muted spam-sender-opt', text: `Spam here labels this email only: ${m.sender && m.sender.address ? m.sender.address.split('@')[1] : 'its sender'} sends everyone's notifications (Google Classroom, shares, signature requests), so it can't go on Spam senders.` });
                 const can = m.auth && m.auth.dmarc === 'pass' && !m.inside && m.sender && m.sender.address;
-                if (!can) return h('p', { class: 'small muted spam-sender-opt', text: 'Spam here labels this email only: its sender can\'t be added to Spam senders, as Gmail couldn\'t confirm the sender is real (or it is from inside).' });
+                // (0.6.129) Unverified, from outside: why it isn't added by itself, and "Add it anyway".
+                if (!can && !m.inside && m.sender && m.sender.address) return unverifiedSenderOpt(m, g.keys);
+                if (!can) return h('p', { class: 'small muted spam-sender-opt', text: 'Spam here labels this email only: mail from inside your organization never goes on Spam senders.' });
                 const box = h('input', { type: 'checkbox', checked: spamAddSender });
                 box.addEventListener('change', () => { spamAddSender = box.checked; });
                 return h('label', { class: 'choice spam-sender-opt' }, box, h('span', {}, 'With Spam, also send future mail from ', h('b', { text: m.spamKey || m.sender.address }), ' straight to Spam (Settings → Sender lists → Spam senders; it skips the other checks).'));
