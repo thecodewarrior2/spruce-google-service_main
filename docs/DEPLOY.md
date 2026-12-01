@@ -48,11 +48,11 @@ The service works fully without it. From 0.5.23 an admin adds its API key and tu
 **Settings → Safe Browsing**, which also lists what it adds and the steps to get a key. `install.sh` sets up
 what that needs:
 - the Secret Manager and Safe Browsing APIs;
-- the secrets `spruce-safe-browsing-key`, and from 0.5.37 `spruce-spamhaus-key` and `spruce-abusech-key` (each empty until an admin saves a key), and on those secrets only, for
+- the secrets `spruce-safe-browsing-key`, from 0.5.37 `spruce-spamhaus-key` and `spruce-abusech-key`, and from 0.6.132 `spruce-lumu-key` (each empty until an admin saves a key), and on those secrets only, for
   `spruce-run`: `roles/secretmanager.secretAccessor`, `roles/secretmanager.secretVersionAdder` and
   `roles/secretmanager.secretVersionManager`;
 - `SAFE_BROWSING_SECRET=projects/PROJECT/secrets/spruce-safe-browsing-key`, `SPAMHAUS_SECRET=…/spruce-spamhaus-key` and
-  `ABUSECH_SECRET=…/spruce-abusech-key` on both services.
+  `ABUSECH_SECRET=…/spruce-abusech-key`, `LUMU_SECRET=…/spruce-lumu-key` on both services.
 
 The key is tried with Google before it is saved, kept only in Secret Manager, and never shown again. To make
 a key from Cloud Shell instead of the console (paste what it prints on Settings → Safe Browsing):
@@ -390,8 +390,8 @@ Those changes are kept in Firestore (`state/policy-<key>`) and read by both serv
 | `CLOUDFLARE_THREATS` | `true` | Cloudflare Security DNS for link sites and sender domains |
 | `SAFE_BROWSING_SECRET` | set by install.sh | the Secret Manager secret holding the Safe Browsing API key that an admin saves on Settings → Safe Browsing (0.5.23) |
 | `SAFE_BROWSING`, `SAFE_BROWSING_KEY` | `false`, none | Google Safe Browsing for links: off by default. Turned on and off on Settings → Safe Browsing; `SAFE_BROWSING=true` with `SAFE_BROWSING_KEY` is the older way, for an install without the secret |
-| `SPAMHAUS_SECRET`, `ABUSECH_SECRET` | set by install.sh | the Secret Manager secrets holding the keys an admin saves on Settings → Spamhaus and Settings → abuse.ch (0.5.37) |
-| `SPAMHAUS`, `ABUSECH` | `false` | Spamhaus's DQS lookups and abuse.ch's lists: off by default; turned on and off on their Settings pages (policy settings) once a key is saved |
+| `SPAMHAUS_SECRET`, `ABUSECH_SECRET`, `LUMU_SECRET` | set by install.sh | the Secret Manager secrets holding the keys an admin saves on Settings → Spamhaus, Settings → abuse.ch (0.5.37) and Settings → Lumu (0.6.132) |
+| `SPAMHAUS`, `ABUSECH`, `LUMU` | `false` | Spamhaus's DQS lookups, abuse.ch's lists and Lumu's incidents (0.6.132): off by default; turned on and off on their Settings pages (policy settings) once a key is saved |
 | `SPAMHAUS_DAILY_MAX` | `90000` | Spamhaus lookups a day at most, for every instance together, 1,000 to 100,000 (the free service's fair use is 100,000) |
 | `PHISHING_LISTS` | `true` | the phishing lists (daily `sync-feeds` job) |
 | `SITE_AGE` | `true` | registry dates of link and sender domains |

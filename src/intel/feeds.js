@@ -93,7 +93,9 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             const info = await store.blobInfo(name);
             const prev = health[feed.id] || {};
             // (checkedAt: the last download that found the same entries, 0.6.7)
-            if (!force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < SYNC_MIN_INTERVAL_MS) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
+            // (0.6.132) A list fetched more often than daily says how often (minIntervalMs: Lumu's incidents, every 10 minutes).
+            const interval = typeof feed.minIntervalMs === 'number' ? feed.minIntervalMs : SYNC_MIN_INTERVAL_MS;
+            if (!force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < interval) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
             try {
                 // (a keyed list makes its own request: fetchWith, src/intel/abusech.js)
                 const res = feed.fetchWith ? await feed.fetchWith() : await http.request(feed.url, {}, 60000);
@@ -106,6 +108,9 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 // What this download adds to the previous copy (0.5.35): delivered mail is checked again for it
                 // (pipeline.js recheckFromLists). Nothing on a list's first download (everything would be new).
                 let added = null;
+                // (0.6.132) recheckFirst: a list of the district's own incidents (Lumu): its first download is looked for in
+                // delivered mail too (a general list's first download would make everything new).
+                if (!info && feed.recheckFirst) added = [...entries];
                 if (info) {
                     try {
                         const old = await store.getBlob(name);
@@ -134,7 +139,8 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 const error = String(e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 160);
                 results.push({ id: feed.id, name: feed.name, error, newly: !prev.error });
                 health[feed.id] = { lastAttempt: now(), error, failedSince: prev.error ? (prev.failedSince || now()) : now(), failures: (prev.error ? (prev.failures || 1) : 0) + 1 };
-                await store.addEvent({ kind: 'error', text: `${feed.name} could not be updated (${error.slice(0, 120)}); the previous copy is kept.` });
+                // (0.6.132) A list fetched every few minutes (frequent): the event once, when it starts failing.
+                if (!feed.frequent || !prev.error) await store.addEvent({ kind: 'error', text: `${feed.name} could not be updated (${error.slice(0, 120)}); the previous copy is kept.` });
             }
         }
         await store.setState(HEALTH, health).catch(e => log.error && log.error('phishing lists, health:', e));
@@ -205,7 +211,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             const hl = on ? health[feed.id] || {} : {};
             const updated = i ? Math.max(i.updated, (!hl.error && hl.checkedAt) || 0) : null;   // (0.6.7: or the last download that found the same entries)
             const missed = !on ? null : hl.error ? 'failed' : updated && now() - updated > STALE_MS ? 'stale' : null;
-            out.push({ id: feed.id, name: feed.name, kind: feed.kind, confidence: feed.confidence || 'list', home: feed.home || null, updated, count: i ? i.count : 0, off: !on || undefined, optional: !!feed.enabled || undefined,
+            out.push({ id: feed.id, name: feed.name, kind: feed.kind, confidence: feed.confidence || 'list', home: feed.home || null, updated, count: i ? i.count : 0, off: !on || undefined, optional: !!feed.enabled || undefined, optionalId: feed.optional || undefined,
                 lastAttempt: hl.lastAttempt || null, error: hl.error || null, failedSince: hl.error ? (hl.failedSince || hl.lastAttempt || null) : null, failures: hl.error ? (hl.failures || 1) : 0, missed });
         }
         return out;

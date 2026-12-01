@@ -11,7 +11,7 @@ const LIST_DOMAINS = { 'maple-schools-payroll.example': 'Phishing Army (extended
 const LIST_ADDRESSES = { 'lena__a81f22c4e9@freemail.example': 'Sefinek scam-sender list' };
 
 const regOf = (h) => String(h || '').toLowerCase().split('.').slice(-2).join('.');
-function createFakeIntel() {
+function createFakeIntel({ cfg = null } = {}) {
     let demoListFailed = true;
     return {
         threats: {
@@ -33,7 +33,11 @@ function createFakeIntel() {
                     ok('tweetfeed', 'TweetFeed (researchers\' reports)', 'domain', 2641, { confidence: 'report' }), ok('sefinekemails', 'Sefinek scam-sender list', 'address', 23517),
                     // abuse.ch's (0.5.37): off until turned on with a key
                     ...[['urlhaus', 'URLhaus (abuse.ch)', 'url'], ['threatfoxdomains', 'ThreatFox domains (abuse.ch)', 'domain'], ['threatfoxurls', 'ThreatFox links (abuse.ch)', 'url']]
-                        .map(([id, name, kind]) => ok(id, name, kind, 0, { updated: null, lastAttempt: null, off: true, optional: true }))];
+                        .map(([id, name, kind]) => ok(id, name, kind, 0, { updated: null, lastAttempt: null, off: true, optional: true, optionalId: 'abusech' })),
+                    // Lumu's incidents (0.6.132): off until turned on with a key
+                    // (turned on in the demo: two made-up incidents' domains, fetched a few minutes ago)
+                    cfg && cfg.lumu ? ok('lumu', 'Lumu incidents', 'domain', 2, { updated: Date.now() - 4 * 60e3, lastAttempt: Date.now() - 4 * 60e3, optional: true, optionalId: 'lumu' })
+                        : ok('lumu', 'Lumu incidents', 'domain', 0, { updated: null, lastAttempt: null, off: true, optional: true, optionalId: 'lumu' })];
             },
             async sync({ retryFailed = false } = {}) {
                 if (!retryFailed || !demoListFailed) return { feeds: [], recovered: [] };

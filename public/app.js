@@ -1479,7 +1479,7 @@
           what: 'A mail system it passed through already marked it as spam (X-Spam-Flag), or it carries a bulk-mailing tool\'s unfilled placeholders, or its tracking points at the sender\'s own computer (a home-made mailer).',
           warn: 'Another system\'s spam flag can be wrong, and a small organization\'s newsletter tool can leave placeholders: that mail would go to Spam without anyone looking.' },
         { k: 'sender-listed', title: 'Sender on a threat list',
-          what: 'The sender\'s address or domain is on a phishing or spam list the service reads (the phishing lists; Spamhaus and abuse.ch when they are on), or is blocked.',
+          what: 'The sender\'s address or domain is on a phishing or spam list the service reads (the phishing lists; Spamhaus, abuse.ch and Lumu when they are on), or is blocked.',
           warn: 'A real business whose domain was listed for a while (its own mail was hacked, or a list made a mistake) has all its mail sent to Spam until it comes off the list.' },
         { k: 'dmarc-fail', title: 'Failed sender check',
           what: 'Gmail checks that the From address really belongs to the server that sent the email: the sender\'s domain publishes which servers may send for it (SPF) and signs its mail (DKIM), and DMARC says that one of them must match the From address. Failing means Gmail could not confirm the sender: the From address is forged, or the sender\'s own mail setup is broken.',
@@ -2270,7 +2270,7 @@
             lists.length ? dataTable([{ name: 'List', get: listName }, { name: 'Kind', get: l => (({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '') },
                 { name: 'Entries', num: true, get: l => (l.off ? '–' : num(l.count)) }, { name: 'Updated', get: l => (l.off ? 'not used' : l.updated ? when(l.updated) : 'not yet') },
                 // (abuse.ch's lists, 0.5.37: used only when turned on with a key)
-                { name: 'Last download', get: l => (l.off ? h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' }) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists, l => (l.missed ? 'row-alert' : ''))
+                { name: 'Last download', get: l => (l.off ? (l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists, l => (l.missed ? 'row-alert' : ''))
                 : h('div', { class: 'empty', text: d.checks && d.checks.phishingLists ? 'Not downloaded yet: the hourly job downloads them within the hour.' : 'The phishing lists are off (PHISHING_LISTS=off).' }));
         if (q && q.get && q.get('show') === 'lists') setTimeout(() => { if (listsCard.isConnected) listsCard.scrollIntoView({ block: 'start' }); }, 0);
         return [h('h1', { text: 'About' }), h('p', { class: 'sub', text: 'What this service runs, what it keeps, and what it looks up.' }),
@@ -2304,7 +2304,7 @@
     // Update): updated every STILL_MS, not every LIVE_MS. And after IDLE_MS with no key, click, touch or scroll,
     // nothing is fetched (a dashboard left open on a screen or overnight) until the person is back.
     const STILL_MS = 5 * 60 * 1000, IDLE_MS = 15 * 60 * 1000;
-    const STILL_PAGES = /^#\/?(help\w*|credits|about|update|settings|allowlist|safebrowsing|spamhaus|abusech|summary|clicks|phishtraining|classroom|retraining|backup)(\?|$)/;
+    const STILL_PAGES = /^#\/?(help\w*|credits|about|update|settings|allowlist|safebrowsing|spamhaus|abusech|lumu|summary|clicks|phishtraining|classroom|retraining|backup)(\?|$)/;
     let lastInput = Date.now();
     const away = () => Date.now() - lastInput > IDLE_MS;
     for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
@@ -3877,6 +3877,21 @@
             steps: [['Sign in at ', ['abuse.ch\'s authentication portal', 'https://auth.abuse.ch/'], ' (with a Google, Microsoft, GitHub or LinkedIn account) and copy your Auth-Key from your profile.'],
                 ['Paste it below with the project ID: it is tried with abuse.ch first (one small download).']],
             placeholder: 'Auth-Key'
+        },
+        // (0.6.132) Lumu Defender: the district's own incidents (src/intel/lumu.js)
+        lumu: {
+            title: 'Lumu', label: 'Lumu',
+            sub: 'The domains of your district\'s own open Lumu Defender incidents (phishing, malware, command and control, DGA, mining: malicious infrastructure Lumu saw your network contact), fetched with your Lumu Defender API key and matched like the phishing lists. Off by default.',
+            benefits: [
+                ['Your own network\'s threats. ', 'A domain Lumu caught a device of yours contacting is dangerous in every email: a link to it, a sender from it, replies asked to it.'],
+                ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Threats → Re-checked), within minutes.'],
+                ['Within minutes. ', 'Fetched every 10 minutes while mail arrives, and at least hourly; only open incidents count (one an admin muted or closed in Lumu stops counting at the next fetch). Spam incidents aren\'t used.']],
+            costs: () => 'Costs: none here (it uses your Lumu Defender subscription; the Defender API comes with Lumu Defender). The service asks Lumu for your open incidents at most every 10 minutes for the whole district, with the key (Lumu allows 50 requests a minute and 10,000 a day); nothing about any email is sent to Lumu. Lumu\'s data is never used to train the AI model.',
+            steps: [['Sign in to the ', ['Lumu Portal', 'https://portal.lumu.io/'], ' as a company administrator.'],
+                ['Open the Defender menu (or Integrations) and copy the company\'s Defender API key. Revoking it there makes a new one: then save the new one here.'],
+                ['Paste it above with the project ID: it is tried with Lumu first (a request for one open incident). Lumu refusing it (401), or a plan without the Defender API (403), is said plainly; only a key that works is saved.'],
+                ['The incidents are fetched within 10 minutes; the Incidents line (Status, above) shows how many domains they hold and when they were last checked.']],
+            placeholder: 'Defender API key'
         }
     };
     async function optionalPage(id) {
@@ -3908,11 +3923,11 @@
             finally { acting--; busyEnd(bt); }
         });
         const quota = id === 'spamhaus' && o.quota ? kvRow('Lookups today', `${num(o.quota.today)} of ${num(o.quota.max)} (${o.quota.stopped ? 'stopped for the day: the rest of today\'s mail isn\'t looked up with Spamhaus' : 'the day\'s limit'}).`)
-            : id === 'abusech' && (o.lists || []).length ? kvRow('Lists', h('ul', { class: 'plain-list' }, o.lists.map(l => h('li', {}, l.missed ? alertIcon('Missed its download') : null,
-                `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? `${num(l.count)} entries, downloaded ${when(l.updated)}` : 'not downloaded yet'}`))))
+            : (id === 'abusech' || id === 'lumu') && (o.lists || []).length ? kvRow(id === 'lumu' ? 'Incidents' : 'Lists', h('ul', { class: 'plain-list' }, o.lists.map(l => h('li', {}, l.missed ? alertIcon('Missed its download') : null,
+                `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} domain${l.count === 1 ? '' : 's'} in open incidents, checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
             : null;
         // (abuse.ch: also one of its lists that missed its download)
-        const listBad = id === 'abusech' && (o.lists || []).some(l => !l.off && l.missed);
+        const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
         const optState = !o.on ? 'off' : bad || listBad ? 'bad' : 'on';
         return [serviceTitle(def.title, optState, SERVICE_WORDS[optState]), h('p', { class: 'sub', text: def.sub }),
             bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${def.label} is on, but it isn't working. ` }), working)) : null,
@@ -4120,7 +4135,7 @@
         ['phishTraining', 'Phishing training', 'The rules that recognize your phishing-training emails, and their link domains.'],
         ['lookalikes', 'Look-alike marks', 'The look-alikes of your domain an admin marked as yours, harmless or a threat.'],
         ['switches', 'Switches', 'The weekly summary, Link clicks, User reports, the retraining export: on or off.'],
-        ['keys', 'API keys', 'Safe Browsing, Spamhaus and abuse.ch, encrypted with your passphrase. Only when you tick it.']];
+        ['keys', 'API keys', 'Safe Browsing, Spamhaus, abuse.ch and Lumu, encrypted with your passphrase. Only when you tick it.']];
     const BACKUP_PARTS = { spamSenders: 'Spam senders', spamSendersRemoved: 'Taken off Spam senders', brandSenders: 'Brand senders', confirmedDomains: 'Company domains',
         provenDomains: 'Proven companies', promoKept: 'Promotional senders kept', promoSpam: 'Promotional senders sent to Spam', staffNameSenders: 'Accounts that send under staff names', spamRescued: 'Spam people took back', rememberedSafe: 'Remembered answers', dmarcExceptions: 'DMARC exceptions' };
     async function backupPage() {
@@ -4370,6 +4385,7 @@
                     item('Google Safe Browsing', 'https://safebrowsing.google.com', '(optional, your key).'),
                     item('Spamhaus', 'https://www.spamhaus.com', 'Data Query Service (optional, your key; no AI training on its data).'),
                     item('abuse.ch', 'https://abuse.ch', 'URLhaus and ThreatFox (optional, your key; not-for-profit use; no AI training on its data).'),
+                    item('Lumu', 'https://lumu.io', 'Defender API: your district\'s own incidents (optional, your key; no AI training on its data).'),
                     item('IANA', 'https://www.iana.org/domains/root/db', 'registry directory (RDAP): when domains were registered.'),
                     item('TinyPhishLLM', 'https://github.com/thecodewarrior2/TinyPhishLLM', 'holds the phish-tiny AI model (its own public repository; each version of the service pins one commit).')),
                 h('p', { class: 'small muted', text: 'Phishing-technique research from public reports by security researchers (SANS ISC, Barracuda, Trustwave, Hoxhunt, KnowBe4, Malware on Tap and others).' })),
@@ -4380,7 +4396,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4394,7 +4410,7 @@
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
         health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
-            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch']]],
+            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
             ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],

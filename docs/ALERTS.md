@@ -176,7 +176,8 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** Settings → Spamhaus shows Spamhaus's answer. Check the key in Spamhaus's portal (a free
   account must stay within its fair use: non-commercial, under 100,000 lookups a day), or save a new one.
   abuse.ch refusing its key shows as a list that missed its download (`list-download`, above): URLhaus or
-  ThreatFox, with "the key was refused"; Settings → abuse.ch.
+  ThreatFox, with "the key was refused"; Settings → abuse.ch. Lumu likewise (0.6.132): "Lumu incidents" with HTTP 401
+  (the key was refused) or 403 (the Lumu plan doesn't include the Defender API); Settings → Lumu.
 
 ## Phishing that needs a decision
 
@@ -280,12 +281,12 @@ Mail is still checked; one source of evidence is missing until it comes back.
 ### The settings were exported with the API keys (`settings-export`)
 
 - **When:** an admin exported the settings (Settings → Backup, 0.6.72) and ticked "Include the API keys". The keys
-  (Safe Browsing, Spamhaus, abuse.ch) are in the file encrypted with a passphrase the admin typed, which isn't kept;
+  (Safe Browsing, Spamhaus, abuse.ch, Lumu) are in the file encrypted with a passphrase the admin typed, which isn't kept;
   the project ID was typed too. An export without the keys is only noted in Activity.
 - **What it means:** a copy of the keys now exists outside Secret Manager, readable by whoever has both the file and
   the passphrase.
 - **What to do:** expected when someone in your team is backing up or moving the service. If nobody did it, replace
-  the keys (Settings → Safe Browsing, Spamhaus, abuse.ch: save a new key, and delete the old one where it was made)
+  the keys (Settings → Safe Browsing, Spamhaus, abuse.ch, Lumu: save a new key, and delete the old one where it was made)
   and check who is in `ADMIN_GROUP` / `ADMIN_EMAILS`.
 
 ### Settings were imported (`settings-import`)

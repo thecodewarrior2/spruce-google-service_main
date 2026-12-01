@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
 function withLivePolicy(c) {
     const envPolicy = Object.freeze(Object.fromEntries(POLICY_KEYS.map(k => [k, c[k]])));
     const live = Object.assign({}, envPolicy);
@@ -117,6 +117,9 @@ function loadConfig(env = process.env) {
         spamhausDailyMax: Math.min(100000, Math.max(1000, Math.round(num(env.SPAMHAUS_DAILY_MAX, 90000)))),
         abusech: bool(env.ABUSECH, false),
         abusechSecret: env.ABUSECH_SECRET || '',
+        // (0.6.132) Lumu: the domains of the district's own open Lumu Defender incidents (src/intel/lumu.js), with its key.
+        lumu: bool(env.LUMU, false),
+        lumuSecret: env.LUMU_SECRET || '',
         // A Gmail label on emails that are suspicious but not moved, so their readers see it (0.5.33): OFF by
         // default; an admin turns it on in Settings → Policy (a policy setting).
         suspiciousLabel: bool(env.SUSPICIOUS_LABEL, false),

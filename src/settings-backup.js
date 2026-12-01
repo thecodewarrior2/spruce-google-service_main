@@ -7,7 +7,7 @@
 // export). Not in it: what the service found and did (the emails' records, Activity, the statistics, the queues, the
 // brakes, mailbox watches), deploy/settings.env (the installation's own file, kept by install.sh) and the AI model.
 //
-// The API keys (Safe Browsing, Spamhaus, abuse.ch) are in it only when the admin ticks it, and then only encrypted with
+// The API keys (Safe Browsing, Spamhaus, abuse.ch, Lumu) are in it only when the admin ticks it, and then only encrypted with
 // a passphrase they type (AES-256-GCM, the key from scrypt): the file never holds a key in the clear, the passphrase is
 // never kept, and without it the keys can't be read (everything else still imports).
 //
@@ -35,11 +35,11 @@ const SECTIONS = [
     { id: 'phishTraining', label: 'Phishing training', what: 'the rules that recognize your phishing-training emails, and their link domains', states: ['phishTraining'] },
     { id: 'lookalikes', label: 'Look-alike marks', what: 'the look-alikes of your domain an admin marked (yours, harmless, a threat)' },
     { id: 'switches', label: 'Switches', what: 'the weekly summary, Link clicks, User reports, the retraining export' },
-    { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus and abuse.ch keys, encrypted with your passphrase' }
+    { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus, abuse.ch and Lumu keys, encrypted with your passphrase' }
 ];
 const SECTION_IDS = SECTIONS.map(s => s.id);
-const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech'];
-const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch' };
+const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech', 'lumu'];
+const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu' };
 const SWITCHES = ['digest', 'clickLogs', 'userReports', 'trainingExport'];
 const SWITCH_LABELS = { digest: 'Weekly summary email', clickLogs: 'Link clicks', userReports: 'User reports', trainingExport: 'Retraining export' };
 
@@ -95,7 +95,7 @@ function decryptKeys(box, passphrase) {
 }
 
 // --- Export --------------------------------------------------------------------------------------------------------
-// keys: { safeBrowsing, spamhaus, abusech } → the key object (src/intel: get()) or null.
+// keys: { safeBrowsing, spamhaus, abusech, lumu } → the key object (src/intel: get()) or null.
 async function exportSettings({ service, store, cfg, keys = {}, by, includeKeys = false, passphrase = '', version = '', now = Date.now() }) {
     const policyKeys = service.policyKeys ? service.policyKeys() : [];
     if (service.refreshPolicy) await service.refreshPolicy({ force: true });
@@ -217,7 +217,7 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
     const s = f.sections, done = [], who = `${by} (import)`;
     const want = (id) => sections.includes(id);
     const step = async (id, fn) => { try { done.push(Object.assign({ id }, await fn())); } catch (e) { done.push({ id, error: String((e && e.message) || e).slice(0, 300) }); } };
-    // Keys first: Safe Browsing, Spamhaus and abuse.ch can be turned on by the policy only with a key saved.
+    // Keys first: Safe Browsing, Spamhaus, abuse.ch and Lumu can be turned on by the policy only with a key saved.
     if (want('keys') && f.keys) await step('keys', async () => {
         const plain = decryptKeys(f.keys, passphrase);
         const saved = [], failed = [];

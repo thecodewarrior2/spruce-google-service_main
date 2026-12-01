@@ -35,7 +35,8 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
                                           and the brand's domains (DMARC records, name servers, registration)
        ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Spamhaus): domain and host names, with the DQS key
        ··▶ urlhaus-api / threatfox-api    OFF by default (Settings → abuse.ch): the lists' downloads, with the key
-                                          (both keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key)
+       ··▶ defender.lumu.io               OFF by default (Settings → Lumu): the district's open incidents, with the key
+                                          (keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key, spruce-lumu-key)
        ◀── Firestore blobs/feed_*         the phishing lists, gzipped, shared by every instance
 ```
 
@@ -179,7 +180,7 @@ Firestore, in your own project and region (`src/store/firestore.js`). Each docum
 | `cache` | registry dates of domains; brand-ownership answers (0.5.64); Safe Browsing's answers (0.6.54: a hash of the link address, never the address, and the verdict); (0.6.77) Spamhaus's answers and Cloudflare's site checks (a hash of the domain or host, and the answer) | 30 days (an unknown answer: 1 day); Safe Browsing: a listed link 1 day, a clean one 30 minutes (kept 6 hours for a re-check after an update); Spamhaus: an hour (6 hours for that re-check); Cloudflare: a blocked site 1 day, others 6 hours |
 | `state` | one document per setting or state: the policy changed on the dashboard (`policy-*`), the brake, the lists' health, each optional service's key metadata (never the key) and health, the re-check queue, the look-alike watch, the phishing-training rules (secret values as hashes), the last update, the weekly summary and retraining switches… (0.6.107) A large one is kept compressed in parts: `state/{name}` says how many and `state/{name}~{gen}~{i}` hold them (below) | until changed |
 
-Secrets (the Safe Browsing, Spamhaus and abuse.ch keys) are only in Secret Manager.
+Secrets (the Safe Browsing, Spamhaus, abuse.ch and Lumu keys) are only in Secret Manager.
 
 **Shared state in parts (0.6.107).** Firestore refuses a document over 1 MiB, or one with more than 20,000 index entries,
 and indexes every field inside a map (about two entries each). The shared lists are one state each (company domains,
@@ -456,6 +457,10 @@ All off by default, each turned on on its own Settings page with a key kept in S
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's
   servers).
 - **abuse.ch**: URLhaus's 30-day export and ThreatFox's last 7 days, downloaded daily like the phishing lists.
+- **Lumu** (0.6.132): the district's open Lumu Defender incidents (`POST /api/secops/incidents/open`, every page), at most
+  every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
+  Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch
+  adds (the first fetch too) is looked for in delivered mail, and the first re-checks run at once.
 - **Link clicks**: Gmail's log events, as an admin with the Reports privilege.
 
 Their data is never exported for retraining: their terms don't allow it to train an AI model.

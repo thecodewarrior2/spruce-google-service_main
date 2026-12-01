@@ -26,7 +26,8 @@
 // --final, with a placeholder left.
 // What abuse.ch's and Spamhaus's data found is never exported for retraining (0.5.37): their terms don't allow
 // it to train or improve an AI model. Such a link's finding is left empty.
-const NO_TRAINING_RE = /URLhaus|ThreatFox|abuse\.ch|Spamhaus/i;
+// (0.6.132) Nor Lumu's: its incidents are the district's own network's, not published for anyone else.
+const NO_TRAINING_RE = /URLhaus|ThreatFox|abuse\.ch|Spamhaus|Lumu/i;
 const fs = require('fs');
 const path = require('path');
 const spruce = require('./engine/spruce');

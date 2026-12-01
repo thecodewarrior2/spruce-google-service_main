@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.132: Lumu: your own network's threats block the email behind them
+
+For a district with Lumu Defender: the domains of its own open Lumu incidents become one of the service's threat lists.
+
+- **Settings → Lumu** (its own page, as abuse.ch's): the district's Lumu Defender API key is added, tested with Lumu
+  first (a refused key, 401, and a plan without the Defender API, 403, are told apart), replaced or removed from the
+  dashboard, with the project ID. It is kept in Secret Manager only (the new secret `spruce-lumu-key`), never shown again,
+  logged or kept in Firestore. Off by default; turned on and off there (a policy setting, `LUMU`).
+- **What it does:** the domains of the district's open Lumu incidents of the Phishing, Malware, C2C, DGA and Mining types
+  (Lumu's malicious infrastructure) are matched like the phishing lists: a link to one, a sender from one or replies
+  asked to one make an email dangerous. Spam incidents aren't used (a spam domain isn't phishing); an incident an admin
+  mutes or closes in Lumu stops counting at the next fetch.
+- **Within minutes, mail already delivered too:** the incidents are asked for at most every 10 minutes for the whole
+  installation, after Gmail's notifications and with the hourly job (no Cloud Scheduler job of its own: the installation
+  keeps to the 3 free ones). What a fetch adds (the first fetch too) is looked for in delivered mail in every mailbox, and
+  the first re-checks run at once: when someone clicks a phishing link and Lumu catches it, the email is found everywhere.
+- **What is sent to Lumu:** the key and the page asked for; nothing about any email. Lumu's data is never used to train
+  the AI model (the retraining export leaves out what it found), and it is in the settings backup's encrypted keys.
+- A failing fetch is one Activity event and the list-download alert (once a day while it lasts), not one every 10 minutes.
+- **Install:** `install.sh` makes the secret and gives the services access to it, so this version needs `install.sh` (or
+  `deploy/upgrade.sh`) from Cloud Shell once: `installLevel` 9. Raises the checks level (a new source of findings, used
+  only when turned on).
+
 ## 0.6.131: a DMARC exception typed on Sender lists
 
 - **Add an address by hand:** Settings → Sender lists → DMARC exceptions has "Add an address by hand…". Type the one

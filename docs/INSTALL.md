@@ -151,6 +151,10 @@ turned on on its own Settings page with a key the district gets itself, kept in 
   into the dashboard, never into email or chat (if one was, make a new one in Spamhaus's portal).
 - **abuse.ch** (Settings → abuse.ch): URLhaus and ThreatFox, downloaded once a day. Get a free Auth-Key at
   https://auth.abuse.ch/ (not-for-profit use).
+- **Lumu** (Settings → Lumu, 0.6.132): for a district with Lumu Defender, the domains of its own open Lumu incidents
+  (phishing, malware, C2C, DGA, mining), fetched at most every 10 minutes. Copy the company's Defender API key from the
+  Lumu Portal (the Defender menu, or Integrations). It needs `install.sh` (or `deploy/upgrade.sh`) from 0.6.132 once:
+  that makes the secret `spruce-lumu-key`.
 
 Paste the key with the project ID: it is tested first, then saved. An installation from before 0.5.37 runs
 `bash deploy/upgrade.sh` once to set up the two secrets.

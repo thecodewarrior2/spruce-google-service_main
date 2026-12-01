@@ -108,7 +108,7 @@ const DEMO_PROJECT = 'demo-project';
 const POLICY_TRIES = 5, POLICY_LOCK_MS = 10 * 60 * 1000;
 // What a policy change is for, in Activity's words (a wrong project ID, 0.5.30).
 const POLICY_WHAT = { mode: 'the mode', aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads inside mail',
-    aiMovesInside: 'whether the Let the AI alone move staff email', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', suspiciousLabel: 'the Suspicious label', followLinks: 'Follow links (off, short links only, or all links)', ignoreSuspicious: 'Ignore suspicious', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
+    aiMovesInside: 'whether the Let the AI alone move staff email', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', lumu: 'Lumu (on or off)', suspiciousLabel: 'the Suspicious label', followLinks: 'Follow links (off, short links only, or all links)', ignoreSuspicious: 'Ignore suspicious', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
     strictSpam: 'Skip review', allowDomains: 'the allowlisted domains', allowAddresses: 'the allowlisted addresses', allowLinkDomains: 'the allowed link domains', releasesRepo: 'the release repository', modelRepo: 'the model repository', retentionDays: 'how long records are kept', watchScope: 'who is checked (the pilot or the whole domain)' };
 // The project ID a policy change must be confirmed with ('' when the dashboard doesn't know it).
 const expectedProject = (cfg) => cfg.project || (cfg.demo ? DEMO_PROJECT : '');
@@ -476,7 +476,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     const sbKey = () => (service.intel && service.intel.sbKey) || null;
     // The optional services' keys (0.5.37): service.intel.keys.spamhaus, .abusech (src/intel/apikey.js).
     const apiKey = (id) => (service.intel && service.intel.keys && service.intel.keys[id]) || null;
-    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech') });
+    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech'), lumu: apiKey('lumu') });
     const safeBrowsingOn = async () => !!cfg.safeBrowsing && !!sbKey() && !!(await sbKey().get().catch(() => null));
     const safeBrowsingInfo = async () => {
         const k = sbKey();
@@ -496,14 +496,17 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // lookups today against its daily limit, abuse.ch's list downloads.
     const optionalInfo = async () => {
         const out = {};
-        for (const id of ['spamhaus', 'abusech']) {
+        for (const id of ['spamhaus', 'abusech', 'lumu']) {
             const k = apiKey(id);
             out[id] = Object.assign(k ? await k.status() : { available: false, saved: null, health: null }, { on: !!cfg[id] });
         }
         if (service.intel && service.intel.spamhaus) out.spamhaus.quota = await service.intel.spamhaus.quota().catch(() => null);
         out.spamhaus.dailyMax = cfg.spamhausDailyMax;
         // abuse.ch's lists: how their downloads went
-        out.abusech.lists = service.intel && service.intel.feeds ? (await service.intel.feeds.status().catch(() => [])).filter(l => l.optional) : [];
+        const lists = service.intel && service.intel.feeds ? await service.intel.feeds.status().catch(() => []) : [];
+        out.abusech.lists = lists.filter(l => l.optionalId === 'abusech');
+        // (0.6.132) Lumu's: its incidents' domains, when they were last fetched
+        out.lumu.lists = lists.filter(l => l.optionalId === 'lumu');
         return out;
     };
     // The phishing lists that missed their download, for the overview: [{ id, name, missed, error, failedSince, updated }].
@@ -736,7 +739,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // version destroyed, the service turned off). The project ID typed in.
         'POST /api/keys/save': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key`);
             if (bad) return bad;
@@ -750,7 +753,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         'POST /api/keys/remove': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key (remove it)`);
             if (bad) return bad;
@@ -1086,7 +1089,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             // Safe Browsing on needs a key that can be used.
             if (key === 'safeBrowsing' && /^(true|on|yes|1)$/i.test(String(body.value)) && !(sbKey() && await sbKey().get().catch(() => null))) return { error: 'Save an API key first (Settings → Safe Browsing). Nothing was changed.', status: 400 };
             // Spamhaus and abuse.ch on (0.5.37) need their key saved first.
-            if ((key === 'spamhaus' || key === 'abusech') && /^(true|on|yes|1)$/i.test(String(body.value)) && !(apiKey(key) && await apiKey(key).get().catch(() => null))) return { error: `Save a key first (Settings → ${key === 'spamhaus' ? 'Spamhaus' : 'abuse.ch'}). Nothing was changed.`, status: 400 };
+            if ((key === 'spamhaus' || key === 'abusech' || key === 'lumu') && /^(true|on|yes|1)$/i.test(String(body.value)) && !(apiKey(key) && await apiKey(key).get().catch(() => null))) return { error: `Save a key first (Settings → ${key === 'spamhaus' ? 'Spamhaus' : 'abuse.ch'}). Nothing was changed.`, status: 400 };
             try {
                 const changed = await service.setPolicy(key, body.value, admin.email);
                 // (0.5.53) A new scope: the directory read again now (the renew-watches job), not at night.
@@ -1150,7 +1153,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             }
             if (!once(`backup-export:${admin.email}`, 5000)) return { error: 'Exported a moment ago: try again in a few seconds.', status: 429 };
             const file = await Backup.exportSettings({ service, store, cfg, keys: backupKeys(), by: admin.email, includeKeys, passphrase: String(body.passphrase || ''), version: VERSION });
-            const names = file.keys ? file.keys.names.map(n => ({ safeBrowsing: 'Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch' }[n])) : [];
+            const names = file.keys ? file.keys.names.map(n => ({ safeBrowsing: 'Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu' }[n])) : [];
             if (includeKeys) await service.alert('settings-export', `${admin.email} exported the settings with the API keys${names.length ? ` (${names.join(', ')})` : ' (none saved)'}, encrypted with a passphrase they typed (confirmed with the project ID).`);
             else await service.adminNotice('settings', `${admin.email} exported the settings (no API keys).`);
             return { file, name: `spruce-settings-${new Date().toISOString().slice(0, 10)}${includeKeys ? '-with-keys' : ''}.json` };
@@ -1239,6 +1242,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 let out;
                 try { out = await service.handleNotification(note); }
                 catch (e) { if (service.gmailTrouble) await service.gmailTrouble(e, String((note && note.emailAddress) || 'a mailbox')); throw e; }   // (0.5.29)
+                // (0.6.132) Lumu's incidents, at most every 10 minutes for the whole installation (pipeline.js lumuStep).
+                if (typeof service.lumuStep === 'function') await service.lumuStep().catch((e) => service.log && service.log.error && service.log.error('Lumu:', e));
                 return out && out.held ? send(res, 503, { retry: 'later' }) : send(res, 204, '');
             }
             const TASKS = { 'POST /tasks/renew-watches': () => service.renewWatches(), 'POST /tasks/purge': async () => ({ deleted: await service.purge() }), 'POST /tasks/stop-watches': () => service.stopAll(), 'POST /tasks/sync-feeds': () => service.syncFeeds() };

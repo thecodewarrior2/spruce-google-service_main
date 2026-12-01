@@ -85,7 +85,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   look-alikes of the companies that mail you: a sender, reply address or link one small change away from a vendor with
   clean mail here (`tallpine-furniture.example` for `tallpinefurniture.example`). A new such domain, or one Gmail couldn't
   confirm, counts 5 points, enough to move it.
-- **Links:** phishing lists downloaded daily, Google Safe Browsing, Cloudflare's malware blocking, Spamhaus and abuse.ch
+- **Links:** phishing lists downloaded daily, Google Safe Browsing, Cloudflare's malware blocking, Spamhaus, abuse.ch and (since
+  0.6.132) the domains of your own open Lumu incidents
   when turned on, the site's age, hidden decoy links, and link text that names a different site. A link domain one
   letter from a brand's (`targetq.example` beside target.com) is decided by those lookups (since 0.6.125): an established
   site (two years or more, not blocked or listed, nothing about signing in, the sender verified by Gmail) is another

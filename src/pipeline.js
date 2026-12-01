@@ -285,7 +285,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -390,11 +390,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.' }[key]);
+            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
     }
     if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
@@ -414,7 +414,7 @@ function policyWords(key, v) {
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -3098,6 +3098,8 @@ class Service {
             const added = takeAdded(out);
             if (added.length) { try { out.recheck = await this.recheckFromLists(added); } catch (e) { out.recheck = { error: String(e.message || e).slice(0, 200) }; this.log.error('re-check, finding the emails:', e); } }
         }
+        // (0.6.132) Lumu's incidents, if due (a quiet hour with no mail notifications still fetches them).
+        try { const l = await this.lumuStep(); if (l) out.lumu = { feeds: l.feeds, recheck: l.recheck }; } catch (e) { this.log.error('Lumu:', e); }
         // Re-checks (0.5.35): suspicious mail an hour and a day old is queued; the queue is checked within the
         // request's time (the rest at the next run); then Gmail's logs for the re-checked (Link clicks).
         try {
@@ -3163,6 +3165,29 @@ class Service {
     // A list that missed its download (0.5.22): an alert (Activity, and emailed to ALERT_EMAIL, the admins by
     // default), when a list newly fails, and once a day while one keeps failing; Today's "Needs attention" says
     // so until it downloads again. (A list downloading again is noted in Activity by feeds.js.)
+    // (0.6.132) Lumu's incidents (src/intel/lumu.js): fetched at most every LUMU_EVERY_MS for the whole installation, after a
+    // Gmail notification (server.js) and with the hourly job; no Cloud Scheduler job of its own (the installation keeps to the
+    // 3 free ones). A domain Lumu adds: delivered mail linking to it, from it or asking for replies to it is checked again
+    // (recheckFromLists), and the first of those re-checks run now, within RECHECK_NOW_MS. Off, or without a key: nothing.
+    async lumuStep({ force = false } = {}) {
+        if (!this.cfg.lumu || !this.intel || !this.intel.feeds || !this.intel.keys || !this.intel.keys.lumu) return null;
+        const every = require('./intel/lumu').LUMU_EVERY_MS;
+        if (!force && this._lumuAt && this.now() - this._lumuAt < every) return null;   // (no store read for most notifications)
+        const last = Number(await this.store.getState('lumuAttemptedAt').catch(() => 0)) || 0;
+        this._lumuAt = Math.max(last, this._lumuAt || 0);
+        if (!force && this.now() - last < every) return null;
+        this._lumuAt = this.now();
+        await this.store.setState('lumuAttemptedAt', this.now());
+        if (!(await this.intel.keys.lumu.get().catch(() => null))) return { skipped: 'no key' };
+        const out = await this.intel.feeds.sync({ only: ['lumu'], force: true });
+        try { await this.listsAlert(out.feeds); } catch (e) { this.log.error('Lumu, alert:', e); }
+        const added = takeAdded(out);
+        if (added.length) {
+            try { out.recheck = await this.recheckFromLists(added); } catch (e) { out.recheck = { error: String(e.message || e).slice(0, 200) }; this.log.error('Lumu, re-check:', e); }
+            try { const r = await this.runRechecks({ budgetMs: 20 * 1000 }); if (r) out.rechecked = r; } catch (e) { this.log.error('Lumu, re-check now:', e); }
+        }
+        return out;
+    }
     async listsAlert(results) {
         const failed = (results || []).filter(r => r.error);
         if (!failed.length) return false;
