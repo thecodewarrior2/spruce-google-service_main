@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.127: sharing a file with yourself from a personal account is judged like emailing yourself
+
+An admin's report: a Google Drive share from a staff member's own personal account, under their own name, to their school
+account was marked phishing. 0.6.109 made the reader's own name on a personal account Gmail verified not count, and never
+move an email on the checks alone, but only for an email sent directly; a share is sent by Google for the person, and
+that path counted "a colleague's name on a personal account" (3), and the AI's score could move it.
+
+- **A share under the reader's own name from a personal account** (Google Drive, Docs and the other platforms whose
+  notifications are proven by their DMARC check, and which write the account's name and address themselves): a note of no
+  weight, and the policy's 0.6.109 rule applies: the rules, the AI, the spam signs and Skip review never move it; at most it
+  is left for review. A link on a phishing list or blocked, or a sender on a list, still moves it. Not for Google Classroom
+  (a class from a personal account is still 5) nor an account at another organization (still 5).
+- **The reader's own name, shortened:** a middle name or second surname left out ("Avery Madeup" for "Avery Testwood
+  Madeup"), as for inside mail since 0.6.114; for a share and for an email sent directly. Before, only the directory's
+  full name counted as the reader's own.
+- Raises the checks level: recent delivered mail is checked again after the update.
+
 ## 0.6.126: one footer link no longer keeps an established site's other links flagged as look-alikes
 
 0.6.125 didn't settle the reported college newsletter: re-checked, its links were still "one letter away from target.com"

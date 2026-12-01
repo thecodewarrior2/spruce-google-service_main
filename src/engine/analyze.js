@@ -263,7 +263,7 @@ async function analyze(facts, ctx = {}) {
         // judged by the person's own address, never by the platform's (0.5.16); any other email by its own.
         // (0.6.111) A Classroom invitation from someone the district doesn't know (an outside account, or no account shown).
         ...safe(() => (relay && relay.invitation ? N.classroomInviteSigns(E, relay, { colleagues: ctx.colleagues || null, classroom: ctx.classroom || null, mailbox }) : [])),
-        ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null) : E.nameAddressSigns(facts.senderName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
+        ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null, { isSelf: (n) => ownName(E, n, ctx) }) : E.nameAddressSigns(facts.senderName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
         // The same names in the other address lines: replies going to an outside address under a
         // colleague's name, a colleague copied in at an outside or look-alike address (0.5.14). A
         // notification's Reply-To is the person themselves.
@@ -316,6 +316,7 @@ async function analyze(facts, ctx = {}) {
     if (!relay) safe(() => colleagueWithTitle(E, facts, signals, ctx));
     // A colleague's name on an outside address counts only when the email claims to be from inside (0.5.43).
     safe(() => colleagueInContext(E, facts, signals, ctx, bodyText));
+    if (!relay) safe(() => selfPersonalNote(E, facts, signals, ctx));
     // (0.6.19) A partner's name for a brand's program counts again when the sender's domain is new; signs that count
     // only together with others; and padded list mail, which is spam rather than phishing.
     safe(() => partnerNameInContext(signals));
@@ -573,6 +574,29 @@ function colleagueWithTitle(E, facts, signals, ctx) {
     if (parts.some(p => ctx.colleagues.has(E.colleagueNameHash(p)))) signals.push({ weight: 3, text: `${COLLEAGUE_SIGN} (${String(facts.senderAddress).slice(0, 120)}).` });
 }
 // (At most 3 of the reasons are named in the sign's text.)
+// (0.6.127) The reader's own name: the whole name as the directory has it (ctx.selfNameHash), or (as staff-names.js does for
+// inside mail, 0.6.114) a shorter form that keeps the given name: a middle name or a second surname left out ("Avery
+// Madeup" for "Avery Testwood Madeup"). Personal accounts are often made under the shorter name.
+function ownName(E, name, ctx = {}) {
+    if (!name) return false;
+    if (ctx.selfNameHash && E.colleagueNameHash(name) === ctx.selfNameHash) return true;
+    const forms = ctx.staff && ctx.staff.own && ctx.mailbox ? ctx.staff.own.get(String(ctx.mailbox).toLowerCase()) : null;
+    return !!(forms && forms.has(StaffNames.staffNameHash(name)));
+}
+// (0.6.127) The reader's own name on a personal account Gmail verified, replies not going elsewhere, when the colleague
+// sign didn't fire (the name is only a shorter form of the directory's, which isn't counted as a colleague's): the same
+// note as colleagueInContext's, so the policy's rule (never moved on the checks alone, at most left for review) applies.
+function selfPersonalNote(E, facts, signals, ctx) {
+    if (signals.some(s => s && /^self-personal/.test(String(s.kind || '')))) return;
+    const address = String(facts.senderAddress || ''), domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+    if (!E.isPersonalMailDomain(domain) || !ownName(E, String(facts.senderName || ''), ctx)) return;
+    const auth = facts.auth || null;
+    if (!auth || auth.dmarc !== 'pass') return;
+    const org = (ctx.orgDomains || []).map(d => String(d).toLowerCase());
+    const at = (a) => String(a || '').slice(String(a || '').lastIndexOf('@') + 1).toLowerCase();
+    if ((facts.replyTo || []).some(a => at(a) && at(a) !== domain && !org.some(o => at(a) === o || at(a).endsWith(`.${o}`)))) return;
+    signals.push({ kind: 'self-personal', weight: 0, text: `The sender has the reader's own name and writes from a personal email account (${address.slice(0, 120)}) that Gmail verified: people send themselves files and pictures from home, so it doesn't count. The checks alone never move such an email; at most it is left for review.` });
+}
 function colleagueInContext(E, facts, signals, ctx, bodyText) {
     const i = signals.findIndex(s => s && typeof s.text === 'string' && s.text.startsWith(COLLEAGUE_SIGN));
     if (i < 0) return;
@@ -610,7 +634,7 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
     // staff send themselves files, pictures and notes from home. Not a colleague's name being borrowed: it doesn't count, and
     // the policy never moves such an email on the checks alone (policy.js decide: suspicious at most, for review). The AI
     // still reads it, and a link on a phishing list or blocked still counts in full.
-    const selfName = !!ctx.selfNameHash && E.colleagueNameHash(name) === ctx.selfNameHash && E.isPersonalMailDomain(domain);
+    const selfName = ownName(E, name, ctx) && E.isPersonalMailDomain(domain);
     // (0.6.110) The same, but Gmail's sender checks failed (DMARC failed, or nothing passed: not DMARC, SPF nor DKIM): someone
     // else wrote that From line. Flagged on its own (5), and moved like any flagged email.
     const auth = facts.auth || null;

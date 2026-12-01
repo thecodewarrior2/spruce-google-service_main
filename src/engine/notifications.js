@@ -213,11 +213,19 @@ function classroomPersonInside(E, relay, classroom) {
 // Google Classroom from a personal account (gmail.com and the other free providers): a class run outside any
 // school, the known way to send scams through Classroom's own address (2025: 115,000 invitations to 13,500
 // organizations). 5 (flagged), whatever the name: a school's classes come from its own domain. (0.5.17)
-function relaySigns(E, relay, colleagues) {
+// (0.6.127) The reader's own name on a personal account (isSelf: analyze.js ownName): the reader sharing a file with themselves
+// from home, as when they email themselves (0.6.109). The platform's notification is proven (its DMARC check passed) and the
+// platform itself writes the account's name and address. A note of no weight, kind self-personal: the policy never moves it on
+// the checks alone (at most left for review). Not for Classroom (above: 5 whatever the name) nor an account at another
+// organization (5).
+function relaySigns(E, relay, colleagues, { isSelf = null } = {}) {
     if (!relay || !relay.address || relay.inside !== false) return [];
     const personal = E.isPersonalMailDomain(domainOf(relay.address));
     if (relay.classroom && personal) {
         return [{ weight: 5, kind: 'classroom-personal', text: `A Google Classroom ${relay.invitation ? 'invitation' : 'email'} from a personal account (${relay.address}), not a school's: classes run from personal accounts are a known way to send scams through Classroom.` }];
+    }
+    if (personal && relay.name && isSelf && isSelf(relay.name)) {
+        return [{ weight: 0, kind: 'self-personal', text: `${relay.via} sent it for someone with the reader's own name, from a personal account (${relay.address}): people share files with themselves from home, so it doesn't count. The checks alone never move such an email; at most it is left for review.` }];
     }
     if (!relay.name || !colleagues || !colleagues.size) return [];
     const h = E.colleagueNameHash(relay.name);
