@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.130: DMARC exceptions, for a service you know whose mail fails DMARC
+
+- **A DMARC exception for one address:** a vendor's notifications that fail Gmail's DMARC check (sent through a service the
+  vendor never set up for its domain) were judged as unverified every time, and could never be a Trusted sender. Now an
+  admin can make a **DMARC exception** for that exact address, from one of its emails (Review, or the email's page: "Make a
+  DMARC exception for this address…", folded away). It is deliberate by design: a warning saying what it does, an "I
+  understand" box, and the Google Cloud project ID.
+- **Pinned to proof a forger lacks:** the exception is tied to what that email proved instead of DMARC: the domain whose
+  DKIM signature passed, or the domain SPF passed for. Later mail from the address that carries the same proof counts as
+  verified (the sender check says "counted as verified by a DMARC exception"); a forged copy without it, or the same
+  domain's other addresses, are judged as before. Every other check still runs: the rules, the AI, links, threat lists.
+  An email with no passing DKIM or SPF can't have one (nothing proves where it came from), nor your own domains, a personal
+  mail provider's address or a platform's notification address.
+- **Shared sending services are weaker, and said so:** when the only proof is a shared service's (SendGrid, Amazon SES,
+  Mailgun and the like: anyone with an account there produces it), the warning says so, and such an exception still
+  counts the mail as verified for the checks but never makes the address a Trusted sender. An exception on the sender's
+  own proof does let a Trusted senders entry for the address apply.
+- **Settings → Sender lists → DMARC exceptions** lists them (the address, the proof it needs, who added it) and removes
+  them; up to 500; included in the settings backup. Records now keep the domains that proved an email (DKIM, SPF): mail
+  recorded before this version needs Check again before an exception can be made from it.
+- Raises the checks level: an exception changes how mail is judged, so recent delivered mail is checked again after the
+  update.
+
 ## 0.6.129: adding a sender Gmail couldn't verify to Spam senders, on purpose
 
 - **"Add it anyway" in Review:** a Spam answer adds its sender to Spam senders only when Gmail verified the sender

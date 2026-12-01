@@ -129,6 +129,48 @@ function aiRecord(ai, cfg) {
 const spamMatchOf = (e) => (e && (e.match === 'unverified' || e.match === 'both') ? e.match : 'verified');
 const spamMatchCovers = (e, verified) => { const m = spamMatchOf(e); return m === 'both' || m === (verified ? 'verified' : 'unverified'); };
 
+
+// (0.6.130) DMARC exceptions (Settings → Sender lists → DMARC exceptions): an admin's deliberate exception for one exact
+// address whose mail fails Gmail's DMARC check (a vendor's notifications sent through a service the vendor never set up
+// for its domain). It is pinned to what the email it was made from proved instead: a DKIM signature that passed for one
+// domain, or SPF passing for one envelope domain. Later mail from that address with the same proof counts as verified
+// (facts.auth.dmarc 'pass', facts.auth.dmarcException saying so); a forged copy lacks the proof and is judged as before.
+// Every other check still runs (rules, AI, links, threat lists). A pin on a shared sending service (anyone with an account
+// there passes its DKIM or SPF) is marked shared: it still counts as verified for the checks, but never makes the sender
+// a Trusted sender (viaSharedException).
+const SHARED_SENDING = ['sendgrid.net', 'sendgrid.com', 'amazonses.com', 'mailgun.org', 'mailgun.net', 'mailgun.com', 'mcsv.net', 'mcdlv.net', 'rsgsv.net',
+    'mandrillapp.com', 'mailchimpapp.net', 'sparkpostmail.com', 'sparkpostmail1.com', 'mtasv.net', 'postmarkapp.com', 'hubspotemail.net', 'hubspotstarter.net',
+    'exacttarget.com', 'salesforce.com', 'constantcontact.com', 'ctctcdn.com', 'sendinblue.com', 'brevo.com', 'mailjet.com', 'zendesk.com', 'freshdesk.com',
+    'smtp.com', 'sendpulse.com', 'elasticemail.com', 'mailersend.net', 'mailerlite.com', 'klaviyomail.com', 'emarsys.net', 'createsend.com', 'cmail19.com',
+    'cmail20.com', 'outlook.com', 'hotmail.com', 'gmail.com', 'googlemail.com', 'yahoo.com', 'aol.com', 'icloud.com', 'me.com', 'zoho.com', 'gmx.com', 'mail.com'];
+const sharedSending = (d) => { const x = String(d || '').toLowerCase(); return SHARED_SENDING.some(s => x === s || x.endsWith('.' + s)); };
+// The proof an email carries besides DMARC, kept on its record: the domains whose DKIM signature passed, and SPF's
+// envelope domain when SPF passed. (Domains of mail services, not people.)
+const authProofOf = (a) => {
+    if (!a) return {};
+    const out = {};
+    if (a.dkim === 'pass' && (a.dkimDomains || []).length) out.dkimDomains = a.dkimDomains.slice(0, 5).map(d => String(d).toLowerCase());
+    if (a.spf === 'pass' && a.spfDomain) out.spfDomain = String(a.spfDomain).toLowerCase();
+    if (a.dmarcException) out.dmarcException = a.dmarcException;
+    return out;
+};
+// The pin an exception would use for an email's auth: its DKIM domain (one not of a shared service first), else its SPF
+// domain; { kind, domain, shared } or null when nothing passed.
+function dmarcPinOf(a) {
+    if (!a) return null;
+    const dk = a.dkim === 'pass' ? (a.dkimDomains || []).map(d => String(d).toLowerCase()) : [];
+    const own = dk.find(d => !sharedSending(d));
+    if (own) return { kind: 'dkim', domain: own, shared: false };
+    if (a.spf === 'pass' && a.spfDomain && !sharedSending(a.spfDomain)) return { kind: 'spf', domain: String(a.spfDomain).toLowerCase(), shared: false };
+    if (dk.length) return { kind: 'dkim', domain: dk[0], shared: true };
+    if (a.spf === 'pass' && a.spfDomain) return { kind: 'spf', domain: String(a.spfDomain).toLowerCase(), shared: true };
+    return null;
+}
+const pinHolds = (a, pin) => !!(a && pin && (pin.kind === 'dkim' ? a.dkim === 'pass' && (a.dkimDomains || []).some(d => String(d).toLowerCase() === pin.domain)
+    : a.spf === 'pass' && String(a.spfDomain || '').toLowerCase() === pin.domain));
+const DMARC_EXCEPTIONS_MAX = 500;
+const viaSharedException = (facts) => !!(facts && facts.auth && facts.auth.dmarcException && facts.auth.dmarcException.shared);
+
 class Slots {
     constructor(n) { this.free = n; this.waiting = []; }
     async run(fn) {
@@ -435,7 +477,7 @@ class Service {
     dayOf(ms) { return A.dayIn(ms, this.cfg.timeZone); }
     // A large email (over LARGE_BYTES) is read and judged LARGE_SLOTS at a time.
     readAndJudge(user, msg, opts) {
-        const go = async () => this.judge(user, msg, await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }), opts);
+        const go = async () => this.judge(user, msg, await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains })), opts);
         return msg.raw && msg.raw.length > LARGE_BYTES ? this.largeSlots.run(go) : go();
     }
     // A day's counter of checked emails (scanned, moved, …): written at once, or added up and written with
@@ -623,6 +665,7 @@ class Service {
     // import (every other instance reads them again within a minute, as after any change).
     policyKeys() { return POLICY_KEYS.slice(); }
     forgetSettingsCaches() {
+        this._dmarcExc = null;   // (0.6.130)
         for (const k of ['_spamSenders', '_spamRemoved', '_senderListTest', '_remembered', '_brandSenders', '_promoKept', '_promoSpam', '_spamLearning', '_userReportsOn', '_learnedKeys']) this[k] = null;
         this.lookalikeCache = null; this.scopeCache = null;
     }
@@ -819,8 +862,8 @@ class Service {
     // or uploaded, judged as on arrival with the same lookups, in the current mode, brakes aside.
     // Nothing is stored, moved or counted. The answer has a record's shape, for the same view.
     async checkPasted(raw, { by = '' } = {}) {
-        const facts = await readMessage(Buffer.from(String(raw), 'utf8'), { ownDomains: this.cfg.orgDomains });
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const facts = await this.withDmarcException(await readMessage(Buffer.from(String(raw), 'utf8'), { ownDomains: this.cfg.orgDomains }));
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
@@ -841,7 +884,7 @@ class Service {
             sender: { name: facts.senderName.slice(0, 200), address: facts.senderAddress.slice(0, 320), domain }, subject: facts.subject.slice(0, 300),
             status: result.status, score: result.score, signals: result.signals.slice(0, 30), links: result.links.slice(0, 20), checks: result.checks || null,
             ai: result.ai ? { probability: result.ai.probability, model: result.ai.model, reasons: (result.ai.reasons || []).map(r => ({ sentence: String(r.sentence).slice(0, 160), facts: !!r.facts })) } : null,
-            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}) : null,
+            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, authProofOf(facts.auth)) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
             attachmentFindings: (result.attachmentFindings || []).slice(0, 12),
             action: decision.action, trigger: decision.trigger, why: decision.why, mode: this.cfg.mode,
@@ -1080,8 +1123,8 @@ class Service {
         // (0.6.120) With the facts the AI was given when the email arrived (rec.aiContext: the sender's history with you, the
         // conversation, how many of your people got it, Gmail's category), so "the AI now" reads what it read then. Without
         // them a Classroom notification scored 98% on arrival and 32% here, and the two numbers couldn't be compared.
-        const facts = await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains });
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         const skipped = result.ai && result.ai.skipped;
         // (0.5.66) The whole email: every sentence of its visible text (the service reads at most about 20,000
@@ -1129,9 +1172,9 @@ class Service {
         try { msg = await this.gmail.raw(rec.user, rec.messageId); }
         catch (e) { if (e && e.status === 404) fail(404, 'The email is no longer in the mailbox (deleted for good): it can\'t be re-scanned.'); throw e; }
         if (!msg || !msg.raw || !msg.raw.length) fail(404, 'The email is no longer in the mailbox: it can\'t be re-scanned.');
-        const facts = await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains });
+        const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
         if (ownSentCopy(rec.user, msg, facts)) fail(409, `This copy is ${rec.user}'s own sent message (it was never delivered to them), so it isn't judged. Mark it safe to clear it from the review.`);
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
@@ -1258,7 +1301,7 @@ class Service {
         const threadSize = threadInfo ? threadInfo.size : null;
         const learning = now - installedAt < this.cfg.firstSeenLearningDays * DAY;
         // Allowlisted only with DMARC passing for the address (policy.js).
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // (0.6.98) A sender the service doesn't know yet (new to it, or first seen in its learning period), from outside and
         // confirmed by Gmail (DMARC): its history from the reader's mailbox (mailbox-history.js, cached for the organization).
         const historySince = await this.historySince();
@@ -1416,7 +1459,7 @@ class Service {
             status: result.status, score: result.score, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), checks: result.checks || null,
             ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}),
             ai: aiRecord(result.ai, this.cfg), ...(result.allowSuspended ? { allowSuspended: result.allowSuspended } : {}), ...(result.spamSender ? { spamSender: result.spamSender } : {}), ...(result.promoSpam ? { promoSpam: result.promoSpam } : {}), ...(result.platformNote ? { platformNote: true } : {}), ...(result.gmailPromotions ? { gmailPromotions: true } : {}),
-            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}) : null,
+            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, authProofOf(facts.auth)) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
             attachmentFindings: (result.attachmentFindings || []).slice(0, 12),
             action: decision.action, trigger: decision.trigger, why: decision.why, braked: held === 'brake', held, mode: this.cfg.mode,
@@ -1945,6 +1988,64 @@ class Service {
         // (0.6.59) Learned by Spam learning, not an admin's choice: once several people took its mail back, for everyone.
         if (e.from === 'learning' && await this.spamKeptByMany(this.spamSenderKey(facts.senderAddress))) return null;   // (its per-person half is just above)
         return Object.assign({ key }, e);
+    }
+    // (0.6.130) DMARC exceptions (see dmarcPinOf): state dmarcExceptions, address → { pin: { kind, domain }, shared, by, at }.
+    async dmarcExceptionsMap() {
+        if (!this._dmarcExc || this.now() - this._dmarcExc.at > 60000) this._dmarcExc = { at: this.now(), all: (await this.store.getState('dmarcExceptions')) || {} };
+        return this._dmarcExc.all;
+    }
+    // The email's facts, counted as verified when its exact From address has an exception whose proof it carries.
+    async withDmarcException(facts) {
+        const a = facts && facts.auth, addr = String((facts && facts.senderAddress) || '').toLowerCase(), d = addr.split('@')[1] || '';
+        if (!a || a.dmarc === 'pass' || !d) return facts;
+        if (a.headerFrom && !sameOrgDomain(a.headerFrom, d)) return facts;
+        const all = await this.dmarcExceptionsMap().catch(() => ({}));
+        const e = Object.prototype.hasOwnProperty.call(all, addr) ? all[addr] : null;
+        if (!e || !pinHolds(a, e.pin)) return facts;
+        facts.auth = Object.assign({}, a, { dmarc: 'pass', dmarcException: { was: a.dmarc || 'none', kind: e.pin.kind, domain: e.pin.domain, shared: !!e.shared, by: e.by } });
+        return facts;
+    }
+    async dmarcExceptionList() {
+        const all = (await this.store.getState('dmarcExceptions')) || {};
+        return Object.entries(all).map(([address, v]) => ({ address, kind: v.pin && v.pin.kind, domain: v.pin && v.pin.domain, shared: !!v.shared, by: v.by, at: v.at }))
+            .sort((x, y) => (y.at || 0) - (x.at || 0));
+    }
+    // What an exception made from this record would be, or why none can be: { pin } or { error }.
+    dmarcExceptionPlan(rec) {
+        if (!rec || !rec.sender || !rec.sender.address) return { error: 'This email has no sender address.' };
+        const addr = String(rec.sender.address).toLowerCase(), d = addr.split('@')[1] || '';
+        if (rec.auth && rec.auth.dmarc === 'pass' && !rec.auth.dmarcException) return { error: 'Gmail already verifies this sender (DMARC passed): no exception is needed.' };
+        if (rec.inside || rec.classroomInside || this.cfg.orgDomains.some(o => d === o || d.endsWith('.' + o))) return { error: 'Your own domains can\'t have a DMARC exception: fix their DMARC records instead (Health → DMARC).' };
+        if (rec.platformNote || isPlatformDomain(addr)) return { error: 'A platform\'s notification address sends for everyone: it can\'t have an exception.' };
+        if (spruce.load().isPersonalMailDomain(d)) return { error: 'A personal mail provider\'s address can\'t have an exception: its own DMARC check is the only proof.' };
+        if (rec.auth && rec.auth.headerFrom && !sameOrgDomain(rec.auth.headerFrom, d)) return { error: 'Gmail checked a different From domain than the one shown: no exception.' };
+        const pin = dmarcPinOf(rec.auth);
+        if (!pin) return { error: rec.auth && (rec.auth.dkim === 'pass' || rec.auth.spf === 'pass') ? 'This email was recorded before 0.6.130, which keeps what proved it: use Check again on it first.' : 'Nothing in this email proves where it came from (no DKIM signature or SPF check passed), so an exception would let anyone use this address. Ask the sender to set up DKIM or SPF for it.' };
+        return { pin };
+    }
+    async addDmarcException(key, by) {
+        const rec = await this.store.getRecord(key);
+        const plan = this.dmarcExceptionPlan(rec);
+        if (plan.error) return { error: plan.error, status: 400 };
+        const addr = String(rec.sender.address).toLowerCase();
+        const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});
+        if (!all[addr] && Object.keys(all).length >= DMARC_EXCEPTIONS_MAX) return { error: `The list is full (${DMARC_EXCEPTIONS_MAX} addresses): remove some first.`, status: 409 };
+        all[addr] = { pin: { kind: plan.pin.kind, domain: plan.pin.domain }, shared: plan.pin.shared, by, at: this.now() };
+        await this.store.setState('dmarcExceptions', all);
+        this._dmarcExc = null;
+        const proof = plan.pin.kind === 'dkim' ? `a DKIM signature by ${plan.pin.domain}` : `SPF passing for ${plan.pin.domain}`;
+        await this.store.addEvent({ kind: 'settings', text: `${by} made a DMARC exception for ${addr}: its mail that fails Gmail's DMARC check but carries ${proof} counts as verified; every other check still runs${plan.pin.shared ? `. ${plan.pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}.` });
+        return { ok: true, address: addr, pin: plan.pin, list: await this.dmarcExceptionList() };
+    }
+    async removeDmarcException(address, by) {
+        const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});
+        const a = String(address || '').toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(all, a)) return { error: 'That address has no DMARC exception.', status: 404 };
+        delete all[a];
+        await this.store.setState('dmarcExceptions', all);
+        this._dmarcExc = null;
+        await this.store.addEvent({ kind: 'settings', text: `${by} removed the DMARC exception for ${a}: its mail is judged by Gmail's DMARC check again.` });
+        return { ok: true, list: await this.dmarcExceptionList() };
     }
     // (0.6.29) Brand senders the organization's reviewers confirmed: "False alarm" on an email whose only sign was a brand's
     // name on an address that isn't the brand's (kind brand-name-other, 5), the other signs only "from outside" or "the
@@ -3382,10 +3483,10 @@ class Service {
         const where = labels.includes('INBOX') ? 'inbox' : labels.includes('SPAM') ? 'spam' : labels.includes('TRASH') ? 'trash' : 'archived';
         // Opened: Gmail's UNREAD label is gone (its reader opened it, or marked it read).
         const opened = !labels.includes('UNREAD');
-        const facts = await timing.timed('Reading the email', () => readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
+        const facts = await this.withDmarcException(await timing.timed('Reading the email', () => readMessage(msg.raw, { ownDomains: this.cfg.orgDomains })));
         if (ownSentCopy(user, msg, facts)) return { item, outcome: 'skipped' };   // (its owner's own sent mail: 0.6.3)
         if (await this.trainingOf(facts)) return { item, outcome: 'skipped' };   // (a phishing-training email: 0.5.44)
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // A new sender on arrival stays one (as for an admin's re-scan); unknown for mail not recorded then.
         const firstTime = before ? (before.arrival ? !!before.arrival.firstTime : (before.signals || []).some(x => x && x.kind === 'first-time')) : false;
         // (0.6.77) A re-check after an update may use lookup answers up to 6 hours old (Safe Browsing's clean answers,
@@ -3690,8 +3791,8 @@ class Service {
         if (!msg || !msg.raw || !msg.raw.length) return 'notFound';
         const labels = msg.labelIds || [];
         const where = labels.includes('INBOX') ? 'inbox' : labels.includes('SPAM') ? 'spam' : labels.includes('TRASH') ? 'trash' : 'archived';
-        const facts = await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains });
-        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+        const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
+        const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         const result = await analyze(facts, await this.analyzeCtx(user, msg, facts, { trusted: allowlisted && verified, firstTime: false }));
         const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
         const campaign = campaignOf(senderDomain, facts.subject, user);
@@ -3989,8 +4090,8 @@ class Service {
                 const got = await readOne(copies);
                 if (!got) { counts.gone++; return; }
                 const { rec, msg } = got;
-                const facts = await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains });
-                const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed, verified = senderVerified(facts);
+                const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
+                const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
                 // (0.6.85) The facts beyond the email as they were on arrival (the record's aiContext; an email recorded before
                 // 0.6.85: Gmail's category and the unsubscribe marker read now, the rest unknown), and the words in its
                 // documents and pictures, read now (never stored).

@@ -852,6 +852,16 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             return service.startSpamLearning(body.days, admin.email);
         },
         'POST /api/spam-senders': async (q, body, admin) => (body.remove ? service.removeSpamSender(String(body.key || ''), admin.email) : service.addSpamSender(String(body.sender || ''), admin.email, { from: 'page' })),
+        // (0.6.130) DMARC exceptions: one exact address whose mail fails DMARC, pinned to the DKIM or SPF proof its email carried.
+        // Admins only (not moderators: not in MODERATOR_ROUTES). Adding one needs the warning ticked and the project ID.
+        'GET /api/dmarc-exceptions': async () => ({ list: await service.dmarcExceptionList() }),
+        'GET /api/dmarc-exception-plan': async (q) => service.dmarcExceptionPlan(await service.store.getRecord(String(q.get('key') || ''))),
+        'POST /api/dmarc-exceptions': async (q, body, admin) => {
+            if (body.remove) return service.removeDmarcException(String(body.address || ''), admin.email);
+            if (body.understood !== true) return { error: 'Tick that you understand what a DMARC exception does first.', status: 400 };
+            const bad = await projectCheck(admin, body, 'a DMARC exception'); if (bad) return bad;
+            return service.addDmarcException(String(body.key || ''), admin.email);
+        },
         // (0.6.49) Company domains: proven by public records (read-only), and confirmed by an admin from a registry's own page.
         'GET /api/company-domains': async () => service.companyDomainList(),
         'POST /api/company-domains': async (q, body, admin) => (body.remove ? service.removeConfirmedDomain(String(body.domain || ''), admin.email)

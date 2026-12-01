@@ -23,6 +23,10 @@ Thresholds as shipped: rule points 3 = suspicious, 5 = move. The AI lines are se
 | **Promotional** | Never moved; Review → Promotional, one answer per company (a company answered Spam: its later promotional mail goes to Spam, 0.6.90) | Marketing from a sender Gmail confirmed (Gmail's Promotions tab, or a signed one-click unsubscribe) |
 | **Safe** | Left alone; nothing is recorded about an ordinary safe email | Nothing to act on, or a sender on Trusted senders that Gmail confirms (DMARC) and the 30-day check hasn't suspended |
 
+(0.6.130) A **DMARC exception** isn't an outcome: for one exact address an admin made an exception for, an email that
+carries the DKIM signature or SPF domain the exception was pinned to counts as verified, then is judged as above. A forged
+copy without that proof is judged as unverified.
+
 ## What the rule checks look at
 
 Each check that finds something adds points, and the email's total decides as shown on the map. A few signs need

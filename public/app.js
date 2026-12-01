@@ -1194,7 +1194,7 @@
         const kv = h('dl', { class: 'kv' },
             h('dt', { text: 'Answer' }), h('dd', { text: answerStatus(m) }),
             evidence ? [h('dt', { text: 'Evidence' }), h('dd', { text: evidence })] : null,
-            h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
+            h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarcException ? `${m.auth.dmarcException.was} (counted as verified by a DMARC exception: ${m.auth.dmarcException.kind === 'dkim' ? 'DKIM' : 'SPF'} ${m.auth.dmarcException.domain}${m.auth.dmarcException.shared ? ', a shared sending service' : ''})` : m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
             h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it', spam: 'Taken for spam', promotional: 'Promotional (never moved for that)' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
             m.mode ? [h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : m.mode })] : null,
             m.pasted ? null : [h('dt', { text: 'Looked up' }), h('dd', { text: m.checks ? [m.checks.cloudflare ? `Cloudflare: ${m.checks.cloudflare} site${m.checks.cloudflare === 1 ? '' : 's'}` : '', m.checks.safeBrowsing ? `Safe Browsing: ${m.checks.safeBrowsing} link${m.checks.safeBrowsing === 1 ? '' : 's'}` : '', m.checks.lists ? 'phishing lists' : '', m.checks.ages ? `site age: ${m.checks.ages}` : '', m.checks.notChecked ? `${m.checks.notChecked} not checked` : ''].filter(Boolean).join(' · ') || 'nothing to look up' : 'offline checks only' })],
@@ -1240,6 +1240,7 @@
             !(m.unclear && reviewed) ? btn('unclear', ANSWER.unclear.label) : null,
             (!isSpam || moves) && canSender ? spamSenderBox(m.spamKey ? `${m.spamKey}'s` : 'its sender\'s') : null,
             (!isSpam || moves) && !canSender ? unverifiedSenderOpt(m) : null,
+            !canSender ? dmarcExceptionOpt(m) : null,
             rescanButton(m, 'btn'));
         const verdictText = pasted ? 'Checked from a pasted copy: nothing was stored, moved or counted.'
             : m.userReported && !m.markedBy ? `Its reader reported it as phishing with Gmail's Report phishing${m.userReported.at ? `, ${when(m.userReported.at)}` : ''}. No admin has answered it yet: answer it below (Review → Reported lists it).`
@@ -1272,7 +1273,7 @@
                 h('div', { class: 'grid' },
                     h('section', { class: 'card' }, h('h2', { text: 'What the AI thought' }), aiNotTheCause(m), aiOpinion(m, ai, opts)),
                     h('section', { class: 'card' }, h('h2', { text: 'Details' }), h('dl', { class: 'kv' },
-                        h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
+                        h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarcException ? `${m.auth.dmarcException.was} (counted as verified by a DMARC exception: ${m.auth.dmarcException.kind === 'dkim' ? 'DKIM' : 'SPF'} ${m.auth.dmarcException.domain}${m.auth.dmarcException.shared ? ', a shared sending service' : ''})` : m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
                         h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
                         h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : (m.mode || '–') }),
                         h('dt', { text: 'Looked up' }), h('dd', { text: m.checks ? [m.checks.cloudflare ? `Cloudflare: ${m.checks.cloudflare} site${m.checks.cloudflare === 1 ? '' : 's'}` : '', m.checks.safeBrowsing ? `Safe Browsing: ${m.checks.safeBrowsing} link${m.checks.safeBrowsing === 1 ? '' : 's'}` : '', m.checks.lists ? 'phishing lists' : '', m.checks.ages ? `site age: ${m.checks.ages}` : '', m.checks.notChecked ? `${m.checks.notChecked} not checked` : ''].filter(Boolean).join(' · ') || 'nothing to look up' : 'offline checks only' }),
@@ -1705,6 +1706,27 @@
         company: ['A company\'s own domain', 'company', 'Its mail under the company\'s name isn\'t counted as an imitation, and links between it and the company\'s other domains aren\'t counted as disguised; every other check still applies.']
     };
     const listHead = (k) => h('div', { class: 'list-head' }, h('span', { class: `list-label ${LIST_LABELS[k][1]}`, text: LIST_LABELS[k][0] }), h('span', { class: 'small muted', text: LIST_LABELS[k][2] }));
+    // (0.6.130) Settings → Sender lists → DMARC exceptions: made from an email (Review or its page), removed here.
+    async function dmarcExceptionsCard() {
+        let list = [];
+        try { list = (await api('/api/dmarc-exceptions')).list || []; } catch (e) { return null; }
+        const card = h('section', { class: 'card spaced' }, h('h2', { text: 'DMARC exceptions' }),
+            h('p', { class: 'sub', text: 'Single addresses whose mail fails Gmail\'s DMARC check, counted as verified when it carries the proof the email they were made from carried (a DKIM signature by one domain, or SPF passing for one). A forged copy without it is judged as unverified, and every other check still runs. Made only from an email (Review, or the email\'s page: "Make a DMARC exception"), with a warning and the project ID. One on a shared sending service never makes the address a Trusted sender.' }));
+        const draw = (rows) => {
+            card.querySelectorAll('table, p.empty').forEach(t => t.remove());
+            card.append(rows.length ? h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Address', 'Proof it needs', 'Added', 'By', ''].map(t => h('th', { text: t })))),
+                h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, h('span', { class: 'list-label small-label', text: 'DMARC exception' }), ' ', h('b', { text: r.address })),
+                    h('td', { text: `${r.kind === 'dkim' ? 'DKIM signature by' : 'SPF passing for'} ${r.domain}${r.shared ? ' (a shared sending service: weaker; never trusted)' : ''}` }),
+                    h('td', { 'data-sort': String(r.at || 0), text: dayOf(r.at) }), h('td', { text: r.by || '–' }),
+                    h('td', {}, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+                        e.target.disabled = true;
+                        try { const out = await api('/api/dmarc-exceptions', { method: 'POST', body: { address: r.address, remove: true } }); toast(`${r.address} is judged by Gmail's DMARC check again.`); draw(out.list || []); }
+                        catch (err) { toast(`Couldn't save that: ${err.message}`, { error: true }); e.target.disabled = false; } } }, 'Remove'))))))
+                : h('p', { class: 'empty', text: 'None.' }));
+        };
+        draw(list);
+        return card;
+    }
     // (0.6.49) Settings → Sender lists → Company domains: the domains public records proved a company's (learned by the
     // service, read-only here), and those an admin confirmed from a registry's own web page, for registries the service
     // can't read (EURid's .eu). A confirmed one needs where it was checked; it can be removed.
@@ -1903,7 +1925,8 @@
         const spam = await spamSendersCard();
         const learning = await spamLearningCard();
         const companies = await companyDomainsCard();
-        const tools = [[trusted, 'Trusted senders'], [spam, 'Spam senders'], [brand, 'Brand senders'], [companies, 'Company domains'], [links, 'Link sites'], [kept, 'Spam people took back'], [remembered, 'Remembered answers'], [staffSenders, 'Accounts that send under staff names'], [promoSpam, 'Promotional senders sent to Spam'], [promoKept, 'Promotional senders kept']]
+        const dmarcExc = await dmarcExceptionsCard();   // (0.6.130)
+        const tools = [[trusted, 'Trusted senders'], [spam, 'Spam senders'], [brand, 'Brand senders'], [companies, 'Company domains'], [dmarcExc, 'DMARC exceptions'], [links, 'Link sites'], [kept, 'Spam people took back'], [remembered, 'Remembered answers'], [staffSenders, 'Accounts that send under staff names'], [promoSpam, 'Promotional senders sent to Spam'], [promoKept, 'Promotional senders kept']]
             .map(([c, n]) => listTools(c, n)).filter(Boolean);
         // (0.6.36) One search across every list: each list shows its matches; a list with none is hidden meanwhile.
         const all = h('input', { type: 'search', class: 'list-search global', placeholder: 'Search every sender list (a domain, an address, a brand)', 'aria-label': 'Search every sender list', autocomplete: 'off', spellcheck: 'false' });
@@ -1924,6 +1947,7 @@
             learning,
             brand,
             companies,
+            dmarcExc,
             links,
             kept,
             remembered,
@@ -2504,6 +2528,46 @@
             h('p', { class: 'small muted', text: `Not added to Spam senders by itself: Gmail couldn't confirm this sender is real (DMARC ${dm}), so the From address may be forged, and adding it as usual could send someone else's mail to Spam.` }),
             h('label', { class: 'choice' }, box, h('span', {}, 'Add it anyway: with Spam, send future mail from ', h('b', { text: who }), ' that Gmail can\'t confirm straight to Spam. Mail from it that Gmail confirms (the real sender\'s) is still checked as usual.')));
     };
+    // (0.6.130) A DMARC exception for this exact address (Settings → Sender lists → DMARC exceptions): for a service you know
+    // whose mail fails Gmail's DMARC check. Folded away, with its warning, an "I understand" box and the project ID: it must
+    // be deliberate. What the exception would be pinned to is asked of the server when it is opened.
+    const dmarcExceptionOpt = (m) => {
+        if (isModerator() || !m || !m.key || !m.sender || !m.sender.address || m.inside || m.classroomInside || m.platformNote) return null;
+        if (m.auth && m.auth.dmarc === 'pass') return null;
+        const body = h('div', { class: 'dmarc-exc-body' }, h('p', { class: 'small muted', text: 'Checking what this email proves…' }));
+        const box = h('details', { class: 'dmarc-exc spam-sender-opt' }, h('summary', { class: 'small', text: 'A service you know whose mail fails DMARC? Make a DMARC exception for this address…' }), body);
+        let asked = false;
+        box.addEventListener('toggle', async () => {
+            if (!box.open || asked) return;
+            asked = true;
+            let plan;
+            try { plan = await api(`/api/dmarc-exception-plan?key=${encodeURIComponent(m.key)}`); } catch (e) { plan = { error: e.message }; }
+            body.replaceChildren();
+            if (!plan || plan.error) { body.append(h('p', { class: 'small', text: `No exception is possible: ${plan ? plan.error : 'no answer'}` })); return; }
+            const pin = plan.pin, proof = pin.kind === 'dkim' ? `a DKIM signature by ${pin.domain}` : `SPF passing for ${pin.domain} (the server it sends from)`;
+            const understood = h('input', { type: 'checkbox' });
+            const proj = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+            const go = h('button', { class: 'btn danger', type: 'button', disabled: true }, 'Make the DMARC exception');
+            const ready = () => { go.disabled = !(understood.checked && proj.value.trim()); };
+            understood.addEventListener('change', ready); proj.addEventListener('input', ready);
+            go.addEventListener('click', async () => {
+                go.disabled = true;
+                try {
+                    const out = await api('/api/dmarc-exceptions', { method: 'POST', body: { key: m.key, understood: true, projectId: proj.value.trim() } });
+                    toast(`DMARC exception made for ${out.address}: its mail with ${proof} counts as verified from now on. Use Check again on this email to judge it again.`);
+                    body.replaceChildren(h('p', { class: 'small', text: `Done: ${out.address} has a DMARC exception (Settings → Sender lists → DMARC exceptions, where it can be removed).` }));
+                } catch (e) { toast(`Couldn't make the exception: ${e.message}`, { error: true }); ready(); }
+            });
+            body.append(
+                h('div', { class: 'alert warning' }, h('div', {},
+                    h('b', { text: 'Only for a sender you know and expect, and only this one address. ' }),
+                    `Gmail couldn't confirm ${m.sender.address} is real (DMARC ${(m.auth && m.auth.dmarc) || 'none'}): its sender never set up DMARC for this mail. The exception counts its later mail as verified when it carries the same proof this email does: ${proof}. A forged copy without that proof is still judged as unverified, and every other check (the rules, the AI, links, threat lists) still runs. If ${m.sender.address.split('@')[1]} can fix its DMARC, that is better: ask them.`,
+                    pin.shared ? h('p', { class: 'small', text: `${pin.domain} is a shared sending service: anyone with an account there can produce that proof, so this exception is weaker, and it never makes the address a Trusted sender.` }) : null)),
+                h('label', { class: 'choice' }, understood, h('span', { text: `I understand: mail from ${m.sender.address} carrying ${proof} will count as verified, though Gmail's DMARC check fails.` })),
+                h('div', { class: 'row' }, h('label', { class: 'small', text: 'Google Cloud project ID ' }), proj, ' ', go));
+        });
+        return box;
+    };
     // (0.6.37) The same choice where several emails are answered at once (Mail's selection, a campaign's copies).
     const spamSenderBox = (whose) => {
         if (isModerator()) return null;
@@ -2852,7 +2916,7 @@
                 if (m.platformNote || m.classroomInside) return h('p', { class: 'small muted spam-sender-opt', text: `Spam here labels this email only: ${m.sender && m.sender.address ? m.sender.address.split('@')[1] : 'its sender'} sends everyone's notifications (Google Classroom, shares, signature requests), so it can't go on Spam senders.` });
                 const can = m.auth && m.auth.dmarc === 'pass' && !m.inside && m.sender && m.sender.address;
                 // (0.6.129) Unverified, from outside: why it isn't added by itself, and "Add it anyway".
-                if (!can && !m.inside && m.sender && m.sender.address) return unverifiedSenderOpt(m, g.keys);
+                if (!can && !m.inside && m.sender && m.sender.address) return h('div', {}, unverifiedSenderOpt(m, g.keys), dmarcExceptionOpt(m));
                 if (!can) return h('p', { class: 'small muted spam-sender-opt', text: 'Spam here labels this email only: mail from inside your organization never goes on Spam senders.' });
                 const box = h('input', { type: 'checkbox', checked: spamAddSender });
                 box.addEventListener('change', () => { spamAddSender = box.checked; });
@@ -4003,7 +4067,7 @@
         ['switches', 'Switches', 'The weekly summary, Link clicks, User reports, the retraining export: on or off.'],
         ['keys', 'API keys', 'Safe Browsing, Spamhaus and abuse.ch, encrypted with your passphrase. Only when you tick it.']];
     const BACKUP_PARTS = { spamSenders: 'Spam senders', spamSendersRemoved: 'Taken off Spam senders', brandSenders: 'Brand senders', confirmedDomains: 'Company domains',
-        provenDomains: 'Proven companies', promoKept: 'Promotional senders kept', promoSpam: 'Promotional senders sent to Spam', staffNameSenders: 'Accounts that send under staff names', spamRescued: 'Spam people took back', rememberedSafe: 'Remembered answers' };
+        provenDomains: 'Proven companies', promoKept: 'Promotional senders kept', promoSpam: 'Promotional senders sent to Spam', staffNameSenders: 'Accounts that send under staff names', spamRescued: 'Spam people took back', rememberedSafe: 'Remembered answers', dmarcExceptions: 'DMARC exceptions' };
     async function backupPage() {
         const projectField = () => h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
         const passField = (label) => h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': label, minlength: '12' });

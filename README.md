@@ -277,7 +277,10 @@ answer in Review, ticked by default for admins, or on the page; verified mail on
 and an answer that couldn't add its sender says why: the list full, or Gmail's DMARC check not passing; (0.6.129) for a sender Gmail
 couldn't verify, Review says why it isn't added by itself (its From address may be forged) and offers **Add it anyway**, unticked:
 with a Spam answer, the sender goes on the list for its **unverified mail only** ("Unverified mail to Spam"), so a forged copy of
-a real sender's address never sends that sender's verified mail to Spam), brand senders your reviewers
+a real sender's address never sends that sender's verified mail to Spam), (0.6.130) **DMARC exceptions** (one exact address whose
+mail fails Gmail's DMARC check, made deliberately from one of its emails with a warning and the project ID, pinned to the DKIM
+signature or SPF domain that email carried: its later mail with that proof counts as verified, a forged copy doesn't, and every
+other check still runs; one on a shared sending service never makes the address a Trusted sender), brand senders your reviewers
 confirmed, link sites, and spam people took back, each labeled with what it does. One search box looks through every list; each list has its own search and sorting (0.6.36).
 **Spam learning** (0.6.59), off until an admin starts it on Sender lists: for the days chosen (1 to 30), promotional mail
 (Gmail's Promotions tab, a signed one-click unsubscribe, the AI's spam answer) and mail the AI is at least 99% sure is

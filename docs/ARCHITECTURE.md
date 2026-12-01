@@ -313,6 +313,17 @@ gives a widened one back its match (`undo.spamSenderMatch`). An unverified entry
 mail, so a forged From address can't send someone else's mail to Spam. Review's list test (`buildSenderListTest`) leaves
 out unverified emails an `unverified` or `both` entry covers.
 
+## DMARC exceptions
+
+(0.6.130.) State `dmarcExceptions`: exact address → `{ pin: { kind: 'dkim' | 'spf', domain }, shared, by, at }`, made by
+`addDmarcException(recordKey)` from a recorded email (`dmarcExceptionPlan`: refused for your own domains, a personal mail
+provider, a platform's notification, a header-From mismatch, or no passing DKIM or SPF; `dmarcPinOf` prefers a DKIM domain
+not on `SHARED_SENDING`, then SPF's). Records keep the proof (`auth.dkimDomains`, `auth.spfDomain`: `authProofOf`). Every
+`readMessage` in the pipeline goes through `withDmarcException`: an email from that exact address whose DMARC didn't pass but
+whose proof holds (`pinHolds`) gets `auth.dmarc = 'pass'` and `auth.dmarcException` (`was`, the pin, `shared`), so every
+check treats it as verified. Trusted senders never apply through a shared pin (`viaSharedException` at each `allowedNow`).
+The server's `POST /api/dmarc-exceptions` needs `understood` and the project ID (`projectCheck`); admins only.
+
 (0.6.40.) Keys: a Spam answer adds `spamListKey(address)` (the sending subdomain, or the address at a main or personal
 domain); the page adds a domain as typed. `spamListMatch` looks up the address, then its domain and each parent domain.
 `answerSameSender` answers the same From address's other emails waiting for review (the server passes its record cache).

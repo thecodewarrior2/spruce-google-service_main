@@ -23,7 +23,9 @@ const LISTS = [
     { name: 'staffNameSenders', label: 'Accounts that send under staff names' },
     { name: 'allowWatch', label: 'The allow lists\' 30-day check' },
     { name: 'lookalikeWatch', label: 'Look-alike domains' },
-    { name: 'spamLearned', label: 'Spam senders learned' }
+    { name: 'spamLearned', label: 'Spam senders learned' },
+    // (0.6.130) Capped at 500 (pipeline.js DMARC_EXCEPTIONS_MAX): each one is an admin's deliberate exception.
+    { name: 'dmarcExceptions', label: 'DMARC exceptions', cap: 500, full: 'refused' }
 ];
 
 // { lists: [{ name, label, entries, cap, bytes, inParts }], warnings: [text] } for the lists that are set.
