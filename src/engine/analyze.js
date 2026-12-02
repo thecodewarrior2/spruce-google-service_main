@@ -354,7 +354,8 @@ async function analyze(facts, ctx = {}) {
     // sets, or "Name (address)" in its text) is one of your domains, and in your directory when the directory is known. It
     // is a colleague's share in every way; told "a colleague's name on an outside address", the AI scored such shares 98%
     // and its score alone moved them. Every rule check still reads it (another staff member's name on the account too).
-    const shareInside = !classroomInside && N.googleShareInside(relay, { verified, staff: ctx.staff || null });
+    const shareInside = !classroomInside && N.googleShareInside(relay, { verified, staff: ctx.staff || null,
+        nameKnown: (nm) => !!(ctx.colleagues && ctx.colleagues.size && ctx.colleagues.has(E.colleagueNameHash(nm))) });
     const notifInside = classroomInside || shareInside;
     // The model reads what the extension gives it for an opened email (modelInputParts in ai.js).
     const aiFacts = {

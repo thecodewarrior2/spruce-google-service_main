@@ -16,6 +16,11 @@ it (or made it would-move in monitor mode).
 - **Google Meet call invitations too** ("Happening now: … is inviting you to a video call"). Meet shows only the caller's
   address as the name and sets no Reply-To; a name is the account's to choose, so it counts only when the directory is
   known and has that account, and it is never taken as the person's own address anywhere else.
+- **Docs, Sheets and Slides comment notifications too** ("Sky Studentson (Google Docs)" from docs.google.com). They show
+  only the person's name: it counts when the name is in your directory, the same names the AI's "a colleague's name"
+  fact reads, as a Classroom post's name counts from your groups. An account shown in the text wins: an outside or
+  personal one is never inside. An outsider's document first reaches you through its share, which shows their real
+  account, and every rule check still reads each comment.
 - With "AI reads staff email" off (the default), the AI doesn't read it, as it doesn't read staff mail; with it on, the AI
   is told "(your organization)" and not "a colleague's name on an outside address". The AI's score, the spam signs and
   Skip review never move it alone. Every rule check still reads it: its links, its headers, another staff member's name on

@@ -90,3 +90,26 @@ test('a Google Meet call from an account of your directory is inside; the addres
     assert.equal(relay.address, null);
     assert.equal(relay.nameAddress, SHARER);
 });
+
+// A Docs comment notification shows only the commenter's name.
+const comment = ({ name = 'Sky Studentson', dmarc = 'pass', text = '' } = {}) => Buffer.from([
+    `From: "${name} (Google Docs)" <comments-noreply@docs.google.com>`, `To: ${READER}`,
+    `Subject: ${name} - Volcano report - Sky, you included some interesting facts`, `Message-ID: <doc${++n}@docs.google.com>`,
+    `Authentication-Results: mx.google.com; dkim=pass header.d=docs.google.com; spf=pass; dmarc=${dmarc} header.from=docs.google.com`,
+    'Content-Type: text/html', '',
+    `<p>${name} replied to a comment in the document.</p>${text}<p><a href="https://docs.google.com/document/d/1AbCdEf/edit?disco=AAAA">Volcano report</a></p>`
+    + '<p><a href="https://docs.google.com/document/d/1AbCdEf/edit?disco=AAAA">Open</a></p><p>Google LLC</p>'].join('\r\n'));
+
+test('a Docs comment by a name in your directory is inside; a name that isn\'t, or an outside account shown, is not', async () => {
+    const E = require('../src/engine/spruce').load();
+    const colleagues = new Set([E.colleagueNameHash('Sky Studentson')]);
+    const ctx = { mailbox: READER, orgDomains: [ORG], keepAiFacts: true, colleagues };
+    const r = await analyze(await readMessage(comment()), ctx);
+    assert.equal(r.shareInside, true, JSON.stringify(r.signals.map(s => s.kind)));
+    assert.equal(r.ai.skipped, 'share');
+    assert.equal((await analyze(await readMessage(comment({ name: 'Prize Desk' })), ctx)).shareInside, undefined, 'a name not in the directory');
+    assert.equal((await analyze(await readMessage(comment()), { mailbox: READER, orgDomains: [ORG] })).shareInside, undefined, 'no directory');
+    assert.equal((await analyze(await readMessage(comment({ dmarc: 'fail' })), ctx)).shareInside, undefined, 'Gmail didn\'t confirm Google');
+    // The account shown in the text wins over the name: an outside account isn't inside, whatever the name.
+    assert.equal((await analyze(await readMessage(comment({ text: '<p>Sky Studentson (someone@gmail.com) replied.</p>' })), ctx)).shareInside, undefined);
+});

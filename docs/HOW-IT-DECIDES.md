@@ -74,7 +74,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   by one of your people counts as your organization's in the same way: Gmail confirmed Google sent it (DMARC), and the
   account Google names in it (its Reply-To, or "Name (address)" in its text) is of your domains and, when the directory is
   known, one of its accounts. A Google Meet call invitation names the caller only by an address in the sender's name,
-  which any account could choose: it counts only when your directory has that account. The AI doesn't read it by default and isn't told "a colleague's name on an outside address";
+  which any account could choose: it counts only when your directory has that account. A Docs, Sheets or Slides comment
+  notification shows only the person's name: it counts when the name is in your directory (an outside account shown in
+  its text never does). The AI doesn't read it by default and isn't told "a colleague's name on an outside address";
   its score, the spam signs and Skip review never move it alone, and every rule check still reads it. A share from a
   personal account or another organization is judged as before. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that

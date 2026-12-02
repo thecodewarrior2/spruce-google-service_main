@@ -197,9 +197,14 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
 // can't take an address of a domain that runs Google Workspace, which the other platforms don't promise.
 //   A Google Meet call invitation shows only an address as the caller's name (nameAddress), which any Google account could
 //   set as its name: it counts only when the directory is known and has that account.
-function googleShareInside(relay, { verified = false, staff = null } = {}) {
+//   A Docs, Sheets or Slides comment notification shows only the person's name: it counts when the name is in your directory
+//   (nameKnown: the same names the AI's "a colleague's name" fact reads), as a Classroom post's name counts from the groups.
+//   An outsider's document reaches you first through its share, which shows their real account (outside), and every rule
+//   check still reads the comment.
+function googleShareInside(relay, { verified = false, staff = null, nameKnown = null } = {}) {
     if (!relay || relay.platform !== 'Google' || relay.classroom || !verified) return false;
     const byEmail = staff && staff.byEmail;
+    if (!relay.address && !relay.nameAddress) return !!(relay.name && typeof nameKnown === 'function' && nameKnown(relay.name));
     if (!relay.address && relay.nameAddress) return relay.nameAddressInside === true && !!(byEmail && byEmail.size && byEmail.has(relay.nameAddress));
     if (relay.inside !== true || !relay.address) return false;
     if (byEmail && byEmail.size && !byEmail.has(String(relay.address).toLowerCase())) return false;
