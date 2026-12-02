@@ -996,3 +996,8 @@ ul.rules-list li { padding: 2px 0; }
 .stat-table td.num { white-space: nowrap; vertical-align: middle; }
 .stat-table thead th.num { min-width: 120px; max-width: 190px; white-space: normal; }
 .stat-table th.stat-label { min-width: 200px; max-width: 320px; white-space: normal; }
+/* (0.6.141) The Metric column stays in view while the groups scroll sideways; a section's title too. */
+.stat-table th.stat-label { position: sticky; left: 0; z-index: 2; background: var(--page); box-shadow: 1px 0 0 var(--border), 6px 0 8px -6px rgba(0,0,0,0.35); }
+.stat-table thead th.stat-label { z-index: 3; }
+.stat-table tr.stat-section th span { position: sticky; left: 12px; }
+@media (max-width: 700px) { .stat-table th.stat-label { min-width: 130px; } }

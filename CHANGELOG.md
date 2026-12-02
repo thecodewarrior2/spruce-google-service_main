@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.141: Statistics, the Metric column stays in view
+
+- **Health → Statistics:** the Metric column, and each section's title, stay in place while the versions, weeks or days
+  scroll sideways, so every number keeps its name beside it. Dashboard only (the checks level is unchanged).
+
 ## 0.6.140: Google Safe Browsing's lists, kept here
 
 - **Links are checked against Google's Safe Browsing lists kept by the service** (the Update API), not looked up one by

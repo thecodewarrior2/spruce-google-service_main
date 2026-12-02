@@ -1377,12 +1377,13 @@
         const groups = d.groups;
         const compare = (group === 'cohort' || group === 'model' || group === 'checks') && groups.length >= 2;
         const sections = [...new Set(d.metrics.map(m => m.section))];
-        const table = h('div', { class: 'table-wrap' }, h('table', { class: 'stat-table' },
-            h('thead', {}, h('tr', {}, h('th', { text: 'Metric' }), groups.map(g => h('th', { class: 'num', title: g.versions ? `Versions: ${g.versions.join(', ')}` : '' },
+        // (0.6.141) The Metric column (and each section's title) stays in place while the groups scroll sideways.
+        const table = h('div', { class: 'table-wrap stat-wrap' }, h('table', { class: 'stat-table' },
+            h('thead', {}, h('tr', {}, h('th', { class: 'stat-label', text: 'Metric' }), groups.map(g => h('th', { class: 'num', title: g.versions ? `Versions: ${g.versions.join(', ')}` : '' },
                 h('div', { text: g.label }), g.first ? h('div', { class: 'small muted', text: `${new Date(g.first).toLocaleDateString()} – ${new Date(g.last).toLocaleDateString()}` }) : null)),
                 compare ? h('th', { class: 'num', title: 'The newest group minus the one before it; green is better, red worse (rates and shares only).' }, 'Change') : null)),
             sections.map(sec => h('tbody', {},
-                h('tr', { class: 'stat-section' }, h('th', { colspan: String(groups.length + 1 + (compare ? 1 : 0)), scope: 'colgroup', text: sec })),
+                h('tr', { class: 'stat-section' }, h('th', { colspan: String(groups.length + 1 + (compare ? 1 : 0)), scope: 'colgroup' }, h('span', { text: sec }))),
                 d.metrics.filter(m => m.section === sec).map(m => h('tr', {}, h('th', { scope: 'row', class: 'stat-label', text: m.label }),
                     groups.map(g => h('td', { class: 'num', text: statValue(g.metrics[m.id], m.kind) })),
                     compare ? statChange(groups[groups.length - 2].metrics[m.id], groups[groups.length - 1].metrics[m.id], m) : null))))));
