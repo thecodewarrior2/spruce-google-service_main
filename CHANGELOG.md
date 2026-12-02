@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.137: Health → Statistics, every recorded number on one page, by version
+
+To tell whether a new AI model or a change to the checks made things better on your own mail, the numbers were spread over
+Today, Model health, Readiness and Re-checked, for one period at a time, and nothing said which version had judged an email.
+
+- **Health → Statistics** shows every number side by side, grouped by **the version that judged the email when it arrived**
+  (its checks level and AI model), by **AI model**, by **checks level**, by **week** or by **day**, for the last 30, 90, 180
+  or 365 days. With two versions or more, a **Change** column compares the newest with the one before it: green is better,
+  red worse (rates and shares only; counts grow with the mail).
+- **Download CSV** (a row a metric, a column a group) or **Download JSON** (the same numbers, for a spreadsheet or a
+  script). Only counts, rates and medians: no addresses, names or subjects.
+- **What it shows:**
+  - **Volume:** emails checked, recorded, moved, would move, suspicious, promotional; moved and suspicious per 1,000 checked.
+  - **What moved it:** rules, AI score, both, spam, an admin.
+  - **Answers:** answered phishing and spam, false alarms, not answered, moved back by readers and by admins.
+  - **Accuracy:** right when it acted, when the AI alone moved it, when the rules did, when only suspicious; false
+    alarms per 1,000 checked.
+  - **Missed (new):** emails let through and caught later by a re-check (a phishing list, an update to the checks, a
+    look-alike), emails their readers reported in Gmail, how many were opened before they were caught, the hours to
+    catch them, and **caught on arrival**: phishing caught when it arrived ÷ all phishing known.
+  - **AI (new):** the AI's median score of answered phishing and of false alarms, how many of each it alone would move,
+    and how many caught later it had scored under the suspicious line.
+  - **Rules (new):** answered phishing the rules flagged, emails in between on both, and moves with strong evidence.
+- **Every email's record now says what judged it** (this build, its checks level, the AI model), and a re-check keeps
+  what it was on arrival, so an email caught later counts against the version that let it through. Emails checked are
+  also counted by version with the daily counts, which are kept after the records are deleted (`RETENTION_DAYS`): an
+  older version's answers and other numbers go with its records, so download them first to keep them.
+- Records from before this version have no stamp: they show as "not recorded" when grouped by version or checks level.
+- The demo shows two versions, an update six days ago.
+
 ## 0.6.136: a Google share from one of your own people is inside mail
 
 A Drive share a colleague sent ("Dana Samplefield (via Google Drive)" from Google's drive-shares address, replies going to

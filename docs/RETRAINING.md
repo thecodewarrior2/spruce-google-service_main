@@ -389,7 +389,10 @@ With 30 held-out emails, one email is 3%, so a small set tells you about large c
   Admins then upgrade with **Settings → Update** or `bash deploy/update.sh`, which show the model's
   version and where it comes from; the build downloads the model from TinyPhishLLM and checks it.
 - **After the upgrade:** watch Health → Model health for a week. If the undo rate for **AI score** moves go up,
-  roll back (`bash deploy/rollback.sh`) and look at the emails it moved.
+  roll back (`bash deploy/rollback.sh`) and look at the emails it moved. Health → Statistics (0.6.137), grouped by AI
+  model, sets the new model beside the old one on your own mail: right when the AI alone moved it, false alarms per
+  1,000 checked, caught on arrival, and what a re-check caught later. Answer the emails in Review, and download the CSV
+  before the old model's records are deleted (`RETENTION_DAYS`).
 - **Clean up:**
   - delete the downloaded file and the in-between files (and the claude.ai conversation, if you used
     one);

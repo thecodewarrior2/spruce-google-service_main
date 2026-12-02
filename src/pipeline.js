@@ -68,6 +68,7 @@ const RECHECK_RANK = { none: 0, flag: 1, 'would-move': 2, move: 3 };
 const UPDATE_QUEUE_STEP = 1500;
 const PROCESS_STARTED = Date.now();   // this instance runs the version it started with: mail after it was judged by it
 const PKG_VERSION = require('../package.json').version;
+const { cohortKey: A_cohortKey } = require('./dashboard/aggregate');
 // The look-alike watch (0.5.36): candidates asked per hourly run.
 const LOOKALIKE_BATCH = 80;
 const WHERE_WORDS = { archived: 'archived by its reader', spam: 'in Spam', trash: 'in the Trash', inbox: 'in the Inbox' };
@@ -489,6 +490,35 @@ class Service {
         const k = `${day}|${field}`;
         this.statBuf.set(k, (this.statBuf.get(k) || 0) + 1);
         if (Date.now() - this.statFlushedAt >= this.statFlushMs) await this.flushStats();
+    }
+    // (0.6.137) What judges email now (Health → Statistics): this build's version, its checks level and the AI model.
+    versionStamp() {
+        let model = '';
+        try { const E = spruce.load(); model = `${E.modelInfo.name} ${E.modelInfo.version}`; } catch (e) { /* no model loaded */ }
+        return { app: PKG_VERSION, checks: this.checksLevel(), model };
+    }
+    // A day's per-version counter ('vs__<cohort>' checked; 'va_<action>__<cohort>'), and the cohort in the registry
+    // (state statCohorts: { key: { checks, model, app: [versions], first, last } }), written at most every 6 hours an
+    // instance. Kept with the days' counters: they outlive the records (RETENTION_DAYS).
+    async countVersion(day, prefix) {
+        const v = this.versionStamp();
+        const key = A_cohortKey(v);
+        if (!key) return;
+        await this.count(day, `${prefix}__${key}`);
+        const seen = this.cohortSeen || (this.cohortSeen = new Map());
+        const now = this.now();
+        if (seen.has(key) && now - seen.get(key) < 6 * 60 * 60 * 1000) return;
+        seen.set(key, now);
+        try {
+            const all = (await this.store.getState('statCohorts')) || {};
+            const c = all[key] || { checks: v.checks, model: v.model, app: [], first: now };
+            if (!c.app.includes(v.app)) c.app = [...c.app, v.app].slice(-20);
+            c.last = now;
+            all[key] = c;
+            const keys = Object.keys(all);
+            if (keys.length > 200) for (const k of keys.sort((a, b) => (all[a].last || 0) - (all[b].last || 0)).slice(0, keys.length - 200)) delete all[k];
+            await this.store.setState('statCohorts', all);
+        } catch (e) { this.log.error('statistics versions:', e); }
     }
     async flushStats() {
         await this.flushStanding().catch((e) => this.log.error('sender standing:', e));
@@ -1285,6 +1315,8 @@ class Service {
         const now = this.now();
         const day = this.dayOf(now);
         if (!alreadyMoved) await this.count(day, 'scanned');
+        // (0.6.137) And by what judges it (Health → Statistics): the checks level and the AI model now, kept with the day's counters.
+        if (!alreadyMoved) await this.countVersion(day, 'vs');
         // A phishing-training email (Settings → Phishing training, 0.5.44): let through, unchecked, only counted.
         const training = alreadyMoved ? null : await this.trainingOf(facts);
         if (training) { await this.count(day, 'training'); await this.noteTraining(training); return { user, messageId: msg.id, action: 'none', training: training.name }; }
@@ -1427,6 +1459,7 @@ class Service {
         await this.store.saveRecord(rec);
         if (standingNote && standingNote.ok) await this.count(day, decision.standing ? 'standingHeld' : standingNote.effect === 'clear' ? 'standingWouldClear' : 'standingWouldReview');
         await this.count(day, decision.autoAnswer ? 'autoAnswered' : decision.action === 'move' ? 'moved' : decision.action === 'would-move' ? 'wouldMove' : decision.action === 'promo' ? 'promotional' : 'flagged');
+        await this.countVersion(day, `va_${decision.action === 'would-move' ? 'wouldMove' : decision.action === 'move' ? 'moved' : decision.action === 'promo' ? 'promo' : 'flag'}`);
         if (decision.action === 'move' && !this.alerted.has(campaign.key)) {
             // (counted until the campaign's alert is sent; after that this instance writes nothing more)
             if (await this.store.campaignMoved(campaign.key, this.cfg.campaignAlertAfter, now, () => this.alerted.add(campaign.key))) {
@@ -1470,6 +1503,8 @@ class Service {
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
             attachmentFindings: (result.attachmentFindings || []).slice(0, 12),
             action: decision.action, trigger: decision.trigger, why: decision.why, braked: held === 'brake', held, mode: this.cfg.mode,
+            // (0.6.137) What judged it: this build, its checks level and the AI model (Health → Statistics compares them).
+            ver: this.versionStamp(),
             ...(decision.promotional ? { promotional: { company: decision.promotional.company, signs: decision.promotional.signs.slice(0, 4) } } : {}),
             // How sure: strong = the rules flagged it and something outside the email confirms it.
             evidence: result.strong ? 'strong' : 'weak', confirmedBy: result.confirmedBy || [],
@@ -3651,7 +3686,8 @@ class Service {
             if (answeredAs) Object.assign(patch, answeredAs);
             if (unlabeled) patch.suspiciousLabel = null;
             patch.arrival = before.arrival || { at: before.processedAt, score: before.score, status: before.status, action: before.action, firstTime,
-                ai: before.ai && typeof before.ai.probability === 'number' ? { probability: before.ai.probability, model: before.ai.model || null } : null };
+                ai: before.ai && typeof before.ai.probability === 'number' ? { probability: before.ai.probability, model: before.ai.model || null } : null,
+                ...(before.ver ? { ver: before.ver } : {}) };
             await timing.timed('Record write', () => this.store.updateRecord(key, patch));
         } else {
             // Clean on arrival (nothing was recorded then): recorded now.

@@ -1346,6 +1346,69 @@
             togetherCard(d),
             h('p', { class: 'small muted' }, 'Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
     }
+    // (0.6.137) Health → Statistics: every recorded number on one page, side by side by what judged the email (the checks
+    // level and the AI model when it arrived), by model, checks level, week or day, to compare one change with the one before
+    // it on real mail. Download CSV (the server's) or JSON (this page's numbers). Counts, rates and medians only.
+    const STAT_GROUPS = [['cohort', 'Version (checks + AI)'], ['model', 'AI model'], ['checks', 'Checks level'], ['week', 'Week'], ['day', 'Day']];
+    const STAT_RANGES = [30, 90, 180, 365];
+    // Which way is better, for the change column (counts that grow with the mail aren't judged).
+    const STAT_BETTER = { precision: 1, precisionAi: 1, precisionRules: 1, precisionSuspicious: 1, catchRate: 1, aiCatchShare: 1, rulesCatchShare: 1, strongShare: 1, aiPhishMedian: 1,
+        falseAlarmPer1000: -1, aiFalseShare: -1, aiSafeMedian: -1, hoursToCatch: -1 };
+    function statValue(v, kind) {
+        if (v === null || v === undefined) return '–';
+        if (kind === 'share') return pct(v, 1);
+        if (kind === 'rate1000') return v.toFixed(2);
+        if (kind === 'number') return v.toFixed(1);
+        return num(v);
+    }
+    function statChange(a, b, m) {
+        if (typeof a !== 'number' || typeof b !== 'number' || m.kind === 'count') return h('td', { class: 'num muted', text: '' });
+        const d = b - a;
+        const text = m.kind === 'share' ? `${d >= 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(1)} pts` : `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(m.kind === 'rate1000' ? 2 : 1)}`;
+        const dir = STAT_BETTER[m.id] || 0;
+        const cls = !dir || Math.abs(d) < 1e-9 ? '' : (d * dir > 0 ? 'stat-better' : 'stat-worse');
+        return h('td', { class: `num ${cls}`, text: Math.abs(d) < 1e-9 ? '0' : text });
+    }
+    async function statisticsPage(params) {
+        const group = STAT_GROUPS.some(([k]) => k === params.get('group')) ? params.get('group') : 'cohort';
+        const n = STAT_RANGES.includes(Number(params.get('days'))) ? Number(params.get('days')) : 90;
+        const d = await api(`/api/statistics?group=${group}&days=${n}`);
+        const link = (g, k) => `#/statistics?group=${g}&days=${k}`;
+        const groups = d.groups;
+        const compare = (group === 'cohort' || group === 'model' || group === 'checks') && groups.length >= 2;
+        const sections = [...new Set(d.metrics.map(m => m.section))];
+        const table = h('div', { class: 'table-wrap' }, h('table', { class: 'stat-table' },
+            h('thead', {}, h('tr', {}, h('th', { text: 'Metric' }), groups.map(g => h('th', { class: 'num', title: g.versions ? `Versions: ${g.versions.join(', ')}` : '' },
+                h('div', { text: g.label }), g.first ? h('div', { class: 'small muted', text: `${new Date(g.first).toLocaleDateString()} – ${new Date(g.last).toLocaleDateString()}` }) : null)),
+                compare ? h('th', { class: 'num', title: 'The newest group minus the one before it; green is better, red worse (rates and shares only).' }, 'Change') : null)),
+            sections.map(sec => h('tbody', {},
+                h('tr', { class: 'stat-section' }, h('th', { colspan: String(groups.length + 1 + (compare ? 1 : 0)), scope: 'colgroup', text: sec })),
+                d.metrics.filter(m => m.section === sec).map(m => h('tr', {}, h('th', { scope: 'row', class: 'stat-label', text: m.label }),
+                    groups.map(g => h('td', { class: 'num', text: statValue(g.metrics[m.id], m.kind) })),
+                    compare ? statChange(groups[groups.length - 2].metrics[m.id], groups[groups.length - 1].metrics[m.id], m) : null))))));
+        const downloadJson = () => {
+            const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+            const a = h('a', { href: URL.createObjectURL(blob), download: `spruce-statistics-${group}-${new Date().toISOString().slice(0, 10)}.json` });
+            document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        };
+        return [h('h1', { text: 'Statistics' }),
+            h('p', { class: 'sub', text: 'Every number the service records, side by side, to compare a change of the AI model or the checks with the one before it on your own mail. An email counts with the version that judged it when it arrived, even when it was answered or caught later.' }),
+            h('div', { class: 'stat-controls' },
+                h('nav', { class: 'segmented', 'aria-label': 'Compare by' }, STAT_GROUPS.map(([k, label]) => h('a', { href: link(k, n), 'aria-current': k === group ? 'page' : null, text: label }))),
+                h('nav', { class: 'segmented', 'aria-label': 'Period' }, STAT_RANGES.map(k => h('a', { href: link(group, k), 'aria-current': k === n ? 'page' : null, text: `${k} days` }))),
+                h('span', { class: 'stat-downloads' },
+                    MEMORY ? null : h('a', { class: 'btn', href: `/api/statistics.csv?group=${group}&days=${n}`, download: '' }, 'Download CSV'),
+                    h('button', { type: 'button', class: 'btn', onclick: downloadJson }, 'Download JSON'))),
+            groups.length ? table : h('div', { class: 'empty', text: 'Nothing recorded in this period yet.' }),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'Reading it' }),
+                h('ul', { class: 'small' },
+                    h('li', { text: `Now: ${d.current.app}, ${d.current.model}; ${d.mode === 'enforce' ? 'enforce mode' : 'monitor mode (would move, not moved)'}. The AI's suspicious line is ${pct(d.lines.aiSuspicious)}, its move line ${pct(d.lines.aiThreshold)}.` }),
+                    h('li', { text: '"Right when it acted" is answered phishing or spam ÷ every answered email (false alarms included). Answer the emails in Review: an unanswered email counts nowhere, so a version with few answers can\'t be judged yet.' }),
+                    h('li', { text: '"Caught on arrival" is phishing caught when it arrived ÷ all phishing known: answered phishing, phishing a re-check found later, and emails their readers reported. The more of those, the more it tells.' }),
+                    h('li', { text: '"Change" compares the newest group with the one before it: green is better, red worse. A few emails either way is noise; look for differences that last.' }),
+                    h('li', { text: `Emails checked by version are counted from 0.6.137 on, and kept with the daily counts. The emails' own records are kept ${d.retentionDays} days (Settings → Policy), so the answers and the other numbers of an older version are gone after that: download the CSV or JSON before then to keep them.` }),
+                    h('li', { text: 'Only counts, rates and medians: no addresses, names or subjects. The JSON holds the same numbers, for a spreadsheet or a script.' })))];
+    }
     // Rules and AI together: measured only. Emails from outside senders that scored in between on both
     // (neither alone moves them), and what admins marked them: whether moving such emails would be worth
     // trying. Nothing is moved because of it.
@@ -4401,7 +4464,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { statistics: statisticsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4413,7 +4476,7 @@
     const SECTIONS = {
         threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],

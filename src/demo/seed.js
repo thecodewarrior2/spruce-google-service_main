@@ -187,6 +187,24 @@ async function buildDemo({ now = Date.now(), cfg }) {
         const t = now - d * DAY, day = dayIn(t), wd = new Date(`${day}T12:00:00Z`).getUTCDay();
         await store.incStat(day, 'scanned', Math.round(staff.length * (wd === 0 || wd === 6 ? 6 : 38) * (0.85 + r() * 0.3)));
     }
+    // (0.6.137) Health → Statistics: the demo's mail judged by two versions, an update 6 days ago (a new checks level and AI model).
+    {
+        const A = require('../dashboard/aggregate');
+        const level = require('../checks-level').checksLevel();
+        const pkg = require('../../package.json').version;
+        const E = require('../engine/spruce').load();
+        const newer = { app: pkg, checks: level, model: `${E.modelInfo.name} ${E.modelInfo.version}` };
+        const older = { app: '0.6.120', checks: level - 3, model: 'phish-tiny 0.29.0' };
+        const switchAt = now - 6 * DAY;
+        const reg = {};
+        for (const [v, first, last] of [[older, now - 31 * DAY, switchAt], [newer, switchAt, now]]) reg[A.cohortKey(v)] = { checks: v.checks, model: v.model, app: [v.app], first, last };
+        await store.setState('statCohorts', reg);
+        for (const st of await store.getStats('0000-00-00', '9999-99-99')) {
+            const v = st.day < dayIn(switchAt) ? older : newer;
+            await store.incStat(st.day, `vs__${A.cohortKey(v)}`, st.scanned || 0);
+        }
+        for (const x of await store.listRecords({ sinceMs: 0 })) { const v = x.processedAt < switchAt ? older : newer; await store.updateRecord(x.key, Object.assign({ ver: v }, x.ai && x.ai.model ? { ai: Object.assign({}, x.ai, { model: v.model }) } : {})); }
+    }
     for (const x of await store.listRecords({ sinceMs: 0 })) {
         const day = dayIn(x.processedAt);
         await store.incStat(day, x.action === 'move' ? 'moved' : x.action === 'would-move' ? 'wouldMove' : 'flagged');

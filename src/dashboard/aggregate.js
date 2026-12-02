@@ -274,6 +274,171 @@
                  model: (rs[0] && rs[0].ai.model) || '', models, together };
     }
 
+    // (0.6.137) Health → Statistics: every recorded number side by side, grouped by what judged the email (the checks level
+    // and the AI model when it arrived), by model, by checks level, by week or by day, to compare a change with the one
+    // before it on real mail. records: the period's records; stats: its daily counters (the per-version counters,
+    // 'vs__<cohort>' scanned and 'va_<action>__<cohort>', are kept with the days and outlive the records); cohorts: the
+    // per-version registry ({ key: { checks, model, app: [versions], first, last } }). opts: { group, aiSuspicious,
+    // aiThreshold }. Returns { group, groups: [{ key, label, first, last, metrics }], metrics: [{ id, label, section, kind }] }.
+    // Nothing in it is personal: counts, rates and medians only.
+    const STAT_METRICS = [
+        ['Volume', 'checked', 'Emails checked', 'count'],
+        ['Volume', 'recorded', 'Recorded (anything found)', 'count'],
+        ['Volume', 'moved', 'Moved to Spam', 'count'],
+        ['Volume', 'wouldMove', 'Would move (monitor mode or held)', 'count'],
+        ['Volume', 'suspicious', 'Suspicious, not moved', 'count'],
+        ['Volume', 'promotional', 'Promotional', 'count'],
+        ['Volume', 'actedPer1000', 'Moved or would move, per 1,000 checked', 'rate1000'],
+        ['Volume', 'suspiciousPer1000', 'Suspicious, per 1,000 checked', 'rate1000'],
+        ['What moved it', 'byRules', 'Rules', 'count'],
+        ['What moved it', 'byAi', 'AI score', 'count'],
+        ['What moved it', 'byBoth', 'Rules + AI', 'count'],
+        ['What moved it', 'bySpam', 'Spam', 'count'],
+        ['What moved it', 'byAdmin', 'An admin (campaign)', 'count'],
+        ['Answers', 'confirmed', 'Answered phishing', 'count'],
+        ['Answers', 'confirmedSpam', 'Answered spam', 'count'],
+        ['Answers', 'falseAlarms', 'False alarms (answered safe or moved back)', 'count'],
+        ['Answers', 'unanswered', 'Moved, would move or suspicious, not answered', 'count'],
+        ['Answers', 'userReleased', 'Moved back by their reader', 'count'],
+        ['Answers', 'adminReleased', 'Moved back by an admin', 'count'],
+        ['Accuracy', 'precision', 'Right when it acted (phishing or spam ÷ answered)', 'share'],
+        ['Accuracy', 'precisionAi', 'Right when the AI alone moved it', 'share'],
+        ['Accuracy', 'precisionRules', 'Right when the rules moved it', 'share'],
+        ['Accuracy', 'precisionSuspicious', 'Right when only suspicious', 'share'],
+        ['Accuracy', 'falseAlarmPer1000', 'False alarms per 1,000 checked', 'rate1000'],
+        ['Missed', 'caughtLater', 'Let through, caught later by a re-check', 'count'],
+        ['Missed', 'caughtLaterLists', '…by a phishing list adding it', 'count'],
+        ['Missed', 'caughtLaterUpdate', '…by an update to the checks', 'count'],
+        ['Missed', 'caughtLaterOther', '…by a look-alike or a later look', 'count'],
+        ['Missed', 'userReported', 'Reported by its reader (Gmail Report phishing), not moved', 'count'],
+        ['Missed', 'openedBeforeCaught', 'Opened before it was caught later', 'count'],
+        ['Missed', 'hoursToCatch', 'Hours from arrival to a later catch (median)', 'number'],
+        ['Missed', 'catchRate', 'Caught on arrival (of all phishing known)', 'share'],
+        ['AI', 'aiScored', 'Recorded emails the AI scored', 'count'],
+        ['AI', 'aiPhishMedian', 'AI score of answered phishing (median)', 'share'],
+        ['AI', 'aiSafeMedian', 'AI score of false alarms (median)', 'share'],
+        ['AI', 'aiCatchShare', 'Answered phishing the AI alone would move', 'share'],
+        ['AI', 'aiFalseShare', 'False alarms the AI alone would move', 'share'],
+        ['AI', 'aiMissedLater', 'Caught later, the AI under the suspicious line (or not scored) on arrival', 'count'],
+        ['Rules', 'rulesCatchShare', 'Answered phishing the rules flagged (5+)', 'share'],
+        ['Rules', 'inBetween', 'In between on both (rules 3–4, AI suspicious)', 'count'],
+        ['Rules', 'strongShare', 'Moved with strong evidence (confirmed from outside)', 'share']
+    ].map(([section, id, label, kind]) => ({ section, id, label, kind }));
+    const median = (xs) => { const a = xs.filter(x => typeof x === 'number' && isFinite(x)).sort((p, q) => p - q); if (!a.length) return null; const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const ratio = (a, b) => (b ? a / b : null);
+    // What a record was when it arrived: a re-check rewrites the record, and keeps arrival (its action, score and AI then).
+    const arrivalOfRecord = (r) => {
+        const a = r.arrival || null;
+        return { action: a ? (a.action || 'none') : r.action, ver: a ? (a.ver || null) : (r.ver || null),
+                 ai: a ? (a.ai && typeof a.ai.probability === 'number' ? a.ai : null) : (r.ai && typeof r.ai.probability === 'number' ? r.ai : null),
+                 score: a && typeof a.score === 'number' ? a.score : (a ? null : r.score), status: a ? a.status : r.status };
+    };
+    const cohortKey = (v) => (v && typeof v.checks === 'number' && v.model ? `c${v.checks}_${String(v.model).replace(/[^A-Za-z0-9]+/g, '_')}` : '');
+    const cohortLabel = (v) => `checks level ${v.checks}, ${v.model}`;
+    function weekOf(day) { const d = new Date(`${day}T00:00:00Z`); const wd = (d.getUTCDay() + 6) % 7; return addDays(day, -wd); }
+    function statistics(records, stats, cohorts, now, n, opts = {}) {
+        const group = ['cohort', 'model', 'checks', 'week', 'day'].includes(opts.group) ? opts.group : 'cohort';
+        const lo = typeof opts.aiSuspicious === 'number' ? opts.aiSuspicious : 0.65, hi = typeof opts.aiThreshold === 'number' ? opts.aiThreshold : 0.9;
+        const since = now - n * DAY;
+        const reg = cohorts || {};
+        // An email let through on arrival and recorded only later (a re-check, a reader's report) has no stamp of its own
+        // arrival: the version that ran then, from the registry's first and last emails.
+        const spans = Object.values(reg).filter(c => c && c.first).sort((p, q) => q.first - p.first);
+        const verAt = (t) => { const c = spans.find(x => x.first <= t && t <= (x.last || Infinity) + DAY) || spans.find(x => x.first <= t); return c ? { checks: c.checks, model: c.model } : null; };
+        const arrivalOf = (r) => { const a = arrivalOfRecord(r); if (!a.ver && r.arrival) a.ver = verAt(r.arrival.at || r.receivedAt || r.processedAt); return a; };
+        const keyOf = (r) => {
+            const a = arrivalOf(r);
+            if (group === 'day') return dayOf(r.receivedAt || r.processedAt);
+            if (group === 'week') return weekOf(dayOf(r.receivedAt || r.processedAt));
+            if (group === 'model') return (a.ver && a.ver.model) || (a.ai && a.ai.model) || (r.ai && r.ai.model) || 'not scored';
+            if (group === 'checks') return a.ver && typeof a.ver.checks === 'number' ? `checks level ${a.ver.checks}` : 'not recorded (before 0.6.137)';
+            return a.ver ? cohortKey(a.ver) || 'unknown' : 'unknown';
+        };
+        const groups = new Map();
+        const g = (k) => { if (!groups.has(k)) groups.set(k, { key: k, recs: [], checked: null, first: null, last: null }); return groups.get(k); };
+        for (const r of records) {
+            if ((r.processedAt || 0) < since) continue;
+            const x = g(keyOf(r));
+            x.recs.push(r);
+            const t = r.receivedAt || r.processedAt;
+            x.first = x.first === null ? t : Math.min(x.first, t); x.last = x.last === null ? t : Math.max(x.last, t);
+        }
+        // Emails checked: the day's counter, or for a version the per-version counter (kept since 0.6.137).
+        const fromDay = dayOf(since);
+        for (const s of stats || []) {
+            if (s.day < fromDay) continue;
+            if (group === 'day' || group === 'week') { const x = g(group === 'day' ? s.day : weekOf(s.day)); x.checked = (x.checked || 0) + (s.scanned || 0); continue; }
+            for (const [f, v] of Object.entries(s)) {
+                const m = /^vs__(.+)$/.exec(f);
+                if (!m || typeof v !== 'number') continue;
+                const c = reg[m[1]];
+                const k = group === 'cohort' ? m[1] : group === 'model' ? (c && c.model) || '' : (c && typeof c.checks === 'number' ? `checks level ${c.checks}` : '');
+                if (!k) continue;
+                const x = g(k); x.checked = (x.checked || 0) + v;
+            }
+        }
+        const out = [];
+        for (const x of groups.values()) {
+            const rs = x.recs.filter(r => r.action !== 'promo');
+            const arr = rs.map(r => [r, arrivalOf(r)]);
+            const acted = arr.filter(([, a]) => a.action === 'move' || a.action === 'would-move');
+            const susp = arr.filter(([, a]) => a.action === 'flag');
+            const trig = (k) => acted.filter(([r]) => (r.trigger || 'rules') === k).length;
+            const phish = (r) => r.falseAlarm === false && !r.spam;
+            const right = (r) => r.falseAlarm === false;
+            const wrong = (r) => r.falseAlarm === true;
+            const prec = (list) => { const ans = list.filter(([r]) => right(r) || wrong(r)); return ratio(ans.filter(([r]) => right(r)).length, ans.length); };
+            const later = rs.filter(r => r.recheck && ['moved', 'would-move', 'held'].includes(r.recheck.outcome) && r.arrival && (r.arrival.action === 'none' || r.arrival.action === 'flag'));
+            const reported = rs.filter(r => r.userReported && arrivalOf(r).action !== 'move');
+            const knownPhish = new Set([...rs.filter(phish), ...later, ...reported]);
+            const caughtOnArrival = [...knownPhish].filter(r => { const a = arrivalOf(r).action; return a === 'move' || a === 'would-move'; }).length;
+            const phishAi = rs.filter(phish).map(r => arrivalOf(r).ai).filter(Boolean);
+            const safeAi = rs.filter(wrong).map(r => arrivalOf(r).ai).filter(Boolean);
+            const moved = arr.filter(([, a]) => a.action === 'move');
+            const inBetween = arr.filter(([r, a]) => !r.inside && !r.classroomInside && !r.shareInside && typeof a.score === 'number' && a.score >= 3 && a.score < 5 && a.ai && a.ai.probability >= lo && a.ai.probability < hi).length;
+            const m = {
+                checked: x.checked, recorded: x.recs.length,
+                moved: moved.length, wouldMove: arr.filter(([, a]) => a.action === 'would-move').length, suspicious: susp.length,
+                promotional: x.recs.length - rs.length,
+                byRules: trig('rules'), byAi: trig('ai'), byBoth: trig('rules+ai'), bySpam: trig('spam'), byAdmin: trig('admin'),
+                confirmed: rs.filter(phish).length, confirmedSpam: rs.filter(r => r.falseAlarm === false && r.spam).length, falseAlarms: rs.filter(wrong).length,
+                unanswered: arr.filter(([r, a]) => ['move', 'would-move', 'flag'].includes(a.action) && r.falseAlarm !== true && r.falseAlarm !== false).length,
+                userReleased: rs.filter(r => r.state === 'released' && r.releasedByUser).length, adminReleased: rs.filter(r => r.state === 'released' && !r.releasedByUser).length,
+                precision: prec(arr.filter(([, a]) => ['move', 'would-move', 'flag'].includes(a.action))),
+                precisionAi: prec(acted.filter(([r]) => r.trigger === 'ai')), precisionRules: prec(acted.filter(([r]) => r.trigger === 'rules' || r.trigger === 'rules+ai')),
+                precisionSuspicious: prec(susp),
+                caughtLater: later.length, caughtLaterLists: later.filter(r => r.recheck.source === 'lists').length, caughtLaterUpdate: later.filter(r => r.recheck.source === 'update').length,
+                caughtLaterOther: later.filter(r => r.recheck.source !== 'lists' && r.recheck.source !== 'update').length,
+                userReported: reported.length, openedBeforeCaught: later.filter(r => r.recheck.opened === true).length,
+                hoursToCatch: median(later.map(r => (r.recheck.at - (r.receivedAt || r.processedAt)) / 3600000).filter(h => h >= 0)),
+                catchRate: ratio(caughtOnArrival, knownPhish.size),
+                aiScored: arr.filter(([, a]) => a.ai).length,
+                aiPhishMedian: median(phishAi.map(a => a.probability)), aiSafeMedian: median(safeAi.map(a => a.probability)),
+                aiCatchShare: ratio(phishAi.filter(a => a.probability >= hi).length, phishAi.length), aiFalseShare: ratio(safeAi.filter(a => a.probability >= hi).length, safeAi.length),
+                aiMissedLater: later.filter(r => { const a = arrivalOf(r).ai; return !a || a.probability < lo; }).length,
+                rulesCatchShare: ratio(rs.filter(phish).filter(r => { const a = arrivalOf(r); return typeof a.score === 'number' && a.score >= 5; }).length, rs.filter(phish).length),
+                inBetween, strongShare: ratio(moved.filter(([r]) => r.evidence === 'strong').length, moved.length)
+            };
+            m.actedPer1000 = x.checked ? ((m.moved + m.wouldMove) / x.checked) * 1000 : null;
+            m.suspiciousPer1000 = x.checked ? (m.suspicious / x.checked) * 1000 : null;
+            m.falseAlarmPer1000 = x.checked ? (m.falseAlarms / x.checked) * 1000 : null;
+            const c = group === 'cohort' ? reg[x.key] : null;
+            const label = group === 'cohort' ? (c ? cohortLabel(c) : x.key === 'unknown' ? 'not recorded (before 0.6.137)' : x.key)
+                : group === 'week' ? `week of ${x.key}` : x.key;
+            out.push({ key: x.key, label, first: x.first || (c && c.first) || null, last: x.last || (c && c.last) || null, versions: c && c.app ? c.app.slice(-6) : undefined, metrics: m });
+        }
+        const order = group === 'day' || group === 'week' ? (a, b) => (a.key < b.key ? -1 : 1) : (a, b) => (a.first || Infinity) - (b.first || Infinity) || (a.key < b.key ? -1 : 1);
+        return { group, days: n, groups: out.sort(order), metrics: STAT_METRICS, lines: { aiSuspicious: lo, aiThreshold: hi } };
+    }
+    // The statistics as CSV: one row a metric, one column a group (as on the page), values as numbers.
+    function statisticsCsv(st) {
+        const head = ['section', 'metric', ...st.groups.map(g => g.label)];
+        const val = (v, kind) => (v === null || v === undefined ? '' : kind === 'share' ? Math.round(v * 10000) / 10000 : kind === 'count' ? v : Math.round(v * 100) / 100);
+        const rows = [['', 'first email', ...st.groups.map(g => (g.first ? new Date(g.first).toISOString() : ''))], ['', 'last email', ...st.groups.map(g => (g.last ? new Date(g.last).toISOString() : ''))],
+            ...st.metrics.map(m => [m.section, m.label, ...st.groups.map(g => val(g.metrics[m.id], m.kind))])];
+        return [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    }
+
     // "Ready for enforce mode?": what monitor mode has shown, as checks. ctx: { now, days, mode,
     // installedAt, brakeLimit, holdAfter, watched, lastNotification, quietHours, renew: { at, code } }.
     function readiness(records, ctx) {
@@ -426,5 +591,5 @@
             .sort((a, b) => b.count - a.count || (b.lastAt || 0) - (a.lastAt || 0));
     }
 
-    return { DAY, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind };
+    return { DAY, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
 });

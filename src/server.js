@@ -299,6 +299,15 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const sum = (f) => rows.reduce((t, r) => t + (Number(r[f]) || 0), 0);
         return { cleared: sum('standingCleared'), held: sum('standingHeld'), wouldClear: sum('standingWouldClear'), wouldReview: sum('standingWouldReview') };
     };
+    // (0.6.137) Health → Statistics.
+    const statisticsOf = async (q) => {
+        const n = Math.min(365, Math.max(1, Number(q.get('days')) || 30));
+        const from = Date.now() - n * A.DAY;
+        const [records, stats, cohorts] = await Promise.all([cache.list(from - A.DAY), statsFor(A.dayOf(from), A.dayOf(Date.now())), store.getState('statCohorts').catch(() => null)]);
+        const E = spruce.load();
+        const st = A.statistics(records, stats, cohorts || {}, Date.now(), n, { group: String(q.get('group') || 'cohort'), aiSuspicious: cfg.aiSuspicious, aiThreshold: cfg.aiThreshold });
+        return Object.assign(st, { current: { app: VERSION, model: `${E.modelInfo.name} ${E.modelInfo.version}` }, retentionDays: Number(cfg.retentionDays) || 35, mode: cfg.mode });
+    };
     // A page's records (all of its period: the cache holds slim copies of every one) and daily counters.
     const load = async (q) => ({ records: await cache.list(since(q) - A.DAY), stats: await statsFor(A.dayOf(since(q)), A.dayOf(Date.now())) });
 
@@ -666,6 +675,10 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         // An email's record, with the mode now (whether confirming it as phishing also moves it).
         'GET /api/message': async (q) => { const r = await store.getRecord(String(q.get('key') || '')); return r ? { message: Object.assign(withPlainWhy(r, cfg), r.sender && r.sender.address ? { spamKey: service.spamListKey(r.sender.address) } : {}), mode: cfg.mode } : { error: 'not found', status: 404 }; },
+        // (0.6.137) Health → Statistics: every recorded number, grouped by what judged the email (?group=cohort, model,
+        // checks, week, day), for up to 365 days (the records themselves only for RETENTION_DAYS; the counters for longer).
+        'GET /api/statistics': async (q) => statisticsOf(q),
+        'GET /api/statistics.csv': async (q) => { const st = await statisticsOf(q); return { csv: A.statisticsCsv(st), filename: `spruce-statistics-${st.group}-${A.dayOf(Date.now())}.csv` }; },
         // Health → Model health: the AI's scores and how its moves were undone, the model in use, the threshold.
         'GET /api/health': async (q) => {
             const { records } = await load(q);

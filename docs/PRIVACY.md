@@ -70,7 +70,8 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
 email is checked (QR codes, links, forms and scripts in them; 0.5.34) and dropped; nothing of them is sent
 anywhere except the sites their links point to, which are looked up like the email's own links.
 
-For every other email it keeps only a daily count (emails checked) and the message ID, so it doesn't
+For every other email it keeps only a daily count (emails checked; since 0.6.137 also counted by the service's checks
+level and AI model, for Health → Statistics) and the message ID, so it doesn't
 judge the same email twice. With **re-checking delivered mail** on (Settings → Policy, on by default; 0.5.35),
 an email left in the Inbox also keeps, beside its message ID, up to 24 short **one-way hashes** (16 hex
 characters each): of its link sites (each host and the domains above it, never your own domains or the big

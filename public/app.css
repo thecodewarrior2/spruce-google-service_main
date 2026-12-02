@@ -984,3 +984,15 @@ dialog.popup .popup-body > .card > h2:first-child { display: none; }
 /* (0.6.113) Settings → Google Classroom: the rules, one sentence a line */
 ul.rules-list { margin: 6px 0 0; padding-left: 18px; }
 ul.rules-list li { padding: 2px 0; }
+
+/* (0.6.137) Health → Statistics */
+.stat-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0 14px; }
+.stat-downloads { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.stat-table th.stat-label { font-weight: 500; text-align: left; }
+.stat-table tr.stat-section th { text-align: left; font-weight: 650; padding-top: 14px; background: var(--surface-2); }
+.stat-table thead th { vertical-align: bottom; }
+.stat-table td.stat-better { color: var(--good-text); font-weight: 600; }
+.stat-table td.stat-worse { color: var(--critical-text); font-weight: 600; }
+.stat-table td.num { white-space: nowrap; vertical-align: middle; }
+.stat-table thead th.num { min-width: 120px; max-width: 190px; white-space: normal; }
+.stat-table th.stat-label { min-width: 200px; max-width: 320px; white-space: normal; }

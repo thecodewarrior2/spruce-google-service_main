@@ -589,6 +589,12 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     AI score from the suspicious line to under the move threshold), so neither moves them, and what admins
     marked them: whether moving such emails would be worth trying. It only measures. It names the model in use,
     and, after an upgrade, which models scored the period's emails (each keeps the score it got on arrival).
+  - **Statistics** (0.6.137): every recorded number on one page, grouped by the version that judged each email on arrival
+    (its checks level and AI model), by AI model, by checks level, by week or by day (30 to 365 days), with a Change column
+    between the two newest versions and Download CSV / JSON. Beside the counts and answers it measures what was missed
+    (caught later by a re-check, reported by readers, opened first, hours to catch, caught on arrival ÷ all phishing
+    known), the AI's scores of answered phishing and false alarms, and the rules' share. Each record says what judged it;
+    emails checked are counted by version with the daily counts, which outlive the records.
   - **DMARC & reputation** (0.6.1): for each of your domains (`ORG_DOMAINS`), its DMARC record and SPF record exactly as published
     (with a Copy button), what they tell other mail servers to do with mail that pretends to come from you (policy,
     subdomains, the share it applies to, alignment, where reports go), a grade (strong, can be stronger, needs

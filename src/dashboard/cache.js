@@ -24,6 +24,7 @@ const INTERNED = 200000;                  // distinct strings shared between rec
 // those that count for "top reasons" (weight 2 or more). Strings that repeat (a campaign's sender, subject
 // and signs) are shared, not copied. About a fifth of a full record's memory: a district's 60 days
 // (180,000 records) fit in the dashboard's memory.
+const verOf = (v, I) => Object.freeze({ app: I(v.app), checks: v.checks, model: I(v.model) });
 function slimmer() {
     const pool = new Map();
     const I = (v) => {
@@ -57,7 +58,13 @@ function slimmer() {
         // Re-checked after delivery (0.5.35): what was found, when, and what Gmail's logs say.
         recheck: r.recheck ? Object.freeze({ at: r.recheck.at, source: I(r.recheck.source), site: I(r.recheck.site), list: I(r.recheck.list), round: r.recheck.round, version: I(r.recheck.version),
             before: I(r.recheck.before), outcome: I(r.recheck.outcome), where: I(r.recheck.where), opened: r.recheck.opened, movedAt: r.recheck.movedAt,
-            clicks: r.recheck.clicks ? Object.freeze(Object.assign({}, r.recheck.clicks)) : null }) : null
+            clicks: r.recheck.clicks ? Object.freeze(Object.assign({}, r.recheck.clicks)) : null }) : null,
+        // (0.6.137) Health → Statistics: what judged it (this build, its checks level, the AI model), and what it was on arrival.
+        ver: r.ver ? verOf(r.ver, I) : undefined,
+        arrival: r.arrival ? Object.freeze({ at: r.arrival.at, action: I(r.arrival.action), score: r.arrival.score, status: I(r.arrival.status),
+            ai: r.arrival.ai && typeof r.arrival.ai.probability === 'number' ? Object.freeze({ probability: r.arrival.ai.probability, model: I(r.arrival.ai.model) }) : null,
+            ver: r.arrival.ver ? verOf(r.arrival.ver, I) : undefined }) : undefined,
+        classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined
     });
 }
 
