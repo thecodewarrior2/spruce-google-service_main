@@ -168,7 +168,7 @@ whole email is the one that counts.
 ### What it knows beyond the email (since phish-tiny 0.30.0)
 
 Since 0.6.85 the service gathers, for every email it records, what it knows beyond the email's own words, and since 0.6.89
-the AI model (phish-tiny 0.30.0, input format 4) reads them too:
+the AI model (phish-tiny 0.30.0 and later, input format 4) reads them too:
 
 **History from Gmail** (0.6.98): for an outside sender Gmail confirmed (DMARC) that the service doesn't know yet (new to
 it, or first seen in its learning period), the reader's mailbox is asked: has it older mail from the sender (a day, a month,

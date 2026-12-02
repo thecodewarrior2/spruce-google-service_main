@@ -22,7 +22,7 @@ const make = (mode = 'enforce') => new Service({ cfg: loadConfig({ STORE: 'memor
     gmail: { labelId: async (u, nm) => `L_${nm}`, modify: async () => ({}) }, log: { error() {}, warn() {} } });
 const judge = async (svc, opts) => svc.judge(PAT, { id: `m${n}`, threadId: `t${n}`, internalDate: Date.now() }, await readMessage(raw(PAT, opts)));
 // Which Spam senders entry moved it (the AI's own spam answer can move an unverified one too: that isn't the list).
-const listed = async (svc, opts) => { const r = await judge(svc, opts); return (await svc.store.getRecord(r.key)).spamSender || null; };
+const listed = async (svc, opts) => { const r = await judge(svc, opts); return ((await svc.store.getRecord(r.key)) || {}).spamSender || null; };
 
 test('an unverified sender: not added by itself, and the answer says why', async () => {
     const svc = make();
@@ -44,7 +44,7 @@ test('"Add it anyway": its unverified mail goes straight to Spam; its verified m
     assert.deepEqual([again.action, again.trigger], ['move', 'spam'], 'unverified again: straight to Spam');
     assert.equal((await svc.store.getRecord(again.key)).spamSender, FROM, 'by the list');
     const verified = await judge(svc, { dmarc: 'pass' });
-    assert.equal((await svc.store.getRecord(verified.key)).spamSender || null, null, 'verified: never caught by an unverified entry');
+    assert.equal(((await svc.store.getRecord(verified.key)) || {}).spamSender || null, null, 'verified: never caught by an unverified entry (judged as usual: recorded or not, as the checks find)');
     assert.notEqual(verified.action, 'move');
     // Review leaves out the sender's unverified emails (already decided), not its verified ones.
     const listTest = await svc.buildSenderListTest();

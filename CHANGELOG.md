@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.138: phish-tiny 0.31.0
+
+- **The AI model is phish-tiny 0.31.0** (TinyPhishLLM `ca2a90a`, `vendor/spruce/VENDOR.json` `modelSource`; was 0.30.0),
+  the same input format 4 and spam answer (the sync checked all 102 reference cases): five runs trained from 0.30.0,
+  averaged into one model; also trained on published research collections (never published) and a district's
+  de-identified examples (never published). It passes every one of the model's release checks.
+- **What changes**, against 0.30.0 at the 65% line (held-out sets, never trained on; TinyPhishLLM's changelog): research
+  collections' phishing missed 29 of 3,035 → 24, their genuine mail called unwanted 85 of 4,072 → 77, their spam missed
+  208 of 4,917 → 218; a district's held-out emails missed 3 of 29 → 3, its genuine called unwanted 3 → 2; published
+  phishing missed 16 of 954 → 18, published genuine called phishing 7 of 834 → 7.
+- **On this project's made-up demo emails** every action is the same as with 0.30.0 but one trigger: the pay-statement
+  lure is 96% phishing (0.30.0: 78%), so the AI agrees with the rules that moved it ("Rules + AI"); the garden centre's
+  "Big spring sale" is 69% spam (was 7%; 0% phishing). A test's made-up dating-site promotion from a sender Gmail
+  verified now scores under the suspicious line and isn't recorded (its test reads that as not caught, as it means).
+- Raises the checks level: after the update the service checks recent delivered mail again with the new model.
+- Health → Statistics (0.6.137) compares 0.31.0 with 0.30.0 on your own mail: group it by AI model.
+
 ## 0.6.137: Health → Statistics, every recorded number on one page, by version
 
 To tell whether a new AI model or a change to the checks made things better on your own mail, the numbers were spread over
