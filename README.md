@@ -140,7 +140,9 @@ For each new Inbox message:
      A class run from a personal account (a student's own Gmail, or a stranger inviting staff) is never inside: 5 and read
      by the AI, as before. A platform's notification domain (`classroom.google.com`, `docusign.net`…) never goes on Spam senders. The groups are
      read every 12 hours as `DIRECTORY_ADMIN`, with the access the admin and moderator groups already use; their members
-     are kept in memory only;
+     are kept in memory only. (0.6.136) Likewise a Google share or notification (Drive, Docs, Sheets, Forms, Calendar)
+     sent by one of your people (Gmail confirmed Google sent it, and the account it names is of your domains and in your
+     directory) is inside mail: the AI doesn't read it by default, and only the rules move it;
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).
 
    A score of 3 is amber, 5 is flagged.

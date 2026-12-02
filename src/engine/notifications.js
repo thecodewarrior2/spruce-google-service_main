@@ -185,6 +185,18 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
 //   of yours (the allowed list made every such notification outside). A name counts only from the groups, not the whole
 //   directory: a class run from a personal account posts under its owner's name, and a student's real name on such a post
 //   must not make it inside (a personal account shown is 5 in relaySigns, and never inside).
+// (0.6.136) Whether a Google notification (not Classroom's: classroomPersonInside) was sent for one of your own people: Gmail
+// confirmed Google sent it (verified; platformNotification already asks DMARC to pass for google.com from a notification
+// mailbox), and the account Google names (the Reply-To it sets from the account, or "Name (address)" in its text) is in one
+// of your domains, and, when the directory is known (staff.byEmail), one of its accounts. Only Google's: a Google account
+// can't take an address of a domain that runs Google Workspace, which the other platforms don't promise.
+function googleShareInside(relay, { verified = false, staff = null } = {}) {
+    if (!relay || relay.platform !== 'Google' || relay.classroom || !verified || relay.inside !== true || !relay.address) return false;
+    const byEmail = staff && staff.byEmail;
+    if (byEmail && byEmail.size && !byEmail.has(String(relay.address).toLowerCase())) return false;
+    return true;
+}
+
 function classroomPersonInside(E, relay, classroom) {
     const cr = classroom || {};
     if (!relay || !relay.classroom) return false;
@@ -295,4 +307,4 @@ function massShareSigns(reach) {
 // notifications, so Spam senders never holds it (one Spam answer on a Classroom notification sent all of them to Spam).
 const isPlatformDomain = (d) => { const x = String(d || '').toLowerCase().replace(/^.*@/, ''); return !!x && PLATFORMS.some(p => x === p.domain || x.endsWith(`.${p.domain}`)); };
 
-module.exports = { isPlatformDomain, classroomInviteSigns, classroomPersonInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

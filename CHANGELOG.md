@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.136: a Google share from one of your own people is inside mail
+
+A Drive share a colleague sent ("Dana Samplefield (via Google Drive)" from Google's drive-shares address, replies going to
+their own account of yours) was judged as outside mail, and the AI was told "the name is a colleague's but the address is
+outside", as for a stranger posing as a colleague. It scored such a share 98% phishing, and the AI's score alone moved
+it (or made it would-move in monitor mode).
+
+- **A Google notification (Drive, Docs, Sheets, Slides, Forms, Calendar) sent for one of your people is now inside
+  mail,** as a Classroom notification about one of your people has been since 0.6.121: Gmail must confirm Google sent it
+  (DMARC passing for google.com, from Google's notification address), and the account Google names in it (the Reply-To it
+  sets from the account, or "Name (address)" in its text) must be at one of your domains and, when the directory is
+  known, one of its accounts. Only Google's: a Google account can't take an address of a domain that runs Google
+  Workspace, which the other platforms don't promise.
+- With "AI reads staff email" off (the default), the AI doesn't read it, as it doesn't read staff mail; with it on, the AI
+  is told "(your organization)" and not "a colleague's name on an outside address". The AI's score, the spam signs and
+  Skip review never move it alone. Every rule check still reads it: its links, its headers, another staff member's name on
+  the account, a share asking to sign in.
+- A share from a personal account, from another organization, or one Gmail couldn't confirm is judged as before.
+- The dashboard says why: "Not scored: a Google share or notification sent by one of your people."
+- Raises the checks level.
+
 ## 0.6.135: Follow links (all links) reads a page's own redirect, never running it
 
 With Settings → Policy → Follow links on **All links**, a link was followed through the redirects its sites answer with,

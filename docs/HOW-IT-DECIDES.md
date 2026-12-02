@@ -70,7 +70,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   submission showing a student's own account at a students-only domain is a student of yours. A name counts only from your
   groups, never the whole directory: a class run from a personal account posts under its owner's real name. A Classroom
   email showing a personal account (a student's own Gmail class, a stranger inviting staff to join theirs) is 5 and never
-  inside, so the AI reads it. (0.6.94) Inside too: a staff
+  inside, so the AI reads it. (0.6.136) A Google share or notification (Drive, Docs, Sheets, Slides, Forms, Calendar) sent
+  by one of your people counts as your organization's in the same way: Gmail confirmed Google sent it (DMARC), and the
+  account Google names in it (its Reply-To, or "Name (address)" in its text) is of your domains and, when the directory is
+  known, one of its accounts. The AI doesn't read it by default and isn't told "a colleague's name on an outside address";
+  its score, the spam signs and Skip review never move it alone, and every rule check still reads it. A share from a
+  personal account or another organization is judged as before. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Mark safe: a school system or shared account that signs as staff). (0.6.114) The account owner's own name
   shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says

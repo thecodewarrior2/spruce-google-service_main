@@ -1028,6 +1028,10 @@
             if (m.ai && m.ai.skipped === 'classroom') return h('div', { class: 'ai-none' },
                 h('b', { text: 'Not scored: a Google Classroom notification about one of your teachers or students.' }),
                 h('div', { text: 'It is mail from inside (Settings → Google Classroom: your teacher and student groups and your domains), and the AI doesn\'t read mail from inside: Settings → Policy, "AI reads staff email", turns it on. The rule checks read it as usual: its links, its headers and the rest.' }));
+            // (0.6.136) A Google share or notification sent by one of your people: inside mail.
+            if (m.ai && m.ai.skipped === 'share') return h('div', { class: 'ai-none' },
+                h('b', { text: 'Not scored: a Google share or notification sent by one of your people.' }),
+                h('div', { text: 'Gmail confirmed Google sent it, and the account it names is one of yours: it is mail from inside, and the AI doesn\'t read mail from inside: Settings → Policy, "AI reads staff email", turns it on. The rule checks read it as usual: its links, its headers and the rest.' }));
             if (m.ai && m.ai.skipped === 'bounce') return h('div', { class: 'ai-none' },
                 h('b', { text: 'Not scored: a delivery report from a mail provider.' }),
                 h('div', { text: 'A "couldn\'t be delivered" report from a mail provider\'s own mail system (its sender check passed): the AI reads its failure wording as a lure, so it gives no opinion. The rule checks read it as usual, the returned copy included.' }));
@@ -1036,8 +1040,8 @@
                 h('div', { text: `This email looks like it is in ${m.ai.language || 'another language'}, so the AI gives no opinion of it. The rule checks don't depend on the language and ran as usual; decide from the signs and the email itself.` }));
             return h('div', { class: 'empty', text: m.ai && m.ai.error ? `The model gave no score (${m.ai.error}).` : 'The model gave no score.' });
         }
-        const inside = !!m.inside || !!m.classroomInside;
-        const who = m.classroomInside && !m.inside ? 'it is a Google Classroom notification about one of your teachers or students (mail from inside)' : 'the sender is inside your organization';
+        const inside = !!m.inside || !!m.classroomInside || !!m.shareInside;
+        const who = m.classroomInside && !m.inside ? 'it is a Google Classroom notification about one of your teachers or students (mail from inside)' : m.shareInside && !m.inside ? 'it is a Google share sent by one of your people (mail from inside)' : 'the sender is inside your organization';
         const where = ai >= aiThreshold ? (inside ? (aiMovesInside ? `at or over the move line (${pct(aiThreshold)}): the AI score alone moves it, though ${who} ("Let the AI alone move staff email" is on)`
                 : `at or over the move line (${pct(aiThreshold)}), but ${who}, so the AI score alone doesn't move it ("Let the AI alone move staff email" is off)`) : `at or over the move line (${pct(aiThreshold)}): the AI score alone moves an outside email`)
             : ai >= aiSuspicious ? `over the suspicious line (${pct(aiSuspicious)}), under the move line (${pct(aiThreshold)}): recorded as suspicious, not moved`
@@ -1111,6 +1115,7 @@
             body.append(h('h3', { class: 'ai-part', text: 'What the AI reads' }));
             if (skipped === 'inside') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: the sender is inside your organization.' }), h('div', { text: 'The AI doesn\'t read mail from inside (Settings → Policy, "AI reads staff email").' }))); return; }
             if (skipped === 'classroom') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: a Google Classroom notification about one of your teachers or students.' }), h('div', { text: 'It is mail from inside (Settings → Google Classroom), and the AI doesn\'t read mail from inside (Settings → Policy, "AI reads staff email").' }))); return; }
+            if (skipped === 'share') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: a Google share or notification sent by one of your people.' }), h('div', { text: 'It is mail from inside (Gmail confirmed Google sent it for an account of yours), and the AI doesn\'t read mail from inside (Settings → Policy, "AI reads staff email").' }))); return; }
             if (skipped === 'bounce') { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: a delivery report from a mail provider.' }), h('div', { text: 'The AI doesn\'t score a mail provider\'s own "couldn\'t be delivered" reports; the rule checks read it as usual.' }))); return; }
             body.append(h('p', { class: 'sub', text: 'Read from Gmail just now; nothing is kept, and Activity notes that you looked. Addresses keep only their domain, and phone numbers and long numbers are replaced, as the model sees them. Each part is also scored on its own: how much that part alone reads like phishing.' }));
             if (!r) { body.append(h('div', { class: 'ai-none' }, h('b', { text: 'Not scored: the AI model reads English only.' }), h('div', { text: `This email looks like it is in ${language && language.name || 'another language'}.` }))); return; }

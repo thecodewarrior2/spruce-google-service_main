@@ -1200,7 +1200,7 @@ class Service {
             model: ai ? ai.model : null, ai: ai && typeof ai.probability === 'number' ? ai.probability : null,
             score: result.score, status: result.status, action: decision.action, trigger: decision.trigger, why: decision.why
         };
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1478,6 +1478,8 @@ class Service {
             inside: !!result.inside,
             // (0.6.124) A Google Classroom notification about one of your teachers or students: inside mail (the dashboard says so).
             ...(result.classroomInside ? { classroomInside: true } : {}),
+            // (0.6.136) A Google share or notification sent by one of your people: inside mail too.
+            ...(result.shareInside ? { shareInside: true } : {}),
             state, releasedBy: null, releasedAt: null, falseAlarm: null, markedBy: null,
             suspiciousLabel: labeled || undefined,
             // (0.6.56) The fingerprint (a hash: src/remember.js) and whether Gmail confirmed the sender, for remembered answers;

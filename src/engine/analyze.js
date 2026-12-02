@@ -349,10 +349,17 @@ async function analyze(facts, ctx = {}) {
     // (your organization)", not "outside your organization", which made genuine Classroom notifications read as phishing)
     // and for the policy (the AI's score alone never moves it, as for staff mail). Every check still reads it.
     const classroomInside = !!(relay && relay.classroom && verified && N.classroomPersonInside(E, relay, ctx.classroom || null));
+    // (0.6.136) Likewise a Google share or other Google notification (Drive, Docs, Sheets, Forms, Calendar) that one of your
+    // own people sent: Gmail confirmed Google sent it (DMARC), and the person's account Google names in it (the Reply-To it
+    // sets, or "Name (address)" in its text) is one of your domains, and in your directory when the directory is known. It
+    // is a colleague's share in every way; told "a colleague's name on an outside address", the AI scored such shares 98%
+    // and its score alone moved them. Every rule check still reads it (another staff member's name on the account too).
+    const shareInside = !classroomInside && N.googleShareInside(relay, { verified, staff: ctx.staff || null });
+    const notifInside = classroomInside || shareInside;
     // The model reads what the extension gives it for an opened email (modelInputParts in ai.js).
     const aiFacts = {
         subject: facts.subject, senderName: facts.senderName, senderAddress: facts.senderAddress,
-        org: (ctx.orgDomains || []).length ? (ownAddress || classroomInside ? 'inside' : 'outside') : undefined,
+        org: (ctx.orgDomains || []).length ? (ownAddress || notifInside ? 'inside' : 'outside') : undefined,
         auth: facts.auth ? { dmarc: facts.auth.dmarc, spf: facts.auth.spf || undefined, dkim: facts.auth.dkim || undefined } : null,
         // Input format 2 (phish-tiny 0.16.0; a format-1 model doesn't read them): what the sender checks found,
         // so the model judges the words in context. Who the sender's name claims to be and whether the domain
@@ -364,7 +371,7 @@ async function analyze(facts, ctx = {}) {
         // (0.6.133) Not "a colleague's name but the address is outside" for a Classroom notification about one of your
         // teachers or students (classroomInside): Google writes that person's name on its own address, as it always does.
         // Told it beside "(your organization)", the AI scored a teacher's assignment 99%; without it, 43%.
-        identity: safeOne(() => { const id = E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }); return id && classroomInside && id.colleague ? Object.assign({}, id, { colleague: false }) : id; }),
+        identity: safeOne(() => { const id = E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }); return id && notifInside && id.colleague ? Object.assign({}, id, { colleague: false }) : id; }),
         replyTo: safeOne(() => E.aiReplyToDomains(facts.replyTo || [], facts.senderAddress)) || [],
         attachments: safeOne(() => E.aiAttachmentFacts((facts.attachmentFiles || facts.attachments || []).filter(a => !a.inline))) || [],
         links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: j.text, host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
@@ -416,12 +423,13 @@ async function analyze(facts, ctx = {}) {
     // so it gives none, and says why (the rule checks above don't depend on the language).
     const language = detectLanguage(`${facts.subject}\n${facts.visibleText}`);
     let ai = null;
-    if ((inside || classroomInside) && !ctx.aiInside) {
+    if ((inside || notifInside) && !ctx.aiInside) {
         // Mail from inside the organization (your domains, DMARC passing) isn't read by the AI unless the
         // policy says so (AI_SCANS_INSIDE): the rules above (its links, headers and the rest) read it.
         // (0.6.124) Nor a Google Classroom notification about one of your teachers or students (classroomInside): inside
         // mail in every way. Its sign-in links and a colleague's name on Google's address read like phishing to the AI.
-        ai = { probability: null, skipped: inside ? 'inside' : 'classroom', model: `${E.modelInfo.name} ${E.modelInfo.version}` };
+        // (0.6.136) Nor a Google share from one of your people (shareInside).
+        ai = { probability: null, skipped: inside ? 'inside' : classroomInside ? 'classroom' : 'share', model: `${E.modelInfo.name} ${E.modelInfo.version}` };
     } else if (providerBounce(E, facts, verified)) {
         // (0.6.22) A delivery report from a mail provider's own mail system: the AI reads its failure wording as a
         // lure. The rule checks read it as usual (the returned copy's links and attachments too).
@@ -469,6 +477,8 @@ async function analyze(facts, ctx = {}) {
         confirmedBy,
         strong: verdict.status === 'flagged' && confirmedBy.length > 0,
         classroomInside: classroomInside || undefined,
+        // (0.6.136) A Google share or notification sent by one of your people: inside mail for the policy, as classroomInside.
+        shareInside: shareInside || undefined,
         // (0.6.109) From the reader's own name on a verified personal account (colleagueInContext): policy.js never moves it on
         // the checks alone.
         selfPersonal: signals.some(x => x && x.kind === 'self-personal') || undefined,
