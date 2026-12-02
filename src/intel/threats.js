@@ -55,7 +55,9 @@ const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62
 // sbKey: src/intel/sbkey.js (the key in use, and where each lookup's outcome is noted); without it, the
 // environment's cfg.safeBrowsingKey.
 // store (0.6.54): the shared store, where Safe Browsing's answers are kept for every instance (optional).
-function createThreats({ http, cfg, engine, version = '0', sbKey = null, store = null, now = () => Date.now() }) {
+// sbLists (0.6.140): src/intel/sbupdate.js, Google's lists kept here: when they can be used, a link is checked against them
+// (nothing sent, but the first bytes of a hash when one matches) and the Lookup API below isn't asked.
+function createThreats({ http, cfg, engine, version = '0', sbKey = null, store = null, sbLists = null, now = () => Date.now() }) {
     const hostCache = new TtlCache(), urlCache = new TtlCache();
     // Since when every lookup of each service has failed (null: it works), and who to tell.
     const down = { cloudflare: null, safeBrowsing: null };
@@ -285,6 +287,18 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
             sent.get(s).push(l.url);
         }
         if (!sent.size) return out;
+        // (0.6.140) Google's lists, kept here: every link answered from them, when they can be used (null: not downloaded
+        // yet, or not updated for hours: the Lookup API, as before).
+        if (sbLists) {
+            const urls = [...new Set([].concat(...sent.values()))];
+            let local = null;
+            try { local = await sbLists.check(urls); } catch (e) { local = null; }
+            if (local) {
+                source('list');
+                for (const u of urls) { const { from, ...r } = local.get(u) || { verdict: 'unknown', by: 'Google Safe Browsing', reason: 'not checked (lookup failed)' }; out.set(u, r); }
+                return out;
+            }
+        }
         // Answers another instance (or this one before an update) already got from Google.
         source('store');
         for (const [s, r] of await sharedAnswers([...sent.keys()], { staleOk })) { for (const o of sent.get(s)) out.set(o, r); sent.delete(s); }

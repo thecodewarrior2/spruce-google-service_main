@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.140: Google Safe Browsing's lists, kept here
+
+- **Links are checked against Google's Safe Browsing lists kept by the service** (the Update API), not looked up one by
+  one: the lists for phishing, malware, unwanted software and harmful apps are downloaded for the whole installation (only
+  what changed, at most every 30 minutes, first in the hourly job and after Gmail notifications), shared by every instance
+  in the store, and checked against Google's checksum (a copy that doesn't match is downloaded whole again).
+- **Far fewer requests to Google:** about 50 a day for the lists, plus one for the rare link whose hash starts like a
+  listed one, whatever the district's size. Large districts no longer use up the Lookup API's daily quota.
+- **Less is sent to Google:** for almost every link, nothing; for a near-match, the first 4 bytes of its hash, never
+  the link. A link is dangerous only when Google confirms its full hash is listed; a failed confirmation is "not checked".
+- **Fallback:** until the lists are first downloaded, and while they can't be updated for 6 hours, links are looked up
+  one by one as before (with 0.6.139's caching and quota pause). Status and Settings → Safe Browsing show the lists' size
+  and age, or why they aren't in use.
+- **Checks level 103:** how links are matched with Google changed. The hourly job downloads the lists before it re-checks
+  recent mail, so that re-check costs no lookups.
+- Up to about 16 MB of memory per instance for the lists (at most 2^20 entries each; Google keeps the most relevant
+  within that), and a few MB in Firestore. No new setup: the same key and API; installs from Settings → Update.
+
 ## 0.6.139: Safe Browsing's daily quota; why the hourly job failed
 
 - **Google Safe Browsing's quota used up (HTTP 429) pauses the lookups** until Google resets it (midnight Pacific time

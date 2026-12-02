@@ -3126,6 +3126,9 @@ class Service {
         try { health = await this.health(); } catch (e) { health = { error: String(e.message || e).slice(0, 200) }; }
         try { digest = await this.maybeDigest(); } catch (e) { digest = { error: String(e.message || e).slice(0, 200) }; this.log.error('weekly summary:', e); }
         if (digest) health.digest = digest;
+        // (0.6.140) Google's Safe Browsing lists, first: the re-checks below use them.
+        let sbLists = null;
+        try { sbLists = await this.sbListsStep(); } catch (e) { sbLists = { error: String(e.message || e).slice(0, 200) }; this.log.error('Safe Browsing lists:', e); }
         if (!this.intel || !this.intel.feeds) out = { health, skipped: 'phishing lists are off' };
         else {
             const last = Number(await this.store.getState('feedsAttemptedAt')) || 0;
@@ -3142,6 +3145,7 @@ class Service {
             const added = takeAdded(out);
             if (added.length) { try { out.recheck = await this.recheckFromLists(added); } catch (e) { out.recheck = { error: String(e.message || e).slice(0, 200) }; this.log.error('re-check, finding the emails:', e); } }
         }
+        if (sbLists) out.sbLists = sbLists;
         // (0.6.132) Lumu's incidents, if due (a quiet hour with no mail notifications still fetches them).
         try { const l = await this.lumuStep(); if (l) out.lumu = { feeds: l.feeds, recheck: l.recheck }; } catch (e) { this.log.error('Lumu:', e); }
         // Re-checks (0.5.35): suspicious mail an hour and a day old is queued; the queue is checked within the
@@ -3213,6 +3217,20 @@ class Service {
     // Gmail notification (server.js) and with the hourly job; no Cloud Scheduler job of its own (the installation keeps to the
     // 3 free ones). A domain Lumu adds: delivered mail linking to it, from it or asking for replies to it is checked again
     // (recheckFromLists), and the first of those re-checks run now, within RECHECK_NOW_MS. Off, or without a key: nothing.
+    // (0.6.140) Google's Safe Browsing lists (src/intel/sbupdate.js): what changed, downloaded at most every 30 minutes (or
+    // Google's wait) for the whole installation, with the hourly job and after Gmail notifications (server.js). Off: nothing.
+    async sbListsStep({ force = false } = {}) {
+        const L = this.intel && this.intel.sbLists;
+        if (!L || !this.cfg.safeBrowsing) return null;
+        if (!force && this._sbListsNext && this.now() < this._sbListsNext) return null;   // (no store read for most notifications)
+        const st = await this.store.getState('sbLists').catch(() => null);
+        this._sbListsNext = Math.max((st && st.nextAt) || 0, this.now() + 60 * 1000);
+        if (!force && st && st.nextAt && this.now() < st.nextAt) return null;
+        const out = await L.update({ force });
+        const s = await this.store.getState('sbLists').catch(() => null);
+        this._sbListsNext = (s && s.nextAt) || this.now() + 60 * 1000;
+        return out;
+    }
     async lumuStep({ force = false } = {}) {
         if (!this.cfg.lumu || !this.intel || !this.intel.feeds || !this.intel.keys || !this.intel.keys.lumu) return null;
         const every = require('./intel/lumu').LUMU_EVERY_MS;

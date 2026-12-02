@@ -447,6 +447,18 @@ and can answer the tagged emails as false alarms.
 
 All off by default, each turned on on its own Settings page with a key kept in Secret Manager:
 
+- **Google Safe Browsing, Update API v4** (0.6.140, `src/intel/sbupdate.js`): Google's lists for phishing, malware,
+  unwanted software and harmful apps (each for any platform, of addresses), as hash prefixes, kept in the store
+  (`blobs/sbl_<type>_<platform>`, shared by every instance; `state/sbLists`: which lists, their state, the last update) and
+  in each instance's memory (a sorted Uint32Array of the 4-byte prefixes, a Set of the few longer ones; at most 2^20 a
+  list). `sbListsStep` (pipeline.js) asks Google what changed at most every 30 minutes (or Google's wait), first in the
+  hourly job (so its re-checks use the new copy) and after Gmail notifications; only a list that changed is written, and
+  a list that doesn't match Google's checksum is cleared and downloaded whole. Each instance looks for a newer copy every
+  5 minutes. A link is put in Google's form (its published rules: escapes undone and redone, the host lowercased, an IPv4
+  in any form as four numbers, `/../` resolved, no port or user) and up to 30 host-and-path expressions are hashed and
+  looked for. No prefix (almost every link): clean, nothing sent. A prefix: `fullHashes:find` with the 4 bytes, and the
+  link is listed only if one of the full hashes Google returns is its own (kept as long as Google says). The copy is used
+  while every list is there and it was updated within 6 hours; otherwise the Lookup API below, as before.
 - **Google Safe Browsing** (Lookup API v4): link addresses (no `#` part; one-time links without their query),
   the key in a header. Free for non-commercial use. (0.6.54) To spare its daily quota, answers are kept in the shared
   store (`cache`, a listed link a day, a clean one 2 hours (30 minutes before 0.6.139); under a one-way hash of the

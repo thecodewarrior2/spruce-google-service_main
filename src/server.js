@@ -442,6 +442,17 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             else if (h && !h.ok && h.quota) add('safe-browsing', false, `Google Safe Browsing is on, but the key's lookup quota is used up (${h.error}): nothing is asked of Google until it resets${h.until ? ` (${new Date(h.until).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}; links are "not checked" meanwhile, and the other checks still run.`, 'It starts again by itself. To raise the quota: the Google Cloud console, APIs & Services → Safe Browsing API → Quotas.');
             else if (h && !h.ok) add('safe-browsing', false, `Google Safe Browsing is on, but Google refused the last lookups (${h.error}).`, 'Settings → Safe Browsing: check the key, or save a new one.');
             else add('safe-browsing', true, 'Google Safe Browsing is on, and its key works.', null);
+            // (0.6.140) Google's lists, kept here: in use, or why not (links are then looked up one by one).
+            const gl = sb.lists;
+            if (sb.working && gl) {
+                const ago = (t) => `${Math.round((now - t) / 60000)} minutes ago`;
+                add('safe-browsing-lists', gl.usable ? true : gl.okAt || gl.error ? false : null,
+                    gl.usable ? `Google's Safe Browsing lists are in use (${gl.entries.toLocaleString('en-US')} entries, updated ${ago(gl.okAt)}): links are checked here, and Google is asked only about the rare near-match.`
+                        : gl.okAt ? `Google's Safe Browsing lists aren't in use: ${gl.error ? `the last update failed (${gl.error})` : 'not updated for over 6 hours'}; last updated ${ago(gl.okAt)}. Links are looked up one by one meanwhile.`
+                        : gl.error ? `Google's Safe Browsing lists haven't downloaded: ${gl.error}. Links are looked up one by one meanwhile.`
+                        : 'Google\'s Safe Browsing lists haven\'t been downloaded yet (the hourly job does it). Links are looked up one by one meanwhile.',
+                    gl.usable ? null : 'Tried again every 30 minutes. If it keeps failing: Settings → Safe Browsing shows what Google said; check the key\'s API restrictions allow the Safe Browsing API.');
+            }
         }
         // (install.sh always sets it, to the admin group by default: empty means ALERT_EMAIL=off, a choice)
         add('alerts', true, cfg.alertEmail ? `Alerts are emailed to ${cfg.alertEmail}.` : 'Alerts aren\'t emailed (ALERT_EMAIL=off): they show in Health → Activity.');
@@ -503,7 +514,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     const safeBrowsingInfo = async () => {
         const k = sbKey();
         if (!k) return { available: false, on: !!cfg.safeBrowsing, saved: null, envKey: !!cfg.safeBrowsingKey, health: null };
-        return Object.assign(await k.status(), { on: !!cfg.safeBrowsing, working: await safeBrowsingOn() });
+        const L = service.intel && service.intel.sbLists;
+        return Object.assign(await k.status(), { on: !!cfg.safeBrowsing, working: await safeBrowsingOn(), lists: L && cfg.safeBrowsing ? await L.status().catch(() => null) : null });
     };
     // The project ID typed in for a change (as for the policy): null when right, else the answer to give.
     const projectCheck = async (admin, body, what) => {
@@ -1270,6 +1282,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 catch (e) { if (service.gmailTrouble) await service.gmailTrouble(e, String((note && note.emailAddress) || 'a mailbox')); throw e; }   // (0.5.29)
                 // (0.6.132) Lumu's incidents, at most every 10 minutes for the whole installation (pipeline.js lumuStep).
                 if (typeof service.lumuStep === 'function') await service.lumuStep().catch((e) => service.log && service.log.error && service.log.error('Lumu:', e));
+                // (0.6.140) Google's Safe Browsing lists, at most every 30 minutes for the whole installation (pipeline.js sbListsStep).
+                if (typeof service.sbListsStep === 'function') await service.sbListsStep().catch((e) => service.log && service.log.error && service.log.error('Safe Browsing lists:', e));
                 return out && out.held ? send(res, 503, { retry: 'later' }) : send(res, 204, '');
             }
             const TASKS = { 'POST /tasks/renew-watches': () => service.renewWatches(), 'POST /tasks/purge': async () => ({ deleted: await service.purge() }), 'POST /tasks/stop-watches': () => service.stopAll(), 'POST /tasks/sync-feeds': () => service.syncFeeds() };

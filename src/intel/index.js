@@ -8,6 +8,7 @@ const { createOwnership } = require('./ownership');
 const { createWhois } = require('./whois');
 const { createCompanyIndex } = require('./companies');
 const { createSafeBrowsingKey } = require('./sbkey');
+const { createSbLists } = require('./sbupdate');
 const { createDnsCheck } = require('../lookalike');
 const { createApiKey } = require('./apikey');
 const { abusechFeeds, testAbusechKey, KEY_RE: ABUSECH_KEY_RE } = require('./abusech');
@@ -39,10 +40,13 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
     // (0.6.48) The domains proven a company's, shared by every instance: the link checks' company index.
     const companies = createCompanyIndex({ store, engine, log });
     if (!offline) companies.start();
+    // (0.6.140) Google's Safe Browsing lists, kept here (src/intel/sbupdate.js): downloaded while Safe Browsing is on.
+    const sbLists = createSbLists({ http, store, key: () => sbKey.get(), on: () => !!cfg.safeBrowsing, sbKey, version, log });
     return {
         // (always made: Safe Browsing can be turned on from the dashboard at any time)
-        threats: createThreats({ http, cfg, engine, version, sbKey, store }),
+        threats: createThreats({ http, cfg, engine, version, sbKey, store, sbLists }),
         sbKey,
+        sbLists,
         keys,
         // Spamhaus's DBL and ZRD (0.5.37; off by default): looked up per email when on, with a key.
         spamhaus,

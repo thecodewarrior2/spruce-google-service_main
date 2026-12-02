@@ -2232,6 +2232,7 @@
         });
         return h('div', {}, opener, box);
     }
+    const SB_LIST_WORDS = { SOCIAL_ENGINEERING: 'phishing', MALWARE: 'malware', UNWANTED_SOFTWARE: 'unwanted software', POTENTIALLY_HARMFUL_APPLICATION: 'harmful apps' };
     async function safeBrowsingPage() {
         const d = await settingsData();
         const sb = d.safeBrowsing || {};
@@ -2244,6 +2245,13 @@
             : hl && !hl.ok ? `Google refused the last lookup (${when(hl.at)}): ${hl.error}. Links aren't looked up with Google until the key works again.`
             : hl ? `Working: Google answered at ${when(hl.at)}.` : 'On: no lookup yet.';
         const bad = sb.on && (!sb.working || (hl && !hl.ok));
+        // (0.6.140) Google's lists, kept here: how links are checked while they can be used.
+        const gl = sb.lists || null;
+        const listsText = !gl ? null
+            : gl.usable ? `In use: ${gl.entries.toLocaleString('en-US')} entries in ${gl.lists.length} lists (${gl.lists.map(l => SB_LIST_WORDS[l.threatType] || l.threatType).join(', ')}), updated ${when(gl.okAt)}. Links are checked against them here; Google is asked only when one matches the first bytes of a listed address's hash, and then only for those bytes.`
+            : gl.okAt ? `Not in use: ${gl.error ? `the last update failed (${gl.error})` : 'not updated for over 6 hours'}${gl.okAt ? `; last updated ${when(gl.okAt)}` : ''}. Links are looked up one by one meanwhile (the Lookup API), and the update is tried again every 30 minutes.`
+            : gl.error ? `Not downloaded yet: ${gl.error}. Links are looked up one by one meanwhile (the Lookup API); tried again every 30 minutes.`
+            : 'Not downloaded yet: the hourly job (or the next email) downloads them. Links are looked up one by one meanwhile (the Lookup API).';
         const switchForm = sb.on
             ? confirmForm('Turn off', '/api/policy', () => ({ key: 'safeBrowsing', value: false }), () => 'Safe Browsing is off: links are no longer sent to Google (within 30 seconds everywhere).')
             : sb.saved || sb.envKey ? confirmForm('Turn on', '/api/policy', () => ({ key: 'safeBrowsing', value: true }), () => 'Safe Browsing is on: links are looked up with Google too (within 30 seconds everywhere).') : h('div', { class: 'small muted', text: 'Save a key below first.' });
@@ -2295,6 +2303,7 @@
                 kvRow('Safe Browsing', sb.on ? 'On: the links in each email are also looked up with Google' : 'Off'),
                 kvRow('API key', keyText),
                 kvRow('Lookups', lookups),
+                listsText ? kvRow('Google\'s lists', listsText) : null,
                 kvRow('Changes', 'Each needs the Google Cloud project ID, applies everywhere within 30 seconds, and is noted in Health → Activity → What admins did. Google refusing the key is an alert: the admins are emailed.')),
                 h('div', { class: 'actions' }, switchForm)),
             keyCard,
@@ -2306,11 +2315,11 @@
                     h('li', {}, 'Edit the new key: name it "SPRUCE Safe Browsing"; Application restrictions: None (the service has no fixed address); API restrictions: Restrict key → Safe Browsing API. Save.'),
                     h('li', {}, 'Click Show key, copy it, and paste it above.'))),
             h('section', { class: 'card spaced' }, h('h2', { text: 'What is sent to Google' }), h('dl', { class: 'kv' },
-                kvRow('Sent', 'The address of each link in an email (up to 500 per lookup), without the part after "#"; for one-time links (password resets, sign-in and unsubscribe links), without the query either, so their codes never leave the district.'),
+                kvRow('Sent', 'Since 0.6.140, normally nothing about a link: Google\'s lists (the first bytes of the hash of each listed address) are downloaded every 30 minutes and links are checked against them here. Only when a link\'s hash starts like a listed one is Google asked, with those first 4 bytes, never the link. While the lists can\'t be used (not downloaded yet, or an update failing for hours): the address of each link (up to 500 per lookup), without the part after "#"; for one-time links (password resets, sign-in and unsubscribe links), without the query either, so their codes never leave the district.'),
                 kvRow('Not sent', 'The email\'s text, subject, sender, recipients or attachments, and nothing about who received it.'),
-                kvRow('Remembered', 'Google\'s answers, 30 minutes for a clean link and a day for a listed one, so a campaign\'s copies cost one lookup.'),
+                kvRow('Remembered', 'Google\'s lists, in the service\'s own database. Answers from the one-by-one lookups: 2 hours for a clean link and a day for a listed one, so a campaign\'s copies cost one lookup. Google\'s quota: the lists cost about 50 requests a day, whatever the district\'s size.'),
                 kvRow('What it decides', 'A link Google lists is dangerous. One it doesn\'t list isn\'t "safe" by that alone, and a lookup that fails leaves the link "not checked", never safe.'),
-                kvRow('Terms', 'The Safe Browsing API (v4 Lookup) is free for non-commercial use, as a school district protecting its own mail is. Google\'s terms apply to the key\'s project.')))];
+                kvRow('Terms', 'The Safe Browsing API (v4 Update and Lookup) is free for non-commercial use, as a school district protecting its own mail is. Google\'s terms apply to the key\'s project.')))];
     }
     async function about(q) {
         const d = await settingsData();
