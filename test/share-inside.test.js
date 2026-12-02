@@ -64,3 +64,29 @@ test('the policy: the AI alone never moves a colleague\'s share; the rules still
     assert.equal(decide(Object.assign({}, base, { status: 'flagged', score: 6, ai: { probability: 0.1 } }), cfg).action, 'move', 'the rules still do');
     assert.equal(decide({ status: 'clean', score: 0, signals: [], verified: true, ai: { probability: 0.98 } }, cfg).action, 'move', 'an outside sender: as before');
 });
+
+// A Google Meet call invitation shows only the caller's address as the name, with no Reply-To.
+const meet = ({ caller = SHARER, dmarc = 'pass' } = {}) => Buffer.from([
+    `From: "${caller} (via Google Meet)" <meetings-noreply@google.com>`, `To: ${READER}`,
+    `Subject: Happening now: ${caller} is inviting you to a video call`, `Message-ID: <meet${++n}@google.com>`,
+    `Authentication-Results: mx.google.com; dkim=pass header.d=google.com; spf=pass; dmarc=${dmarc} header.from=google.com`,
+    'Content-Type: text/html', '',
+    `<p>${caller} is inviting you to a video call.</p><p><a href="https://meet.google.com/abc-defg-hij">Join Call</a></p>`
+    + '<p><a href="https://meet.google.com/abc-defg-hij">meet.google.com/abc-defg-hij</a></p><p>Google LLC</p>'].join('\r\n'));
+
+test('a Google Meet call from an account of your directory is inside; the address as a name never counts otherwise', async () => {
+    const ctx = { mailbox: READER, orgDomains: [ORG], keepAiFacts: true };
+    const known = Object.assign({ staff: staff([SHARER, READER]) }, ctx);
+    const r = await analyze(await readMessage(meet()), known);
+    assert.equal(r.shareInside, true, JSON.stringify(r.signals.map(s => s.kind)));
+    assert.equal(r.ai.skipped, 'share');
+    // Any Google account can call itself by an address: without the directory, or for an address it doesn't have, not inside.
+    assert.equal((await analyze(await readMessage(meet()), ctx)).shareInside, undefined, 'the directory isn\'t known');
+    assert.equal((await analyze(await readMessage(meet({ caller: `principal.notreal@${ORG}` })), known)).shareInside, undefined, 'not in the directory');
+    assert.equal((await analyze(await readMessage(meet({ caller: 'someone@gmail.com' })), known)).shareInside, undefined, 'a personal account');
+    assert.equal((await analyze(await readMessage(meet({ dmarc: 'fail' })), known)).shareInside, undefined, 'Gmail didn\'t confirm Google');
+    // The name's address is never taken as the person's own (relaySigns, the mass-share count read relay.address).
+    const relay = N.platformNotification({ senderName: `${SHARER} (via Google Meet)`, senderAddress: 'meetings-noreply@google.com', auth: { dmarc: 'pass', headerFrom: 'google.com' } }, [ORG]);
+    assert.equal(relay.address, null);
+    assert.equal(relay.nameAddress, SHARER);
+});

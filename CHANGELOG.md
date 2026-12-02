@@ -13,6 +13,9 @@ it (or made it would-move in monitor mode).
   sets from the account, or "Name (address)" in its text) must be at one of your domains and, when the directory is
   known, one of its accounts. Only Google's: a Google account can't take an address of a domain that runs Google
   Workspace, which the other platforms don't promise.
+- **Google Meet call invitations too** ("Happening now: … is inviting you to a video call"). Meet shows only the caller's
+  address as the name and sets no Reply-To; a name is the account's to choose, so it counts only when the directory is
+  known and has that account, and it is never taken as the person's own address anywhere else.
 - With "AI reads staff email" off (the default), the AI doesn't read it, as it doesn't read staff mail; with it on, the AI
   is told "(your organization)" and not "a colleague's name on an outside address". The AI's score, the spam signs and
   Skip review never move it alone. Every rule check still reads it: its links, its headers, another staff member's name on

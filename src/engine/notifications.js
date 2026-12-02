@@ -123,7 +123,12 @@ function platformNotification(facts, orgDomains = []) {
         const any = (text.match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map(x => x.toLowerCase()).find(x => E.isPersonalMailDomain(domainOf(x)));
         if (any) address = any;
     }
-    return { platform: platform.name, via, name, address, inside: address ? ownDomain(domainOf(address), orgDomains) : null, classroom, invitation };
+    // (0.6.136) Google Meet's call invitations show the caller's address as the name ("dana.samplefield@… (via Google Meet)")
+    // and set no Reply-To. That name is the account's to choose, so it is never the person's address (relaySigns, the
+    // mass-share count): googleShareInside alone reads it, and only for an account in your directory.
+    const nameAddress = !address && /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(name) ? name.toLowerCase() : null;
+    return { platform: platform.name, via, name, address, inside: address ? ownDomain(domainOf(address), orgDomains) : null, classroom, invitation,
+        ...(nameAddress ? { nameAddress, nameAddressInside: ownDomain(domainOf(nameAddress), orgDomains) } : {}) };
 }
 
 // What an outside share comes from, for the mass-share count (pipeline.js): a platform notification for a
@@ -190,9 +195,13 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
 // mailbox), and the account Google names (the Reply-To it sets from the account, or "Name (address)" in its text) is in one
 // of your domains, and, when the directory is known (staff.byEmail), one of its accounts. Only Google's: a Google account
 // can't take an address of a domain that runs Google Workspace, which the other platforms don't promise.
+//   A Google Meet call invitation shows only an address as the caller's name (nameAddress), which any Google account could
+//   set as its name: it counts only when the directory is known and has that account.
 function googleShareInside(relay, { verified = false, staff = null } = {}) {
-    if (!relay || relay.platform !== 'Google' || relay.classroom || !verified || relay.inside !== true || !relay.address) return false;
+    if (!relay || relay.platform !== 'Google' || relay.classroom || !verified) return false;
     const byEmail = staff && staff.byEmail;
+    if (!relay.address && relay.nameAddress) return relay.nameAddressInside === true && !!(byEmail && byEmail.size && byEmail.has(relay.nameAddress));
+    if (relay.inside !== true || !relay.address) return false;
     if (byEmail && byEmail.size && !byEmail.has(String(relay.address).toLowerCase())) return false;
     return true;
 }
