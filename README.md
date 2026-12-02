@@ -591,7 +591,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     and, after an upgrade, which models scored the period's emails (each keeps the score it got on arrival).
   - **Statistics** (0.6.137): every recorded number on one page, grouped by the version that judged each email on arrival
     (its checks level and AI model), by AI model, by checks level, by week or by day (30 to 365 days), with a Change column
-    between the two newest versions and Download CSV / JSON. Beside the counts and answers it measures what was missed
+    between the two newest versions and Download CSV / JSON. Beside the counts and answers it shows how much was reviewed
+    (answered, by whom, how fast), accuracy both on the answered emails only and as decided (an unanswered email counted
+    as the service decided it), and what was missed
     (caught later by a re-check, reported by readers, opened first, hours to catch, caught on arrival ÷ all phishing
     known), the AI's scores of answered phishing and false alarms, and the rules' share. Each record says what judged it;
     emails checked are counted by version with the daily counts, which outlive the records.

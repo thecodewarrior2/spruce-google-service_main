@@ -93,3 +93,27 @@ test('each record is stamped with what judged it, and the checked counters are k
     assert.equal(reg[A.cohortKey(v)].checks, 102);
     assert.deepEqual(reg[A.cohortKey(v)].app, [require('../package.json').version]);
 });
+
+test('review: how much was answered, by whom and how fast; accuracy as decided counts an unanswered email as decided', () => {
+    const at = NOW - 2 * DAY;
+    const records = [
+        rec({ receivedAt: at, falseAlarm: false, markedBy: 'it.madeup@maple-schools.example', undo: { at: at + 4 * 3600000, falseAlarm: null } }),
+        rec({ receivedAt: at, falseAlarm: true, markedBy: 'it.madeup@maple-schools.example', undo: { at: at + 2 * 3600000, falseAlarm: false } }),
+        rec({ receivedAt: at, falseAlarm: true, state: 'released', releasedByUser: true, releasedAt: at + 3600000, markedBy: null }),
+        rec({ receivedAt: at, falseAlarm: true, action: 'flag', trigger: null, autoAnswered: { at }, markedBy: 'it.madeup@maple-schools.example' }),
+        rec({ receivedAt: at }), rec({ receivedAt: at, unclear: true }), rec({ receivedAt: at, trigger: 'ai' })
+    ];
+    const w = A.statistics(records, [], cohorts, NOW, 30, { group: 'cohort' }).groups[0].metrics;
+    assert.equal(w.toReview, 7); assert.equal(w.unanswered, 3); assert.equal(w.reviewShare, 4 / 7);
+    assert.equal(w.answeredAdmin, 2); assert.equal(w.answeredReader, 1); assert.equal(w.answeredAuto, 1);
+    assert.equal(w.setAside, 1); assert.equal(w.answerChanged, 1);
+    assert.equal(w.hoursToAnswer, 1.5, 'median of 0, 1, 2 and 4 hours');
+    assert.equal(w.precision, 1 / 4, 'answered only: 1 right of 4 answered');
+    assert.equal(w.precisionDecided, 4 / 7, 'as decided: all but the 3 false alarms');
+    assert.equal(w.precisionAiDecided, 1);
+    assert.equal(w.precisionSuspiciousDecided, 0);
+    // The cache keeps what these read.
+    const slim = slimmer()(records[1]);
+    assert.equal(slim.undo.falseAlarm, false);
+    assert.ok(slimmer()(records[3]).autoAnswered);
+});

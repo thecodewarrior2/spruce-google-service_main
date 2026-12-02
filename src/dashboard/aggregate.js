@@ -298,14 +298,28 @@
         ['Answers', 'confirmed', 'Answered phishing', 'count'],
         ['Answers', 'confirmedSpam', 'Answered spam', 'count'],
         ['Answers', 'falseAlarms', 'False alarms (answered safe or moved back)', 'count'],
-        ['Answers', 'unanswered', 'Moved, would move or suspicious, not answered', 'count'],
         ['Answers', 'userReleased', 'Moved back by their reader', 'count'],
         ['Answers', 'adminReleased', 'Moved back by an admin', 'count'],
-        ['Accuracy', 'precision', 'Right when it acted (phishing or spam ÷ answered)', 'share'],
-        ['Accuracy', 'precisionAi', 'Right when the AI alone moved it', 'share'],
-        ['Accuracy', 'precisionRules', 'Right when the rules moved it', 'share'],
-        ['Accuracy', 'precisionSuspicious', 'Right when only suspicious', 'share'],
-        ['Accuracy', 'falseAlarmPer1000', 'False alarms per 1,000 checked', 'rate1000'],
+        // (0.6.137) How much was reviewed, by whom and how fast: what the answered-only accuracy rests on.
+        ['Review', 'toReview', 'Moved, would move or suspicious (to answer)', 'count'],
+        ['Review', 'unanswered', 'Not answered', 'count'],
+        ['Review', 'reviewShare', 'Answered (of those to answer)', 'share'],
+        ['Review', 'answeredAdmin', 'Answered by an admin or moderator', 'count'],
+        ['Review', 'answeredReader', 'Answered by their reader (moved back, no admin answer)', 'count'],
+        ['Review', 'answeredAuto', 'Answered by a remembered answer or another copy', 'count'],
+        ['Review', 'setAside', 'Set aside as unclear', 'count'],
+        ['Review', 'answerChanged', 'Answer changed later', 'count'],
+        ['Review', 'hoursToAnswer', 'Hours from arrival to an answer (median)', 'number'],
+        ['Accuracy, answered only', 'precision', 'Right when it acted (phishing or spam ÷ answered)', 'share'],
+        ['Accuracy, answered only', 'precisionAi', 'Right when the AI alone moved it', 'share'],
+        ['Accuracy, answered only', 'precisionRules', 'Right when the rules moved it', 'share'],
+        ['Accuracy, answered only', 'precisionSuspicious', 'Right when only suspicious', 'share'],
+        // (0.6.137) As decided: an email nobody answered counts as the service decided it (right), so every email counts.
+        ['Accuracy, as decided', 'precisionDecided', 'Right when it acted (all but the false alarms)', 'share'],
+        ['Accuracy, as decided', 'precisionAiDecided', 'Right when the AI alone moved it', 'share'],
+        ['Accuracy, as decided', 'precisionRulesDecided', 'Right when the rules moved it', 'share'],
+        ['Accuracy, as decided', 'precisionSuspiciousDecided', 'Right when only suspicious', 'share'],
+        ['Accuracy, as decided', 'falseAlarmPer1000', 'False alarms per 1,000 checked', 'rate1000'],
         ['Missed', 'caughtLater', 'Let through, caught later by a re-check', 'count'],
         ['Missed', 'caughtLaterLists', '…by a phishing list adding it', 'count'],
         ['Missed', 'caughtLaterUpdate', '…by an update to the checks', 'count'],
@@ -388,6 +402,12 @@
             const right = (r) => r.falseAlarm === false;
             const wrong = (r) => r.falseAlarm === true;
             const prec = (list) => { const ans = list.filter(([r]) => right(r) || wrong(r)); return ratio(ans.filter(([r]) => right(r)).length, ans.length); };
+            const decided = (list) => ratio(list.filter(([r]) => !wrong(r)).length, list.length);
+            const toAnswer = arr.filter(([, a]) => ['move', 'would-move', 'flag'].includes(a.action));
+            const answered = toAnswer.filter(([r]) => right(r) || wrong(r));
+            const auto = (r) => !!(r.autoAnswered || r.answeredFrom);
+            const byReader = (r) => r.releasedByUser && !r.markedBy;
+            const answerAt = (r) => (r.undo && r.undo.at) || (r.autoAnswered && r.autoAnswered.at) || r.releasedAt || null;
             const later = rs.filter(r => r.recheck && ['moved', 'would-move', 'held'].includes(r.recheck.outcome) && r.arrival && (r.arrival.action === 'none' || r.arrival.action === 'flag'));
             const reported = rs.filter(r => r.userReported && arrivalOf(r).action !== 'move');
             const knownPhish = new Set([...rs.filter(phish), ...later, ...reported]);
@@ -402,11 +422,17 @@
                 promotional: x.recs.length - rs.length,
                 byRules: trig('rules'), byAi: trig('ai'), byBoth: trig('rules+ai'), bySpam: trig('spam'), byAdmin: trig('admin'),
                 confirmed: rs.filter(phish).length, confirmedSpam: rs.filter(r => r.falseAlarm === false && r.spam).length, falseAlarms: rs.filter(wrong).length,
-                unanswered: arr.filter(([r, a]) => ['move', 'would-move', 'flag'].includes(a.action) && r.falseAlarm !== true && r.falseAlarm !== false).length,
+                toReview: toAnswer.length, unanswered: toAnswer.length - answered.length, reviewShare: ratio(answered.length, toAnswer.length),
+                answeredAdmin: answered.filter(([r]) => !auto(r) && !byReader(r)).length, answeredReader: answered.filter(([r]) => byReader(r)).length,
+                answeredAuto: answered.filter(([r]) => auto(r)).length, setAside: toAnswer.filter(([r]) => r.unclear).length,
+                answerChanged: answered.filter(([r]) => r.undo && (r.undo.falseAlarm === true || r.undo.falseAlarm === false)).length,
+                hoursToAnswer: median(answered.map(([r]) => { const t = answerAt(r); return t ? (t - (r.receivedAt || r.processedAt)) / 3600000 : null; }).filter(x => x !== null && x >= 0)),
                 userReleased: rs.filter(r => r.state === 'released' && r.releasedByUser).length, adminReleased: rs.filter(r => r.state === 'released' && !r.releasedByUser).length,
                 precision: prec(arr.filter(([, a]) => ['move', 'would-move', 'flag'].includes(a.action))),
                 precisionAi: prec(acted.filter(([r]) => r.trigger === 'ai')), precisionRules: prec(acted.filter(([r]) => r.trigger === 'rules' || r.trigger === 'rules+ai')),
                 precisionSuspicious: prec(susp),
+                precisionDecided: decided(toAnswer), precisionAiDecided: decided(acted.filter(([r]) => r.trigger === 'ai')),
+                precisionRulesDecided: decided(acted.filter(([r]) => r.trigger === 'rules' || r.trigger === 'rules+ai')), precisionSuspiciousDecided: decided(susp),
                 caughtLater: later.length, caughtLaterLists: later.filter(r => r.recheck.source === 'lists').length, caughtLaterUpdate: later.filter(r => r.recheck.source === 'update').length,
                 caughtLaterOther: later.filter(r => r.recheck.source !== 'lists' && r.recheck.source !== 'update').length,
                 userReported: reported.length, openedBeforeCaught: later.filter(r => r.recheck.opened === true).length,

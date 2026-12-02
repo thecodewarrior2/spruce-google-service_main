@@ -15,8 +15,13 @@ Today, Model health, Readiness and Re-checked, for one period at a time, and not
   - **Volume:** emails checked, recorded, moved, would move, suspicious, promotional; moved and suspicious per 1,000 checked.
   - **What moved it:** rules, AI score, both, spam, an admin.
   - **Answers:** answered phishing and spam, false alarms, not answered, moved back by readers and by admins.
-  - **Accuracy:** right when it acted, when the AI alone moved it, when the rules did, when only suspicious; false
-    alarms per 1,000 checked.
+  - **Review (new):** how many emails there were to answer, how many were answered (and the share), by an admin or
+    moderator, by their reader (moved back), or by a remembered answer or another copy; set aside as unclear; answers
+    changed later; and the hours from arrival to an answer.
+  - **Accuracy, two ways:** *answered only* (answered phishing or spam ÷ every answered email: the surer number, as good
+    as how much was answered) and *as decided* (every email, an unanswered one counted as the service decided it: all
+    but the false alarms ÷ every email it acted on, the best case). The true accuracy lies between them. Each for every
+    email acted on, the AI alone, the rules and the suspicious ones; and false alarms per 1,000 checked.
   - **Missed (new):** emails let through and caught later by a re-check (a phishing list, an update to the checks, a
     look-alike), emails their readers reported in Gmail, how many were opened before they were caught, the hours to
     catch them, and **caught on arrival**: phishing caught when it arrived ÷ all phishing known.

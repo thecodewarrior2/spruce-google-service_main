@@ -1352,7 +1352,7 @@
     const STAT_GROUPS = [['cohort', 'Version (checks + AI)'], ['model', 'AI model'], ['checks', 'Checks level'], ['week', 'Week'], ['day', 'Day']];
     const STAT_RANGES = [30, 90, 180, 365];
     // Which way is better, for the change column (counts that grow with the mail aren't judged).
-    const STAT_BETTER = { precision: 1, precisionAi: 1, precisionRules: 1, precisionSuspicious: 1, catchRate: 1, aiCatchShare: 1, rulesCatchShare: 1, strongShare: 1, aiPhishMedian: 1,
+    const STAT_BETTER = { precision: 1, precisionAi: 1, precisionRules: 1, precisionSuspicious: 1, precisionDecided: 1, precisionAiDecided: 1, precisionRulesDecided: 1, precisionSuspiciousDecided: 1, reviewShare: 1, catchRate: 1, aiCatchShare: 1, rulesCatchShare: 1, strongShare: 1, aiPhishMedian: 1,
         falseAlarmPer1000: -1, aiFalseShare: -1, aiSafeMedian: -1, hoursToCatch: -1 };
     function statValue(v, kind) {
         if (v === null || v === undefined) return '–';
@@ -1403,7 +1403,7 @@
             h('section', { class: 'card spaced' }, h('h2', { text: 'Reading it' }),
                 h('ul', { class: 'small' },
                     h('li', { text: `Now: ${d.current.app}, ${d.current.model}; ${d.mode === 'enforce' ? 'enforce mode' : 'monitor mode (would move, not moved)'}. The AI's suspicious line is ${pct(d.lines.aiSuspicious)}, its move line ${pct(d.lines.aiThreshold)}.` }),
-                    h('li', { text: '"Right when it acted" is answered phishing or spam ÷ every answered email (false alarms included). Answer the emails in Review: an unanswered email counts nowhere, so a version with few answers can\'t be judged yet.' }),
+                    h('li', { text: 'Two kinds of accuracy. "Answered only" counts only the emails someone answered: answered phishing or spam ÷ every answered email (false alarms included). It is the surer number, but only as good as how much was answered (Review: answered of those to answer). "As decided" counts every email, an unanswered one as the service decided it: all but the false alarms ÷ every email it acted on. It is the best case, as if every email nobody answered was right; the true number lies between the two, and closer to "answered only" the more is answered.' }),
                     h('li', { text: '"Caught on arrival" is phishing caught when it arrived ÷ all phishing known: answered phishing, phishing a re-check found later, and emails their readers reported. The more of those, the more it tells.' }),
                     h('li', { text: '"Change" compares the newest group with the one before it: green is better, red worse. A few emails either way is noise; look for differences that last.' }),
                     h('li', { text: `Emails checked by version are counted from 0.6.137 on, and kept with the daily counts. The emails' own records are kept ${d.retentionDays} days (Settings → Policy), so the answers and the other numbers of an older version are gone after that: download the CSV or JSON before then to keep them.` }),
