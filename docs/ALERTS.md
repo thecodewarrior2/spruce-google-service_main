@@ -138,9 +138,12 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** usually nothing: it comes back by itself. Health → Service status shows how it is going.
 
 ### Google refuses the Safe Browsing key (`safe-browsing-key`)
-- **When:** Google refuses the saved API key (revoked, restricted, quota).
-- **What it means for mail:** links aren't looked up with Google until it works again.
-- **What to do:** Settings → Safe Browsing shows what Google said, and lets you save a new key.
+- **When:** Google refuses the saved API key (revoked, restricted), or (0.6.139: said as such) its lookup quota is used up.
+- **What it means for mail:** links aren't looked up with Google until it works again ("not checked", never "safe";
+  the other checks still run). For the quota, nothing is asked of Google until it resets (midnight Pacific time for
+  the daily quota), and lookups start again by themselves.
+- **What to do:** a refused key: Settings → Safe Browsing shows what Google said, and lets you save a new key. The
+  quota: nothing; to raise it, the Google Cloud console, APIs & Services → Safe Browsing API → Quotas.
 
 ### Gmail's logs couldn't be read (`click-logs`)
 - **When:** Settings → Link clicks is on (off by default), and Google refused the service's request for

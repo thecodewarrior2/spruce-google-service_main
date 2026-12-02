@@ -177,7 +177,7 @@ Firestore, in your own project and region (`src/store/firestore.js`). Each docum
 | `moveCounts` | the brake's hourly counters; the mass-share counters | 2 days |
 | `events` | Activity: alerts, admins' actions, errors | `AUDIT_DAYS` |
 | `blobs` | the phishing lists, gzipped, shared by every instance | replaced daily |
-| `cache` | registry dates of domains; brand-ownership answers (0.5.64); Safe Browsing's answers (0.6.54: a hash of the link address, never the address, and the verdict); (0.6.77) Spamhaus's answers and Cloudflare's site checks (a hash of the domain or host, and the answer) | 30 days (an unknown answer: 1 day); Safe Browsing: a listed link 1 day, a clean one 30 minutes (kept 6 hours for a re-check after an update); Spamhaus: an hour (6 hours for that re-check); Cloudflare: a blocked site 1 day, others 6 hours |
+| `cache` | registry dates of domains; brand-ownership answers (0.5.64); Safe Browsing's answers (0.6.54: a hash of the link address, never the address, and the verdict); (0.6.77) Spamhaus's answers and Cloudflare's site checks (a hash of the domain or host, and the answer) | 30 days (an unknown answer: 1 day); Safe Browsing: a listed link 1 day, a clean one 2 hours (kept 3 days for a re-check after an update; 0.6.139), and the quota pause (`sbpause`, until Google resets the quota); Spamhaus: an hour (6 hours for that re-check); Cloudflare: a blocked site 1 day, others 6 hours |
 | `state` | one document per setting or state: the policy changed on the dashboard (`policy-*`), the brake, the lists' health, each optional service's key metadata (never the key) and health, the re-check queue, the look-alike watch, the phishing-training rules (secret values as hashes), the last update, the weekly summary and retraining switches… (0.6.107) A large one is kept compressed in parts: `state/{name}` says how many and `state/{name}~{gen}~{i}` hold them (below) | until changed |
 
 Secrets (the Safe Browsing, Spamhaus, abuse.ch and Lumu keys) are only in Secret Manager.
@@ -449,9 +449,12 @@ All off by default, each turned on on its own Settings page with a key kept in S
 
 - **Google Safe Browsing** (Lookup API v4): link addresses (no `#` part; one-time links without their query),
   the key in a header. Free for non-commercial use. (0.6.54) To spare its daily quota, answers are kept in the shared
-  store (`cache`, a listed link a day, a clean one 30 minutes; under a one-way hash of the address, never the address),
-  so an update, a restart or another instance doesn't ask again; copies arriving together share one lookup, and the
-  addresses asked within 50 ms of each other go in one request (up to 500).
+  store (`cache`, a listed link a day, a clean one 2 hours (30 minutes before 0.6.139); under a one-way hash of the
+  address, never the address), so an update, a restart or another instance doesn't ask again; copies arriving together
+  share one lookup, and the addresses asked within 500 ms of each other (50 ms before 0.6.139) go in one request (up to
+  500). A re-check after an update uses a clean answer up to 3 days old (6 hours before 0.6.139). (0.6.139) Google
+  answering 429 (the quota used up) pauses every lookup, for every instance (`cache/sbpause`), until the quota resets:
+  midnight Pacific time for the daily one, 2 minutes for a per-minute one; the links are "not checked" meanwhile.
 - **Spamhaus** (the free Data Query Service): the DBL and ZRD, by DNS, `<name>.<key>.dbl.dq.spamhaus.net`,
   through Cloud Run's resolver; at most `SPAMHAUS_DAILY_MAX` lookups a day for every instance together, each
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's

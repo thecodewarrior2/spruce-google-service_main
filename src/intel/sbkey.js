@@ -104,12 +104,16 @@ function createSafeBrowsingKey({ cfg, store, secrets = null, http = null, now = 
         health = null;
     }
     // A lookup's outcome (threats.js): noted when it changes from working to failing or back, and hourly.
-    async function noteResult(ok, error, { force = false } = {}) {
+    // (0.6.139) quota: Google answered 429 (the key's quota used up, not a refused key); until: when lookups start again.
+    async function noteResult(ok, error, { force = false, quota = false, until = null } = {}) {
         const changed = !health || health.ok !== ok;
-        health = { ok, at: now(), error: ok ? null : String(error || '').slice(0, 160) };
+        health = Object.assign({ ok, at: now(), error: ok ? null : String(error || '').slice(0, 160) }, !ok && quota ? { quota: true, until } : {});
         if (!ok && onRefused) {
-            try { await onRefused(`Google Safe Browsing refuses the saved API key (${health.error}): links aren't looked up with Google until it works again (they are "not checked", never "safe"; the other checks still run). Settings → Safe Browsing: check the key in the Google Cloud console, or save a new one.`); }
-            catch (e) { /* told next time */ }
+            const resumes = until ? ` Lookups start again ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC, when Google resets it` : '';
+            try {
+                await onRefused(quota ? `Google Safe Browsing's lookup quota for the saved API key is used up (${health.error}): links aren't looked up with Google until it resets (they are "not checked", never "safe"; the other checks still run), and nothing is asked of Google meanwhile.${resumes}. To raise it: the Google Cloud console, APIs & Services → Safe Browsing API → Quotas.`
+                    : `Google Safe Browsing refuses the saved API key (${health.error}): links aren't looked up with Google until it works again (they are "not checked", never "safe"; the other checks still run). Settings → Safe Browsing: check the key in the Google Cloud console, or save a new one.`);
+            } catch (e) { /* told next time */ }
         }
         if (!force && !changed && now() - healthWrittenAt < HEALTH_EVERY_MS) return;
         healthWrittenAt = now();

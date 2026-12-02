@@ -1,5 +1,5 @@
 {
   "checksLevel": 102,
-  "fingerprint": "a65d70a27035bc4f7bd7100567e6390e5304695c20670c76a7bcde1ac6ead842",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "21a4b30463f83b81d41c69017ac0de72ee8f2292940880f23869dcd27d69a5c4",
+  "note": "Recorded by tools/checks-level.js --cosmetic: Safe Browsing: answers kept longer, batched over 500 ms, quota pause (Google's answers used as before)"
 }

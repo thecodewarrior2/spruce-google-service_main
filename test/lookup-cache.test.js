@@ -39,7 +39,7 @@ test('timing: steps counted, where answers came from, the slowest first', () => 
     assert.deepEqual(timing.since(timing.snapshot()), [], 'nothing since');
 });
 
-test('Safe Browsing: a clean answer older than 30 minutes is asked again on arrival, but a re-check after an update may use it for 6 hours', async () => {
+test('Safe Browsing: a clean answer older than 2 hours is asked again on arrival, but a re-check after an update may use it for 3 days (0.6.139; was 30 minutes and 6 hours)', async () => {
     const n = net(), store = new MemoryStore();
     let now = Date.UTC(2026, 10, 24, 12);
     const cfg = { cloudflareThreats: false, safeBrowsing: true, safeBrowsingKey: 'k-made-up' };
@@ -48,14 +48,20 @@ test('Safe Browsing: a clean answer older than 30 minutes is asked again on arri
     await make().checkUrls(link);
     const sb = () => n.calls.filter(h => h === 'safebrowsing.googleapis.com').length;
     assert.equal(sb(), 1);
+    now += HOUR;
+    await make().checkUrls(link);
+    assert.equal(sb(), 1, 'within 2 hours: the stored answer, even on arrival');
     now += 2 * HOUR;
     assert.equal((await make().checkUrls(link, { staleOk: true })).get(link[0].url).verdict, 'clean');
     assert.equal(sb(), 1, 'update re-check: the stored answer');
     await make().checkUrls(link);
     assert.equal(sb(), 2, 'arrival or a later look: asked again');
-    now += 7 * HOUR;
+    now += 2 * 24 * HOUR;
     await make().checkUrls(link, { staleOk: true });
-    assert.equal(sb(), 3, 'older than 6 hours: asked again even for an update re-check');
+    assert.equal(sb(), 2, '2 days old: still the stored answer for an update re-check');
+    now += 2 * 24 * HOUR;
+    await make().checkUrls(link, { staleOk: true });
+    assert.equal(sb(), 3, 'older than 3 days: asked again even for an update re-check');
 });
 
 test('Cloudflare: another instance uses the shared answer (only a hash kept)', async () => {

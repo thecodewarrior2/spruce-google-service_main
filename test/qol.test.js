@@ -362,3 +362,25 @@ test('0.6.71: the loading bar: every start in the dashboard is ended by its own 
     const loose = lines.filter(l => /busyEnd\((\)|')/.test(l));
     assert.deepEqual(loose, [], 'every busyEnd( is given a ticket');
 });
+
+// 0.6.139: Status → the hourly job says why its last run failed, from Cloud Scheduler's code, and what to do.
+test('Status: the hourly job\'s failure in words (took too long; the worker not answering)', async () => {
+    const cfg = loadConfig({ DEMO: '1', MODE: 'monitor', ORG_DOMAINS: ORG, RENEW_JOB: 'projects/p/locations/r/jobs/spruce-renew-watches' });
+    const { store } = await buildDemo({ cfg, now: Date.now() });
+    const service = new Service({ cfg, store, gmail: { labelId: async (u, n) => `L_${n}`, modify: async () => ({}) } });
+    // (a new dashboard for each: Status is checked again at most every 5 seconds)
+    const hourly = async (code) => {
+        const scheduler = { lastRun: async (job) => ({ state: 'ENABLED', at: Date.now() - 59 * 60 * 1000, code: /sync-feeds$/.test(job) ? code : 0 }) };
+        const { base, close } = await serve(createApp({ cfg, store, service, scheduler }));
+        try { return (await (await fetch(base + '/api/status')).json()).checks.find(c => c.id === 'hourly'); } finally { await close(); }
+    };
+    let h = await hourly(4);
+    assert.equal(h.ok, false);
+    assert.match(h.text, /last ran 59 minutes ago, and didn't finish within its time limit/);
+    assert.match(h.fix, /runs again at 23 minutes past each hour/);
+    h = await hourly(14);
+    assert.match(h.text, /didn't reach the worker \(it wasn't answering: being updated or restarted\)/);
+    h = await hourly(7);
+    assert.match(h.text, /was refused/); assert.match(h.fix, /Cloud Scheduler/);
+    assert.equal((await hourly(0)).ok, true);
+});

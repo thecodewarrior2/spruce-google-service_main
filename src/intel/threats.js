@@ -29,9 +29,24 @@ const CF_REFERENCE = 'https://cloudflare-dns.com/dns-query';
 const SB_URL = 'https://safebrowsing.googleapis.com/v4/threatMatches:find';
 const SB_TYPES = { MALWARE: 'malware', SOCIAL_ENGINEERING: 'phishing or a deceptive site', UNWANTED_SOFTWARE: 'unwanted software', POTENTIALLY_HARMFUL_APPLICATION: 'a harmful app' };
 const CLEAN_TTL = 6 * 60 * 60 * 1000, BAD_TTL = 24 * 60 * 60 * 1000;
-const SB_BATCH_MS = 50, SB_BATCH_MAX = 500;
-// (0.6.77) How long a re-check after an update may use a clean answer from the shared store (checkUrls staleOk).
-const STALE_OK_MS = 6 * 60 * 60 * 1000;
+// (0.6.139) Google's Lookup API counts requests (10,000 a day by default), not addresses: the addresses asked within
+// SB_BATCH_MS go in one request (was 50 ms: nearly every email cost one), and a clean answer is used for SB_CLEAN_TTL (was 30
+// minutes). An email is judged at most SB_BATCH_MS later.
+const SB_BATCH_MS = 500, SB_BATCH_MAX = 500;
+const SB_CLEAN_TTL = 2 * 60 * 60 * 1000;
+// (0.6.77) How long a re-check after an update may use a clean answer from the shared store (checkUrls staleOk). (0.6.139) 3
+// days, not 6 hours: each update that raises the checks level re-checks the recent mail, and asked Google again for all of it.
+const STALE_OK_MS = 3 * 24 * 60 * 60 * 1000;
+// (0.6.139) Google answering 429 (its quota used up): no lookup is sent until the quota resets (a daily quota at midnight
+// Pacific time; a per-minute one after SB_MINUTE_PAUSE_MS), so the service doesn't keep asking in vain. Shared by the instances.
+const SB_MINUTE_PAUSE_MS = 2 * 60 * 1000;
+// The next midnight in Pacific time (when Google's daily quotas reset), as a time.
+function nextPacificMidnight(t) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        .formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    const intoDay = ((Number(parts.hour) % 24) * 3600 + Number(parts.minute) * 60 + Number(parts.second)) * 1000;
+    return t - intoDay + 24 * 3600 * 1000 + 60 * 1000;   // (a minute to spare; within an hour on the days clocks change)
+}
 // A lookup service whose every lookup has failed for this long is "down" (0.5.28): the admins are alerted
 // (setAlert: the service's, at most once a day). Our own request limits ("service busy") don't count.
 const OUTAGE_MS = 30 * 60 * 1000;
@@ -143,9 +158,9 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
     // (0.6.54) An address's key in the shared store: a one-way hash, so no address is kept there.
     const sbId = (s) => crypto.createHash('sha256').update(`spruce-sb|${s}`).digest('hex').slice(0, 32);
     const cfId = (h) => crypto.createHash('sha256').update(`spruce-cf|${h}`).digest('hex').slice(0, 32);
-    const sbTtl = (r) => (r.verdict === 'unsafe' ? BAD_TTL : 30 * 60 * 1000);
+    const sbTtl = (r) => (r.verdict === 'unsafe' ? BAD_TTL : SB_CLEAN_TTL);
     // (0.6.77) A clean answer is kept in the shared store for STALE_OK_MS, but used for an email arriving, or looked at
-    // again an hour or a day later, only for sbTtl (30 minutes): those want Google's newest answer. A re-check after an
+    // again an hour or a day later, only for sbTtl (2 hours since 0.6.139): those want Google's newest answer. A re-check after an
     // update (staleOk) may use it for longer: it is about the service's new checks, not about lists that changed.
     const sbKeep = (r) => (r.verdict === 'unsafe' ? BAD_TTL : STALE_OK_MS);
     async function sharedAnswers(addresses, { staleOk = false } = {}) {
@@ -185,8 +200,29 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
         clearTimeout(b.timer);
         send(b).catch(() => {});
     }
+    // (0.6.139) The quota pause: in memory, and in the shared store for the other instances (read at most every minute).
+    let pausedUntil = 0, pauseReadAt = 0;
+    async function paused() {
+        if (pausedUntil > now()) return true;
+        if (store && store.getCached && now() - pauseReadAt > 60 * 1000) {
+            pauseReadAt = now();
+            const v = await store.getCached('sbpause', 'all').catch(() => null);
+            if (v && v.until > now()) pausedUntil = v.until;
+        }
+        return pausedUntil > now();
+    }
+    async function pause(message) {
+        const daily = /per day/i.test(message);
+        pausedUntil = daily ? nextPacificMidnight(now()) : now() + SB_MINUTE_PAUSE_MS;
+        if (store && store.setCached) await store.setCached('sbpause', 'all', { until: pausedUntil, daily }, pausedUntil - now() + 60 * 1000).catch(() => {});
+    }
+    const pausedAnswer = () => ({ verdict: 'unknown', by: 'Google Safe Browsing', reason: 'not checked (Google\'s lookup quota is used up)' });
     async function send(b) {
         const sent = [...b.waiting.keys()], answers = new Map();
+        if (await paused()) {
+            for (const s of sent) { inflight.delete(s); b.waiting.get(s)(pausedAnswer()); }
+            return;
+        }
         const body = { client: { clientId: 'spruce-mail-protection', clientVersion: version },
             threatInfo: { threatTypes: Object.keys(SB_TYPES), platformTypes: ['ANY_PLATFORM'], threatEntryTypes: ['URL'], threatEntries: sent.map(url => ({ url })) } };
         try {
@@ -194,7 +230,8 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
             if (!res.ok) {
                 let why = '';
                 try { why = String((((await res.json()) || {}).error || {}).message || ''); } catch (e) { /* not JSON */ }
-                throw Object.assign(new Error(`HTTP ${res.status}${why ? `: ${why.slice(0, 120)}` : ''}`), { sbAnswered: true });
+                if (res.status === 429) await pause(why);
+                throw Object.assign(new Error(`HTTP ${res.status}${why ? `: ${why.slice(0, 120)}` : ''}`), { sbAnswered: true, quota: res.status === 429, daily: /per day/i.test(why) });
             }
             const data = await res.json();
             const bad = new Map();
@@ -206,12 +243,12 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
             }
             try { if (sbKey) await sbKey.noteResult(true, null); await outcome('safeBrowsing', true); } catch (e) { /* noted next time */ }
         } catch (e) {
-            const r = { verdict: 'unknown', by: 'Google Safe Browsing', reason: `not checked (${e.name === 'ServiceBusyError' ? 'service busy' : 'lookup failed'})` };
+            const r = e.quota ? pausedAnswer() : { verdict: 'unknown', by: 'Google Safe Browsing', reason: `not checked (${e.name === 'ServiceBusyError' ? 'service busy' : 'lookup failed'})` };
             for (const s of sent) answers.set(s, r);
             // Google refusing the key (revoked, restricted, quota): the admins are told at once (sbkey.js); a network
             // blip isn't worth it, but every lookup failing for OUTAGE_MS is.
             try {
-                if (sbKey && e.sbAnswered) await sbKey.noteResult(false, e.message);
+                if (sbKey && e.sbAnswered) await sbKey.noteResult(false, e.message, { quota: !!e.quota, until: e.quota ? pausedUntil : null });
                 else if (e.name !== 'ServiceBusyError') await outcome('safeBrowsing', false);
             } catch (e2) { /* noted next time */ }
         } finally {
@@ -258,9 +295,9 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
         addresses.forEach((s, k) => { for (const o of sent.get(s)) out.set(o, answers[k]); });
         return out;
     }
-    return { checkHosts, checkUrls, forLookup, enabled: { cloudflare: useCf, get safeBrowsing() { return sbOn(); } },
+    return { checkHosts, checkUrls, forLookup, quotaPausedUntil: () => (pausedUntil > now() ? pausedUntil : null), enabled: { cloudflare: useCf, get safeBrowsing() { return sbOn(); } },
         // fn(service, text): when a service has been down for OUTAGE_MS (the server passes the service's daily alert)
         setAlert(fn) { onOutage = fn; }, down };
 }
 
-module.exports = { createThreats, SINKHOLE_RE, OUTAGE_MS };
+module.exports = { createThreats, SINKHOLE_RE, OUTAGE_MS, nextPacificMidnight, SB_BATCH_MS, SB_CLEAN_TTL, STALE_OK_MS };

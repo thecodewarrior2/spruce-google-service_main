@@ -219,3 +219,47 @@ test('dashboard: save a key (project ID; tested; turned on), it never comes back
         assert.equal(await intel.sbKey.get(), null);
     } finally { await new Promise(r => srv.close(r)); }
 });
+
+// 0.6.139: Google's daily lookup quota used up (HTTP 429): nothing more is asked of Google until it resets at midnight
+// Pacific time, by any instance; the links are "not checked" (never safe), and the admins are told it's the quota, not the key.
+test('quota used up: lookups pause until Google resets it, shared by the instances; the alert says quota, not key', async () => {
+    const { nextPacificMidnight, SB_CLEAN_TTL, STALE_OK_MS } = require('../src/intel/threats');
+    assert.ok(SB_CLEAN_TTL >= 2 * 3600 * 1000 && STALE_OK_MS >= 3 * 24 * 3600 * 1000);
+    // 2026-12-02 15:00 UTC is 07:00 in Los Angeles: the quota resets 17 hours later (08:00 UTC the next day, plus a minute).
+    assert.equal(nextPacificMidnight(Date.UTC(2026, 11, 2, 15, 0, 0)), Date.UTC(2026, 11, 3, 8, 1, 0));
+    let quota = true, calls = 0;
+    const fetch = async (url, init = {}) => {
+        calls++;
+        if (quota) return json({ error: { code: 429, message: "Quota exceeded for quota metric 'Lookup API requests' and limit 'Lookup API requests per day' of service 'safebrowsing.googleapis.com'", status: 'RESOURCE_EXHAUSTED' } }, 429);
+        return json({ matches: [] });
+    };
+    const store = new MemoryStore(), secrets = memorySecrets(), alerts = [];
+    let now = Date.UTC(2026, 11, 2, 15, 0, 0);
+    const cfg = { cloudflareThreats: false, safeBrowsing: true, safeBrowsingKey: GOOD };
+    const sbKey = createSafeBrowsingKey({ cfg, store, secrets, http: createHttp({ fetch }), now: () => now, log: { error() {} } });
+    sbKey.setAlert(async (m) => alerts.push(m));
+    const t = createThreats({ http: createHttp({ fetch }), cfg, engine: E, sbKey, store, now: () => now });
+    const r = await t.checkUrls([{ url: 'https://one.example/a', text: 'a' }]);
+    assert.equal(r.get('https://one.example/a').verdict, 'unknown');
+    assert.match(r.get('https://one.example/a').reason, /quota is used up/);
+    assert.equal(calls, 1);
+    const h = await store.getState('safeBrowsingHealth');
+    assert.equal(h.quota, true);
+    assert.equal(h.until, Date.UTC(2026, 11, 3, 8, 1, 0));
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0], /quota/);
+    assert.doesNotMatch(alerts[0], /save a new one/);
+    // Later the same day, and on another instance: Google isn't asked.
+    now += 3 * 3600 * 1000;
+    assert.equal((await t.checkUrls([{ url: 'https://two.example/b', text: 'b' }])).get('https://two.example/b').verdict, 'unknown');
+    const other = createThreats({ http: createHttp({ fetch }), cfg, engine: E, sbKey, store, now: () => now });
+    assert.match((await other.checkUrls([{ url: 'https://three.example/c', text: 'c' }])).get('https://three.example/c').reason, /quota/);
+    assert.equal(calls, 1, 'nothing asked of Google while the quota is used up');
+    // After midnight Pacific: asked again.
+    quota = false; now = Date.UTC(2026, 11, 3, 8, 2, 0);
+    // (a new instance: the test's HTTP client keeps its own short backoff after the 429, on the real clock)
+    const later = createThreats({ http: createHttp({ fetch }), cfg, engine: E, sbKey, store, now: () => now });
+    const r4 = (await later.checkUrls([{ url: 'https://four.example/d', text: 'd' }])).get('https://four.example/d');
+    assert.equal(r4.verdict, 'clean', JSON.stringify(r4));
+    assert.equal(calls, 2);
+});

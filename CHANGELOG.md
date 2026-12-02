@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.139: Safe Browsing's daily quota; why the hourly job failed
+
+- **Google Safe Browsing's quota used up (HTTP 429) pauses the lookups** until Google resets it (midnight Pacific time
+  for the daily quota, 2 minutes for a per-minute one), for every instance (`cache/sbpause`), instead of asking again
+  with every email. The links are "not checked (Google's lookup quota is used up)", never "safe"; the other checks
+  still run, and lookups start again by themselves.
+- **Fewer lookups:** a clean answer is used for 2 hours (was 30 minutes); the addresses asked within 500 ms go in one
+  request (was 50 ms); a re-check after an update uses a clean answer up to 3 days old (was 6 hours), so the re-checks
+  after an update no longer ask Google again for all the recent mail. A listed link is still kept 1 day.
+- **The alert and Status say it's the quota**, when it is, not a refused key (no "save a new one"), when lookups start
+  again, and where to raise the quota (the Google Cloud console, APIs & Services → Safe Browsing API → Quotas).
+- **Status → the hourly job says why it failed**, from Cloud Scheduler's code: took longer than its 5-minute limit,
+  the worker wasn't answering (being updated or restarted), failed while running, or was refused, with what to do.
+- Checks level unchanged (recorded as cosmetic): Google's answers are used as before; only how long they are kept
+  and how they are batched changed, and raising it would re-check the recent mail and ask Google again.
+
 ## 0.6.138: phish-tiny 0.31.0
 
 - **The AI model is phish-tiny 0.31.0** (TinyPhishLLM `ca2a90a`, `vendor/spruce/VENDOR.json` `modelSource`; was 0.30.0),

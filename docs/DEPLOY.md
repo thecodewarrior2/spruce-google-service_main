@@ -64,7 +64,8 @@ gcloud services api-keys create --display-name="SPRUCE Safe Browsing" --api-targ
 Safe Browsing's Lookup API is for non-commercial use. A district's own protection fits; check Google's
 terms, or use the Web Risk API otherwise. Its daily quota shows in the Cloud console (APIs & Services →
 Safe Browsing API → Quotas). The worker sends up to 500 links per request and remembers answers, and a
-link the quota leaves unchecked is "not checked", never "safe".
+link the quota leaves unchecked is "not checked", never "safe". (0.6.139) Once Google says the quota is used up,
+nothing is asked of it until the quota resets (midnight Pacific time).
 
 ## 2. Service accounts (no keys, ever)
 

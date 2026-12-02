@@ -308,6 +308,17 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const st = A.statistics(records, stats, cohorts || {}, Date.now(), n, { group: String(q.get('group') || 'cohort'), aiSuspicious: cfg.aiSuspicious, aiThreshold: cfg.aiThreshold });
         return Object.assign(st, { current: { app: VERSION, model: `${E.modelInfo.name} ${E.modelInfo.version}` }, retentionDays: Number(cfg.retentionDays) || 35, mode: cfg.mode });
     };
+    // (0.6.139) What Cloud Scheduler's last attempt answered (its status code, google.rpc.Code), in words.
+    const schedulerFailure = (code) => ({
+        4: 'didn\'t finish within its time limit (the worker was busy longer than the job waits: a big re-check after an update, or slow lookups; what it did is kept, and the next run goes on)',
+        14: 'didn\'t reach the worker (it wasn\'t answering: being updated or restarted)',
+        13: 'the worker failed while running it (Logs Explorer shows the error)',
+        2: 'the worker failed while running it (Logs Explorer shows the error)',
+        7: 'was refused (the job\'s service account isn\'t allowed to call the worker: run bash deploy/install.sh again)',
+        16: 'was refused (the job\'s sign-in token wasn\'t accepted: run bash deploy/install.sh again)',
+        5: 'didn\'t find the worker\'s address (run bash deploy/install.sh again)',
+        8: 'was turned away (the worker was out of capacity)'
+    })[code] || `didn't reach the worker (Cloud Scheduler's code ${code})`;
     // A page's records (all of its period: the cache holds slim copies of every one) and daily counters.
     const load = async (q) => ({ records: await cache.list(since(q) - A.DAY), stats: await statsFor(A.dayOf(since(q)), A.dayOf(Date.now())) });
 
@@ -389,8 +400,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         if (canRenew()) {
             const sync = await scheduler.lastRun(cfg.renewJob.replace(/spruce-renew-watches$/, 'spruce-sync-feeds')).catch(e => ({ error: e.message }));
             if (sync.error) add('hourly', null, `Couldn't read the hourly job: ${String(sync.error).slice(0, 160)}`);
-            else add('hourly', !!sync.at && !sync.code && now - sync.at < 2 * 3600 * 1000, sync.at ? `The hourly job (health check, phishing lists, weekly summary, cleanup) last ran ${Math.round((now - sync.at) / 60000)} minutes ago${sync.code ? ', and didn\'t reach the worker' : ''}.` : 'The hourly job hasn\'t run yet.',
-                'Check spruce-sync-feeds in Cloud Scheduler, or run bash deploy/doctor.sh.');
+            else add('hourly', !!sync.at && !sync.code && now - sync.at < 2 * 3600 * 1000, sync.at ? `The hourly job (health check, phishing lists, weekly summary, cleanup) last ran ${Math.round((now - sync.at) / 60000)} minutes ago${sync.code ? `, and ${schedulerFailure(sync.code)}` : ''}.` : 'The hourly job hasn\'t run yet.',
+                sync.code === 4 || sync.code === 14 ? 'Usually nothing: it runs again at 23 minutes past each hour and goes on where it stopped. If it keeps failing: Cloud Run → the worker → Logs, or run bash deploy/doctor.sh.'
+                    : 'Check spruce-sync-feeds in Cloud Scheduler, or run bash deploy/doctor.sh.');
         }
         // The colleague-name check (the directory's names, as one-way hashes, against outside senders' names).
         const names = await store.getState('colleagueNames').catch(() => null);
@@ -427,6 +439,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const sb = await safeBrowsingInfo();
             const h = sb.health;
             if (!sb.working) add('safe-browsing', false, 'Google Safe Browsing is on, but no API key can be used: links aren\'t looked up with Google.', 'Settings → Safe Browsing: save a key (or turn it off).');
+            else if (h && !h.ok && h.quota) add('safe-browsing', false, `Google Safe Browsing is on, but the key's lookup quota is used up (${h.error}): nothing is asked of Google until it resets${h.until ? ` (${new Date(h.until).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}; links are "not checked" meanwhile, and the other checks still run.`, 'It starts again by itself. To raise the quota: the Google Cloud console, APIs & Services → Safe Browsing API → Quotas.');
             else if (h && !h.ok) add('safe-browsing', false, `Google Safe Browsing is on, but Google refused the last lookups (${h.error}).`, 'Settings → Safe Browsing: check the key, or save a new one.');
             else add('safe-browsing', true, 'Google Safe Browsing is on, and its key works.', null);
         }
