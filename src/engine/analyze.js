@@ -92,7 +92,7 @@ async function followLinks(E, judged, follower, who = {}) {
         if (reason) { const sev = E.linkProblemSeverity(reason); if (!j.severity || sev === 'danger') { j.reason = reason; j.severity = sev; } }
         if (!j.severity) { const cloud = E.cloudStoragePage(j.finalUrl); if (cloud) { j.reason = cloud.reason; j.severity = 'caution'; } }
         const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
-        out.push({ from: host(j.url), to: host(j.finalUrl) });
+        out.push(Object.assign({ from: host(j.url), to: host(j.finalUrl) }, r.pageSteps ? { page: true } : {}));
     }
     return out;
 }
@@ -307,7 +307,7 @@ async function analyze(facts, ctx = {}) {
         ...safe(() => orgDomainInsideSigns(E, facts, judged, ctx.orgDomains || [])),
         ...safe(() => hiddenDecoyLinkSigns(E, judged, facts, verified)),
         // (0.6.111) Links followed (Settings → Policy → Follow links): where they led, for the reader of the record.
-        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Link${followed.length === 1 ? '' : 's'} followed through ${followed.length === 1 ? 'its' : 'their'} redirects to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; no page was downloaded or run.` }] : []),
+        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Link${followed.length === 1 ? '' : 's'} followed through ${followed.length === 1 ? 'its' : 'their'} redirects to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; no page was run${followed.some(f => f.page) ? ' (a page\'s own redirect was read from its text, as 0.6.135 does with All links)' : ''}.` }] : []),
         // (0.6.111) A link to a Google Apps Script web app (anyone's, on Google's own address).
         ...safe(() => appsScriptSigns(judged, ctx.orgDomains || [])),
         // (0.6.87) A look-alike of a company that mails you (src/correspondents.js): ctx.correspondents, the standing keys of

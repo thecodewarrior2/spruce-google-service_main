@@ -189,7 +189,7 @@ test('Follow short links in the analysis: the destination is judged; never for a
     await svc.refreshPolicy({ force: true });
     assert.equal(svc.linkFollower().mode, 'all');
     ev = (await svc.store.listEvents(0)).find(e => /Follow links to all links/.test(e.text));
-    assert.match(ev.text, /headers only \(no page is downloaded or run\).*a sender may learn the email arrived/);
+    assert.match(ev.text, /reads up to 64 KB of a web page at the end as text, never run.*a sender may learn the email arrived/);
     await assert.rejects(svc.setPolicy('followLinks', 'everything', `it.madeup@${ORG}`), /off, short \(short links only\) or all/);
 });
 
@@ -238,7 +238,7 @@ test('Follow links, all links: any link through its redirects, as a click would,
     // Followed to where it ends: each step asked for its headers.
     const r = await f.follow('https://bakery-shop.example/wp/go.php?id=7', '', all);
     assert.equal(r.final, 'https://fresh-phish.example/a');
-    assert.deepEqual(asked, ['HEAD https://bakery-shop.example/wp/go.php?id=7', 'HEAD https://fresh-phish.example/a']);
+    assert.deepEqual(asked, ['HEAD https://bakery-shop.example/wp/go.php?id=7', 'HEAD https://fresh-phish.example/a', 'PAGE https://fresh-phish.example/a'], '(0.6.135) and the page at the end read for a redirect written in it');
     // A step that looks like a sign-in page is where it leads, judged, but never requested.
     asked.length = 0;
     assert.equal((await f.follow('https://bakery-shop.example/wp/go.php?id=8', '', all)).final, 'https://login.fresh-phish.example/a');
@@ -253,7 +253,7 @@ test('Follow links, all links: any link through its redirects, as a click would,
     asked.length = 0;
     assert.equal(await f.follow('https://plain-site.example/page', '', all), null);
     assert.equal(await f.follow('https://plain-site.example/page', '', all), null);
-    assert.equal(asked.length, 1);
+    assert.deepEqual(asked, ['HEAD https://plain-site.example/page', 'PAGE https://plain-site.example/page']);
 });
 
 test('Follow links\' answers: shared by every instance; a failure kept 30 minutes; tracking codes never sent nor matched; a re-check follows afresh', async () => {
@@ -402,4 +402,74 @@ test('0.6.134: a followed link\'s sites on the way are checked against the lists
     assert.ok(r.followedVia.includes('hop.bad-redirect.example'), 'kept for the re-checks');
     const links = asked.spamhaus.filter(d => d !== 'renewal-desk.example');
     assert.equal(links[0], 'calendar.events-madeup.example', `the destination first: ${links.join(', ')}`);
+});
+
+test('0.6.135: All links reads a web page at the end for a redirect written in it (a meta refresh, a written-out script address), never runs it; short links never reads a page', async () => {
+    const asked = [];
+    const answers = {
+        'https://dub.sh/calendar': { status: 301, location: 'https://landing-madeup.example/c' },
+        'https://landing-madeup.example/c': { status: 200 },
+        'PAGE https://landing-madeup.example/c': { status: 200, html: '<html><head><meta http-equiv="refresh" content="0; url=https://step2-madeup.example/s"></head></html>' },
+        'https://step2-madeup.example/s': { status: 200 },
+        'PAGE https://step2-madeup.example/s': { status: 200, html: '<script>window.location.href = "https://login.final-phish-madeup.example/sign";</script>' },
+        'https://code-built-madeup.example/x': { status: 200 },
+        'PAGE https://code-built-madeup.example/x': { status: 200, html: '<script>var a = "https://hid" + "den.example"; location = a;</script>' },
+        'https://loop-madeup.example/1': { status: 200 },
+        'PAGE https://loop-madeup.example/1': { status: 200, html: '<meta http-equiv="refresh" content="0;url=https://loop-madeup.example/2">' },
+        'https://loop-madeup.example/2': { status: 200 },
+        'PAGE https://loop-madeup.example/2': { status: 200, html: '<meta http-equiv="refresh" content="0;url=https://loop-madeup.example/3">' },
+        'https://loop-madeup.example/3': { status: 200 },
+        'PAGE https://loop-madeup.example/3': { status: 200, html: '<meta http-equiv="refresh" content="0;url=https://loop-madeup.example/4">' }
+    };
+    const request = async (url, method) => { asked.push(`${method} ${url}`); return answers[method === 'PAGE' ? `PAGE ${url}` : url] || { status: 404 }; };
+    const f = createFollower({ engine: E, request, log: { warn() {} } });
+    const all = { mode: 'all', orgDomains: [ORG] };
+    // Through a meta refresh, then a script's written-out address; the sign-in page at the end is where it leads, never requested.
+    const r = await f.follow('https://dub.sh/calendar', '', all);
+    assert.equal(r.final, 'https://login.final-phish-madeup.example/sign');
+    assert.equal(r.pageSteps, 2);
+    assert.ok(!asked.some(a => a.includes('login.final-phish-madeup.example')), 'the sign-in page itself is never requested');
+    // An address built by code isn't found: the page is where it leads (nothing to say).
+    assert.equal(await f.follow('https://code-built-madeup.example/x', '', all), null);
+    // At most 2 page steps a link.
+    assert.equal((await f.follow('https://loop-madeup.example/1', '', all)).final, 'https://loop-madeup.example/3');
+    // Short links only: the short-link service's redirect, never a page.
+    asked.length = 0;
+    const g = createFollower({ engine: E, request, log: { warn() {} } });
+    assert.equal((await g.follow('https://dub.sh/calendar', '', { mode: 'short', orgDomains: [ORG] })).final, 'https://landing-madeup.example/c');
+    assert.ok(!asked.some(a => a.startsWith('PAGE')), 'no page read in short-links mode');
+});
+
+test('0.6.135: the page read itself: only a web page (text/html) is read, at most 64 KB; anything else is closed at its headers', async () => {
+    const http = require('http');
+    const { PAGE_MAX } = require('../src/intel/follow');
+    let sent = 0;
+    const server = http.createServer((req, res) => {
+        if (req.url === '/page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(`<meta http-equiv="refresh" content="0;url=https://next-madeup.example/n">`); }
+        if (req.url === '/big') {   // a page far larger than PAGE_MAX: the read stops
+            res.writeHead(200, { 'content-type': 'text/html' });
+            const chunk = 'x'.repeat(16 * 1024);
+            const more = () => { while (sent < 10 * PAGE_MAX) { sent += chunk.length; if (!res.write(chunk)) return res.once('drain', more); } res.end(); };
+            res.on('close', () => {}); return more();
+        }
+        if (req.url === '/file') { res.writeHead(200, { 'content-type': 'application/pdf' }); return res.end('%PDF-1.4 window.location="https://no.example"'); }
+        res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>nothing</p>');
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    // (the test's own server: its address allowed here only; the service refuses private addresses)
+    const resolve = (host, opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]);
+    const f = createFollower({ engine: E, resolve, log: { warn() {} } });
+    try {
+        // Port 80/443 only in eligible(): the request function itself is tried directly.
+        const ask = f._ask;
+        const page = await ask(`http://page-madeup.example:${port}/page`, 'PAGE');
+        assert.match(page.html, /next-madeup\.example/);
+        const file = await ask(`http://page-madeup.example:${port}/file`, 'PAGE');
+        assert.equal(file.html, undefined, 'not a web page: never read');
+        const big = await ask(`http://page-madeup.example:${port}/big`, 'PAGE');
+        assert.ok(big.html.length >= PAGE_MAX && big.html.length < PAGE_MAX + 64 * 1024, `read ${big.html.length}`);
+        const head = await ask(`http://page-madeup.example:${port}/page`, 'HEAD');
+        assert.equal(head.html, undefined, 'a HEAD answer has no page');
+    } finally { server.close(); }
 });

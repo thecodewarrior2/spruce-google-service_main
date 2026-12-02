@@ -5,12 +5,15 @@
 //   'short'  only the known public short-link services (E's publicShorteners) are asked, only for their redirect: a chain
 //            is followed while each step is another short-link service, and the page at the end is never requested.
 //   'all'    any link (but the ones below) is followed through its redirects to where it ends; each step, the last one
-//            included, is asked for its headers only (HEAD, no page downloaded or run). So the sites a link passes
+//            included, is asked for its headers (HEAD; 0.6.135: and a web page's text, read never run, for a redirect
+//            written in it: pageRedirect). So the sites a link passes
 //            through, the sender's own included, see a request from Google Cloud.
 //
 // The risks, and what limits each:
-//   - Visiting addresses a sender chose. → Headers only, never a page's content or scripts (so redirects written in
-//     JavaScript or a meta tag aren't followed); in 'short' mode, only the short-link services themselves.
+//   - Visiting addresses a sender chose. → Headers, and in 'all' (0.6.135) at most PAGE_MAX bytes of a web page's text, in
+//     memory only, to find a redirect written in it (a meta refresh, a written-out script address); never a page's scripts
+//     run (so a redirect built by code or after a click isn't followed); in 'short' mode, only the short-link services
+//     themselves, and no page is read.
 //   - Acting for the reader (a click counted, an unsubscribe, a one-time link used). → Never an unsubscribe, sign-in,
 //     password-reset or one-time link (E.isSingleUseToken), never a mailing service's per-reader click tracking, never a
 //     verified sender's own links (its own site and click tracking: they lead where it says), never the organization's
@@ -36,6 +39,9 @@ const https = require('https');
 const net = require('net');
 const crypto = require('crypto');
 
+// (0.6.135) 'all' mode: a page's own redirect (a meta refresh, or a plain script line setting the location) is read from at most
+// PAGE_MAX bytes of a web page's text (never run), at most PAGE_STEPS times a link.
+const PAGE_MAX = 64 * 1024, PAGE_STEPS = 2;
 const MAX_HOPS = 5, HOP_MS = 3000, PER_EMAIL = 5, PER_HOUR = 300, PER_HOUR_ALL = 1500, CACHE_MS = 24 * 3600 * 1000, MEMORY_MAX = 2000;
 const PER_HOST_HOUR = 100, PAUSE_MIN_MS = 10 * 60 * 1000, PAUSE_DEFAULT_MS = 3600 * 1000, PAUSE_MAX_MS = 6 * 3600 * 1000;
 // (0.6.111) A link that couldn't be followed (no answer, an error, a site that said it was busy, a private address) isn't
@@ -86,6 +92,28 @@ function checkedLookup(dnsLookup) {
     });
 }
 
+// (0.6.135) Where a web page sends its reader on by itself, read from its text (nothing is run): a <meta http-equiv="refresh">
+// tag's URL, or a script line that sets the location to a written-out address (window.location = "…", location.href = '…',
+// location.replace("…"), location.assign("…")). An address built by code (joined, encoded, computed) isn't found: only one
+// written out whole. Relative addresses are read against the page's own. null when there is none.
+function pageRedirect(html, base) {
+    const text = String(html || '').slice(0, PAGE_MAX);
+    const decode = (v) => String(v || '').trim().replace(/&amp;/gi, '&').replace(/&#x2f;/gi, '/').replace(/&#47;/g, '/').replace(/\\\//g, '/');
+    const abs = (v) => { try { const u = new URL(decode(v), base); return /^https?:$/.test(u.protocol) ? u.href : null; } catch (e) { return null; } };
+    for (const tag of text.match(/<meta\b[^>]*>/gi) || []) {
+        if (!/http-equiv\s*=\s*["']?\s*refresh/i.test(tag)) continue;
+        const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+        const content = c ? (c[1] || c[2] || c[3] || '') : '';
+        const m = /^\s*\d*\s*[;,]?\s*url\s*=\s*['"]?([^'"]+?)['"]?\s*$/i.exec(content);
+        const to = m && abs(m[1]);
+        if (to) return to;
+    }
+    const scripts = (text.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || []).join('\n');
+    const js = /(?:\b(?:window|document|top|self|parent)\s*\.\s*)?\blocation(?:\s*\.\s*href)?\s*=\s*(["'`])([^"'`\s]+)\1|\blocation\s*\.\s*(?:replace|assign)\s*\(\s*(["'`])([^"'`\s]+)\3\s*\)/i.exec(scripts);
+    if (js) { const to = abs(js[2] || js[4]); if (to) return to; }
+    return null;
+}
+
 function createFollower({ engine, store = null, log = console, request = null, resolve = null, now = () => Date.now() } = {}) {
     const E = engine;
     const shorteners = new Set(E.publicShorteners || []);
@@ -133,13 +161,20 @@ function createFollower({ engine, store = null, log = console, request = null, r
     const lookup = resolve || checkedLookup(dns.lookup);
 
     // One request for the Location header: { status, location } or throws.
+    // (0.6.135) method 'PAGE': a GET whose answer, when it says it is a web page (text/html), is read as text up to PAGE_MAX
+    // bytes (to find the page's own redirect: pageRedirect), in memory only, never kept or logged: { status, location, html }.
     const ask = request || ((url, method) => new Promise((resolveP, reject) => {
         const u = new URL(url);
         const lib = u.protocol === 'https:' ? https : http;
-        const req = lib.request(u, { method, lookup, timeout: HOP_MS, headers: { 'user-agent': UA, accept: '*/*' }, agent: false }, (res) => {
+        const page = method === 'PAGE';
+        const req = lib.request(u, { method: page ? 'GET' : method, lookup, timeout: HOP_MS, headers: { 'user-agent': UA, accept: page ? 'text/html' : '*/*' }, agent: false }, (res) => {
             const out = { status: res.statusCode, location: res.headers.location || null, retryAfter: res.headers['retry-after'] || null };
-            res.destroy();   // the body is never read
-            resolveP(out);
+            if (!page || !/^text\/html\b/i.test(String(res.headers['content-type'] || ''))) { res.destroy(); resolveP(out); return; }   // the body is never read
+            const chunks = []; let size = 0;
+            const done = () => { res.destroy(); out.html = Buffer.concat(chunks).toString('utf8'); resolveP(out); };
+            res.on('data', (c) => { chunks.push(c); size += c.length; if (size >= PAGE_MAX) done(); });
+            res.on('end', done);
+            res.on('error', () => done());
         });
         req.on('timeout', () => req.destroy(new Error('no answer in time')));
         req.on('error', reject);
@@ -187,7 +222,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
             if (c && c.failed) { stats.cached++; memory.set(key, { at: now(), value: null, failed: true }); return null; }
             if (c && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
         }
-        let cur = start;
+        let cur = start, pageSteps = 0;
         const hops = [];
         for (let i = 0; i < MAX_HOPS; i++) {
             if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
@@ -208,8 +243,25 @@ function createFollower({ engine, store = null, log = console, request = null, r
                 return failed(key);
             }
             hops.push(host);
-            if (!(r.status >= 300 && r.status < 400) || !r.location) break;
             let next;
+            if (!(r.status >= 300 && r.status < 400) || !r.location) {
+                // (0.6.135) 'all' only: a web page that sends its reader on by itself (a meta refresh, a written-out script
+                // redirect) is read, never run, and its redirect followed as any step, at most PAGE_STEPS times a link.
+                if (!all || pageSteps >= PAGE_STEPS || !(r.status >= 200 && r.status < 300)) break;
+                if (hour.n >= PER_HOUR_ALL || !hostMayAsk(host)) break;
+                hour.n++;
+                let pg;
+                try { stats.asked++; pg = r.html !== undefined ? r : await ask(cur, 'PAGE'); }
+                catch (e) { break; }
+                const to = pg && pg.html ? pageRedirect(pg.html, cur) : null;
+                if (!to) break;
+                try { next = withoutTracking(to); } catch (e) { break; }
+                if (next === cur) break;
+                pageSteps++;
+                cur = next;
+                if (!eligible(cur, '', o)) break;
+                continue;
+            }
             try { next = withoutTracking(new URL(r.location, cur).href); } catch (e) { break; }
             if (!/^https?:/i.test(next)) break;
             cur = next;
@@ -217,13 +269,13 @@ function createFollower({ engine, store = null, log = console, request = null, r
             // the ones never followed); otherwise it is where the link leads, unrequested.
             if (!eligible(cur, '', o)) break;
         }
-        const value = cur !== start ? { final: cur.slice(0, 2000), hops } : null;
+        const value = cur !== start ? Object.assign({ final: cur.slice(0, 2000), hops }, pageSteps ? { pageSteps } : {}) : null;
         memory.set(key, { at: now(), value });
         if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});
         return value && Object.assign({}, value, { from: 'network' });
     }
-    return { follow, eligible, stats, PER_EMAIL, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
+    return { follow, eligible, stats, PER_EMAIL, _ask: ask, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
 }
 
-module.exports = { createFollower, privateAddress, checkedLookup, withoutTracking, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };
+module.exports = { createFollower, privateAddress, checkedLookup, withoutTracking, pageRedirect, PAGE_MAX, PAGE_STEPS, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };

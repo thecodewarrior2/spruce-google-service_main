@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.135: Follow links (all links) reads a page's own redirect, never running it
+
+With Settings → Policy → Follow links on **All links**, a link was followed through the redirects its sites answer with,
+asking each site for its headers only. A page that sends its reader on by itself (a `<meta http-equiv="refresh">` tag, or
+a script line such as `window.location = "https://…"`) was where the service stopped, and the link was judged by that
+page, not by where a reader would land: a common step in phishing kits.
+
+- **A web page at the end is now read as text for a redirect written in it.** When a step answers with a web page
+  (text/html), at most 64 KB of it is read, in memory only, never kept, logged or sent anywhere. A meta refresh's address,
+  or a script line that sets the location to an address written out whole, is followed as any step (the same safeguards:
+  never a sign-in, unsubscribe or one-time link, a private address, mailing services' click tracking…) and checked against
+  every list, Cloudflare, Safe Browsing and Spamhaus. At most 2 such page steps a link, counted in the same hourly limits.
+- **Nothing on a page ever runs.** An address built by code (joined, encoded, computed), or a redirect that waits for a
+  click or a captcha, isn't found: the link is judged by the last site reached, as before. A site can still show the
+  service something other than what a reader would see.
+- **Short links only** is unchanged: the short-link service is asked for its redirect, and no page is ever read.
+- The setting's text, the email's information line, `docs/PRIVACY.md`, `docs/DEPLOY.md` and `README.md` say that All links
+  now reads a page's text.
+- Raises the checks level.
+
 ## 0.6.134: a followed link's every step is checked, not only where it ends
 
 With Settings → Policy → Follow links on, a link's destination was already checked like any link: Cloudflare, Google Safe
