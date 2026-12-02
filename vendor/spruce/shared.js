@@ -30,7 +30,7 @@ const publicShorteners = [
     'rebrand.ly', 'bl.ink', 'rb.gy', 'v.gd', 'j.mp', 'lnkd.in', 'db.tt',
     'qr.ae', 'snip.ly', 'adf.ly', 'shorte.st', 't2m.io', 'kurzelinks.de',
     'goo.gl', 'share.google', 'search.app', 'wp.me', 'short.io', 'x.co', 'tiny.cc', 'clk.im', 'b.link',
-    'flyn.im', 'flyn.to',
+    'flyn.im', 'flyn.to', 'dub.sh',
     // Big brands' own short-link domains (looked up like any shortener)
     'c.gle', 'g.co', 'goo.gle', 'youtu.be', 'aka.ms', 'msft.it', 'amzn.to', 'amzn.eu', 'a.co', 'fb.me', 'apple.co', 'spoti.fi', 'adobe.ly', 'ebay.to'
 ];

@@ -597,3 +597,24 @@ test('0.6.128: would-move mail whose one-letter look-alike links a lookup couldn
     const ids = ((await t.store.getState('recheckQueue')) || []).map(i => i.id);
     assert.deepEqual(ids, ['p1']);
 });
+
+test('0.6.133: a re-check that raises a suspicious email to "would move" (or moved) takes its Suspicious label off: one verdict in the mailbox', async () => {
+    for (const mode of ['monitor', 'enforce']) {
+        const t = setup({ mode, env: { SUSPICIOUS_LABEL: 'true', MONITOR_LABEL: 'SPRUCE/Would move' } });
+        await t.feeds.sync();
+        await t.store.setState('feedsAttemptedAt', t.clock.get());
+        await t.store.setState('installedAt', t.clock.get() - 30 * DAY);
+        await t.deliver(`ana@${ORG}`, 'm1', lure(`ana@${ORG}`, 1));
+        // Suspicious on arrival, with the label (as the policy records it).
+        await t.store.saveRecord({ key: `ana@${ORG}|m1`, user: `ana@${ORG}`, messageId: 'm1', processedAt: t.clock.get(), receivedAt: t.clock.get(), action: 'flag', state: 'inbox', suspiciousLabel: true,
+            sender: { address: 'notices@payroll-center.example' }, score: 3, status: 'caution' });
+        t.boxes.get(`ana@${ORG}|m1`).labels.add('L_SPRUCE/Suspicious');
+        t.clock.add(21 * HOUR); t.listed.add('fresh-phish.example');
+        await t.svc.syncFeeds();
+        const r = await t.store.getRecord(`ana@${ORG}|m1`), labels = t.boxes.get(`ana@${ORG}|m1`).labels;
+        assert.equal(r.action, mode === 'monitor' ? 'would-move' : 'move');
+        assert.ok(!labels.has('L_SPRUCE/Suspicious'), `${mode}: the Suspicious label is taken off`);
+        assert.ok(!r.suspiciousLabel, `${mode}: the record no longer says it has the label`);
+        if (mode === 'monitor') assert.ok(labels.has('L_SPRUCE/Would move'), 'the "would move" label is its one verdict');
+    }
+});

@@ -163,3 +163,17 @@ test('0.6.82: a Trusted sender the 30-day check suspended: the decision says why
     assert.match(d.why, /on Trusted senders, but the 30-day check suspended madeup-invoicing\.example/);
     assert.equal(t.svc.withTrustNote({ action: 'flag', why: 'x' }, {}).why, 'x', 'not suspended: unchanged');
 });
+
+test('0.6.133: a Phishing answer on a platform\'s notification (a fake share through Google\'s real address) isn\'t kept on the platform\'s history; one kept before is left out', async () => {
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: PAT }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
+    const rec = (address) => ({ key: `${PAT}|x1`, sender: { address }, auth: { dmarc: 'pass' }, inside: false });
+    assert.equal(await svc.standingAnswer(rec('drive-shares-dm-noreply@google.com'), ADMIN, 'phish'), null, 'not on google.com\'s history');
+    assert.equal(await svc.store.getStanding(ST.keyOf('google.com')), null);
+    assert.ok(await svc.standingAnswer(rec('statements@mail.madeupbank.example'), ADMIN, 'phish'), 'an ordinary sender\'s still is');
+    // A note kept on google.com before 0.6.133: a Classroom notification's history no longer carries it.
+    await svc.store.updateStanding(ST.keyOf('google.com'), () => ({ first: 0, last: 0, days: 12, count: 60, prof: {}, phishAt: 5, phishBy: ADMIN }));
+    const classroom = { senderAddress: 'no-reply@classroom.google.com', auth: { dmarc: 'pass' } };
+    const doc = await svc.standingDocFor(classroom);
+    assert.equal(doc.count, 60, 'the history itself stays');
+    assert.ok(!doc.phishAt, 'without the phishing note');
+});

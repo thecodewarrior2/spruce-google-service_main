@@ -342,3 +342,27 @@ test('0.6.121: a Classroom notification about one of your teachers or students i
     assert.equal(d.action, 'flag', 'suspicious at most');
     assert.equal(decide({ status: 'clean', score: 0, signals: [], ai: { probability: 0.98 } }, cfg).action, 'move', 'anyone else: as before');
 });
+
+test('0.6.133: a followed short link is judged by where it ends: a list naming the short-link service whole doesn\'t flag it; an exact entry for that link, or a short link not followed, still does', async () => {
+    assert.ok(E.publicShorteners.includes('dub.sh'), 'dub.sh is a known short-link service');
+    // A list that names all of dub.sh, and one exact dub.sh link (the made-up /bad-file).
+    const feeds = {
+        urlHit: async (u, { exactOnly = false } = {}) => {
+            if (u === 'https://dub.sh/bad-file') return 'Made-up List';
+            if (exactOnly) return null;
+            const h = new URL(u).hostname;
+            return h === 'dub.sh' || h.endsWith('.dub.sh') ? 'Made-up List' : null;
+        },
+        addressHit: async () => null, domainHit: async () => null, confidenceOf: () => 'list'
+    };
+    const ends = { 'https://dub.sh/school-calendar': 'https://calendar.maple-schools.example/events', 'https://dub.sh/bad-file': 'https://files.storage-madeup.example/f' };
+    const follow = { PER_EMAIL: 5, eligible: (u) => u.startsWith('https://dub.sh/'), follow: async (u) => ({ final: ends[u], hops: ['dub.sh'] }) };
+    const run = async (path, f) => {
+        const facts = await mail({ html: true, body: `<p>The calendar for this month.</p><p><a href="https://dub.sh/${path}">See the calendar</a></p>` });
+        return analyze(facts, { mailbox: USER, orgDomains: [ORG], intel: { feeds }, ...(f ? { follow: f } : {}) });
+    };
+    const flagged = (r) => r.links.some(l => /dub\.sh/.test(l.url) && /listed as phishing by Made-up List/.test(String(l.reason || '')));
+    assert.ok(!flagged(await run('school-calendar', follow)), 'followed to a clean destination: the whole-domain listing doesn\'t flag it');
+    assert.ok(flagged(await run('bad-file', follow)), 'the exact short link listed: still flagged');
+    assert.ok(flagged(await run('school-calendar', null)), 'not followed (the setting off): the domain listing counts, as before');
+});

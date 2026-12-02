@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.133: followed short links judged where they end; Google's notifications no longer share a phishing answer; one verdict after a re-check
+
+- **Short links the service followed (Settings → Policy → Follow links) are judged by where they end.** A list that names a
+  short-link service's whole domain (dub.sh: schools share calendars and files through it, and so do scammers) flagged
+  every link through it, even when Follow links had found the destination clean. Now, once a short link is followed, only
+  a list entry for that exact short link counts against it, and the destination is checked like any link (the lists, Safe
+  Browsing, Spamhaus). A short link that isn't followed (the setting off, a failure, a limit reached) is still judged by
+  its own domain, as before. `dub.sh` is added to the known short-link services, so "short links only" follows it too.
+- **A Phishing answer on a platform's notification no longer marks the platform.** The service keeps each sender's history
+  by domain, so Google Classroom, Drive, Calendar and every other notification from Google shared one history. An admin's
+  Phishing answer on a fake Drive share (sent through Google's real notification address) told the AI of every later
+  Google notification, a teacher's Classroom assignment included, that "an admin answered phishing before". Such an
+  answer is about the person who shared, not the platform: it is no longer kept on the history of a platform's own
+  domain (Google, DocuSign, Dropbox, Adobe Sign, SharePoint, Box), and one kept before is left out from now on.
+- **Suspended and archived accounts are left out of the staff-name check.** A student account closed years ago made its
+  name a "colleague's" on a Classroom notification from that person's teacher account at another of your domains.
+- **A re-check leaves one verdict in the mailbox.** An email that was suspicious on arrival (with the Suspicious label)
+  and that a re-check raised to "would move" or moved kept the Suspicious label beside the new one. The re-check now
+  takes the Suspicious label off; the record was always one, in one Review list.
+- Raises the checks level (how links, notifications and staff names are judged changed).
+
 ## 0.6.132: Lumu: your own network's threats block the email behind them
 
 For a district with Lumu Defender: the domains of its own open Lumu incidents become one of the service's threat lists.

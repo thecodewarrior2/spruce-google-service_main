@@ -90,3 +90,16 @@ test('0.6.114: the owner\'s own name with a middle name or a second surname left
     assert.ok(S.ownNameHashes('Avery Testwood Madeup').has(S.staffNameHash('Madeup, Avery')));
     assert.ok(!S.ownNameHashes('Avery Testwood Madeup').has(S.staffNameHash('Testwood Madeup')), 'not without the given name');
 });
+
+test('0.6.133: the directory\'s names leave out suspended and archived accounts (a student account closed years ago isn\'t a colleague)', async () => {
+    const { GmailClient } = require('../src/gmail/client');
+    let fields = '';
+    const fetch = async (url) => { fields = new URL(url).searchParams.get('fields'); return { ok: true, status: 200, json: async () => ({ users: [
+        { name: { fullName: 'Robin Madeup' }, primaryEmail: 'robin.madeup@maple-schools.example' },
+        { name: { fullName: 'Robin Madeup' }, primaryEmail: 'rmadeup29@students.maple-schools.example', suspended: true },
+        { name: { fullName: 'Casey Samplefield' }, primaryEmail: 'casey.samplefield@maple-schools.example', archived: true }] }) }; };
+    const c = new GmailClient({ tokenFor: async () => 'tok' }, { fetch });
+    const names = await c.userNames('it.madeup@maple-schools.example');
+    assert.deepEqual(names.map(n => n.email), ['robin.madeup@maple-schools.example']);
+    assert.match(fields, /suspended/); assert.match(fields, /archived/);
+});

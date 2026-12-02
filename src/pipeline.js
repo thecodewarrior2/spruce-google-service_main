@@ -566,7 +566,12 @@ class Service {
     async standingDocFor(facts) {
         try {
             const reg = ST.senderDomain(spruce.load(), facts, this.cfg.orgDomains);
-            return reg ? await this.standingNow(ST.keyOf(reg)) : undefined;
+            const doc = reg ? await this.standingNow(ST.keyOf(reg)) : undefined;
+            // (0.6.133) A platform's own notification domain (google.com, docusign.net…) sends every share, invitation and
+            // assignment of anyone: a Phishing answer on one of them (a fake share through Google's real notification) was
+            // about the person sharing, not the platform, and told the AI of every later Classroom, Drive or Calendar
+            // notification that "an admin answered phishing before". Such a note, recorded before 0.6.133, is left out.
+            return doc && doc.phishAt && isPlatformDomain(facts && facts.senderAddress) ? Object.assign({}, doc, { phishAt: null, phishBy: null }) : doc;
         } catch (e) { return undefined; }
     }
     async standingNow(key) {
@@ -600,6 +605,8 @@ class Service {
     async standingAnswer(rec, by, kind) {
         if (!rec || rec.inside || !(rec.auth && rec.auth.dmarc === 'pass') || !rec.sender) return null;
         if (kind === 'safe' && !(rec.standing && rec.standing.prof)) return null;
+        // (0.6.133) Nor a Phishing answer on a platform's notification: it is about the person who shared, not the platform.
+        if (kind !== 'safe' && isPlatformDomain(rec.sender.address)) return null;
         const reg = ST.senderDomain(spruce.load(), { senderAddress: rec.sender.address }, this.cfg.orgDomains);
         if (!reg) return null;
         const key = (rec.standing && rec.standing.key) || ST.keyOf(reg), now = this.now();
@@ -3615,6 +3622,13 @@ class Service {
             try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.monitorLabel)], []); } catch (e) { this.log.error(`monitor label ${user} ${id}:`, e); }
         }
         let labeled = !!(before && before.suspiciousLabel);
+        // (0.6.133) Raised from suspicious to moved or "would move": the Suspicious label it got on arrival comes off, so the
+        // email carries one verdict in its mailbox (it had both the Suspicious and the "would move" label).
+        let unlabeled = false;
+        if (labeled && (state === 'moved' || decision.action === 'would-move')) {
+            try { await this.gmail.modify(user, id, [], [await this.gmail.labelId(user, this.cfg.suspiciousLabelName)]); labeled = false; unlabeled = true; }
+            catch (e) { this.log.error(`suspicious label ${user} ${id}:`, e); }
+        }
         if (decision.action === 'flag' && this.cfg.suspiciousLabel && !this.cfg.ignoreSuspicious && !labeled && where === 'inbox') {
             try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.suspiciousLabelName)], []); labeled = true; }
             catch (e) { this.log.error(`suspicious label ${user} ${id}:`, e); }
@@ -3633,6 +3647,7 @@ class Service {
             const keep = new Set(['key', 'user', 'messageId', 'threadId', 'readHistoryId', 'processedAt', 'releasedBy', 'releasedAt', 'falseAlarm', 'markedBy', 'unclear', 'userPlaced']);
             const patch = Object.fromEntries(Object.entries(rec).filter(([k, v]) => !keep.has(k) && v !== undefined));
             if (answeredAs) Object.assign(patch, answeredAs);
+            if (unlabeled) patch.suspiciousLabel = null;
             patch.arrival = before.arrival || { at: before.processedAt, score: before.score, status: before.status, action: before.action, firstTime,
                 ai: before.ai && typeof before.ai.probability === 'number' ? { probability: before.ai.probability, model: before.ai.model || null } : null };
             await timing.timed('Record write', () => this.store.updateRecord(key, patch));

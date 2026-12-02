@@ -225,7 +225,7 @@ A lookup that fails leaves an email "not checked", never "safe". Links are **not
 unshortening service or API): **Short links only** asks the short-link service (bit.ly, tinyurl…) where a short link in an
 outside email leads, never opening the page at the end; **All links** follows each link through its redirects as a
 reader's click would, asking every site for its headers only (no page downloaded or run), and checks where it ends.
-Each choice's risks and safeguards are on the setting's page and in `docs/PRIVACY.md`. Otherwise a short link is judged by its own host and by what decodes offline. (0.6.111) Email
+Each choice's risks and safeguards are on the setting's page and in `docs/PRIVACY.md`. Otherwise a short link is judged by its own host and by what decodes offline. (0.6.133) A short link that was followed is judged by where it ends: a list naming the short-link service's whole domain (`dub.sh`…) doesn't flag it, an entry for that exact short link still does. (0.6.111) Email
 security gateways' link-protection hosts (`url.emailprotection.link`, `urldefense.com`, Safe Links…) are never taken
 whole from a broad domain list such as HaGeZi's: one listed whole flagged every protected link.
 

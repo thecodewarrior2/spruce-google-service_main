@@ -107,10 +107,15 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
   days; a dismissed campaign works the same.
 - **Sender standing** (Settings → Policy): a sender that has mailed you the same way for a month, or one an admin marked
   safe, isn't flagged or moved on the AI score alone. Any rule sign, a new link site or a new Reply-To cancels it.
+  (0.6.133) A Phishing answer on a platform's notification (Google, DocuSign, Dropbox…) is about the person who shared, so
+  it isn't kept on the platform's own history: a fake Drive share answered Phishing no longer tells the AI that every
+  Classroom or Drive notification's sender "had an email answered phishing".
 - **The brakes:** too many moves in an hour stops all moving until an admin resumes; a large campaign on weak evidence is
   paused after a few copies for an admin's decision.
 - **Re-checks:** when a phishing list adds a site, a look-alike of your domain appears, or an update changes the checks,
   delivered mail still in the Inbox is checked again and moved if it should be.
+  (0.6.133) A re-check that raises a suspicious email to "would move" or moved takes its Suspicious label off, so the
+  email carries one verdict.
 - **Staff mail:** mail from your own domains, with DMARC passing, is moved only by the rules (a staff account taken over),
   unless you change that setting.
 - **Readers' reports** (Settings → User reports): an email a reader reports with Gmail's own Report phishing is listed in

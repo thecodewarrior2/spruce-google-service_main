@@ -103,6 +103,12 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const allowed = (ctx.allowLinkDomains || []).map(d => String(d).toLowerCase());
     const allowedLink = (h) => !!h && allowed.some(d => h === d || h.endsWith('.' + d));
     const listHit = (u) => intel.feeds.urlHit(u, { exactOnly: ours(hostOf(u)) || allowedLink(hostOf(u)) }).catch(() => null);
+    // (0.6.133) A short link the service followed (Follow links) is judged by where it ends: a list naming the short-link
+    // service's whole domain (dub.sh, used for good and bad files alike) no longer flags every link through it; a list entry
+    // for that exact short link still does. Not followed (the setting off, a failure): its domain counts, as before.
+    const shortener = (h) => !!h && (E.publicShorteners || []).some(d => h === d || h.endsWith(`.${d}`));
+    const followedShort = (j) => !!(j.finalUrl && j.finalUrl !== j.url && shortener(hostOf(j.url)));
+    const originHit = (j) => followedShort(j) ? intel.feeds.urlHit(j.url, { exactOnly: true }).catch(() => null) : listHit(j.url);
     // (What a list says of an allowed link domain's whole domain, for the note.)
     const allowedHits = intel.feeds ? Promise.all([...new Set(web.flatMap(j => [j.url, j.finalUrl]).filter(u => u && allowedLink(hostOf(u))))]
         .map(async u => ({ host: hostOf(u), list: await intel.feeds.urlHit(u).catch(() => null) }))) : Promise.resolve([]);
@@ -119,7 +125,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         intel.rdap && senderReg ? intel.rdap.ageDays(senderReg).catch(() => null) : null,
         intel.feeds && facts.senderAddress ? intel.feeds.addressHit(facts.senderAddress).catch(() => null) : null,
         intel.feeds && senderDomain && !personal && !ours(senderDomain) ? intel.feeds.domainHit(senderDomain).catch(() => null) : null,
-        intel.feeds ? Promise.all(web.map(async j => [j, (await listHit(j.finalUrl || j.url)) || (j.finalUrl && j.finalUrl !== j.url ? await listHit(j.url) : null)])) : [],
+        intel.feeds ? Promise.all(web.map(async j => [j, (await listHit(j.finalUrl || j.url)) || (j.finalUrl && j.finalUrl !== j.url ? await originHit(j) : null)])) : [],
         intel.spamhaus && shDomains.length ? intel.spamhaus.checkDomains(shDomains, { staleOk: !!ctx.staleOk, priority: senderReg ? 1 : 0 }).catch(() => new Map()) : new Map(),
         allowedHits
     ]);
@@ -133,11 +139,11 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const reported = [];
     for (const j of web) {
         const found = [];
-        for (const h of [hostOf(j.finalUrl), hostOf(j.url)]) { const r = hostResults.get(h); if (r && r.verdict === 'unsafe') found.push(`${r.reason} (${h})`); }
+        for (const h of [hostOf(j.finalUrl), followedShort(j) ? '' : hostOf(j.url)]) { const r = h && hostResults.get(h); if (r && r.verdict === 'unsafe') found.push(`${r.reason} (${h})`); }
         for (const u of [j.finalUrl, j.url]) { const r = u && urlResults.get(u); if (r && r.verdict === 'unsafe') found.push(r.reason); }
         const listed = (linkListed.find(([x]) => x === j) || [])[1];
         if (listed && !isReport(listed)) found.push(`listed as phishing by ${listed}`);
-        const sh = shOf(j.finalUrl || j.url) || shOf(j.url);
+        const sh = shOf(j.finalUrl || j.url) || (followedShort(j) ? null : shOf(j.url));
         if (sh && sh.dbl && sh.dbl.severity === 'danger') found.push(`listed by Spamhaus's Domain Blocklist (${sh.dbl.list})`);
         if (found.length) { j.severity = 'danger'; j.reason = found[0]; j.network = true; }
         else if (listed) {
@@ -376,7 +382,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         if (j.severity !== 'danger' || j.network) continue;
         const host = mismatchHost(j.reason) || hostOf(j.finalUrl || j.url);
         const days = host ? ageOf.get(E.registrableDomain(host)) : null;
-        const sh = shOf(j.finalUrl || j.url) || shOf(j.url);
+        const sh = shOf(j.finalUrl || j.url) || (followedShort(j) ? null : shOf(j.url));
         if ((typeof days === 'number' && days >= 0 && days < LOW_REPUTATION_DAYS) || (sh && (sh.dbl || typeof sh.zrdHours === 'number'))) j.lowRep = true;
     }
     // (0.6.125) A site the lookups vouch for: every link to it checked clean by Cloudflare Security, none blocked or listed
