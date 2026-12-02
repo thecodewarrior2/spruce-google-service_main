@@ -366,3 +366,19 @@ test('0.6.133: a followed short link is judged by where it ends: a list naming t
     assert.ok(flagged(await run('bad-file', follow)), 'the exact short link listed: still flagged');
     assert.ok(flagged(await run('school-calendar', null)), 'not followed (the setting off): the domain listing counts, as before');
 });
+
+test('0.6.133: a Classroom notification about one of your teachers isn\'t "a colleague\'s name on an outside address" for the AI; one about anyone else still is', async () => {
+    const classroom = { allowedDomains: [ORG], ownAllowed: [ORG], teachers: new Set([`jordan.placeholder@${ORG}`]), students: null,
+        teacherNames: new Set([E.colleagueNameHash('Jordan Placeholder')]), studentNames: null };
+    const colleagues = new Set([E.colleagueNameHash('Jordan Placeholder'), E.colleagueNameHash('Robin Madeup')]);
+    const raw = (name) => Buffer.from([`From: "${name} (Classroom)" <no-reply@classroom.google.com>`, `To: ${USER}`, 'Subject: New assignment: "Unit 3 essay"', 'Message-ID: <cl2@classroom.google.com>',
+        'X-Notifications: NEW_ASSIGNMENT:1:2-3', 'Authentication-Results: mx.google.com; dkim=pass header.d=classroom.google.com; spf=pass; dmarc=pass header.from=classroom.google.com',
+        'Content-Type: text/html', '', `<p>${name} posted a new assignment: write a five-paragraph essay on the unit.</p><p><a href="https://notifications.googleapis.com/email/redirect?t=x">See details</a></p>`].join('\r\n'));
+    const ours = await analyze(await readMessage(raw('Jordan Placeholder')), { mailbox: USER, orgDomains: [ORG], classroom, colleagues, keepAiFacts: true });
+    assert.equal(ours.classroomInside, true);
+    assert.ok(!(ours.aiFacts.identity && ours.aiFacts.identity.colleague), JSON.stringify(ours.aiFacts.identity));
+    // A colleague's name the Classroom groups don't hold: as before.
+    const other = await analyze(await readMessage(raw('Robin Madeup')), { mailbox: USER, orgDomains: [ORG], classroom, colleagues, keepAiFacts: true });
+    assert.equal(other.classroomInside, undefined);
+    assert.equal(other.aiFacts.identity && other.aiFacts.identity.colleague, true);
+});

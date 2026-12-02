@@ -357,7 +357,10 @@ async function analyze(facts, ctx = {}) {
         // endings and types, never their names; pictures inside the email aren't attachments).
         // (0.6.88) The public records the rule checks read (ownership: the sender's domain proven the brand's company) count
         // here too: the AI was told "the domain is not Adobe's" for adobesign.com when the rules knew better.
-        identity: safeOne(() => E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null })),
+        // (0.6.133) Not "a colleague's name but the address is outside" for a Classroom notification about one of your
+        // teachers or students (classroomInside): Google writes that person's name on its own address, as it always does.
+        // Told it beside "(your organization)", the AI scored a teacher's assignment 99%; without it, 43%.
+        identity: safeOne(() => { const id = E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }); return id && classroomInside && id.colleague ? Object.assign({}, id, { colleague: false }) : id; }),
         replyTo: safeOne(() => E.aiReplyToDomains(facts.replyTo || [], facts.senderAddress)) || [],
         attachments: safeOne(() => E.aiAttachmentFacts((facts.attachmentFiles || facts.attachments || []).filter(a => !a.inline))) || [],
         links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: j.text, host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),

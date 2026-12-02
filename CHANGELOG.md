@@ -14,6 +14,12 @@
   Google notification, a teacher's Classroom assignment included, that "an admin answered phishing before". Such an
   answer is about the person who shared, not the platform: it is no longer kept on the history of a platform's own
   domain (Google, DocuSign, Dropbox, Adobe Sign, SharePoint, Box), and one kept before is left out from now on.
+- **A Classroom notification about one of your teachers or students no longer tells the AI "a colleague's name on an
+  outside address".** Google writes the teacher's name on its own address; the service already told the AI such a
+  notification is your organization's (0.6.121), and the two facts together made a teacher's assignment read as a
+  colleague impersonated: 99% phishing. Without the colleague fact the same notification scores well under the suspicious
+  line. Only for notifications the Classroom check recognizes (Settings → Google Classroom: your teachers' and students'
+  groups); a colleague's name on any other Classroom notification is said, as before.
 - **Suspended and archived accounts are left out of the staff-name check.** A student account closed years ago made its
   name a "colleague's" on a Classroom notification from that person's teacher account at another of your domains.
 - **A re-check leaves one verdict in the mailbox.** An email that was suspicious on arrival (with the Suspicious label)
