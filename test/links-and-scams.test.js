@@ -382,3 +382,24 @@ test('0.6.133: a Classroom notification about one of your teachers isn\'t "a col
     assert.equal(other.classroomInside, undefined);
     assert.equal(other.aiFacts.identity && other.aiFacts.identity.colleague, true);
 });
+
+test('0.6.134: a followed link\'s sites on the way are checked against the lists and Cloudflare, kept for the re-checks; its destination is asked of Spamhaus first', async () => {
+    const feeds = {
+        urlHit: async (u, { exactOnly = false } = {}) => (!exactOnly && new URL(u).hostname === 'hop.bad-redirect.example' ? 'Made-up List' : null),
+        addressHit: async () => null, domainHit: async () => null, confidenceOf: () => 'list'
+    };
+    const asked = { hosts: [], spamhaus: [] };
+    const threats = { checkHosts: async (hosts) => { asked.hosts.push(...hosts); return new Map(); }, checkUrls: async () => new Map(), enabled: { safeBrowsing: false } };
+    const spamhaus = { checkDomains: async (d) => { asked.spamhaus.push(...d); return new Map(); } };
+    const follow = { PER_EMAIL: 5, eligible: (u) => u.startsWith('https://dub.sh/'),
+        follow: async () => ({ final: 'https://calendar.events-madeup.example/december', hops: ['dub.sh', 'hop.bad-redirect.example', 'calendar.events-madeup.example'] }) };
+    const body = '<p>Our calendar: <a href="https://www.sign-in-portal-madeup.example/login">sign in</a> and <a href="https://another-site-madeup.example/a">news</a> and <a href="https://third-madeup.example/b">more</a> and <a href="https://fourth-madeup.example/c">more</a> and <a href="https://fifth-madeup.example/d">more</a> and <a href="https://sixth-madeup.example/e">more</a> and <a href="https://dub.sh/december">the calendar</a></p>';
+    const r = await analyze(await mail({ html: true, body }), { mailbox: USER, orgDomains: [ORG], intel: { feeds, threats, spamhaus }, follow });
+    const link = r.links.find(l => /dub\.sh/.test(l.url));
+    assert.equal(link.severity, 'danger');
+    assert.match(link.reason, /listed as phishing by Made-up List \(hop\.bad-redirect\.example, a site the link passes through on the way\)/);
+    assert.ok(asked.hosts.includes('hop.bad-redirect.example'), 'the site on the way is asked of Cloudflare');
+    assert.ok(r.followedVia.includes('hop.bad-redirect.example'), 'kept for the re-checks');
+    const links = asked.spamhaus.filter(d => d !== 'renewal-desk.example');
+    assert.equal(links[0], 'calendar.events-madeup.example', `the destination first: ${links.join(', ')}`);
+});

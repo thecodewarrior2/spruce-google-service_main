@@ -1,5 +1,5 @@
 {
-  "checksLevel": 96,
-  "fingerprint": "45403ce9c322062a03bc2821c509dac0d2ad2d7ef1380b8f78014d9660ad3631",
+  "checksLevel": 97,
+  "fingerprint": "81974d02d2dd94c5de5c45cf9aa5ccb650d16136846be88aba8db9b9cd59f6f9",
   "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

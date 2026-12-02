@@ -65,6 +65,9 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const web = judged.filter(j => /^https?:\/\//i.test(j.url)).sort((a, b) => Number(own(b)) - Number(own(a))).slice(0, 120);
     const linkHosts = new Set();
     for (const j of web) for (const h of [hostOf(j.url), hostOf(j.finalUrl)]) if (h && !ours(h)) linkHosts.add(h);
+    // (0.6.134) The sites a followed link passed through on the way to its destination (analyze.js followLinks: via).
+    const viaOf = (j) => ((j.followed && j.followed.via) || []).filter(h => h && !ours(h));
+    for (const j of web) for (const h of viaOf(j)) linkHosts.add(h);
     // (0.6.108) The sender's domain (and its organization's domain) first: Cloudflare is asked about the first 50 hosts
     // (threats.js), and 50 link hosts, hidden ones included, used to leave the sender's domain unasked.
     const senderReg = senderDomain && !personal && !ours(senderDomain) ? E.registrableDomain(senderDomain) : '';
@@ -95,7 +98,9 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // tells a sending platform's click tracking from a decoy.
     const visibleReg = new Set(web.filter(j => own(j) && String(j.text || '').trim()).map(j => E.registrableDomain(hostOf(j.url))).filter(Boolean));
     const decoyReg = new Set(web.filter(j => j.hidden && !String(j.text || '').trim()).map(j => E.registrableDomain(hostOf(j.url))).filter(d => d && visibleReg.has(d)));
-    const rank = (d) => (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) || typoReg.has(d) || decoyReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
+    // (0.6.134) Where a followed link ends is asked of Spamhaus first among the link sites: it is where the reader lands.
+    const followedReg = new Set(web.filter(j => j.followed && j.finalUrl).map(j => E.registrableDomain(hostOf(j.finalUrl))).filter(Boolean));
+    const rank = (d) => (followedReg.has(d) ? 8 : 0) + (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) || typoReg.has(d) || decoyReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
     const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a)).slice(0, LINK_AGE_LOOKUPS);
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and
     // no-reply addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
@@ -108,6 +113,8 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // for that exact short link still does. Not followed (the setting off, a failure): its domain counts, as before.
     const shortener = (h) => !!h && (E.publicShorteners || []).some(d => h === d || h.endsWith(`.${d}`));
     const followedShort = (j) => !!(j.finalUrl && j.finalUrl !== j.url && shortener(hostOf(j.url)));
+    // (0.6.134) A site on the way: its whole domain listed counts (a short-link service's doesn't, as above).
+    const viaHit = async (j) => { for (const h of viaOf(j)) { if (shortener(h)) continue; const hit = await listHit(`https://${h}/`); if (hit) { j.listedVia = h; return hit; } } return null; };
     const originHit = (j) => followedShort(j) ? intel.feeds.urlHit(j.url, { exactOnly: true }).catch(() => null) : listHit(j.url);
     // (What a list says of an allowed link domain's whole domain, for the note.)
     const allowedHits = intel.feeds ? Promise.all([...new Set(web.flatMap(j => [j.url, j.finalUrl]).filter(u => u && allowedLink(hostOf(u))))]
@@ -125,7 +132,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         intel.rdap && senderReg ? intel.rdap.ageDays(senderReg).catch(() => null) : null,
         intel.feeds && facts.senderAddress ? intel.feeds.addressHit(facts.senderAddress).catch(() => null) : null,
         intel.feeds && senderDomain && !personal && !ours(senderDomain) ? intel.feeds.domainHit(senderDomain).catch(() => null) : null,
-        intel.feeds ? Promise.all(web.map(async j => [j, (await listHit(j.finalUrl || j.url)) || (j.finalUrl && j.finalUrl !== j.url ? await originHit(j) : null)])) : [],
+        intel.feeds ? Promise.all(web.map(async j => [j, (await listHit(j.finalUrl || j.url)) || (j.finalUrl && j.finalUrl !== j.url ? await originHit(j) : null) || (await viaHit(j))])) : [],
         intel.spamhaus && shDomains.length ? intel.spamhaus.checkDomains(shDomains, { staleOk: !!ctx.staleOk, priority: senderReg ? 1 : 0 }).catch(() => new Map()) : new Map(),
         allowedHits
     ]);
@@ -139,16 +146,17 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     const reported = [];
     for (const j of web) {
         const found = [];
-        for (const h of [hostOf(j.finalUrl), followedShort(j) ? '' : hostOf(j.url)]) { const r = h && hostResults.get(h); if (r && r.verdict === 'unsafe') found.push(`${r.reason} (${h})`); }
+        for (const h of [hostOf(j.finalUrl), followedShort(j) ? '' : hostOf(j.url), ...viaOf(j).filter(x => !shortener(x))]) { const r = h && hostResults.get(h); if (r && r.verdict === 'unsafe') found.push(`${r.reason} (${h})`); }
         for (const u of [j.finalUrl, j.url]) { const r = u && urlResults.get(u); if (r && r.verdict === 'unsafe') found.push(r.reason); }
         const listed = (linkListed.find(([x]) => x === j) || [])[1];
-        if (listed && !isReport(listed)) found.push(`listed as phishing by ${listed}`);
+        const on = j.listedVia ? ` (${j.listedVia}, a site the link passes through on the way)` : '';
+        if (listed && !isReport(listed)) found.push(`listed as phishing by ${listed}${on}`);
         const sh = shOf(j.finalUrl || j.url) || (followedShort(j) ? null : shOf(j.url));
         if (sh && sh.dbl && sh.dbl.severity === 'danger') found.push(`listed by Spamhaus's Domain Blocklist (${sh.dbl.list})`);
         if (found.length) { j.severity = 'danger'; j.reason = found[0]; j.network = true; }
         else if (listed) {
             reported.push({ j, by: listed });
-            if (j.severity !== 'danger') { j.severity = 'caution'; j.reason = `reported as phishing or malware by ${listed}${j.reason ? `; ${j.reason}` : ''}`; j.network = true; }
+            if (j.severity !== 'danger') { j.severity = 'caution'; j.reason = `reported as phishing or malware by ${listed}${on}${j.reason ? `; ${j.reason}` : ''}`; j.network = true; }
         }
     }
     // The reputation check (0.5.18): a mismatched link through the service that sent the email, which the

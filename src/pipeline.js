@@ -1446,7 +1446,7 @@ class Service {
     withIndex(out, msg, facts, result) {
         if (!this.cfg.recheck) return out;
         try {
-            const ix = recheckIndex(spruce.load(), { urls: result.linkUrls || [], sender: facts.senderAddress, replyTo: facts.replyTo || [], orgDomains: this.cfg.orgDomains });
+            const ix = recheckIndex(spruce.load(), { urls: [...(result.linkUrls || []), ...(result.followedVia || []).map(h => `https://${h}/`)], sender: facts.senderAddress, replyTo: facts.replyTo || [], orgDomains: this.cfg.orgDomains });
             if (ix.length) Object.defineProperty(out, 'recheckIndex', { value: { ix, rx: Number(msg.internalDate) || this.now() }, enumerable: false });
         } catch (e) { this.log.error('re-check index:', e); }
         return out;

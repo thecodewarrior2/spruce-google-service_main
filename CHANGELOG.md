@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.134: a followed link's every step is checked, not only where it ends
+
+With Settings → Policy → Follow links on, a link's destination was already checked like any link: Cloudflare, Google Safe
+Browsing, Spamhaus and every threat list the service downloads (the phishing lists, abuse.ch, Lumu), and kept for the
+re-checks. Three gaps are closed:
+
+- **The sites in between.** A chain such as short link → redirect site → destination had only its first link and its
+  destination checked. Each site on the way (at most 4 a link) is now checked against the lists and Cloudflare too: one
+  listed makes the link dangerous, and the reason names it ("… a site the link passes through on the way"). A short-link
+  service on the way is judged as in 0.6.133: its whole domain listed doesn't count.
+- **Spamhaus asks about the destination first.** Spamhaus is asked about at most 6 sites an email; where a followed link
+  ends is now first among the link sites, since it is where the reader lands.
+- **Re-checks find the sites in between.** They are kept in the email's re-check index (one-way hashes, as the other
+  sites), so a list that adds one after the email arrived finds it in every mailbox.
+- Raises the checks level.
+
 ## 0.6.133: followed short links judged where they end; Google's notifications no longer share a phishing answer; one verdict after a re-check
 
 - **Short links the service followed (Settings → Policy → Follow links) are judged by where they end.** A list that names a

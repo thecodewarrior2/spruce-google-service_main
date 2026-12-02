@@ -82,7 +82,11 @@ async function followLinks(E, judged, follower, who = {}) {
         const r = await follower.follow(j.url, j.text || '', who).catch(() => null);
         if (!r || !r.final) continue;
         j.finalUrl = dotless(r.final);
-        j.followed = { hops: r.hops.length };
+        // (0.6.134) And the sites in between (a short link to a redirect site to the destination): checked against the lists
+        // and Cloudflare too (network.js), and kept for the re-checks, so a list that adds one later finds the email.
+        const hostOf0 = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };
+        const ends = new Set([hostOf0(j.url), hostOf0(j.finalUrl)]);
+        j.followed = { hops: r.hops.length, via: [...new Set((r.hops || []).map(h => String(h || '').toLowerCase().replace(/\.+$/, '')).filter(h => h && !ends.has(h)))].slice(0, 4) };
         let reason = null;
         try { reason = E.detectLinkProblem(j.text || '', j.url, j.finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
         if (reason) { const sev = E.linkProblemSeverity(reason); if (!j.severity || sev === 'danger') { j.reason = reason; j.severity = sev; } }
@@ -391,6 +395,8 @@ async function analyze(facts, ctx = {}) {
     // a format-3 model doesn't read aiFacts.extra, so nothing it decides changes. The documents' and pictures' words only go
     // to the retraining export (aiFacts, with keepAiFacts); the record keeps the rest (extraFacts: labels and counts).
     const linkUrls = [...new Set(judged.flatMap(j => [j.url, j.finalUrl]).filter(Boolean))].slice(0, 80);
+    // (0.6.134) The sites a followed link passed through on the way (for the re-check index: pipeline.js).
+    const followedVia = [...new Set(judged.flatMap(j => (j.followed && j.followed.via) || []))].slice(0, 12);
     const extraFacts = safeOne(() => {
         const CF = require('../context-facts');
         // (what the caller already knew wins: the retraining export passes the facts as they were on arrival)
@@ -448,6 +454,7 @@ async function analyze(facts, ctx = {}) {
             && new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean)).size <= 100,
         // Every link's address and where it leads (in memory only): the re-check index (src/recheck.js).
         linkUrls,
+        ...(followedVia.length ? { followedVia } : {}),
         // (0.6.85) The facts for the AI's next input format, never content (src/context-facts.js cleanContext).
         extraFacts: extraFacts || null,
         // What the attachment checks found (0.5.34): file names and what was in them (a host, a sign), no content.
