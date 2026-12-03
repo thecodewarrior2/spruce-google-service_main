@@ -78,6 +78,9 @@ class RecordCache {
         this.byKey = new Map(); this.cursor = 0; this.loadedAt = 0; this.loading = null; this.slim = slimmer();
         this.from = Infinity;     // every record processed since this is held (Infinity: none read yet)
         this.olderUsedAt = 0; this.extending = null;
+        // (0.6.152) Goes up whenever what the cache holds may have changed (records read, dropped, or the dashboard changed
+        // some): an answer worked out from the records is good while it stays the same (Review's count, GET /api/pending).
+        this.version = 0;
     }
     get keepMs() { return (typeof this.keepDays === 'function' ? this.keepDays() : this.keepDays) * DAY; }
     // Every record processed from sinceMs to before untilMs, PAGE at a time (newest first).
@@ -118,6 +121,7 @@ class RecordCache {
             const rows = first ? await this.readAll(from)
                 : await this.readChanged(this.cursor - OVERLAP_MS);
             if (first) this.from = from;
+            if (rows.length) this.version++;
             for (const r of rows) {
                 if (r.processedAt >= this.from) this.byKey.set(r.key, this.slim(r));   // (an older one changed: read when a page needs it)
                 this.cursor = Math.max(this.cursor, r.updatedAt || r.processedAt || 0);
@@ -131,6 +135,7 @@ class RecordCache {
             if (this.from < floor) {
                 for (const [k, r] of this.byKey) if (r.processedAt < floor) this.byKey.delete(k);
                 this.from = floor;
+                this.version++;
             }
             this.loadedAt = at;
         })().finally(() => { this.loading = null; });
@@ -145,6 +150,7 @@ class RecordCache {
             const rows = await this.readAll(sinceMs, until);
             for (const r of rows) if (!this.byKey.has(r.key)) this.byKey.set(r.key, this.slim(r));
             this.from = Math.min(this.from, sinceMs);
+            this.version++;
         })().finally(() => { this.extending = null; });
         return this.extending;
     }
@@ -161,7 +167,7 @@ class RecordCache {
         return out.length > limit ? out.slice(0, limit) : out;
     }
     // After the dashboard itself changed records (a release, a mark): seen at the next look, not 15 s later.
-    stale() { this.loadedAt = Math.min(this.loadedAt, 1); }
+    stale() { this.loadedAt = Math.min(this.loadedAt, 1); this.version++; }
 }
 
 // (0.6.7) The dashboard's copy of Activity's events (they are only ever added, never changed): read once for the

@@ -230,6 +230,24 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         p.catch(() => { if (shortCache.get(key) && shortCache.get(key).p === p) shortCache.delete(key); });
         return p;
     };
+    // (0.6.152) Review's counts (GET /api/pending), per period shown: { version, at, p }.
+    const pendingMemo = new Map(), PENDING_MS = 30 * 1000;
+    let pendingRuns = 0;   // (how many times they were worked out: for the tests)
+    async function pendingCounts(n) {
+        pendingRuns++;
+        const from = Date.now() - n * A.DAY;
+        const { records: all, listed } = await reviewRecords(service, cache, Date.now() - 90 * A.DAY);
+        const version = cache.version;   // (what these records are: reading the older ones the first time raises it)
+        const records = all.filter(r => (r.processedAt || 0) >= from);
+        // (0.6.68) Each record classified once (review-queues.js), for the period shown and the last 90 days.
+        const base = new Map();
+        const Q = RQ.queuesOf(records, { cfg, listed, base }), QA = RQ.queuesOf(all, { cfg, listed, base });
+        const rescues = records.filter(rescueToCheck).length;
+        // (0.6.92) Items, as Review lists them; unreviewedEmails: the moved emails, for noticing a new copy of a listed item.
+        const items = itemCounts(Q), itemsAll = itemCounts(QA);
+        return { version, rescues, items, Q: { moved: Q.moved.length, suspicious: Q.suspicious.length }, suspiciousAll: itemsAll.suspicious,
+            olderMoved: Math.max(0, itemsAll.moved - items.moved) };
+    }
     let statusCache = null; const STATUS_CACHE_MS = 60 * 1000;   // (Health → Service status: see GET /api/status)
     // The mailboxes in numbers (how many watched, the latest notification, watches ending within a day):
     // three small queries, kept a minute, for Health → Service status, Health → Readiness and Settings, which
@@ -1048,23 +1066,27 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (0.6.50) ?days: the period the dashboard shows (Review's count follows it, as Review does); older: the emails
         // still waiting from before it (within 90 days), so an empty Review can say where they are.
         'GET /api/pending': async (q) => {
-            const n = nDays(q), from = Date.now() - n * A.DAY;
-            const { records: all, listed } = await reviewRecords(service, cache, Date.now() - 90 * A.DAY);
-            const records = all.filter(r => (r.processedAt || 0) >= from);
-            // (0.6.68) Each record classified once (review-queues.js), for the period shown and the last 90 days.
-            const base = new Map();
-            const Q = RQ.queuesOf(records, { cfg, listed, base }), QA = RQ.queuesOf(all, { cfg, listed, base });
+            const n = nDays(q);
+            // (0.6.152) Review's counts, worked out once and shared by every open dashboard and its refresh every 30 s: again
+            // when the records changed (cache.version), a change was made on the dashboard (pendingMemo is cleared with the
+            // other short-lived answers), or after PENDING_MS (a setting or a sender list changed elsewhere). Classifying 90
+            // days of records took 0.5 to 1.5 s of the dashboard's only thread at each look of each open tab.
+            await cache.refresh();
+            let memo = pendingMemo.get(n);
+            if (!memo || memo.version !== cache.version || Date.now() - memo.at > PENDING_MS) {
+                const version = cache.version;
+                memo = { version, at: Date.now(), p: pendingCounts(n) };
+                pendingMemo.set(n, memo);
+                memo.p.then(r => { memo.version = r.version; }, () => { if (pendingMemo.get(n) === memo) pendingMemo.delete(n); });
+            }
+            const { rescues, items, Q, suspiciousAll, olderMoved } = await memo.p;
             const brake = !!(await shortLived('brake', 15000, () => store.getState('brake')));
             const spamBrake = !!(await shortLived('spamBrake', 15000, () => store.getState('spamBrake')));
             const held = (await shortLived('held', 15000, () => store.listHeldCampaigns())).filter(c => !c.decision).length;
-            const rescues = records.filter(rescueToCheck).length;
-            // (0.6.92) Items, as Review lists them; unreviewedEmails: the moved emails, for noticing a new copy of a listed item.
-            const items = itemCounts(Q), itemsAll = itemCounts(QA);
-            const suspicious = items.suspicious, suspiciousAll = itemsAll.suspicious;
-            const olderMoved = Math.max(0, itemsAll.moved - items.moved);
+            const suspicious = items.suspicious;
             const reported = items.reported;
             const reportedOn = service.userReportsOn ? await service.userReportsOn() : false;
-            return { brake, held, rescues, days: n, unreviewed: items.moved, unreviewedEmails: Q.moved.length, suspiciousEmails: Q.suspicious.length, suspicious, promotional: items.promotional, reported, reportedOn, suspiciousOff: !!cfg.ignoreSuspicious, older: olderMoved + Math.max(0, suspiciousAll - suspicious), olderMoved,
+            return { brake, held, rescues, days: n, unreviewed: items.moved, unreviewedEmails: Q.moved, suspiciousEmails: Q.suspicious, suspicious, promotional: items.promotional, reported, reportedOn, suspiciousOff: !!cfg.ignoreSuspicious, older: olderMoved + Math.max(0, suspiciousAll - suspicious), olderMoved,
                 spamBrake, total: (brake ? 1 : 0) + (spamBrake ? 1 : 0) + held + rescues + reported };
         },
         // Health → Service status: what troubleshooting needs, checked in one place (statusChecks).
@@ -1271,7 +1293,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         }
     };
 
-    return async function handle(req, res) {
+    // (0.6.152) Started with the dashboard: the last 90 days of records read and Review's counts worked out before the first
+    // person asks (a new dashboard instance took 26 s to answer its first look).
+    handle.warm = () => { A.setTimeZone(cfg.timeZone); return api['GET /api/pending'](new URLSearchParams()).catch((e) => console.error('reading the records at start:', e && e.message)); };
+    handle.pendingRuns = () => pendingRuns;
+    return handle;
+    async function handle(req, res) {
         const url = new URL(req.url, 'http://local');
         const route = `${req.method} ${url.pathname}`;
         A.setTimeZone(cfg.timeZone);   // (the days the dashboard counts in: the organization's, 0.5.27)
@@ -1318,7 +1345,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 if (admin.role === 'moderator' && !moderatorMay(route, body && body.action)) return send(res, 403, forModerators);
                 const out = await api[route](url.searchParams, body, admin);
                 // (0.6.7) A change made on the dashboard: the records, events and short-lived answers are read again.
-                if (req.method === 'POST') { cache.stale(); events.stale(); statusCache = null; shortCache.clear(); }
+                if (req.method === 'POST') { cache.stale(); events.stale(); statusCache = null; shortCache.clear(); pendingMemo.clear(); }
                 if (out && typeof out.csv === 'string') return send(res, 200, out.csv, 'text/csv; charset=utf-8', { 'content-disposition': `attachment; filename="${out.filename}"` });
                 if (out && out.download) return send(res, 200, out.download.body, out.download.type, Object.assign({ 'content-disposition': `attachment; filename="${out.download.filename}"` }, out.download.headers));
                 // A route's status is the HTTP status code only when it is one (a field of that name holding
@@ -1389,6 +1416,8 @@ async function main() {
     const resources = require('./resources').createResources({ role: cfg.role, store });
     resources.start();
     const app = createApp({ cfg, store, service, scheduler, cloudrun });
+    // (0.6.152) The dashboard reads its records as it starts, not on the first person's look.
+    if (cfg.role !== 'worker' && app.warm) setTimeout(() => app.warm(), 1000).unref();
     // (0.6.149) Each request's route for the slowest requests: its method and its path's shape (no query; any part that
     // isn't a plain word, an ID or a file name, becomes ":x").
     const routeShape = (req) => `${req.method} ${String(req.url || '/').split('?')[0].split('/').map(p => (!p || /^[a-z][a-z-]{0,40}$/i.test(p) ? p : ':x')).join('/') || '/'}`;

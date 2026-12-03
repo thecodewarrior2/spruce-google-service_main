@@ -205,6 +205,12 @@ classifies each record once (the pending count shares one classification between
 days); `GET /api/review`, `GET /api/pending` and the answers that also answer other waiting emails (`answerSameSender`,
 `promoWaiting`, which leave a reported email alone: `waitingForAnswer`) all read it.
 
+(0.6.152) `GET /api/pending` (Review's count, which every open dashboard asks for every 30 seconds) is worked out once per
+period shown and shared: again when the record cache's `version` changes (records read, dropped or marked stale), after a
+change made on the dashboard (every POST clears it), or after 30 seconds (a setting or a Sender list changed by another
+instance). The dashboard instance works it out as it starts (`app.warm`, a second after it listens), so the first person
+to look doesn't wait for 90 days of records to be read.
+
 ## The hourly job
 
 Cloud Scheduler calls the worker's `/tasks/sync-feeds` every hour (`syncFeeds` in `src/pipeline.js`), within

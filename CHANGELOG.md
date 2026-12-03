@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.152: Review's count worked out once
+
+- **Review's count** (the number beside Review, and the "nothing waiting" notes) is worked out once and shared by every
+  open dashboard and its refresh every 30 seconds, instead of classifying 90 days of records again for each tab at each
+  refresh (0.5 to 1.5 s of the dashboard's only thread every time). It is worked out again when a new email is recorded, an
+  answer or other change is made on the dashboard, or 30 seconds have passed.
+- **The dashboard reads its records as it starts:** a new dashboard instance took up to 27 seconds to answer its first look.
+- Dashboard only: the checks level is unchanged.
+
 ## 0.6.151: Resources: CPU between requests
 
 - **CPU read as 150%:** between requests Cloud Run lowers an instance's CPU quota to almost nothing, and 0.6.149, which
