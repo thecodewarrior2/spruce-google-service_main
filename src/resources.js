@@ -55,6 +55,8 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
     // (0.6.149) The CPU limit is read again on every sample: Cloud Run's startup CPU boost (--cpu-boost) doubles it for the
     // first seconds, and an instance that read it then measured the rest of its life against twice the CPU it has.
     const readCpus = cpusNow || (limits ? () => lim.cpus : () => cpuLimitSource().cpus);
+    const THROTTLED = 0.25;
+    let lastCpus = lim.cpus >= THROTTLED ? lim.cpus : 1;
     let minute = null;                 // the current minute's figures
     const minutes = [];                // this instance's finished minutes, newest last
     let timer = null, writing = null;
@@ -75,7 +77,11 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
         // (0.6.149) Memory outside the JavaScript heap: Buffers and typed arrays (a decoded picture, an email's raw bytes).
         minute.extMax = Math.max(minute.extMax, (m.external || 0) + (m.arrayBuffers || 0));
         if (busy || inFlight > 0) {
-            const cpus = Math.max(0.05, Number(readCpus()) || lim.cpus);
+            // (0.6.151) Between requests Cloud Run lowers the CPU quota to almost nothing (0.05 read): a reading under
+            // THROTTLED is that, not the instance's CPU, and the last real reading stands (0.6.149 divided by it: 150%).
+            const read = Number(readCpus());
+            if (read >= THROTTLED) lastCpus = read;
+            const cpus = lastCpus;
             minute.cpusMin = Math.min(minute.cpusMin, cpus);
             const used = ((cpu.user - last.cpu.user) + (cpu.system - last.cpu.system)) / 1000;   // ms of CPU
             const share = Math.min(1.5, used / (wall * cpus));

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.151: Resources: CPU between requests
+
+- **CPU read as 150%:** between requests Cloud Run lowers an instance's CPU quota to almost nothing, and 0.6.149, which
+  reads the quota on every sample, divided by it when a sample fell just after a request ended. A reading under a quarter
+  of a CPU is now taken for that and the last real reading stands. The minutes 0.6.149 and 0.6.150 recorded keep their
+  wrong CPU figures until they leave the hour.
+- Dashboard and monitoring only: the checks level is unchanged.
+
 ## 0.6.150: Pictures: memory and the instance's own thread
 
 - **A picture cut into pieces is put back together in a reader thread** (with the other decodes), not on the instance's

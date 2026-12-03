@@ -95,11 +95,13 @@ test('(0.6.149) a late timer without CPU use is frozen, not blocked; the CPU lim
     cpus = 1;
     tick(SAMPLE_MS, SAMPLE_MS, SAMPLE_MS);              // after it: 1 CPU, all of it used
     t += 500; res.emit('finish');
+    cpus = 0.05;                                       // (0.6.151) Cloud Run's quota between requests: not the instance's CPU
     tick(SAMPLE_MS + 4000 - 500, 10, 10);              // the request ended; Cloud Run froze the timers 4 s
     r.finishMinute();
     const m = r.snapshot().minutes[0];
     assert.equal(m.cpuMax, 1, 'against the limit at that moment, not the startup one');
-    assert.equal(m.cpus, 1);
+    assert.equal(m.cpus, 1, 'the throttled reading is ignored');
+    assert.ok(m.cpuMax <= 1, 'no 150% from dividing by the throttled quota');
     assert.equal(m.threadMax, 1);
     assert.ok(m.lagMaxMs <= 10, JSON.stringify(m));
     assert.ok(m.frozenMaxMs >= 3900, JSON.stringify(m));
