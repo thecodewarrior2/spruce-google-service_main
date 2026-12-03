@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.144: The AI's reasons with the signs against
+
+- **Review:** "What the AI weighed most" (the sentences that pushed the AI's score up most) was shown under **Points to safe**,
+  though they are what made the email read like phishing. They now sit under **Points to phishing** (or spam), as "What pushed
+  the AI's score up most". Dashboard only (the checks level is unchanged).
+
 ## 0.6.143: Signs on false alarms
 
 - **Health → Model health, Signs on false alarms:** each of the rules' signs and link findings (a link through the sending

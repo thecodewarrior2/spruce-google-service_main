@@ -490,7 +490,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **Open one** to weigh the evidence (0.6.42: each sign is a heat box holding its points, which add up to the rules
     score; its color, pale yellow to red, or blue for safe, is how strong it is): who sent it to whom (the first two, **…show more** for everyone), where
     the AI score and the rules score stand, the signs that **point to phishing** and those that **point to safe**
-    (each weak, medium or strong), and what the AI weighed most. Under the evidence, a note says when the
+    (each weak, medium or strong), and, with the signs that point to phishing, the sentences that pushed the AI's score up most (0.6.144). Under the evidence, a note says when the
     sender check (DMARC) neither passed nor failed (no result from Gmail, a "none" policy, another result such as
     temperror): it is not counted either way (0.6.4). Its answers, with their keys:
     - **P Phishing**; **S Spam**; **F Mark safe** (0.6.59; was "Not phishing"): an email in Spam goes back to the Inbox too (0.6.1); **I Not sure** (0.5.60): for an email that is

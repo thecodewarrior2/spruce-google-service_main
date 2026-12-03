@@ -3048,9 +3048,11 @@
                 lean),
             recheckBox(m), rescanBox(m),
             h('div', { class: 'ev-cols' },
-                h('section', { class: `ev against${spamItem ? ' spam' : ''}`, 'aria-label': againstTitle }, h('h3', { text: againstTitle }), list(against, spamItem ? 'spam' : 'phish', `Nothing found that ${againstTitle.toLowerCase()}.`)),
-                h('section', { class: 'ev for', 'aria-label': 'Points to safe' }, h('h3', { text: 'Points to safe' }), list(pro, 'safe', 'Nothing found that points to safe.'),
-                    quotes ? h('div', { class: 'ev-quotes' }, h('div', { class: 'small muted', text: 'What the AI weighed most:' }), quotes) : null)),
+                // (0.6.144) The sentences the AI weighed most are what pushed it toward phishing (model.js names only those): they
+                // belong with the signs against, not under "Points to safe".
+                h('section', { class: `ev against${spamItem ? ' spam' : ''}`, 'aria-label': againstTitle }, h('h3', { text: againstTitle }), list(against, spamItem ? 'spam' : 'phish', `Nothing found that ${againstTitle.toLowerCase()}.`),
+                    quotes ? h('div', { class: 'ev-quotes' }, h('div', { class: 'small muted', text: 'What pushed the AI\'s score up most:' }), quotes) : null),
+                h('section', { class: 'ev for', 'aria-label': 'Points to safe' }, h('h3', { text: 'Points to safe' }), list(pro, 'safe', 'Nothing found that points to safe.'))),
             heatLegend(),
             dmarcNote ? h('p', { class: 'small muted rv-note', text: dmarcNote }) : null,
             h('div', { class: 'rv-actions' },
