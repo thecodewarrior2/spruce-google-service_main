@@ -696,6 +696,9 @@ campaigns; during one, Cloud Run adds instances up to `WORKER_MAX_INSTANCES`.
 (`src/engine/attachment-worker.js`): a worker still reading after 8 seconds (or the email's 10-second budget), or while
 the instance's memory grows by 400 MB while it reads (`ATTACHMENT_MEMORY_GROWTH_MB`, 100 to 4,000; since 0.6.106 growth
 only: the 900 MB total stopped every file on an instance busy with other mail), is stopped, and the file counts as unread.
+(0.6.150) A picture cut into pieces is put back together in one of those threads too (it took the instance's own thread for
+seconds), and while the instance uses more than 75% of its memory limit only one file is decoded at a time, no idle reader
+thread is kept, and reading words in a picture (OCR) waits its turn with the decodes.
 The parsers themselves read in one pass with fixed limits (an Office file's directory, its text, its links; a PNG's
 size before decoding; pdf.js's picture size).
 

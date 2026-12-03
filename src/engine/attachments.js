@@ -49,11 +49,22 @@ const HEAVY_AT_ONCE = 2;
 let pdfjs = null;
 const loadPdfjs = async () => (pdfjs = pdfjs || await import('pdfjs-dist/legacy/build/pdf.mjs'));
 
-// At most HEAVY_AT_ONCE decodes at a time on this instance (memory: a 24-megapixel picture is ~100 MB).
+// At most HEAVY_AT_ONCE decodes at a time on this instance (memory: a 24-megapixel picture is ~100 MB). (0.6.150) One at a
+// time while the instance uses more than MEMORY_HIGH of its memory limit (the container's, src/resources.js): a worker
+// with 1 GiB reached 99% with two pictures being decoded beside the other emails' bytes, and Cloud Run stops an instance
+// at 100%. Its emails wait their turn instead (each within its own time budget, as before).
+const MEMORY_HIGH = 0.75;
+let memLimit = null;
+function memoryHigh() {
+    if (memLimit === null) { try { memLimit = require('../resources').memoryLimit(); } catch (e) { memLimit = 0; } }
+    return memLimit > 0 && process.memoryUsage.rss() > MEMORY_HIGH * memLimit;
+}
+const setMemoryLimit = (bytes) => { memLimit = bytes; };   // (tests)
 let running = 0;
 const waiting = [];
 async function heavy(fn) {
-    if (running >= HEAVY_AT_ONCE) await new Promise(r => waiting.push(r));
+    let turn = 0;
+    while (running >= (memoryHigh() ? 1 : HEAVY_AT_ONCE)) await new Promise(r => (turn++ ? waiting.unshift(r) : waiting.push(r)));
     running++;
     try { return await fn(); } finally { running--; const next = waiting.shift(); if (next) next(); }
 }
@@ -112,7 +123,8 @@ function inWorker(job, timeoutMs) {
             if (done) return;
             done = true; clearTimeout(timer); clearInterval(watch);
             w.off('message', onMessage); w.off('error', onError); w.off('exit', onExit);
-            if (keep && idleWorkers.length < HEAVY_AT_ONCE) { w.unref(); idleWorkers.push(w); } else w.terminate().catch(() => {});
+            // (0.6.150) No idle reader kept while memory is high: a reader's memory goes back only when it stops.
+            if (keep && idleWorkers.length < (memoryHigh() ? 0 : HEAVY_AT_ONCE)) { w.unref(); idleWorkers.push(w); } else w.terminate().catch(() => {});
             if (err) reject(err); else resolve(calls);
         };
         const onMessage = (m) => { if (m && m.id === id) finish(m.error ? new Error(m.error) : null, m.calls, true); };
@@ -125,6 +137,12 @@ function inWorker(job, timeoutMs) {
         }, 50);
         w.on('message', onMessage); w.on('error', onError); w.on('exit', onExit);
         w.ref();
+        if (job.pieces) {
+            // (0.6.150) A picture cut into pieces, put back together there (stitch): copies of the pieces handed over.
+            const pieces = job.pieces.map(p => ({ kind: p.kind, width: p.width, height: p.height, content: new Uint8Array(p.f.content) }));
+            w.postMessage({ id, kind: 'stitch', deadline: job.deadline, pieces }, pieces.map(p => p.content.buffer));
+            return;
+        }
         const content = new Uint8Array(job.content);   // a copy, handed over to the worker
         w.postMessage({ id, kind: job.kind, name: job.name, inline: job.inline, deadline: job.deadline, content }, [content.buffer]);
     });
@@ -441,7 +459,11 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         // (0.6.122) With the other heavy work (at most HEAVY_AT_ONCE at a time on an instance): decoding the pieces and the
         // whole picture's words take memory.
         const words = await heavy(async () => {
-            const whole = stitch(slices);
+            // (0.6.150) Put back together in a reader thread: decoding the pieces and writing the whole picture took the
+            // instance's own thread for seconds, holding up every other email on it.
+            const whole = inWorkers()
+                ? await inWorker({ pieces: slices, deadline }, Math.min(WORKER_MS, deadline - Date.now())).then(c => { const u = c && c[0] && c[0][1] && c[0][1][0]; return u ? Buffer.from(u.buffer, u.byteOffset, u.byteLength) : null; }).catch(() => null)
+                : stitch(slices);
             return whole ? require('./ocr').textIn(whole, { timeoutMs: Math.min(LIMITS.sliceOcrMs, deadline - Date.now() - 500) }) : null;
         });
         if (words !== null) {
@@ -484,7 +506,9 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         const kind = kindOf(f);
         if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
-            pictureText = addText(pictureText, await require('./ocr').textIn(buf, { timeoutMs: Math.min(LIMITS.ocrMs, deadline - Date.now()) }));
+            // (0.6.150) With the decodes while memory is high (OCR takes as much as one).
+            const read = () => require('./ocr').textIn(buf, { timeoutMs: Math.min(LIMITS.ocrMs, deadline - Date.now()) });
+            pictureText = addText(pictureText, await (memoryHigh() ? heavy(read) : read()));
         }
         try {
             const decoded = kind === 'png' || kind === 'jpeg' || kind === 'pdf' || kind === 'office';
@@ -585,4 +609,4 @@ function pictureSize(kind, b) {
     return null;
 }
 
-module.exports = { readAttachments, sliceGroup, stitch, kindOf, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { readAttachments, sliceGroup, stitch, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

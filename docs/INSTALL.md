@@ -645,6 +645,10 @@ once its last request ends, Cloud Run stops giving it CPU and its timers wait ("
 memory column says how much of it is outside the JavaScript heap (pictures being read, emails' raw bytes, the AI model's
 buffers), and the page lists the slowest requests of the hour (their route, with no query or ID).
 
+Since 0.6.150 a worker above 75% of its memory decodes one picture or file at a time instead of two, and keeps no idle
+reader thread: it should stay further from its limit, at the cost of a little waiting for emails with pictures while it is
+that full.
+
 **Export (JSON)** (0.6.148), at the top of the page, downloads what the page shows and every instance's own minutes as
 stored: CPU, memory, heap, delays, requests, how many samples each minute holds (all, and those taken while it served a
 request), the instance's revision and Node version, and where its CPU and memory limits were read from (the container's

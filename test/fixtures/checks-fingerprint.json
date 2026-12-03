@@ -1,5 +1,5 @@
 {
   "checksLevel": 105,
-  "fingerprint": "6be658971bb7e5908e9405deafbeee052accf0a3b1005a47bc54aa53ea0cfbdb",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "260c8ace10f0b22f4902a5b6c47551bbabf8c124c062054041eae347f5280567",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.150: attachments decode scheduling (stitching in the reader thread, one decode at a time above 75% memory); no verdict changes"
 }

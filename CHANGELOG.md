@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.150: Pictures: memory and the instance's own thread
+
+- **A picture cut into pieces is put back together in a reader thread** (with the other decodes), not on the instance's
+  own thread, where decoding the pieces and writing the whole picture held up every other email for seconds.
+- **While an instance uses more than 75% of its memory limit:** one picture or file is decoded at a time instead of two,
+  no idle reader thread is kept (its memory goes back only when it stops), and reading the words in a picture waits its
+  turn with the decodes. Health → Resources showed workers of 1 GiB at 99% while the JavaScript heap stayed near 150 MB.
+- Verdicts don't change (the same files are read the same way, each within its email's time budget as before): the checks
+  level stays.
+
 ## 0.6.149: Resources: figures corrected, the JavaScript thread, slowest requests
 
 - **CPU was read as half:** each instance read its CPU limit once, at start, during Cloud Run's startup CPU boost (twice

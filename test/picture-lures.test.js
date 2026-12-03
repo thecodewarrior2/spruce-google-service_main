@@ -109,3 +109,19 @@ test('0.6.118: a reply with photos isn\'t a picture lure, and a tall photo isn\'
     // The outside sign names where it came from, not your own domain.
     assert.match(r.signals.find(s => s.kind === 'outside-org').text, /outside your organization \(from builder-firm\.example\)/);
 });
+
+test('(0.6.150) heavy work: two at a time, one at a time while the instance\'s memory is high', async () => {
+    const { heavy, setMemoryLimit } = require('../src/engine/attachments');
+    const peak = async () => {
+        let now = 0, most = 0;
+        const job = () => heavy(async () => { now++; most = Math.max(most, now); await new Promise(r => setTimeout(r, 20)); now--; });
+        await Promise.all([job(), job(), job(), job()]);
+        return most;
+    };
+    try {
+        setMemoryLimit(1e15);                      // far from the limit
+        assert.equal(await peak(), 2);
+        setMemoryLimit(1);                         // over it
+        assert.equal(await peak(), 1);
+    } finally { setMemoryLimit(null); }
+});
