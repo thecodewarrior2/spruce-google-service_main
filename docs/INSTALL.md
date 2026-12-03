@@ -634,6 +634,12 @@ Settings → Update keeps a memory or CPU you set this way for the worker; `bash
 1 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
 shown; a stopped instance (Cloud Run stops idle ones) drops off the page.
 
+**Export (JSON)** (0.6.148), at the top of the page, downloads what the page shows and every instance's own minutes as
+stored: CPU, memory, heap, delays, requests, how many samples each minute holds (all, and those taken while it served a
+request), the instance's revision and Node version, and where its CPU and memory limits were read from (the container's
+cgroup, or the machine's when none was found: then the percentages are of the machine, not of what Cloud Run gives it).
+Numbers only, nothing about any email.
+
 ## Troubleshooting
 
 **An alert email:** each alert's message says what happened, what it means for mail and what to do;

@@ -3193,7 +3193,20 @@
                 h('h3', { text: 'Instances now (their last minute)' }), h('div', { class: 'table-wrap' }, table));
         };
         const any = d.services.some(sv => sv.problems.length);
-        return [h('h1', { text: 'Resources' }),
+        // (0.6.148) Export: what the page shows and every instance's own minutes as stored, as a JSON file (numbers only).
+        const exportJson = async () => {
+            const bt = busyStart();
+            try {
+                // (Only the export's own fields: every answer also carries who is signed in, which stays out of the file.)
+                const r = await api('/api/resources?export=1');
+                const x = { exported: r.exported, version: r.version, revision: r.revision, view: r.view, stored: r.stored };
+                const blob = new Blob([JSON.stringify(x, null, 2)], { type: 'application/json' });
+                const a = h('a', { href: URL.createObjectURL(blob), download: `spruce-resources-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json` });
+                document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+            } catch (e) { toast(`Couldn't export: ${e.message}`, { error: true }); } finally { busyEnd(bt); }
+        };
+        return [h('div', { class: 'page-head' }, h('h1', { text: 'Resources' }),
+                h('button', { class: 'btn', type: 'button', onclick: exportJson, title: 'Every instance\'s figures for the last hour, minute by minute, as a JSON file: numbers only, nothing about any email.' }, 'Export (JSON)')),
             h('p', { class: 'sub', text: 'How hard each instance of the service works: its CPU and memory against what Cloud Run gives it, and how late it answers (a blocked or hanging instance answers late). Measured inside each instance while it handles requests (Cloud Run gives CPU only then), kept for the last hour, nothing about any email.' }),
             any ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', {}, h('b', { text: 'A service is under strain.' }), h('div', { class: 'small', text: 'What to do: more memory or CPU for it (Cloud Run → the service → Edit and deploy new revision → Container: Memory, CPU), or more instances (Maximum number of instances). docs/INSTALL.md, "Resources", says which and how.' }))) : null,

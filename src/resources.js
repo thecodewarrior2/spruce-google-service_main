@@ -23,25 +23,30 @@ const GONE_MS = 15 * 60 * 1000;   // an instance not heard from for this long is
 
 // The container's limits (cgroup v2, as Cloud Run's second generation gives; v1 as a fallback), else the machine's.
 function readNum(file) { try { const t = fs.readFileSync(file, 'utf8').trim(); return /^\d+$/.test(t) ? Number(t) : null; } catch (e) { return null; } }
-function cpuLimit() {
+// (0.6.148) Where each limit was read from, for the export (cpuLimitSource, memoryLimitSource).
+function cpuLimitSource() {
     try {
         const [q, p] = fs.readFileSync('/sys/fs/cgroup/cpu.max', 'utf8').trim().split(/\s+/);
-        if (q !== 'max' && Number(q) > 0 && Number(p) > 0) return Number(q) / Number(p);
+        if (q !== 'max' && Number(q) > 0 && Number(p) > 0) return { cpus: Number(q) / Number(p), from: 'cgroup v2 cpu.max' };
     } catch (e) { /* not cgroup v2 */ }
     const q = readNum('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'), p = readNum('/sys/fs/cgroup/cpu/cpu.cfs_period_us');
-    if (q > 0 && p > 0) return q / p;
-    return (os.availableParallelism ? os.availableParallelism() : os.cpus().length) || 1;
+    if (q > 0 && p > 0) return { cpus: q / p, from: 'cgroup v1 cfs quota' };
+    return { cpus: (os.availableParallelism ? os.availableParallelism() : os.cpus().length) || 1, from: 'the machine\'s cores (no cgroup limit found)' };
 }
-function memoryLimit() {
-    const v = readNum('/sys/fs/cgroup/memory.max') || readNum('/sys/fs/cgroup/memory/memory.limit_in_bytes');
+function memoryLimitSource() {
+    const v2 = readNum('/sys/fs/cgroup/memory.max'), v1 = v2 ? null : readNum('/sys/fs/cgroup/memory/memory.limit_in_bytes');
+    const v = v2 || v1;
     // (a "no limit" cgroup reads as a huge number: the machine's memory then)
-    return v && v < os.totalmem() * 4 ? v : os.totalmem();
+    return v && v < os.totalmem() * 4 ? { bytes: v, from: v2 ? 'cgroup v2 memory.max' : 'cgroup v1 limit' } : { bytes: os.totalmem(), from: 'the machine\'s memory (no cgroup limit found)' };
 }
+function cpuLimit() { return cpuLimitSource().cpus; }
+function memoryLimit() { return memoryLimitSource().bytes; }
 
 // One instance's sampler. role: 'worker', 'admin' or 'all'. now: the clock (the tests pass their own).
 function createResources({ role = 'all', store = null, now = () => Date.now(), revision = process.env.K_REVISION || '', cpuUsage = () => process.cpuUsage(), memory = () => process.memoryUsage(), limits = null } = {}) {
     const id = crypto.randomBytes(4).toString('hex');
-    const lim = limits || { cpus: cpuLimit(), memory: memoryLimit(), heap: v8.getHeapStatistics().heap_size_limit };
+    const cpuSrc = limits ? null : cpuLimitSource(), memSrc = limits ? null : memoryLimitSource();
+    const lim = limits || { cpus: cpuSrc.cpus, memory: memSrc.bytes, heap: v8.getHeapStatistics().heap_size_limit, cpuFrom: cpuSrc.from, memoryFrom: memSrc.from };
     const startedAt = now();
     let inFlight = 0, busy = false, requests = 0, maxInFlight = 0;
     let last = { at: now(), cpu: cpuUsage() };
@@ -50,13 +55,14 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
     let timer = null, writing = null;
 
     const minuteOf = (t) => Math.floor(t / 60000) * 60000;
-    function freshMinute(t) { return { t: minuteOf(t), busySec: 0, cpuMax: 0, cpuSum: 0, n: 0, lagMax: 0, lagSum: 0, memMax: 0, heapMax: 0, rssMax: 0, inFlightMax: 0, requests: 0 }; }
+    function freshMinute(t) { return { t: minuteOf(t), busySec: 0, cpuMax: 0, cpuSum: 0, n: 0, samples: 0, lagMax: 0, lagSum: 0, memMax: 0, heapMax: 0, rssMax: 0, inFlightMax: 0, requests: 0 }; }
     // One sample (every SAMPLE_MS, and the tests call it).
     function sample() {
         const t = now(), cpu = cpuUsage();
         const wall = Math.max(1, t - last.at);
         const m = memory();
         if (!minute || minute.t !== minuteOf(t)) { finishMinute(); minute = freshMinute(t); }
+        minute.samples++;
         minute.rssMax = Math.max(minute.rssMax, m.rss);
         minute.memMax = Math.max(minute.memMax, m.rss / lim.memory);
         minute.heapMax = Math.max(minute.heapMax, m.heapUsed / lim.heap);
@@ -85,10 +91,12 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
     const r3 = (x) => Math.round(x * 1000) / 1000;
     function summary(x) {
         return { t: x.t, busySec: Math.round(x.busySec), cpuAvg: x.n ? r3(x.cpuSum / x.n) : 0, cpuMax: r3(x.cpuMax), lagAvgMs: x.n ? Math.round(x.lagSum / x.n) : 0, lagMaxMs: Math.round(x.lagMax),
-            mem: r3(x.memMax), heap: r3(x.heapMax), rssMb: Math.round(x.rssMax / 1048576), inFlightMax: x.inFlightMax, requests: x.requests };
+            mem: r3(x.memMax), heap: r3(x.heapMax), rssMb: Math.round(x.rssMax / 1048576), inFlightMax: x.inFlightMax, requests: x.requests,
+            samples: x.samples, busySamples: x.n };
     }
     function snapshot() {
-        return { id, role, revision, startedAt, at: now(), cpus: Math.round(lim.cpus * 100) / 100, memoryMb: Math.round(lim.memory / 1048576), heapMb: Math.round(lim.heap / 1048576), minutes: minutes.slice() };
+        return { id, role, revision, startedAt, at: now(), cpus: Math.round(lim.cpus * 100) / 100, memoryMb: Math.round(lim.memory / 1048576), heapMb: Math.round(lim.heap / 1048576),
+            cpuFrom: lim.cpuFrom || '', memoryFrom: lim.memoryFrom || '', node: process.version, minutes: minutes.slice() };
     }
     // This instance's last hour into state/resources-<role>, with the other instances heard from in the last GONE_MS.
     async function save() {
@@ -148,4 +156,4 @@ function resourcesView(states, nowMs = Date.now()) {
     return { services, lines: LINES, at: nowMs };
 }
 
-module.exports = { createResources, resourcesView, cpuLimit, memoryLimit, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };
+module.exports = { createResources, resourcesView, cpuLimit, memoryLimit, cpuLimitSource, memoryLimitSource, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };

@@ -1071,10 +1071,14 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (0.6.7) Shared by every open dashboard for a minute: each look asks Cloud Run, Cloud Scheduler and the lists.
         // ?fresh=1 checks again now (at most every 5 s).
         // (0.6.146) Health → Resources: each service's instances (CPU, memory, heap, delays) and the last hour (src/resources.js).
-        'GET /api/resources': async () => {
+        'GET /api/resources': async (q) => {
             const states = {};
             for (const role of ['worker', 'admin', 'all']) { const st = await store.getState(`resources-${role}`).catch(() => null); if (st || role !== 'all') states[role] = st; }
-            return require('./resources').resourcesView(states, Date.now());
+            const view = require('./resources').resourcesView(states, Date.now());
+            // (0.6.148) The export: the page's figures and every instance's own minutes as stored (numbers only, nothing
+            // about any email), with the version that wrote them, to look into what the page shows.
+            if (q.get('export') === '1') return { exported: new Date().toISOString(), version: VERSION, revision: process.env.K_REVISION || '', view, stored: states };
+            return view;
         },
         'GET /api/status': async (q) => {
             const fresh = q.get('fresh') === '1' && once('status-fresh', 5000);

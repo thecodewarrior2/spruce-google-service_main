@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.148: Resources export
+
+- **Health → Resources → Export (JSON):** what the page shows and every instance's own minutes as stored, to look into what
+  it shows. Each minute also keeps how many samples it holds (all, and those taken while the instance served a request),
+  and each instance where its CPU and memory limits were read from (the container's cgroup, or the machine's when none was
+  found) and its Node version.
+- Dashboard and monitoring only: the checks level is unchanged.
+
 ## 0.6.147: Unsigned Reply-To at the sender's own domain; the AI's two scores on the review card
 
 - **Route (0.6.145) fix:** a Reply-To the sender's DKIM signature doesn't cover counts only when it points outside the

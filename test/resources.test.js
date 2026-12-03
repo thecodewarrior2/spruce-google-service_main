@@ -67,3 +67,19 @@ test('the view: the busiest instance each minute, strain named, stopped instance
     assert.deepEqual(w.problems.map(p => p.kind).sort(), ['cpu', 'hang', 'memory']);
     assert.deepEqual(v.services.find(s => s.role === 'admin'), { role: 'admin', instances: [], minutes: [], problems: [] });
 });
+
+test('(0.6.148) the export\'s extra figures: samples per minute and where the limits came from', async () => {
+    const x = rig();
+    const res = new EventEmitter();
+    x.r.request(res);
+    for (let i = 0; i < 4; i++) x.tick(SAMPLE_MS, 100);
+    res.emit('finish');
+    x.tick(SAMPLE_MS, 0); x.tick(SAMPLE_MS, 0);
+    x.r.finishMinute();
+    const m = x.r.snapshot().minutes[0];
+    assert.equal(m.samples, 6);
+    assert.equal(m.busySamples, 5);                    // the window the request ended in counts, the idle one after doesn't
+    const { cpuLimitSource, memoryLimitSource } = require('../src/resources');
+    assert.ok(cpuLimitSource().cpus > 0 && cpuLimitSource().from);
+    assert.ok(memoryLimitSource().bytes > 0 && memoryLimitSource().from);
+});
