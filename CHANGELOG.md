@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.142: Investigate in Google Admin
+
+- **Review and an email's Details:** next to the Message-ID, **Investigate in Google Admin** copies the Message-ID and
+  opens Google Admin's security investigation tool in a new tab. There, choose Gmail messages, then Message ID → Is,
+  paste and press Search. Google publishes no link that fills the search in, so the button copies it for you rather than
+  guessing at one that could stop working. Dashboard only (the checks level is unchanged).
+
 ## 0.6.141: Statistics, the Metric column stays in view
 
 - **Health → Statistics:** the Metric column, and each section's title, stay in place while the versions, weeks or days

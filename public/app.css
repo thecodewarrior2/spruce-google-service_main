@@ -226,6 +226,8 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; borde
 .chart .thresh-label { fill: var(--text-2); font-weight: 600; }
 .linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: 12.5px; }
 .linkbtn:hover { text-decoration: underline; }
+a.linkbtn.investigate { text-decoration: none; white-space: nowrap; font-weight: 600; }
+a.linkbtn.investigate:hover { text-decoration: underline; }
 
 .hbars { display: grid; gap: 8px; }
 .hbar { display: grid; grid-template-columns: minmax(110px, 1.3fr) minmax(50px, 1fr) 40px; gap: 10px; align-items: center; font-size: 13px; }

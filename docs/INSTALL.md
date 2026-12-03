@@ -603,7 +603,10 @@ Every recorded email shows its **Message-ID**, with a **Copy** button (Mail → 
 Details).
 - In the Admin console, go to **Reporting → Email log search** and paste it into **Message ID**: you see
   every delivery of that email in the domain.
-- Or use the **security investigation tool** (Gmail log events, Message ID), where your edition has it.
+- Or use Google Admin's **security investigation tool**, where your edition has it: press **Investigate in Google
+  Admin** (next to Copy). It copies the Message-ID and opens the tool in a new tab; there, choose **Gmail messages**,
+  then **Message ID → Is**, paste and press **Search**. Google publishes no link that fills the search in, so the
+  pasting is yours; your admin role needs access to the tool.
 - In **Google Vault**, press **Copy for Vault** (next to Copy) and paste it into a Gmail search's terms: it
   copies `rfc822msgid:<Message-ID>`, which finds that email in every mailbox the search covers.
 - For an email someone reported but the service didn't record: **Mail → Messages → Check an email**. Paste its

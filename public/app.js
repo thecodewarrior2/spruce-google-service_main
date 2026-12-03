@@ -943,6 +943,16 @@
     const idRow = (label, value, note, extra = []) => [h('dt', { text: label }),
         h('dd', {}, value ? [h('code', { class: 'mid', text: value }), ' ', copyButton(value, label), ...extra.flatMap(b => [' ', b]), note ? h('div', { class: 'muted small', text: note }) : null]
             : h('span', { class: 'muted', text: 'not recorded (emails before 0.3.1)' }))];
+    // (0.6.142) Google Admin's security investigation tool: a link that copies the Message-ID and opens the tool in a new
+    // tab. Google publishes no address that fills the search in, so the admin pastes it (Gmail messages → Message ID → Is).
+    const INVESTIGATION_URL = 'https://admin.google.com/ac/sc/investigation';
+    function investigateLink(id) {
+        const mid = String(id || '').replace(/^<|>$/g, '');
+        return h('a', { class: 'linkbtn investigate', href: INVESTIGATION_URL, target: '_blank', rel: 'noopener noreferrer',
+            title: 'Copies the Message-ID and opens Google Admin\'s security investigation tool in a new tab',
+            onclick: () => { copyText(mid, 'Message-ID copied. In Google Admin\'s investigation tool: choose Gmail messages, then Message ID → Is, paste it and press Search.'); } },
+            'Investigate in Google Admin ↗');
+    }
     // Google Vault's search finds an email by its Message-ID written as rfc822msgid:<id> (no angle brackets).
     const vaultQuery = (id) => `rfc822msgid:${String(id || '').replace(/^<|>$/g, '')}`;
     const PASTED = { move: 'Would be moved to Spam', 'would-move': 'Would be recorded as "would move" (monitor mode: nothing is moved)', flag: 'Would be recorded as suspicious, not moved', none: 'Nothing would happen: the checks find nothing to act on' };
@@ -1205,8 +1215,8 @@
             m.pasted ? null : [h('dt', { text: 'Looked up' }), h('dd', { text: m.checks ? [m.checks.cloudflare ? `Cloudflare: ${m.checks.cloudflare} site${m.checks.cloudflare === 1 ? '' : 's'}` : '', m.checks.safeBrowsing ? `Safe Browsing: ${m.checks.safeBrowsing} link${m.checks.safeBrowsing === 1 ? '' : 's'}` : '', m.checks.lists ? 'phishing lists' : '', m.checks.ages ? `site age: ${m.checks.ages}` : '', m.checks.notChecked ? `${m.checks.notChecked} not checked` : ''].filter(Boolean).join(' · ') || 'nothing to look up' : 'offline checks only' })],
             h('dt', { text: 'Attachments' }), h('dd', { text: m.attachments && m.attachments.length ? m.attachments.map(a => a.name || a.type).join(', ') : 'none' }),
             m.attachmentFindings && m.attachmentFindings.length ? [h('dt', { text: 'Found in them' }), h('dd', {}, h('ul', { class: 'plain-list' }, m.attachmentFindings.map(f => h('li', { text: f.what }))))] : null,
-            m.pasted ? null : idRow('Message-ID', m.rfc822MessageId, 'To look it up in Google Workspace: Admin console → Reporting → Email log search (Message ID), or the security investigation tool. Copy for Vault gives Google Vault\'s search for it (rfc822msgid:…).',
-                m.rfc822MessageId ? [copyButton(vaultQuery(m.rfc822MessageId), 'Vault search', 'Copy for Vault')] : []),
+            m.pasted ? null : idRow('Message-ID', m.rfc822MessageId, 'Investigate in Google Admin copies it and opens Google Admin\'s security investigation tool in a new tab: there, choose Gmail messages, then Message ID → Is, paste and press Search (your admin role needs access to the tool). It also works in Admin console → Reporting → Email log search (Message ID). Copy for Vault gives Google Vault\'s search for it (rfc822msgid:…).',
+                m.rfc822MessageId ? [copyButton(vaultQuery(m.rfc822MessageId), 'Vault search', 'Copy for Vault'), investigateLink(m.rfc822MessageId)] : []),
             m.pasted ? null : idRow('Gmail ID', m.messageId, 'The Gmail API\'s id of this copy, in this mailbox.'),
             m.processedAt ? [h('dt', { text: 'Checked' }), h('dd', { text: when(m.processedAt) })] : null);
         return h('details', { class: 'rv-more', open: !!opts.open },
@@ -1285,8 +1295,8 @@
                         h('dt', { text: 'Attachments' }), h('dd', { text: m.attachments && m.attachments.length ? m.attachments.map(a => a.name || a.type).join(', ') : 'none' }),
                         // What the attachment checks found (0.5.34): a QR code's site, a form, a script…
                         m.attachmentFindings && m.attachmentFindings.length ? [h('dt', { text: 'Found in them' }), h('dd', {}, h('ul', { class: 'plain-list' }, m.attachmentFindings.map(f => h('li', { text: f.what }))))] : null,
-                        idRow('Message-ID', m.rfc822MessageId, 'To look it up in Google Workspace: Admin console → Reporting → Email log search (Message ID), or the security investigation tool. Copy for Vault gives Google Vault\'s search for it (rfc822msgid:…).',
-                            m.rfc822MessageId ? [copyButton(vaultQuery(m.rfc822MessageId), 'Vault search', 'Copy for Vault')] : []),
+                        idRow('Message-ID', m.rfc822MessageId, 'Investigate in Google Admin copies it and opens Google Admin\'s security investigation tool in a new tab: there, choose Gmail messages, then Message ID → Is, paste and press Search (your admin role needs access to the tool). It also works in Admin console → Reporting → Email log search (Message ID). Copy for Vault gives Google Vault\'s search for it (rfc822msgid:…).',
+                            m.rfc822MessageId ? [copyButton(vaultQuery(m.rfc822MessageId), 'Vault search', 'Copy for Vault'), investigateLink(m.rfc822MessageId)] : []),
                         pasted ? null : idRow('Gmail ID', m.messageId, 'The Gmail API\'s id of this copy, in this mailbox.'),
                         h('dt', { text: 'Checked' }), h('dd', { text: when(m.processedAt) })))))];
     }

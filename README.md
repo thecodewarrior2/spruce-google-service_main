@@ -509,7 +509,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     - **Details** (0.6.92, folded under the card; it replaced the separate "More details" page): the answer it has, how
       strong the evidence is, what the AI thought (with its spam answer and where its score stands), the sender check in
       full (DMARC, SPF, DKIM), what moved it, the mode when it arrived, the lookups, the attachments and what was found in
-      them, the Message-ID (Copy, Copy for Vault), the Gmail ID and when it was checked. **Show the email** reads it from Gmail at that
+      them, the Message-ID (Copy, Copy for Vault, Investigate in Google Admin), the Gmail ID and when it was checked. **Show the email** reads it from Gmail at that
       moment and shows it as text only (0.6.6): who sent it to whom (with Cc and Reply-To), the date and subject,
       all its text, the earlier messages quoted below it and any text hidden from the reader (folded away), every
       link with where it really goes (not clickable), the attachments (name, type, size) and how many pictures
@@ -558,6 +558,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     - Each email also shows its **Message-ID** and Gmail ID, each with a **Copy** button. The Message-ID
       is what Google Workspace's Email log search and the security investigation tool look an email
       up by. **Copy for Vault** copies it as Google Vault's search writes it: `rfc822msgid:<Message-ID>`.
+      **Investigate in Google Admin** (0.6.142) copies it and opens Google Admin's security investigation tool in a
+      new tab; there, choose Gmail messages, then Message ID → Is, paste and press Search (Google publishes no link
+      that fills the search in).
   - **Check an email:** paste a reported email's original (Gmail: Show original), or an `.eml` file, to
     see what the service would decide and why. Nothing is stored, moved or counted.
   - (0.6.119) **Settings → Mailboxes → Labels the service made:** before 0.6.119, checking an email again after a failed
