@@ -1,0 +1,202 @@
+'use strict';
+// (0.6.145) How an email reached Gmail, and whether its sender's signature covers what the reader sees.
+//
+// Only Gmail's own records are read. The delivering server (who handed the email to Gmail) is in the first "Received"
+// line Gmail wrote (by mx.google.com): its address is the connection's, so it is real. Every earlier line was written by
+// servers the sender chose, or by the sender, so nothing here reads them (headerAnomalies already finds forged ones).
+//
+// What it finds:
+//   - the delivering server: { ip, name } (its reverse-DNS name, else the name it gave itself), for the lookups
+//     (routeLookups: Spamhaus's IP and domain lists, the phishing lists, ThreatFox's and Lumu's IP addresses);
+//   - signs at weight 0 (shown, counted in Health → Signs on false alarms, judging nothing yet):
+//       route-unrelated-server: the server isn't the sender's, and the sender's domain doesn't list it (SPF didn't pass);
+//       route-resent-copy: a signed email addressed to someone else, delivered here by a server that isn't the signer's,
+//         the way a genuine (often a big company's) signed email is re-sent to others ("DKIM replay");
+//       route-old-signature: a signature made days before the email reached Gmail;
+//   - signs that count (dkimTamper), only when the sender check (DMARC) passed through the DKIM signature alone (SPF didn't
+//     pass for the sender's domain): then whoever can change the email on the way can change what the signature leaves out.
+//       dkim-appended: the signature covers only the first part of the text (DKIM's l= length) and more follows it;
+//       dkim-unsigned-header: a Subject or Reply-To the signature doesn't cover.
+//     Either makes the sender not confirmed (analyze.js): what the reader sees isn't what the sender signed.
+// Every result is a plain object; nothing here reads the network.
+
+const spruce = require('./spruce');
+
+const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+function isIpv4(s) { const m = IPV4_RE.exec(String(s || '')); return !!m && m.slice(1).every(x => Number(x) <= 255); }
+function isIpv6(s) { const t = String(s || ''); return /^[0-9a-f:]+$/i.test(t) && t.includes(':') && t.split('::').length <= 2; }
+// An address on a private, local or reserved network: never looked up, never "the delivering server".
+function reservedIp(ip) {
+    if (isIpv4(ip)) {
+        const [a, b] = ip.split('.').map(Number);
+        return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    }
+    if (isIpv6(ip)) return /^(::1?$|fe[89ab]|f[cd]|ff)/i.test(ip);
+    return true;
+}
+// The IPv6 address written out in full (8 groups of 4 hex digits), for Spamhaus's nibble lookup.
+function expandIpv6(ip) {
+    const [head, tail] = String(ip).toLowerCase().split('::');
+    const h = head ? head.split(':') : [], t = tail !== undefined && tail ? tail.split(':') : [];
+    const fill = tail !== undefined ? Array(8 - h.length - t.length).fill('0') : [];
+    const all = [...h, ...fill, ...t];
+    return all.length === 8 ? all.map(g => g.padStart(4, '0')).join('') : null;
+}
+// The name an IP address is looked up under in a DNS blocklist: 1.2.3.4 → 4.3.2.1; IPv6 by nibbles.
+function reversedIp(ip) {
+    if (isIpv4(ip)) return ip.split('.').reverse().join('.');
+    const x = isIpv6(ip) ? expandIpv6(ip) : null;
+    return x ? x.split('').reverse().join('.') : null;
+}
+
+// The delivering server, from Gmail's own first Received line: "from HELO (RDNS. [IP]) by mx.google.com with …".
+// null when Gmail wrote none (mail between two accounts of one Google Workspace, or an inserted message).
+function deliveringServer(headers, receiverHost = 'mx.google.com') {
+    const by = new RegExp(`\\bby ${receiverHost.replace(/\./g, '\\.')}\\b`, 'i');
+    const line = headers.filter(([h]) => h === 'received').map(([, v]) => v).find(v => by.test(v) && /^\s*from\s/i.test(v));
+    if (!line) return null;
+    const m = /^\s*from\s+(\S+)\s*\(([^)]*)\)/i.exec(line);
+    if (!m) return null;
+    const inner = m[2];
+    const ipm = /\[(?:IPv6:)?([0-9a-f.:]+)\]/i.exec(inner);
+    const ip = ipm ? ipm[1].toLowerCase() : '';
+    if (!ip || reservedIp(ip)) return null;
+    const rdns = (/^([a-z0-9.-]+\.[a-z]{2,})\.?\s*\[/i.exec(inner.trim()) || [])[1] || '';
+    const helo = /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(m[1]) ? m[1] : '';
+    return { ip, name: (rdns || helo).toLowerCase().replace(/\.$/, ''), rdns: !!rdns, helo: helo.toLowerCase() };
+}
+
+// The DKIM-Signature headers: [{ d, h: [lowercase names], l: number | null, t: seconds | null, b: the signature's start }].
+function dkimSignatures(headers) {
+    return headers.filter(([h]) => h === 'dkim-signature').map(([, v]) => {
+        const tags = {};
+        for (const part of v.split(';')) { const i = part.indexOf('='); if (i > 0) tags[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).replace(/\s+/g, ''); }
+        const num = (x) => (/^\d+$/.test(String(x || '')) ? Number(x) : null);
+        return { d: String(tags.d || '').toLowerCase(), h: String(tags.h || '').toLowerCase().split(':').filter(Boolean), l: num(tags.l), t: num(tags.t),
+            c: String(tags.c || 'simple/simple').toLowerCase(), b: String(tags.b || '') };
+    }).filter(s => s.d);
+}
+
+// The body as DKIM measures it (RFC 6376 3.4.3 and 3.4.4), in bytes. simple: trailing empty lines removed; relaxed: also
+// spaces at line ends removed and runs of spaces made one. null when the body read is cut (MAX_RAW): it can't be measured.
+function canonicalBody(raw, mode) {
+    const text = String(raw || '');
+    const sep = /\r?\n\r?\n/.exec(text);
+    if (!sep) return '';
+    let lines = text.slice(sep.index + sep[0].length).replace(/\r\n/g, '\n').split('\n');
+    if (mode === 'relaxed') lines = lines.map(l => l.replace(/[ \t]+$/, '').replace(/[ \t]+/g, ' '));
+    while (lines.length && lines[lines.length - 1] === '') lines.pop();
+    if (!lines.length) return mode === 'relaxed' ? '' : '\r\n';
+    return lines.join('\r\n') + '\r\n';
+}
+
+const sameOrg = (E, a, b) => { const x = String(a || '').toLowerCase(), y = String(b || '').toLowerCase(); return !!x && !!y && (x === y || (E.registrableDomain(x) || x) === (E.registrableDomain(y) || y)); };
+
+// Everything about the route, from the facts mime.readMessage gives (rawForHeaders, rawHead, auth, to, senderAddress).
+// ctx: { mailbox, orgDomains, maxRaw (the most mime.js reads: a longer email's body can't be measured) }.
+function readRoute(facts, ctx = {}) {
+    const E = spruce.load();
+    const headers = E.parseRawHeaders(facts.rawForHeaders || facts.rawHead || '');
+    const receiver = (E.gmailReceiver && E.gmailReceiver.host) || 'mx.google.com';
+    const server = deliveringServer(headers, receiver);
+    const auth = facts.auth || {};
+    const senderDomain = String(facts.senderAddress || '').toLowerCase().split('@')[1] || '';
+    const fromDomain = auth.headerFrom || senderDomain;
+    // (Gmail's own DMARC result: mime.js sets auth.dmarc to 'none' when the signature leaves out what the reader sees, and
+    // keeps Gmail's in gmailDmarc.)
+    const dmarcPass = (auth.gmailDmarc || auth.dmarc) === 'pass';
+    const signs = [];
+    const out = { server, signs, tamper: false };
+    if (!senderDomain) return out;
+    const own = ctx.orgDomains || [];
+    const inOrg = (d) => own.some(o => E.isOwnDomain(String(d || '').toLowerCase(), o));
+    // The organization's own mail (DMARC passing for its domain) isn't judged by its route here.
+    if (inOrg(senderDomain) && dmarcPass && !auth.tamper) return out;
+    const spfAligned = auth.spf === 'pass' && sameOrg(E, auth.spfDomain, fromDomain);
+    const sigs = dkimSignatures(headers);
+    // The signatures Gmail verified: by their start (header.b), else every one whose domain passed.
+    const arLine = headers.find(([h, v]) => h === 'authentication-results' && v.split(';')[0].trim().toLowerCase() === receiver);
+    const parts = arLine ? (E.authResultsParts(arLine[1]).parts || []) : [];
+    const passed = parts.filter(p => p.method === 'dkim' && p.result === 'pass');
+    const verifiedSig = (s) => passed.some(p => (p.props['header.b'] ? s.b.startsWith(p.props['header.b']) : sameOrg(E, String(p.props['header.i'] || p.props['header.d'] || '').replace(/^.*@/, ''), s.d)));
+    const goodSigs = sigs.filter(verifiedSig);
+    const aligned = goodSigs.filter(s => sameOrg(E, s.d, fromDomain));
+    const signer = (aligned[0] || goodSigs[0] || {}).d || '';
+    const serverOrg = server && server.name ? (E.registrableDomain(server.name) || server.name) : '';
+    const serverIsSenders = !!serverOrg && [senderDomain, fromDomain, auth.spf === 'pass' ? auth.spfDomain : '', ...goodSigs.map(s => s.d)].some(d => d && sameOrg(E, d, serverOrg));
+    if (server) out.server = Object.assign({}, server, { org: serverOrg, senders: serverIsSenders });
+
+    // The delivering server isn't the sender's, and the sender's domain doesn't list it.
+    if (server && auth.spf !== 'pass' && !serverIsSenders) {
+        signs.push({ weight: 0, kind: 'route-unrelated-server', text: `Gmail received it from ${server.name || 'a server with no name'} (${server.ip}), which isn't ${senderDomain}'s own server, and ${senderDomain}'s list of its mail servers (SPF) doesn't include it. Not counted yet: being measured.` });
+    }
+    // A signed email addressed to someone else, brought here by a server that isn't the signer's.
+    if (dmarcPass && aligned.length && !spfAligned && aligned.some(s => s.h.includes('to'))) {
+        const toList = (facts.to || []).map(a => String(a).toLowerCase());
+        const mailbox = String(ctx.mailbox || '').toLowerCase();
+        const forUs = (mailbox && toList.includes(mailbox)) || toList.some(a => inOrg(a.split('@')[1]));
+        const listed = headers.some(([h]) => h === 'list-id' || h === 'list-unsubscribe');
+        if (!forUs && !listed && toList.length && !(serverOrg && sameOrg(E, serverOrg, signer))) {
+            signs.push({ weight: 0, kind: 'route-resent-copy', text: `It is signed by ${signer} for ${toList.length === 1 ? 'another address' : `${toList.length} other addresses`}, not this mailbox or your organization, and was delivered by ${server ? (server.name || server.ip) : 'a server'} that isn't ${signer}'s: the way a genuine signed email is re-sent to other people (it still passes the sender check), though an email forwarded to this mailbox from another one looks the same. Not counted yet: being measured.` });
+        }
+    }
+    // A signature made days before the email reached Gmail.
+    const gmailAt = (() => { const v = headers.filter(([h]) => h === 'received').map(([, x]) => x).find(x => new RegExp(`\\bby ${receiver.replace(/\./g, '\\.')}\\b`, 'i').test(x)); const d = v ? Date.parse(v.split(';').pop().trim()) : NaN; return Number.isFinite(d) ? d : null; })();
+    const ages = aligned.filter(s => s.t).map(s => (gmailAt ? gmailAt / 1000 : 0) - s.t);
+    if (gmailAt && ages.length && Math.min(...ages) > 3 * 86400) {
+        const days = Math.floor(Math.min(...ages) / 86400);
+        signs.push({ weight: 0, kind: 'route-old-signature', text: `${signer}'s signature was made ${days} days before the email reached Gmail: genuine mail is signed as it is sent. Not counted yet: being measured.` });
+    }
+
+    // What the signature leaves out, when the sender check rests on it alone.
+    if (dmarcPass && aligned.length && !spfAligned) {
+        // The best signature (any aligned one without the weakness clears it).
+        const appended = aligned.every(s => {
+            if (s.l === null) return false;
+            const raw = String(facts.rawForHeaders || '');
+            if (ctx.maxRaw && Buffer.byteLength(raw) >= ctx.maxRaw) return true;   // (too long to measure: more than the signed part, as l= is small)
+            const body = canonicalBody(raw, s.c.split('/')[1] === 'relaxed' ? 'relaxed' : 'simple');
+            const bytes = Buffer.from(body, 'utf8');
+            return bytes.length > s.l + 2 && /\S/.test(bytes.subarray(s.l).toString('utf8').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|=\r?\n|=20/gi, ' '));
+        });
+        if (appended) {
+            out.tamper = true;
+            signs.push({ weight: 3, kind: 'dkim-appended', text: `${signer}'s signature covers only the first part of this email's text (a length limit in the signature), and more text follows it: anyone along the way could have added that part, and it would still pass the sender check. The sender isn't counted as confirmed.` });
+        }
+        const present = (n) => headers.some(([h]) => h === n);
+        const unsigned = ['subject', 'reply-to'].filter(n => present(n) && aligned.every(s => !s.h.includes(n)));
+        if (unsigned.length) {
+            out.tamper = true;
+            const what = unsigned.map(n => (n === 'subject' ? 'subject' : 'Reply-To address')).join(' and ');
+            signs.push({ weight: unsigned.includes('reply-to') ? 3 : 2, kind: 'dkim-unsigned-header', text: `Its ${what} ${unsigned.length > 1 ? 'aren\'t' : 'isn\'t'} covered by ${signer}'s signature, and nothing else confirms the sender: anyone along the way could have written ${unsigned.length > 1 ? 'them' : 'it'}. The sender isn't counted as confirmed.` });
+        }
+    }
+    return out;
+}
+
+// The lookups for the delivering server (intel: src/intel; each one optional): Spamhaus's IP lists (ZEN) and domain list
+// (DBL, its name's domain), the phishing lists (its name), ThreatFox's and Lumu's IP addresses. Signs at weight 0.
+const ZEN = {
+    '127.0.0.2': 'Spamhaus SBL (spam sources)', '127.0.0.3': 'Spamhaus CSS (low-reputation senders)', '127.0.0.4': 'Spamhaus XBL (hijacked or infected computers)',
+    '127.0.0.5': 'Spamhaus XBL (hijacked or infected computers)', '127.0.0.6': 'Spamhaus XBL (hijacked or infected computers)', '127.0.0.7': 'Spamhaus XBL (hijacked or infected computers)',
+    '127.0.0.9': 'Spamhaus DROP (networks run by criminals)', '127.0.0.10': 'Spamhaus PBL (addresses that should never send mail directly)', '127.0.0.11': 'Spamhaus PBL (addresses that should never send mail directly)'
+};
+async function routeLookups(intel, server) {
+    if (!intel || !server || !server.ip) return { signs: [], found: [] };
+    const E = spruce.load();
+    const found = [];
+    const bigBrand = server.name && E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(server.org || '');
+    const jobs = [];
+    if (intel.spamhaus && intel.spamhaus.checkIp) jobs.push(intel.spamhaus.checkIp(server.ip).then(r => { for (const c of (r && r.codes) || []) if (ZEN[c]) found.push(ZEN[c]); }).catch(() => {}));
+    if (server.name && server.org && !bigBrand) {
+        if (intel.spamhaus && intel.spamhaus.checkDomains) jobs.push(intel.spamhaus.checkDomains([server.org]).then(m => { const r = m.get(server.org); if (r && r.dbl) found.push(`Spamhaus DBL (${r.dbl.list})`); }).catch(() => {}));
+        if (intel.feeds && intel.feeds.domainHit) jobs.push(intel.feeds.domainHit(server.name).then(n => { if (n) found.push(n); }).catch(() => {}));
+    }
+    if (intel.feeds && intel.feeds.ipHit) jobs.push(intel.feeds.ipHit(server.ip).then(n => { if (n) found.push(n); }).catch(() => {}));
+    await Promise.all(jobs);
+    const lists = [...new Set(found)];
+    const signs = lists.length ? [{ weight: 0, kind: 'route-server-listed', text: `The server that delivered it to Gmail (${server.name || 'no name'}, ${server.ip}) is on ${lists.join(', ')}. Not counted yet: being measured.` }] : [];
+    return { signs, found: lists };
+}
+
+module.exports = { readRoute, routeLookups, deliveringServer, dkimSignatures, canonicalBody, reversedIp, reservedIp, isIpv4, isIpv6, ZEN };

@@ -136,8 +136,12 @@ function cleanContext(x) {
         },
         thread: !t ? null : { reply: !!t.reply, size: num(t.size), readerWrote: typeof t.readerWrote === 'boolean' ? t.readerWrote : null },
         recipients: num(x.recipients),
-        senderAgeDays: num(x.senderAgeDays)
+        senderAgeDays: num(x.senderAgeDays),
+        // (0.6.145) What the route checks found (src/engine/route.js), by kind, for a later input format: kept by the retraining
+        // export, read by no model yet.
+        ...(Array.isArray(x.route) && x.route.some(k => ROUTE_KINDS.includes(k)) ? { route: [...new Set(x.route.filter(k => ROUTE_KINDS.includes(k)))] } : {})
     };
 }
+const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-signature', 'route-server-listed', 'dkim-appended', 'dkim-unsigned-header'];
 
 module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext };

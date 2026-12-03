@@ -65,6 +65,18 @@ function textToHtmlish(text) {
              links: found.slice(0, 300).map(m => ({ text: m[0].slice(0, 2000), href: m[0].slice(0, 8192), hidden: false, afterGap: false })) };
 }
 
+// (0.6.145) A DMARC pass that rests on a DKIM signature leaving out what the reader sees (text added after the signed length,
+// a Subject or Reply-To it doesn't cover: route.js) doesn't confirm the sender: auth.dmarc becomes 'none' (neither passed nor
+// failed, as for a "none" policy), Gmail's own result stays in gmailDmarc, and tamper names what was left out.
+function routeChecked(auth, facts, ownDomains) {
+    if (!auth || auth.dmarc !== 'pass') return auth;
+    try {
+        const r = require('./route').readRoute(Object.assign({ auth }, facts), { orgDomains: ownDomains, maxRaw: MAX_RAW });
+        if (!r.tamper) return auth;
+        return Object.assign({}, auth, { dmarc: 'none', gmailDmarc: 'pass', tamper: r.signs.filter(x => /^dkim-/.test(x.kind)).map(x => x.kind) });
+    } catch (e) { return auth; }
+}
+
 // raw: Buffer or string. Returns the facts, or throws for a message that can't be parsed at all.
 // ownDomains (0.6.3): the organization's own domains, for deriveDmarc.
 async function readMessage(raw, { ownDomains = [] } = {}) {
@@ -99,7 +111,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         references: [].concat(mail.references || []).map(String).slice(0, 50),
         to,
         people,
-        auth: deriveDmarc(receiverAuth(rawHead), from.address, ownDomains),
+        auth: routeChecked(deriveDmarc(receiverAuth(rawHead), from.address, ownDomains), { rawForHeaders: text, rawHead, senderAddress: String(from.address || '').toLowerCase(), to }, ownDomains),
         visibleText: read.visibleText,
         hiddenText: read.hiddenText,
         quotedText: read.quotedText,
@@ -119,4 +131,4 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     };
 }
 
-module.exports = { readMessage, receiverAuth, deriveDmarc };
+module.exports = { readMessage, receiverAuth, deriveDmarc, routeChecked, MAX_RAW };

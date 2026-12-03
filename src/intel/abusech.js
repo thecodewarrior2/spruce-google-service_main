@@ -54,7 +54,11 @@ function abusechFeeds({ cfg, key, http }) {
         Object.assign({ id: 'threatfoxdomains', name: 'ThreatFox domains (abuse.ch)', kind: 'domain', home: 'https://threatfox.abuse.ch/', minEntries: 1,
             fetchWith: threatfox('domain'), unpack: async (res) => threatfoxIocs(await res.json(), 'domain') }, base),
         Object.assign({ id: 'threatfoxurls', name: 'ThreatFox links (abuse.ch)', kind: 'url', home: 'https://threatfox.abuse.ch/', minEntries: 1,
-            fetchWith: threatfox('url'), unpack: async (res) => threatfoxIocs(await res.json(), 'url') }, base)
+            fetchWith: threatfox('url'), unpack: async (res) => threatfoxIocs(await res.json(), 'url') }, base),
+        // (0.6.145) ThreatFox's server addresses (malware and control servers, "ip:port"), for the server that delivered an email
+        // to Gmail (src/engine/route.js). Matched by address only.
+        Object.assign({ id: 'threatfoxips', name: 'ThreatFox server addresses (abuse.ch)', kind: 'ip', home: 'https://threatfox.abuse.ch/', minEntries: 1,
+            fetchWith: threatfox('ip:port'), unpack: async (res) => threatfoxIocs(await res.json(), 'ip:port') }, base)
     ];
 }
 

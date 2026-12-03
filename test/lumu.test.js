@@ -125,7 +125,7 @@ test('lumuStep: at most every 10 minutes for the installation; off or without a 
     svc.recheckFromLists = async (added) => { rechecked.push(added); return { found: 0 }; };
     svc.runRechecks = async () => null;
     const out = await svc.lumuStep();
-    assert.deepEqual(synced, [{ only: ['lumu'], force: true }]);
+    assert.deepEqual(synced, [{ only: ['lumu', 'lumuips'], force: true }]);
     assert.deepEqual(rechecked, [[{ name: 'Lumu incidents', kind: 'domain', entries: ['c2.badnet.example'] }]]);
     assert.equal(out.feeds[0].added, 1);
     now += 5 * 60 * 1000;

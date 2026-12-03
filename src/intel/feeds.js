@@ -66,6 +66,13 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 const d = line.split(/\s+/).pop().toLowerCase().replace(/^\*\./, '');
                 if (!E.SENDER_DOMAIN_RE.test(d) || E.PROTECTED_DOMAINS.has(E.registrableDomain(d)) || E.cloudStoragePage(`https://${d}/x.html`) || wrapperHost(d)) continue;
                 out.add(d);
+            } else if (feed.kind === 'ip') {
+                // (0.6.145) A server's address (ThreatFox's "ip:port", Lumu's endpoints): the address alone, never a private one.
+                const R = require('../engine/route');
+                const v = line.split(/[\s,;]+/)[0].replace(/^\[|\](:\d+)?$/g, '');
+                const ip = R.isIpv4(v.replace(/:\d+$/, '')) ? v.replace(/:\d+$/, '') : v.toLowerCase();
+                if ((!R.isIpv4(ip) && !R.isIpv6(ip)) || R.reservedIp(ip)) continue;
+                out.add(ip);
             } else if (feed.kind === 'address') {
                 const a = E.normalizeSenderEntry(line.split(/[\s,;]+/)[0]);
                 const d = a.slice(a.lastIndexOf('@') + 1);
@@ -149,7 +156,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     }
 
     async function load() {
-        const parts = { url: [], domain: [], address: [] }, vers = {};
+        const parts = { url: [], domain: [], address: [], ip: [] }, vers = {};
         for (const feed of allFeeds()) {
             if (!(await isOn(feed))) { vers[feed.id] = 'off'; continue; }
             const b = await store.getBlob(`feed_${feed.id}`);
@@ -158,7 +165,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             parts[feed.kind].push({ name: feed.name, list: new Set(zlib.gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean)) });
         }
         const lookup = (ps) => ({ size: ps.reduce((n, p) => n + p.list.size, 0), get: (k) => { const p = ps.find(x => x.list.has(k)); return p ? p.name : null; } });
-        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address) };
+        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address), ip: lookup(parts.ip) };
         versions = vers;
     }
     // Loads the shared copy the first time, and again when the daily task has made a newer one.
@@ -198,6 +205,8 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         return null;
     }
     async function domainHit(host) { const s = await ready(); return s ? domainHitIn(s, String(host || '').toLowerCase()) : null; }
+    // (0.6.145) The list that has this server address (src/engine/route.js), or null.
+    async function ipHit(ip) { const s = await ready(); return s && s.ip ? s.ip.get(String(ip || '').toLowerCase()) : null; }
     async function addressHit(address) { const s = await ready(); return s ? s.address.get(E.normalizeSenderEntry(address)) : null; }
     // Each list's state, for the dashboard: its copy (updated, count), its last download (lastAttempt, and
     // error, failedSince, failures when it failed), and missed: 'failed' (its last download failed), 'stale'
@@ -216,7 +225,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         }
         return out;
     }
-    return { sync, ready, urlHit, domainHit, addressHit, status, sanitize, confidenceOf };
+    return { sync, ready, urlHit, domainHit, addressHit, ipHit, status, sanitize, confidenceOf };
 }
 
 module.exports = { createFeeds, SYNC_MIN_INTERVAL_MS, STALE_MS };

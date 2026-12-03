@@ -22,7 +22,7 @@ const timing = require('../timing');
 const crypto = require('crypto');
 
 const KEY_RE = /^[a-z0-9]{20,40}$/i;   // (Spamhaus's are 26 characters)
-const ZONES = { dbl: 'dbl.dq.spamhaus.net', zrd: 'zrd.dq.spamhaus.net' };
+const ZONES = { dbl: 'dbl.dq.spamhaus.net', zrd: 'zrd.dq.spamhaus.net', zen: 'zen.dq.spamhaus.net' };
 const TTL_MS = 60 * 60 * 1000;
 // (0.6.77) Answers are also kept in the shared store (cache/sh|…, a one-way hash of the domain) for STALE_OK_MS: used for
 // TTL_MS like this instance's own, and by a re-check after an update (staleOk) for the whole STALE_OK_MS.
@@ -148,6 +148,26 @@ function createSpamhaus({ cfg, store, resolver = undefined, now = () => Date.now
         else if (list.length && out.size) await key.noteResult(true, null);
         return out;
     }
+    // (0.6.145) The server that delivered an email to Gmail (src/engine/route.js): its IP address in ZEN (SBL, CSS, XBL, DROP and
+    // PBL together), one lookup, kept TTL_MS in memory (a campaign's copies come from a few servers). { codes: ['127.0.0.x'…] },
+    // or null when off, without a key, past the day's limit or not answered. Only the address is sent, with the key.
+    const ipCache = new TtlCache(20000);
+    async function checkIp(ip) {
+        if (!cfg.spamhaus || !key) return null;
+        const rev = require('../engine/route').reversedIp(String(ip || ''));
+        if (!rev) return null;
+        const hit = ipCache.get(rev);
+        if (hit) return hit;
+        if (usedToday() + 1 > cfg.spamhausDailyMax) return null;
+        const k = await key.get().catch(() => null);
+        if (!k) return null;
+        const a = await ask(`${rev}.${k}.${ZONES.zen}`);
+        await counted(1);
+        if (a.error || (a.ips || []).some(errorOf)) return null;
+        const out = { codes: (a.ips || []).filter(x => /^127\.0\.0\.\d+$/.test(x)) };
+        ipCache.set(rev, out, TTL_MS);
+        return out;
+    }
     // A key tried with Spamhaus: its test entry must be listed in the DBL.
     async function testKey(k) {
         const a = await ask(`${TEST_DOMAIN}.${k}.${ZONES.dbl}`, { tries: TEST_TRIES });
@@ -158,7 +178,7 @@ function createSpamhaus({ cfg, store, resolver = undefined, now = () => Date.now
         if (!ip) return { ok: false, why: 'Spamhaus doesn\'t know this key (its test entry isn\'t found with it).', fix: 'Copy the DQS key again from Spamhaus\'s portal; a new account can take a little while to be activated.' };
         return { ok: true };
     }
-    return { checkDomains, testKey, quota, setKey(k) { key = k; }, lookup };
+    return { checkDomains, checkIp, testKey, quota, setKey(k) { key = k; }, lookup };
 }
 
 module.exports = { createSpamhaus, KEY_RE, ZONES, DBL, ERRORS, errorOf, TEST_DOMAIN, REFUSED_TRIES, TEST_TRIES };

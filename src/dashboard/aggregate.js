@@ -295,11 +295,12 @@
         for (const r of reviewed) {
             const seen = new Set();
             for (const sg of r.signals || []) {
-                if (!(sg && sg.weight > 0)) continue;
+                // (0.6.145) and the signs being measured before they count (weight 0 for now: src/engine/route.js)
+                if (!(sg && (sg.weight > 0 || /^route-/.test(String(sg.kind || ''))))) continue;
                 const k = sg.kind || `other:${signalCategory(sg)}`;
                 if (seen.has(k)) continue;
                 seen.add(k);
-                add(`sign:${k}`, sg.kind ? sg.kind.replace(/-/g, ' ') : signalCategory(sg), signalCategory(sg), r);
+                add(`sign:${k}`, sg.kind ? `${sg.kind.replace(/-/g, ' ')}${sg.weight > 0 ? '' : ' (measured, not counted yet)'}` : signalCategory(sg), signalCategory(sg), r);
             }
             for (const l of r.links || []) {
                 if (!l || !l.severity) continue;

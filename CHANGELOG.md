@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.145: How an email reached Gmail
+
+- **Route checks** (src/engine/route.js). Only Gmail's own "Received" line is read: the server that handed the email to
+  Gmail (its address is the connection's, so it is real; every earlier line was written by servers the sender chose).
+  - **Counted:** when the sender check (DMARC) passed only through the sender's DKIM signature (SPF didn't pass for the
+    sender's domain), and the signature leaves out what the reader sees: text after its length limit (`l=`, anyone on the
+    way can add a link or a "click here" there and it still passes), or a Subject or Reply-To it doesn't cover. The sender
+    isn't counted as confirmed (DMARC is recorded as "none", Gmail's own "pass" kept beside it), and the sign is 3 points (2
+    for an unsigned subject alone).
+  - **Measured, not counted yet** (weight 0: shown on the email, counted in Health → Model health, Signs on false alarms,
+    judging nothing): the delivering server isn't the sender's and isn't in its SPF list; a signed email addressed to
+    someone else, delivered by a server that isn't the signer's (a genuine signed email re-sent to others, "DKIM replay"; a
+    forward looks the same); a signature made days before it arrived; the delivering server on a list. Each gets a weight
+    once your reviews show whether it finds phishing or false alarms.
+- **The delivering server's lookups:** Spamhaus's IP lists (ZEN: spam sources, hijacked computers, criminal networks,
+  addresses that shouldn't send mail directly; one lookup with your DQS key, kept an hour) and domain list (its name), the
+  phishing lists (its name), ThreatFox's server addresses (a new abuse.ch list) and Lumu's (the same incidents' server
+  addresses, fetched with the domains). Never for Trusted senders or mail from inside.
+- **Review → Details:** "Delivered by" (the server's name and address, and the lists it is on); the sender check says
+  when Gmail's DMARC pass wasn't counted, and why.
+- **The retraining export** keeps what the route checks found (by kind) for a later AI input format; no model reads it yet.
+- The checks level is raised (104): after the update, recent delivered mail is checked again.
+
 ## 0.6.144: The AI's reasons with the signs against
 
 - **Review:** "What the AI weighed most" (the sentences that pushed the AI's score up most) was shown under **Points to safe**,

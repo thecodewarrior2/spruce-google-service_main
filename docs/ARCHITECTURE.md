@@ -471,7 +471,7 @@ All off by default, each turned on on its own Settings page with a key kept in S
   through Cloud Run's resolver; at most `SPAMHAUS_DAILY_MAX` lookups a day for every instance together, each
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's
   servers).
-- **abuse.ch**: URLhaus's 30-day export and ThreatFox's last 7 days, downloaded daily like the phishing lists.
+- **abuse.ch**: URLhaus's 30-day export and ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses), downloaded daily like the phishing lists.
 - **Lumu** (0.6.132): the district's open Lumu Defender incidents (`POST /api/secops/incidents/open`, every page), at most
   every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
   Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch

@@ -18,6 +18,7 @@ const N = require('./notifications');
 const { fakeReplySigns } = require('./replychain');
 const { readAttachments } = require('./attachments');
 const { networkChecks } = require('./network');
+const Route = require('./route');
 
 // (0.6.108) As many as the HTML reader keeps (500 seen, 300 hidden or quoted), the ones a reader sees first: before, the
 // first 300 in the email's order were judged, so hidden padding put the real link past the checks.
@@ -244,8 +245,13 @@ async function analyze(facts, ctx = {}) {
     const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh }).catch(() => []) : [];
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
+    // (0.6.145) How it reached Gmail (src/engine/route.js): the delivering server, signs of a re-sent or altered signed email,
+    // and that server looked up in Spamhaus and the lists (beside the network checks; never for Trusted senders or inside mail).
+    const route = (() => { try { return Route.readRoute(facts, { mailbox, orgDomains: ctx.orgDomains || [], maxRaw: require('./mime').MAX_RAW }); } catch (e) { return { server: null, signs: [], tamper: false }; } })();
+    const routeLookP = ctx.trusted || inside || !route.server ? Promise.resolve({ signs: [], found: [] }) : Route.routeLookups(ctx.intel || null, route.server).catch(() => ({ signs: [], found: [] }));
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
         .catch(() => ({ signals: [], checks: { failed: true } }));
+    const routeLook = await routeLookP;
     const allText = `${facts.subject}\n${facts.visibleText}\n${facts.hiddenText}`;
     const ownership = await ownershipP;
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
@@ -300,6 +306,7 @@ async function analyze(facts, ctx = {}) {
         ...linkSignals(judged),
         ...att.signals,
         ...net.signals,
+        ...(inside ? [] : route.signs), ...routeLook.signs,
         // A look-alike of the organization's domain that the look-alike watch found registered (0.5.36):
         // ctx.lookalikes, domain → 'strong' (new, or marked a threat) or 'weak' (there before the watch).
         ...safe(() => watchedLookalikeSigns(E, facts, judged, ctx.lookalikes)),
@@ -410,6 +417,7 @@ async function analyze(facts, ctx = {}) {
         // (what the caller already knew wins: the retraining export passes the facts as they were on arrival)
         const out = CF.checkFacts(E, facts, { linkUrls }, { standingDoc: ctx.standingDoc, firstSeenAt: ctx.firstSeenAt, now: ctx.now || Date.now(), senderAge: net.senderAge, historySince: ctx.historySince, gmailHistory: ctx.gmailHistory || null });
         for (const [k, v] of Object.entries(ctx.extraFacts || {})) if (v !== null && v !== undefined) out[k] = v;
+        if (!out.route) out.route = signals.filter(x => x && /^(route-|dkim-)/.test(String(x.kind || ''))).map(x => x.kind);
         return CF.cleanContext(out);
     });
     aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: att.attachmentText || '', pictureText: att.pictureText || '' } : {});
@@ -469,6 +477,8 @@ async function analyze(facts, ctx = {}) {
         // What the attachment checks found (0.5.34): file names and what was in them (a host, a sign), no content.
         attachmentFindings: att.found, attachmentsSkipped: att.skipped || 0,
         checks: net.checks,
+        // (0.6.145) The server that delivered it to Gmail, and the lists it is on (src/engine/route.js).
+        route: route.server ? { server: route.server.name || '', ip: route.server.ip, listed: routeLook.found } : null,
         inside,
         ownAddress,
         verified,

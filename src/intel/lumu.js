@@ -37,32 +37,62 @@ function lumuDomains(json) {
     }
     return [...new Set(out.map(d => d.trim().toLowerCase().replace(/\.+$/, '')).filter(Boolean))];
 }
+// (0.6.145) One page's incidents → the server addresses to list: an adversary or an offender that is an IP address (with or
+// without its port), for the server that delivered an email to Gmail (src/engine/route.js). feeds.js keeps real, public ones.
+function lumuIps(json) {
+    const R = require('../engine/route');
+    const out = [];
+    const take = (v) => { const x = String(v || '').trim().replace(/^\[|\](:\d+)?$/g, ''); const ip = R.isIpv4(x.replace(/:\d+$/, '')) ? x.replace(/:\d+$/, '') : x.toLowerCase(); if (R.isIpv4(ip) || R.isIpv6(ip)) out.push(ip); };
+    for (const inc of (json && Array.isArray(json.items) ? json.items : [])) {
+        if (!inc || (inc.status && String(inc.status).toLowerCase() !== 'open')) continue;
+        const types = (Array.isArray(inc.adversaryTypes) ? inc.adversaryTypes : []).map(t => String(t).toLowerCase());
+        if (!types.some(t => TAKEN.has(t))) continue;
+        const g = inc.incidentGroupingFields || {};
+        take(g.adversary);
+        for (const o of Array.isArray(inc.offendersSamples) ? inc.offendersSamples : []) if (o && typeof o.value === 'string') take(o.value);
+    }
+    return [...new Set(out)];
+}
 const hasNext = (json) => !!(json && json.paginationInfo && (json.paginationInfo.next || (Array.isArray(json.items) && json.items.length >= PAGE_ITEMS)));
 
 // The list, for feeds.js: on only when Lumu is turned on (cfg.lumu, a policy setting) and a key is saved (keys:
 // src/intel/apikey.js). Every page of open incidents, as one answer for feeds.js (a fake response: ok, status, text()).
 function lumuFeeds({ cfg, key, http }) {
     const enabled = async () => !!cfg.lumu && !!(await key.get().catch(() => null));
-    const fetchWith = async () => {
-        const k = await key.get();
-        const domains = new Set();
-        for (let page = 1; page <= MAX_PAGES; page++) {
-            const res = await http.request(OPEN(k, page, PAGE_ITEMS), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{}' }, 30000);
-            if (!res.ok) { await key.noteResult(false, `HTTP ${res.status}${res.status === 401 ? ': the key was refused' : res.status === 403 ? ': the plan doesn\'t include the API' : ''}`).catch(() => {}); return res; }
-            const json = await res.json();
-            for (const d of lumuDomains(json)) domains.add(d);
-            if (!hasNext(json)) break;
-        }
-        await key.noteResult(true, null).catch(() => {});
-        const text = [...domains].join('\n');
-        return { ok: true, status: 200, text: async () => text };
+    // (0.6.145) One fetch of every page serves both lists (domains, and server addresses): the second asks within a minute.
+    let shared = null;
+    const fetchAll = async () => {
+        if (shared && Date.now() - shared.at < 60 * 1000) return shared.p;
+        const p = (async () => {
+            const k = await key.get();
+            const domains = new Set(), ips = new Set();
+            for (let page = 1; page <= MAX_PAGES; page++) {
+                const res = await http.request(OPEN(k, page, PAGE_ITEMS), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{}' }, 30000);
+                if (!res.ok) { await key.noteResult(false, `HTTP ${res.status}${res.status === 401 ? ': the key was refused' : res.status === 403 ? ': the plan doesn\'t include the API' : ''}`).catch(() => {}); return { res }; }
+                const json = await res.json();
+                for (const d of lumuDomains(json)) domains.add(d);
+                for (const ip of lumuIps(json)) ips.add(ip);
+                if (!hasNext(json)) break;
+            }
+            await key.noteResult(true, null).catch(() => {});
+            return { domains: [...domains], ips: [...ips] };
+        })();
+        shared = { at: Date.now(), p };
+        p.catch(() => { shared = null; });
+        return p;
     };
+    const answer = (which) => async () => { const r = await fetchAll(); if (r.res) return r.res; const text = r[which].join('\n'); return { ok: true, status: 200, text: async () => text }; };
+    const fetchWith = answer('domains');
     // (minEntries 0: a district with no open incident has an empty list, and that is good news; recheckFirst: the
     // first fetch's domains are looked for in delivered mail too, as they are the district's own incidents; frequent:
     // fetched every LUMU_EVERY_MS, so a failure is an event once, not every ten minutes)
     return [{ id: 'lumu', name: 'Lumu incidents', kind: 'domain', home: 'https://portal.lumu.io/', confidence: 'list', optional: 'lumu',
         license: 'your district\'s own Lumu Defender data (no AI training)', minEntries: 0, recheckFirst: true, frequent: true,
-        minIntervalMs: LUMU_EVERY_MS - 60 * 1000, enabled, fetchWith }];
+        minIntervalMs: LUMU_EVERY_MS - 60 * 1000, enabled, fetchWith },
+    // (0.6.145) The same incidents' server addresses, for the server that delivered an email to Gmail (src/engine/route.js).
+    { id: 'lumuips', name: 'Lumu incidents (server addresses)', kind: 'ip', home: 'https://portal.lumu.io/', confidence: 'list', optional: 'lumu',
+        license: 'your district\'s own Lumu Defender data (no AI training)', minEntries: 0, frequent: true,
+        minIntervalMs: LUMU_EVERY_MS - 60 * 1000, enabled, fetchWith: answer('ips') }];
 }
 
 // A key tried with Lumu: the smallest question (one open incident).
@@ -76,4 +106,4 @@ async function testLumuKey(http, key) {
     return { ok: true };
 }
 
-module.exports = { lumuFeeds, testLumuKey, lumuDomains, KEY_RE, OPEN, LUMU_EVERY_MS, BASE };
+module.exports = { lumuFeeds, testLumuKey, lumuDomains, lumuIps, KEY_RE, OPEN, LUMU_EVERY_MS, BASE };
