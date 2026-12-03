@@ -620,6 +620,10 @@ share of the CPU Cloud Run gives it), memory (against the instance's limit), the
 (a blocked or hanging instance answers late). The page draws the busiest instance's figures minute by minute and says when
 a service is under strain:
 
+- **The JavaScript thread busy 90% of the time or more for 5 minutes or more** (0.6.149): one thread runs every check of
+  an instance, so it can be full while the CPU share looks half used (the rest of the CPU serves the AI model, picture
+  reading and Node's own helpers). Emails wait for it. More instances share the work, as for CPU below; a smaller number of
+  emails at once per instance (the worker's concurrency) helps too.
 - **CPU at 90% or more for 5 minutes or more:** each instance is busy all the time and emails wait. More instances share
   the work: raise `WORKER_MAX_INSTANCES` (30 by default) and run `bash deploy/update.sh`, or give each instance more CPU
   (below). If it reaches the maximum number of instances, Cloud Run's page for spruce-worker shows the instance count at
@@ -633,6 +637,13 @@ a service is under strain:
 Settings → Update keeps a memory or CPU you set this way for the worker; `bash deploy/install.sh` sets the worker back to
 1 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
 shown; a stopped instance (Cloud Run stops idle ones) drops off the page.
+
+What 0.6.149 changed in the figures: CPU is measured against the CPU the instance has at that moment (Cloud Run's startup
+boost gives an instance twice its CPU for its first seconds; until 0.6.149 an instance measured its whole life against the
+boosted figure, so its CPU read half what it was). A late answer counts only as far as the instance used CPU meanwhile:
+once its last request ends, Cloud Run stops giving it CPU and its timers wait ("frozen", in the export, not a hang). The
+memory column says how much of it is outside the JavaScript heap (pictures being read, emails' raw bytes, the AI model's
+buffers), and the page lists the slowest requests of the hour (their route, with no query or ID).
 
 **Export (JSON)** (0.6.148), at the top of the page, downloads what the page shows and every instance's own minutes as
 stored: CPU, memory, heap, delays, requests, how many samples each minute holds (all, and those taken while it served a

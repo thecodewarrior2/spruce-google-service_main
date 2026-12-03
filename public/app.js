@@ -3170,27 +3170,38 @@
             const [name, what] = NAMES[sv.role] || [sv.role, ''];
             if (!sv.instances.length) return h('section', { class: 'card' }, h('h2', { text: name }), h('div', { class: 'sub', text: `${what}: no instance has reported in the last 15 minutes (none was running, or this version isn't deployed there yet).` }));
             const cols = [
-                { name: 'Instance', get: (i) => h('code', { text: i.id, class: 'nowrap' }) },
-                { name: 'Running for', get: (i) => age(i.startedAt), sort: (i) => i.startedAt },
-                { name: 'CPU (avg / peak)', get: (i) => (i.last ? `${pct(i.last.cpuAvg)} / ${pct(i.last.cpuMax)}` : '–'), sort: (i) => (i.last ? i.last.cpuAvg : 0) },
-                { name: 'Memory', get: (i) => (i.last ? `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB (${pct(i.last.mem)})` : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
+                { name: 'Instance', get: (i) => h('div', {}, h('code', { text: i.id, class: 'nowrap' }), i.old ? h('div', { class: 'small muted', title: i.revision, text: 'previous revision' }) : null) },
+                { name: 'Up for', get: (i) => age(i.startedAt), sort: (i) => i.startedAt },
+                { name: 'CPU', get: (i) => (i.last ? `${pct(i.last.cpuAvg)} / ${pct(i.last.cpuMax)}` : '–'), sort: (i) => (i.last ? i.last.cpuAvg : 0) },
+                { name: 'JS thread', get: (i) => (i.last && typeof i.last.threadAvg === 'number' ? `${pct(i.last.threadAvg)} / ${pct(i.last.threadMax)}` : '–'), sort: (i) => (i.last && i.last.threadAvg) || 0 },
+                { name: 'Memory', get: (i) => (i.last ? h('div', { title: `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB` }, h('span', { class: 'nowrap', text: `${num(i.last.rssMb)} MB (${pct(i.last.mem)})` }), typeof i.last.extMb === 'number' ? h('div', { class: 'small muted nowrap', text: `${num(i.last.extMb)} MB off heap` }) : null) : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
                 { name: 'Heap', get: (i) => (i.last ? pct(i.last.heap) : '–'), sort: (i) => (i.last ? i.last.heap : 0) },
-                { name: 'Delay (peak)', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
-                { name: 'Requests', get: (i) => (i.last ? `${num(i.last.requests)} (up to ${num(i.last.inFlightMax)} at once)` : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
-                { name: 'Last heard', get: (i) => `${age(i.at)} ago`, sort: (i) => -i.at }];
+                { name: 'Delay', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
+                { name: 'Requests', get: (i) => (i.last ? h('div', {}, h('span', { text: num(i.last.requests) }), h('div', { class: 'small muted nowrap', text: `up to ${num(i.last.inFlightMax)} at once` })) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
+                { name: 'Heard', get: (i) => `${age(i.at)} ago`, sort: (i) => -i.at }];
             const table = sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, sv.instances.map(i => h('tr', {}, cols.map(c => cell(c, i)))))));
             const lim = sv.instances[0];
+            const threadMinutes = sv.minutes.filter(m => typeof m.threadAvg === 'number');
+            const slowest = sv.minutes.flatMap(m => (m.slowest || []).map(r => Object.assign({ t: m.t }, r))).sort((a, b) => b.ms - a.ms).slice(0, 8);
             return h('section', { class: 'card' }, h('h2', { text: name }),
                 h('div', { class: 'sub', text: `${what}. ${num(sv.instances.length)} instance${sv.instances.length === 1 ? '' : 's'} now; each has ${lim.cpus} CPU and ${num(lim.memoryMb)} MB (heap ${num(lim.heapMb)} MB).` }),
                 sv.problems.length ? h('ul', { class: 'checks' }, sv.problems.map(p => h('li', { class: 'todo' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '!' }), h('span', { class: 'sr-only', text: 'Strain: ' }), h('span', { text: p.text }))))
                     : h('ul', { class: 'checks' }, h('li', { class: 'ok' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '✓' }), h('span', { text: 'No sign of strain in the last hour.' }))),
                 h('h3', { text: 'CPU, busiest instance (average each minute)' }),
                 resourceLine(sv.minutes, { label: 'CPU', get: (m) => m.cpuAvg, max: 1, fmt: (v) => pct(v), line: L.cpu, lineText: `strain at ${pct(L.cpu)}` }),
+                h('h3', { text: 'JavaScript thread busy, busiest instance (average each minute)' }),
+                threadMinutes.length ? resourceLine(threadMinutes, { label: 'JavaScript thread', get: (m) => m.threadAvg, max: 1, fmt: (v) => pct(v), line: L.thread, lineText: `strain at ${pct(L.thread)}` })
+                    : h('p', { class: 'small muted', text: 'Measured from 0.6.149 on: its instances add it once they have handled requests.' }),
                 h('h3', { text: 'Memory, busiest instance (share of its limit)' }),
                 resourceLine(sv.minutes, { label: 'Memory', get: (m) => m.mem, max: 1, fmt: (v) => pct(v), line: L.mem, lineText: `strain at ${pct(L.mem)}` }),
                 h('h3', { text: 'Delay: how late the busiest instance answered (peak each minute)' }),
                 resourceLine(sv.minutes, { label: 'Delay', get: (m) => m.lagMaxMs, fmt: msF, line: L.lagMs, lineText: `strain at ${msF(L.lagMs)}` }),
-                h('h3', { text: 'Instances now (their last minute)' }), h('div', { class: 'table-wrap' }, table));
+                h('h3', { text: 'Instances now (their last minute)' }), h('div', { class: 'table-wrap' }, table),
+                h('p', { class: 'small muted', text: 'CPU and JS thread: the minute\'s average / peak. Delay: its peak. Memory: all of the instance\'s memory, and how much of it is outside the JavaScript heap.' }),
+                slowest.length ? [h('h3', { text: 'Slowest requests in the last hour' }), h('div', { class: 'table-wrap' }, h('table', {},
+                    h('thead', {}, h('tr', {}, ['Request', 'Took', 'Answer', 'When', 'Instance'].map(n => h('th', { text: n })))),
+                    h('tbody', {}, slowest.map(r => h('tr', {}, h('td', {}, h('code', { text: r.route })), h('td', { text: msF(r.ms) }), h('td', { text: String(r.status || '–') }),
+                        h('td', { text: `${age(r.t)} ago` }), h('td', {}, h('code', { text: r.instance || '' })))))))] : null);
         };
         const any = d.services.some(sv => sv.problems.length);
         // (0.6.148) Export: what the page shows and every instance's own minutes as stored, as a JSON file (numbers only).

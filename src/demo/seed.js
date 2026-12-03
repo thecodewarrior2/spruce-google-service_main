@@ -256,10 +256,14 @@ async function buildDemo({ now = Date.now(), cfg }) {
         const m0 = Math.floor(now / 60000) * 60000;
         const mins = (busy) => Array.from({ length: 60 }, (_, k) => { const t = m0 - (59 - k) * 60000, burst = busy && k >= 38 && k < 47, w = (k * 37) % 11 / 100;
             return { t, busySec: burst ? 58 : 12 + k % 20, cpuAvg: burst ? 0.93 + w / 2 : 0.18 + w, cpuMax: burst ? 1 : 0.35 + w, lagAvgMs: burst ? 420 : 4, lagMaxMs: burst ? 1800 + k * 10 : 20 + k % 9,
-                mem: (burst ? 0.71 : 0.52) + w / 2, heap: 0.4 + w, rssMb: Math.round(1024 * ((burst ? 0.71 : 0.52) + w / 2)), inFlightMax: burst ? 32 : 3 + k % 5, requests: burst ? 900 : 40 + k % 30 }; });
-        const inst = (id, busy, startedAgo) => ({ id, role: 'worker', revision: 'spruce-worker-00042-demo', startedAt: now - startedAgo, at: now - 20000, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(busy) });
-        await store.setState('resources-worker', { at: now, instances: { a1b2c3d4: inst('a1b2c3d4', true, 5 * 3600e3), e5f6a7b8: inst('e5f6a7b8', false, 50 * 60e3) } });
-        await store.setState('resources-admin', { at: now, instances: { c9d0e1f2: Object.assign(inst('c9d0e1f2', false, 2 * 3600e3), { role: 'admin', revision: 'spruce-admin-00042-demo', memoryMb: 2048, heapMb: 1536 }) } });
+                mem: (burst ? 0.71 : 0.52) + w / 2, heap: 0.4 + w, rssMb: Math.round(1024 * ((burst ? 0.71 : 0.52) + w / 2)), inFlightMax: burst ? 32 : 3 + k % 5, requests: burst ? 900 : 40 + k % 30,
+                // (0.6.149) the JavaScript thread, memory outside the heap, frozen timers and the slowest requests (made up)
+                threadAvg: burst ? 0.96 : 0.3 + w, threadMax: burst ? 1 : 0.5 + w, extMb: burst ? 260 : 90 + k % 7, frozenMaxMs: k % 9 ? 0 : 2500, cpus: 1, samples: 30, busySamples: burst ? 29 : 8,
+                slowest: [{ route: 'POST /pubsub/push', ms: burst ? 9000 + k * 40 : 900 + k * 7, status: 204 }, { route: 'POST /pubsub/push', ms: burst ? 7000 : 600, status: 204 }] }; });
+        const inst = (id, busy, startedAgo, revision = 'spruce-worker-00042-demo') => ({ id, role: 'worker', revision, startedAt: now - startedAgo, at: now - 20000, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(busy) });
+        await store.setState('resources-worker', { at: now, instances: { a1b2c3d4: inst('a1b2c3d4', true, 5 * 3600e3, 'spruce-worker-00041-demo'), e5f6a7b8: inst('e5f6a7b8', false, 50 * 60e3) } });
+        await store.setState('resources-admin', { at: now, instances: { c9d0e1f2: Object.assign(inst('c9d0e1f2', false, 2 * 3600e3), { role: 'admin', revision: 'spruce-admin-00042-demo', memoryMb: 2048, heapMb: 1536,
+            minutes: mins(false).map((m, k) => Object.assign(m, { slowest: [{ route: k % 3 ? 'GET /api/overview' : 'GET /api/statistics', ms: 400 + (k * 53) % 900, status: 200 }] })) }) } });
     }
     await store.setState('phishTrainingMissed', { 'demo-trainer': { name: 'Madeup Trainer', count: 2, first: now - 26 * 3600e3, last: now - 3 * 3600e3, notedAt: now - 26 * 3600e3, ip: '198.51.100.7', why: 'Gmail received it from 198.51.100.7, not one of the rule\'s sending addresses' } });
     // (0.6.35) A spam sender an admin added from Review (made up).

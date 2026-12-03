@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.149: Resources: figures corrected, the JavaScript thread, slowest requests
+
+- **CPU was read as half:** each instance read its CPU limit once, at start, during Cloud Run's startup CPU boost (twice
+  the CPU), and measured its whole life against it. The limit is now read on every sample. A worker that showed 50% had
+  used all of its CPU.
+- **Delays:** a late timer counts as a blocked instance only as far as the instance used CPU meanwhile. When its last
+  request ends Cloud Run stops giving it CPU and its timers wait without anything being blocked: kept apart as "frozen"
+  in the export, no longer reported as a hang.
+- **New figures:** how busy the JavaScript thread was (every check runs on it: it can be full while the CPU share looks
+  half used; strain at 90% for 5 minutes), memory outside the JavaScript heap, and each minute's slowest requests (route
+  only: method and path without query or ID). The page draws the thread, lists the hour's slowest requests and marks
+  instances of a previous revision still winding down after an update.
+- Dashboard and monitoring only: the checks level is unchanged.
+
 ## 0.6.148: Resources export
 
 - **Health → Resources → Export (JSON):** what the page shows and every instance's own minutes as stored, to look into what

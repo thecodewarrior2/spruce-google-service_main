@@ -1389,7 +1389,10 @@ async function main() {
     const resources = require('./resources').createResources({ role: cfg.role, store });
     resources.start();
     const app = createApp({ cfg, store, service, scheduler, cloudrun });
-    http.createServer((req, res) => { resources.request(res); return app(req, res); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
+    // (0.6.149) Each request's route for the slowest requests: its method and its path's shape (no query; any part that
+    // isn't a plain word, an ID or a file name, becomes ":x").
+    const routeShape = (req) => `${req.method} ${String(req.url || '/').split('?')[0].split('/').map(p => (!p || /^[a-z][a-z-]{0,40}$/i.test(p) ? p : ':x')).join('/') || '/'}`;
+    http.createServer((req, res) => { resources.request(res, routeShape(req)); return app(req, res); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
     // Cloud Run stops an instance with SIGTERM and 10 seconds' grace: the counters it added up are written.
     process.on('SIGTERM', () => {
         setTimeout(() => process.exit(0), 8000).unref();

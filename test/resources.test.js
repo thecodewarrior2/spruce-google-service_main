@@ -19,7 +19,7 @@ test('busy samples count CPU and delay; an idle instance\'s stalled timers aren\
     const res = new EventEmitter();
     x.r.request(res);                                  // a request in flight
     for (let i = 0; i < 10; i++) x.tick(SAMPLE_MS, SAMPLE_MS * 0.95);
-    x.tick(SAMPLE_MS + 3000, 100);                     // the event loop blocked 3 s
+    x.tick(SAMPLE_MS + 3000, SAMPLE_MS + 3000);        // the event loop blocked 3 s by work (CPU used all along)
     res.emit('finish');
     x.tick(SAMPLE_MS, 0);                              // the last busy window closes
     x.tick(60 * 1000, 0);                              // idle: Cloud Run froze its timers for a minute
@@ -82,4 +82,30 @@ test('(0.6.148) the export\'s extra figures: samples per minute and where the li
     const { cpuLimitSource, memoryLimitSource } = require('../src/resources');
     assert.ok(cpuLimitSource().cpus > 0 && cpuLimitSource().from);
     assert.ok(memoryLimitSource().bytes > 0 && memoryLimitSource().from);
+});
+
+test('(0.6.149) a late timer without CPU use is frozen, not blocked; the CPU limit is read on every sample', async () => {
+    let t = Date.UTC(2026, 11, 3, 9, 0, 0), cpu = 0, cpus = 2, active = 0, idle = 0;
+    const r = createResources({ role: 'worker', now: () => t, cpuUsage: () => ({ user: cpu, system: 0 }), memory: () => ({ rss: 1, heapUsed: 1, external: 3 * 1048576, arrayBuffers: 1048576 }),
+        limits: { cpus: 2, memory: 1024 * 1048576, heap: 512 * 1048576 }, cpusNow: () => cpus, elu: () => ({ active, idle }) });
+    const res = new EventEmitter();
+    r.request(res, 'POST /push');
+    const tick = (ms, cpuMs, busyMs) => { t += ms; cpu += cpuMs * 1000; active += busyMs; idle += ms - busyMs; r.sample(); };
+    tick(SAMPLE_MS, SAMPLE_MS, SAMPLE_MS);              // the startup boost: 2 CPUs, one of them used, the thread full
+    cpus = 1;
+    tick(SAMPLE_MS, SAMPLE_MS, SAMPLE_MS);              // after it: 1 CPU, all of it used
+    t += 500; res.emit('finish');
+    tick(SAMPLE_MS + 4000 - 500, 10, 10);              // the request ended; Cloud Run froze the timers 4 s
+    r.finishMinute();
+    const m = r.snapshot().minutes[0];
+    assert.equal(m.cpuMax, 1, 'against the limit at that moment, not the startup one');
+    assert.equal(m.cpus, 1);
+    assert.equal(m.threadMax, 1);
+    assert.ok(m.lagMaxMs <= 10, JSON.stringify(m));
+    assert.ok(m.frozenMaxMs >= 3900, JSON.stringify(m));
+    assert.equal(m.extMb, 4);
+    assert.deepEqual(m.slowest.map(x => x.route), ['POST /push']);
+    assert.equal(m.slowest[0].ms, 4500);
+    const v = resourcesView({ worker: { instances: { [r.id]: Object.assign(r.snapshot(), { at: t }) } } }, t);
+    assert.equal(v.services[0].minutes[0].slowest[0].route, 'POST /push');
 });

@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const v8 = require('v8');
 const crypto = require('crypto');
+const { performance } = require('perf_hooks');
 
 const SAMPLE_MS = 2000;
 const HOUR_MINUTES = 60;
@@ -43,22 +44,27 @@ function cpuLimit() { return cpuLimitSource().cpus; }
 function memoryLimit() { return memoryLimitSource().bytes; }
 
 // One instance's sampler. role: 'worker', 'admin' or 'all'. now: the clock (the tests pass their own).
-function createResources({ role = 'all', store = null, now = () => Date.now(), revision = process.env.K_REVISION || '', cpuUsage = () => process.cpuUsage(), memory = () => process.memoryUsage(), limits = null } = {}) {
+function createResources({ role = 'all', store = null, now = () => Date.now(), revision = process.env.K_REVISION || '', cpuUsage = () => process.cpuUsage(), memory = () => process.memoryUsage(), limits = null,
+    elu = () => performance.eventLoopUtilization(), cpusNow = null } = {}) {
     const id = crypto.randomBytes(4).toString('hex');
     const cpuSrc = limits ? null : cpuLimitSource(), memSrc = limits ? null : memoryLimitSource();
     const lim = limits || { cpus: cpuSrc.cpus, memory: memSrc.bytes, heap: v8.getHeapStatistics().heap_size_limit, cpuFrom: cpuSrc.from, memoryFrom: memSrc.from };
     const startedAt = now();
     let inFlight = 0, busy = false, requests = 0, maxInFlight = 0;
-    let last = { at: now(), cpu: cpuUsage() };
+    let last = { at: now(), cpu: cpuUsage(), elu: elu() };
+    // (0.6.149) The CPU limit is read again on every sample: Cloud Run's startup CPU boost (--cpu-boost) doubles it for the
+    // first seconds, and an instance that read it then measured the rest of its life against twice the CPU it has.
+    const readCpus = cpusNow || (limits ? () => lim.cpus : () => cpuLimitSource().cpus);
     let minute = null;                 // the current minute's figures
     const minutes = [];                // this instance's finished minutes, newest last
     let timer = null, writing = null;
 
     const minuteOf = (t) => Math.floor(t / 60000) * 60000;
-    function freshMinute(t) { return { t: minuteOf(t), busySec: 0, cpuMax: 0, cpuSum: 0, n: 0, samples: 0, lagMax: 0, lagSum: 0, memMax: 0, heapMax: 0, rssMax: 0, inFlightMax: 0, requests: 0 }; }
+    function freshMinute(t) { return { t: minuteOf(t), busySec: 0, cpuMax: 0, cpuSum: 0, n: 0, samples: 0, lagMax: 0, lagSum: 0, frozenMax: 0, memMax: 0, heapMax: 0, rssMax: 0, extMax: 0,
+        inFlightMax: 0, requests: 0, cpusMin: Infinity, eluMax: 0, eluSum: 0, slow: [] }; }
     // One sample (every SAMPLE_MS, and the tests call it).
     function sample() {
-        const t = now(), cpu = cpuUsage();
+        const t = now(), cpu = cpuUsage(), e = elu();
         const wall = Math.max(1, t - last.at);
         const m = memory();
         if (!minute || minute.t !== minuteOf(t)) { finishMinute(); minute = freshMinute(t); }
@@ -66,18 +72,32 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
         minute.rssMax = Math.max(minute.rssMax, m.rss);
         minute.memMax = Math.max(minute.memMax, m.rss / lim.memory);
         minute.heapMax = Math.max(minute.heapMax, m.heapUsed / lim.heap);
+        // (0.6.149) Memory outside the JavaScript heap: Buffers and typed arrays (a decoded picture, an email's raw bytes).
+        minute.extMax = Math.max(minute.extMax, (m.external || 0) + (m.arrayBuffers || 0));
         if (busy || inFlight > 0) {
+            const cpus = Math.max(0.05, Number(readCpus()) || lim.cpus);
+            minute.cpusMin = Math.min(minute.cpusMin, cpus);
             const used = ((cpu.user - last.cpu.user) + (cpu.system - last.cpu.system)) / 1000;   // ms of CPU
-            const share = Math.min(1.5, used / (wall * lim.cpus));
-            const lag = Math.max(0, wall - SAMPLE_MS);
+            const share = Math.min(1.5, used / (wall * cpus));
+            // (0.6.149) A late timer counts as a blocked instance only as far as the instance used CPU meanwhile: when the
+            // last request ends, Cloud Run stops giving it CPU, and its timers wait without anything being blocked
+            // ("frozen", kept apart).
+            const late = Math.max(0, wall - SAMPLE_MS);
+            const lag = Math.min(late, used);
+            // (0.6.149) How busy the JavaScript thread was (event-loop utilization): one thread runs every check, so it
+            // can be full while the instance's CPU share looks half used.
+            const dA = e && last.elu ? e.active - last.elu.active : 0, dI = e && last.elu ? e.idle - last.elu.idle : 0;
+            const busyShare = dA + dI > 0 ? Math.max(0, Math.min(1, dA / (dA + dI))) : 0;
             minute.cpuMax = Math.max(minute.cpuMax, share); minute.cpuSum += share; minute.n++;
             minute.lagMax = Math.max(minute.lagMax, lag); minute.lagSum += lag;
+            minute.frozenMax = Math.max(minute.frozenMax, late - lag);
+            minute.eluMax = Math.max(minute.eluMax, busyShare); minute.eluSum += busyShare;
             minute.busySec += wall / 1000;
         }
         minute.inFlightMax = Math.max(minute.inFlightMax, maxInFlight);
         minute.requests += requests;
         requests = 0; maxInFlight = inFlight; busy = inFlight > 0;
-        last = { at: t, cpu };
+        last = { at: t, cpu, elu: e };
     }
     function finishMinute() {
         if (!minute) return;
@@ -92,7 +112,10 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
     function summary(x) {
         return { t: x.t, busySec: Math.round(x.busySec), cpuAvg: x.n ? r3(x.cpuSum / x.n) : 0, cpuMax: r3(x.cpuMax), lagAvgMs: x.n ? Math.round(x.lagSum / x.n) : 0, lagMaxMs: Math.round(x.lagMax),
             mem: r3(x.memMax), heap: r3(x.heapMax), rssMb: Math.round(x.rssMax / 1048576), inFlightMax: x.inFlightMax, requests: x.requests,
-            samples: x.samples, busySamples: x.n };
+            samples: x.samples, busySamples: x.n,
+            // (0.6.149)
+            threadAvg: x.n ? r3(x.eluSum / x.n) : 0, threadMax: r3(x.eluMax), frozenMaxMs: Math.round(x.frozenMax), extMb: Math.round(x.extMax / 1048576),
+            cpus: Number.isFinite(x.cpusMin) ? Math.round(x.cpusMin * 100) / 100 : null, slowest: x.slow.slice() };
     }
     function snapshot() {
         return { id, role, revision, startedAt, at: now(), cpus: Math.round(lim.cpus * 100) / 100, memoryMb: Math.round(lim.memory / 1048576), heapMb: Math.round(lim.heap / 1048576),
@@ -108,11 +131,23 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
         instances[id] = snapshot();
         await store.setState(key, { instances, at: now() });
     }
-    // Counts a request in flight through this instance (server.js wraps every request with it).
-    function request(res) {
+    // Counts a request in flight through this instance (server.js wraps every request with it). (0.6.149) route: its
+    // method and path's shape (no query, no IDs): the minute keeps its SLOWEST slowest requests.
+    const SLOWEST = 3;
+    function request(res, route = '') {
         inFlight++; requests++; busy = true; maxInFlight = Math.max(maxInFlight, inFlight);
         let done = false;
-        const end = () => { if (!done) { done = true; inFlight--; } };
+        const started = now();
+        const end = () => {
+            if (done) return;
+            done = true; inFlight--;
+            const ms = now() - started;
+            if (!minute) minute = freshMinute(now());
+            if (route && (minute.slow.length < SLOWEST || ms > minute.slow[minute.slow.length - 1].ms)) {
+                minute.slow.push({ route, ms, status: res.statusCode || 0 });
+                minute.slow.sort((a, b) => b.ms - a.ms); minute.slow.length = Math.min(minute.slow.length, SLOWEST);
+            }
+        };
         res.on('finish', end); res.on('close', end);
     }
     function start() {
@@ -126,7 +161,7 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
 
 // What Health → Resources shows, from state/resources-worker, -admin and -all: each service's instances now (their last
 // minute) and the last hour, minute by minute (the busiest instance's figures), and what looks wrong. nowMs: the clock.
-const LINES = { cpu: 0.9, mem: 0.85, heap: 0.85, lagMs: 1000, lagBadMs: 5000 };
+const LINES = { cpu: 0.9, thread: 0.9, mem: 0.85, heap: 0.85, lagMs: 1000, lagBadMs: 5000 };
 function resourcesView(states, nowMs = Date.now()) {
     const services = [];
     for (const [role, st] of Object.entries(states)) {
@@ -135,17 +170,25 @@ function resourcesView(states, nowMs = Date.now()) {
         const byMinute = new Map();
         for (const i of insts) for (const m of i.minutes || []) {
             if (nowMs - m.t > HOUR_MINUTES * 60000) continue;
-            const x = byMinute.get(m.t) || { t: m.t, cpuMax: 0, cpuAvg: 0, mem: 0, heap: 0, lagMaxMs: 0, requests: 0, instances: 0 };
+            const x = byMinute.get(m.t) || { t: m.t, cpuMax: 0, cpuAvg: 0, mem: 0, heap: 0, lagMaxMs: 0, requests: 0, instances: 0, threadAvg: null, threadMax: null, extMb: 0, frozenMaxMs: 0, slowest: [] };
             x.cpuMax = Math.max(x.cpuMax, m.cpuMax); x.cpuAvg = Math.max(x.cpuAvg, m.cpuAvg); x.mem = Math.max(x.mem, m.mem); x.heap = Math.max(x.heap, m.heap);
             x.lagMaxMs = Math.max(x.lagMaxMs, m.lagMaxMs); x.requests += m.requests; x.instances++;
+            // (0.6.149) Figures an instance of 0.6.148 or older doesn't keep stay null for it.
+            if (typeof m.threadAvg === 'number') { x.threadAvg = Math.max(x.threadAvg || 0, m.threadAvg); x.threadMax = Math.max(x.threadMax || 0, m.threadMax || 0); }
+            x.extMb = Math.max(x.extMb, m.extMb || 0); x.frozenMaxMs = Math.max(x.frozenMaxMs, m.frozenMaxMs || 0);
+            x.slowest = x.slowest.concat((m.slowest || []).map(r => Object.assign({ instance: i.id }, r))).sort((a, b) => b.ms - a.ms).slice(0, 3);
             byMinute.set(m.t, x);
         }
         const minutes = [...byMinute.values()].sort((a, b) => a.t - b.t);
-        const instances = insts.map(i => { const m = (i.minutes || [])[(i.minutes || []).length - 1] || null; return { id: i.id, revision: i.revision || '', startedAt: i.startedAt, at: i.at, cpus: i.cpus, memoryMb: i.memoryMb, heapMb: i.heapMb, last: m }; })
+        // (0.6.149) The revision the newest instance runs; the others are a previous revision's, winding down after an update.
+        const current = (insts.slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))[0] || {}).revision || '';
+        const instances = insts.map(i => { const m = (i.minutes || [])[(i.minutes || []).length - 1] || null; return { id: i.id, revision: i.revision || '', old: !!current && !!i.revision && i.revision !== current, startedAt: i.startedAt, at: i.at, cpus: m && typeof m.cpus === 'number' ? m.cpus : i.cpus, memoryMb: i.memoryMb, heapMb: i.heapMb, last: m }; })
             .sort((a, b) => (b.at || 0) - (a.at || 0));
         const problems = [];
         const hot = minutes.filter(m => m.cpuAvg >= LINES.cpu).length;
         if (hot >= 5) problems.push({ kind: 'cpu', text: `CPU at ${Math.round(LINES.cpu * 100)}% or more for ${hot} minutes of the last hour: the instances have no CPU to spare, so emails wait.` });
+        const fullThread = minutes.filter(m => typeof m.threadAvg === 'number' && m.threadAvg >= LINES.thread).length;
+        if (fullThread >= 5) problems.push({ kind: 'thread', text: `The JavaScript thread, which runs every check, was busy ${Math.round(LINES.thread * 100)}% of the time or more for ${fullThread} minutes of the last hour: emails wait for it, whatever the CPU share shows.` });
         const memPeak = Math.max(0, ...minutes.map(m => m.mem)), heapPeak = Math.max(0, ...minutes.map(m => m.heap));
         if (memPeak >= LINES.mem) problems.push({ kind: 'memory', text: `Memory reached ${Math.round(memPeak * 100)}% of the instance's limit: near 100%, Cloud Run stops the instance ("Memory limit exceeded" in its logs) and its emails are retried.` });
         if (heapPeak >= LINES.heap) problems.push({ kind: 'heap', text: `The JavaScript heap reached ${Math.round(heapPeak * 100)}% of its limit: near 100%, Node stops with "heap out of memory".` });
