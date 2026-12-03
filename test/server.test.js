@@ -431,6 +431,22 @@ test('aggregates: campaigns, users and model health from records', () => {
     const t = A.modelHealth(zone, now, 7, { orgDomains: ['maple-schools.example'], aiSuspicious: 0.65, aiThreshold: 0.9 }).together;
     assert.deepEqual([t.count, t.phishing, t.falseAlarms, t.unreviewed, t.ai, t.rules], [4, 1, 1, 2, [0.65, 0.9], [3, 5]]);
     assert.equal(A.modelHealth(zone, now, 7, { orgDomains: ['maple-schools.example'], aiSuspicious: 0.65, aiThreshold: 0.8 }).together.count, 2, 'the zone follows the settings');
+    // (0.6.143) The signs on answered emails: on how many false alarms, phishing and spam each was; a sign of no weight and
+    // a link without a finding aren't counted; one email counts once per sign.
+    const tracked = { severity: 'caution', reason: 'link text shows shop.example but the link goes to click.mailer.example, the click tracker of mailer.example, the mail service that sent this email (its signature checked by Gmail)' };
+    const sg = A.modelHealth([
+        z('s1', 3, 0.7, { falseAlarm: true, signals: [{ weight: 1, kind: 'outside-org', text: '' }, { weight: 0, kind: 'hidden-decoy-link', text: '' }], links: [tracked, tracked] }),
+        z('s2', 3, 0.7, { falseAlarm: true, signals: [{ weight: 1, kind: 'outside-org', text: '' }], links: [{ severity: null, reason: 'fine' }] }),
+        z('s3', 6, 0.99, { falseAlarm: false, signals: [{ weight: 1, kind: 'outside-org', text: '' }, { weight: 4, kind: 'high-risk-request', text: '' }], links: [{ severity: 'danger', reason: 'listed as phishing by a feed' }] }),
+        z('s4', 2, 0.5, { falseAlarm: false, spam: true, signals: [{ weight: 1, kind: 'outside-org', text: '' }] }),
+        z('s5', 2, 0.5, { signals: [{ weight: 1, kind: 'outside-org', text: '' }] })], now, 7).signs;
+    assert.deepEqual([sg.falseAlarms, sg.phishing, sg.spam], [2, 1, 1]);
+    const row = (k) => sg.rows.find(r => r.key === k);
+    assert.deepEqual([row('sign:outside-org').falseAlarms, row('sign:outside-org').phishing, row('sign:outside-org').spam], [2, 1, 1]);
+    assert.equal(row('sign:hidden-decoy-link'), undefined, 'a sign of no weight is not counted');
+    assert.equal(row("link:caution:Link through the sending mail service's click tracker").falseAlarms, 1, 'one email, once');
+    assert.equal(row('link:danger:Link on a threat list').phishing, 1);
+    assert.equal(sg.rows[0].key, 'sign:outside-org');
     assert.deepEqual(A.users(rs, now, 7).map(u => u.user), ['a', 'b', 'c']);
     assert.equal(A.filterRecords(rs, { q: 'C2' }).length, 1);
     // (0.6.83) By an admin's answer: Phishing, Spam, Mark safe (not one a remembered answer gave by itself).

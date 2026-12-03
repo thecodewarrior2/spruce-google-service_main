@@ -1343,6 +1343,17 @@
         const total = models.reduce((n, m) => n + m.count, 0);
         return `Model in use: ${now}. The scores above for these ${num(total)} emails came from ${models.map(m => `${m.model} (${num(m.count)})`).join(', ')}: emails are scored on arrival, and keep the score the model in use then gave them.`;
     }
+    // (0.6.143) The rules' signs and link findings on the emails admins answered: false alarms beside confirmed phishing.
+    function signsCard(sg) {
+        if (!sg || !(sg.falseAlarms + sg.phishing + sg.spam)) return null;
+        const share = (r) => (sg.falseAlarms ? r.falseAlarms / sg.falseAlarms : 0);
+        return h('section', { class: 'card' }, h('h2', { text: 'Signs on false alarms' }),
+            h('div', { class: 'sub', text: `The rules' signs and link findings on the emails answered in this period: ${num(sg.falseAlarms)} false alarm${sg.falseAlarms === 1 ? '' : 's'}, ${num(sg.phishing)} confirmed phishing, ${num(sg.spam)} spam. A sign found mostly on false alarms, and rarely on phishing, is the rules' doing, not the AI's: worth reporting.` }),
+            h('div', { class: 'table-wrap' }, dataTable([
+                { name: 'Sign', get: r => r.label }, { name: 'Group', get: r => r.group },
+                { name: 'False alarms', num: true, get: r => num(r.falseAlarms) }, { name: 'Of all false alarms', num: true, get: r => pct(share(r), 0) },
+                { name: 'Phishing', num: true, get: r => num(r.phishing) }, { name: 'Spam', num: true, get: r => num(r.spam) }], sg.rows)));
+    }
     async function health() {
         const d = await api(`/api/health?days=${days}`);
         const reviewedRate = d.reviewed ? d.falseAlarms / d.reviewed : 0;
@@ -1353,7 +1364,7 @@
                 h('section', { class: 'card' }, h('h2', { text: 'Moves taken back, by what moved them' }), h('div', { class: 'sub', text: 'Moved back ÷ moved. A high rate for "AI score" alone means the AI move level is too low (Settings → Policy).' }),
                     dataTable([{ name: 'What moved it', get: r => r.label }, { name: 'Moved', num: true, get: r => num(r.moved) }, { name: 'Moved back', num: true, get: r => num(r.released) }, { name: 'By users', num: true, get: r => num(r.byUser || 0) }, { name: 'Rate', num: true, get: r => pct(r.rate, 1) }], d.byTrigger),
                     h('p', { class: 'small muted', text: modelLine(d) }))),
-            togetherCard(d),
+            togetherCard(d), signsCard(d.signs),
             h('p', { class: 'small muted' }, 'Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
     }
     // (0.6.137) Health → Statistics: every recorded number on one page, side by side by what judged the email (the checks

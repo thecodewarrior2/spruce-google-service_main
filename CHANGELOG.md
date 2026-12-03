@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.143: Signs on false alarms
+
+- **Health → Model health, Signs on false alarms:** each of the rules' signs and link findings (a link through the sending
+  mail service's click tracker, link text showing another site, a raw IP address, a threat list…) on the emails admins
+  answered in the period, with how many were false alarms, confirmed phishing and spam. A sign found mostly on false
+  alarms, and rarely on phishing, shows where the rules (not the AI) raise false alarms. Counts only, no email's text.
+  Dashboard only (the checks level is unchanged).
+
 ## 0.6.142: Investigate in Google Admin
 
 - **Review and an email's Details:** next to the Message-ID, **Investigate in Google Admin** copies the Message-ID and

@@ -271,7 +271,48 @@
         const together = { count: zone.length, phishing: zone.filter(r => r.falseAlarm === false).length, falseAlarms: zone.filter(r => r.falseAlarm === true).length,
                            unreviewed: zone.filter(r => r.falseAlarm !== true && r.falseAlarm !== false).length, ai: [lo, hi], rules: [3, 5] };
         return { buckets, byTrigger, userReleased, reviewed: reviewed.length, confirmed: reviewed.filter(r => r.falseAlarm === false).length, falseAlarms: reviewed.filter(r => r.falseAlarm === true).length,
-                 model: (rs[0] && rs[0].ai.model) || '', models, together };
+                 model: (rs[0] && rs[0].ai.model) || '', models, together, signs: signsOnReviewed(reviewed.filter(r => !isPromo(r))) };
+    }
+
+    // (0.6.143) Which of the rules' signs and link findings are on the emails admins answered: on how many false alarms
+    // and on how many confirmed phishing (and spam). A sign mostly on false alarms is one to look at: the rules, not the
+    // AI, raised those. Counts only: kinds and groups, never an email's text.
+    const LINK_FINDINGS = [
+        [/click tracker of .*the mail service that sent this email/, 'Link through the sending mail service\'s click tracker'],
+        [/^link text shows /, 'Link text shows another site'],
+        [/raw IP address/, 'Link to a raw IP address'],
+        [/listed|blocklist|reported as phishing|Safe Browsing|unsafe/i, 'Link on a threat list'],
+        [/shortener|shortened/i, 'Shortened link'],
+        [/./, 'Other link finding']
+    ];
+    function signsOnReviewed(reviewed) {
+        const rows = new Map();
+        const add = (key, label, group, r) => {
+            const x = rows.get(key) || { key, label, group, falseAlarms: 0, phishing: 0, spam: 0 };
+            if (r.falseAlarm === true) x.falseAlarms++; else if (r.spam) x.spam++; else x.phishing++;
+            rows.set(key, x);
+        };
+        for (const r of reviewed) {
+            const seen = new Set();
+            for (const sg of r.signals || []) {
+                if (!(sg && sg.weight > 0)) continue;
+                const k = sg.kind || `other:${signalCategory(sg)}`;
+                if (seen.has(k)) continue;
+                seen.add(k);
+                add(`sign:${k}`, sg.kind ? sg.kind.replace(/-/g, ' ') : signalCategory(sg), signalCategory(sg), r);
+            }
+            for (const l of r.links || []) {
+                if (!l || !l.severity) continue;
+                const label = (LINK_FINDINGS.find(([re]) => re.test(String(l.reason || ''))) || [])[1];
+                const k = `link:${l.severity}:${label}`;
+                if (seen.has(k)) continue;
+                seen.add(k);
+                add(k, `${label} (${l.severity === 'danger' ? 'dangerous' : 'caution'})`, 'Links', r);
+            }
+        }
+        const fa = reviewed.filter(r => r.falseAlarm === true).length;
+        return { falseAlarms: fa, phishing: reviewed.filter(r => r.falseAlarm === false && !r.spam).length, spam: reviewed.filter(r => r.falseAlarm === false && r.spam).length,
+                 rows: [...rows.values()].sort((a, b) => b.falseAlarms - a.falseAlarms || a.phishing - b.phishing || a.label.localeCompare(b.label)).slice(0, 25) };
     }
 
     // (0.6.137) Health → Statistics: every recorded number side by side, grouped by what judged the email (the checks level

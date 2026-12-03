@@ -587,7 +587,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
 
     `deploy/doctor.sh` checks the rest from Cloud Shell.
   - **Model health:** recorded emails by AI score, and how often each kind of move was undone (and how
-    often by users themselves). This is the number to tune the threshold with. **Rules and AI together**
+    often by users themselves). This is the number to tune the threshold with. **Signs on false alarms**
+    (0.6.143) lists the rules' signs and link findings on the emails admins answered: on how many false alarms,
+    and on how many confirmed phishing and spam. A sign found mostly on false alarms is the rules' doing, not the AI's. **Rules and AI together**
     counts the emails from outside senders that score in between on both (a rules score of 3 to under 5, an
     AI score from the suspicious line to under the move threshold), so neither moves them, and what admins
     marked them: whether moving such emails would be worth trying. It only measures. It names the model in use,
