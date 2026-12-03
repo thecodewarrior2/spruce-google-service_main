@@ -10,7 +10,7 @@ function rig() {
     let t = Date.UTC(2026, 11, 3, 9, 0, 0), cpu = 0, rss = 300 * 1048576;
     const store = new MemoryStore();
     const r = createResources({ role: 'worker', store, now: () => t, cpuUsage: () => ({ user: cpu, system: 0 }), memory: () => ({ rss, heapUsed: 100 * 1048576 }),
-        limits: { cpus: 1, memory: 1024 * 1048576, heap: 512 * 1048576 } });
+        limits: { cpus: 1, memory: 1024 * 1048576, heap: 512 * 1048576 }, elu: () => ({ active: cpu / 1000, idle: 0 }), gcMs: () => 0, threads: () => null });
     return { r, store, tick: (ms, cpuMs) => { t += ms; cpu += cpuMs * 1000; r.sample(); }, setRss: (mb) => { rss = mb * 1048576; }, now: () => t };
 }
 
@@ -87,7 +87,7 @@ test('(0.6.148) the export\'s extra figures: samples per minute and where the li
 test('(0.6.149) a late timer without CPU use is frozen, not blocked; the CPU limit is read on every sample', async () => {
     let t = Date.UTC(2026, 11, 3, 9, 0, 0), cpu = 0, cpus = 2, active = 0, idle = 0;
     const r = createResources({ role: 'worker', now: () => t, cpuUsage: () => ({ user: cpu, system: 0 }), memory: () => ({ rss: 1, heapUsed: 1, external: 3 * 1048576, arrayBuffers: 1048576 }),
-        limits: { cpus: 2, memory: 1024 * 1048576, heap: 512 * 1048576 }, cpusNow: () => cpus, elu: () => ({ active, idle }) });
+        limits: { cpus: 2, memory: 1024 * 1048576, heap: 512 * 1048576 }, cpusNow: () => cpus, elu: () => ({ active, idle }), gcMs: () => 0, threads: () => null });
     const res = new EventEmitter();
     r.request(res, 'POST /push');
     const tick = (ms, cpuMs, busyMs) => { t += ms; cpu += cpuMs * 1000; active += busyMs; idle += ms - busyMs; r.sample(); };
@@ -105,9 +105,43 @@ test('(0.6.149) a late timer without CPU use is frozen, not blocked; the CPU lim
     assert.equal(m.threadMax, 1);
     assert.ok(m.lagMaxMs <= 10, JSON.stringify(m));
     assert.ok(m.frozenMaxMs >= 3900, JSON.stringify(m));
-    assert.equal(m.extMb, 4);
+    assert.equal(m.extMb, 3, '(0.6.153) external already includes arrayBuffers');
     assert.deepEqual(m.slowest.map(x => x.route), ['POST /push']);
     assert.equal(m.slowest[0].ms, 4500);
     const v = resourcesView({ worker: { instances: { [r.id]: Object.assign(r.snapshot(), { at: t }) } } }, t);
     assert.equal(v.services[0].minutes[0].slowest[0].route, 'POST /push');
+});
+
+test('(0.6.153) a delay counts only the JavaScript thread\'s own busy time; garbage collection, the readers\' heaps, native memory', async () => {
+    let t = Date.UTC(2026, 11, 3, 9, 0, 0), cpu = 0, active = 0, idle = 0, gc = 0;
+    const MB = 1048576;
+    const r = createResources({ role: 'admin', now: () => t, cpuUsage: () => ({ user: cpu, system: 0 }),
+        memory: () => ({ rss: 900 * MB, heapTotal: 200 * MB, heapUsed: 150 * MB, external: 50 * MB, arrayBuffers: 40 * MB }),
+        limits: { cpus: 2, memory: 1024 * MB, heap: 1024 * MB }, elu: () => ({ active, idle }), gcMs: () => gc, threads: () => ({ count: 2, bytes: 100 * MB }) });
+    const res = new EventEmitter();
+    r.request(res, 'GET /api/pending');
+    // Timers 4 s late while the process used 4 s of CPU on its other threads (garbage collection, the readers), the
+    // JavaScript thread itself busy 300 ms: frozen, not a 4 s block.
+    t += SAMPLE_MS + 4000; cpu += 4000 * 1000; active += 300; idle += SAMPLE_MS + 3700; gc += 120; r.sample();
+    // A real block: the thread busy all along.
+    t += SAMPLE_MS + 1500; cpu += 3500 * 1000; active += SAMPLE_MS + 1500; gc += 30; r.sample();
+    res.emit('finish');
+    r.finishMinute();
+    const m = r.snapshot().minutes[0];
+    assert.equal(m.lagMaxMs, 1500, JSON.stringify(m));
+    assert.ok(m.frozenMaxMs >= 3700, JSON.stringify(m));
+    assert.equal(m.gcMs, 150);
+    assert.equal(m.threads, 2);
+    assert.equal(m.threadHeapMb, 100);
+    assert.equal(m.nativeMb, 900 - 200 - 50 - 100);
+    const v = resourcesView({ admin: { instances: { [r.id]: Object.assign(r.snapshot(), { at: t }) } } }, t);
+    assert.deepEqual([v.services[0].minutes[0].gcMs, v.services[0].minutes[0].threadHeapMb, v.services[0].minutes[0].nativeMb], [150, 100, 550]);
+});
+
+test('(0.6.153) the attachment readers\' heaps are read from the readers alive', async () => {
+    const { threadMemory, readAttachments } = require('../src/engine/attachments');
+    assert.deepEqual(threadMemory(), { count: 0, bytes: 0 });
+    await new Promise(r => setTimeout(r, 10));
+    assert.deepEqual(threadMemory(), { count: 0, bytes: 0 }, 'none started');
+    assert.equal(typeof readAttachments, 'function');
 });

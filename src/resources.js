@@ -41,17 +41,33 @@ function memoryLimitSource() {
     return v && v < os.totalmem() * 4 ? { bytes: v, from: v2 ? 'cgroup v2 memory.max' : 'cgroup v1 limit' } : { bytes: os.totalmem(), from: 'the machine\'s memory (no cgroup limit found)' };
 }
 function cpuLimit() { return cpuLimitSource().cpus; }
+// (0.6.153) The attachment readers' heaps ({ count, bytes }), registered by src/engine/attachments.js when it starts one.
+let threadSource = null;
+function setThreadSource(fn) { threadSource = typeof fn === 'function' ? fn : null; }
+// (0.6.153) Time spent collecting garbage (ms, since the first call): the collection pauses the JavaScript thread.
+let gcTotal = null;
+function gcMsSoFar() {
+    if (gcTotal === null) {
+        gcTotal = 0;
+        try {
+            const { PerformanceObserver } = require('perf_hooks');
+            const obs = new PerformanceObserver((list) => { for (const e of list.getEntries()) gcTotal += e.duration; });
+            obs.observe({ entryTypes: ['gc'] });
+        } catch (e) { /* (not available: 0) */ }
+    }
+    return gcTotal;
+}
 function memoryLimit() { return memoryLimitSource().bytes; }
 
 // One instance's sampler. role: 'worker', 'admin' or 'all'. now: the clock (the tests pass their own).
 function createResources({ role = 'all', store = null, now = () => Date.now(), revision = process.env.K_REVISION || '', cpuUsage = () => process.cpuUsage(), memory = () => process.memoryUsage(), limits = null,
-    elu = () => performance.eventLoopUtilization(), cpusNow = null } = {}) {
+    elu = () => performance.eventLoopUtilization(), cpusNow = null, gcMs = gcMsSoFar, threads = () => (threadSource ? threadSource() : null) } = {}) {
     const id = crypto.randomBytes(4).toString('hex');
     const cpuSrc = limits ? null : cpuLimitSource(), memSrc = limits ? null : memoryLimitSource();
     const lim = limits || { cpus: cpuSrc.cpus, memory: memSrc.bytes, heap: v8.getHeapStatistics().heap_size_limit, cpuFrom: cpuSrc.from, memoryFrom: memSrc.from };
     const startedAt = now();
     let inFlight = 0, busy = false, requests = 0, maxInFlight = 0;
-    let last = { at: now(), cpu: cpuUsage(), elu: elu() };
+    let last = { at: now(), cpu: cpuUsage(), elu: elu(), gc: gcMs() };
     // (0.6.149) The CPU limit is read again on every sample: Cloud Run's startup CPU boost (--cpu-boost) doubles it for the
     // first seconds, and an instance that read it then measured the rest of its life against twice the CPU it has.
     const readCpus = cpusNow || (limits ? () => lim.cpus : () => cpuLimitSource().cpus);
@@ -63,10 +79,11 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
 
     const minuteOf = (t) => Math.floor(t / 60000) * 60000;
     function freshMinute(t) { return { t: minuteOf(t), busySec: 0, cpuMax: 0, cpuSum: 0, n: 0, samples: 0, lagMax: 0, lagSum: 0, frozenMax: 0, memMax: 0, heapMax: 0, rssMax: 0, extMax: 0,
-        inFlightMax: 0, requests: 0, cpusMin: Infinity, eluMax: 0, eluSum: 0, slow: [] }; }
+        inFlightMax: 0, requests: 0, cpusMin: Infinity, eluMax: 0, eluSum: 0, slow: [],
+        gcMs: 0, threadsMax: 0, threadHeapMax: 0, nativeMax: 0 }; }
     // One sample (every SAMPLE_MS, and the tests call it).
     function sample() {
-        const t = now(), cpu = cpuUsage(), e = elu();
+        const t = now(), cpu = cpuUsage(), e = elu(), gc = gcMs();
         const wall = Math.max(1, t - last.at);
         const m = memory();
         if (!minute || minute.t !== minuteOf(t)) { finishMinute(); minute = freshMinute(t); }
@@ -75,7 +92,15 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
         minute.memMax = Math.max(minute.memMax, m.rss / lim.memory);
         minute.heapMax = Math.max(minute.heapMax, m.heapUsed / lim.heap);
         // (0.6.149) Memory outside the JavaScript heap: Buffers and typed arrays (a decoded picture, an email's raw bytes).
-        minute.extMax = Math.max(minute.extMax, (m.external || 0) + (m.arrayBuffers || 0));
+        // (0.6.153) external alone: it already includes arrayBuffers (0.6.149 to 0.6.152 counted those twice).
+        const ext = m.external || 0;
+        minute.extMax = Math.max(minute.extMax, ext);
+        // (0.6.153) The attachment readers' heaps, and what is left of the resident memory: native memory (the AI model's
+        // runtime, the picture reader's, memory the allocator keeps after it was freed).
+        const th = threads() || null, thBytes = th ? th.bytes || 0 : 0;
+        if (th) { minute.threadsMax = Math.max(minute.threadsMax, th.count || 0); minute.threadHeapMax = Math.max(minute.threadHeapMax, thBytes); }
+        minute.nativeMax = Math.max(minute.nativeMax, m.rss - (m.heapTotal || 0) - ext - thBytes);
+        minute.gcMs += Math.max(0, gc - (last.gc || 0));
         if (busy || inFlight > 0) {
             // (0.6.151) Between requests Cloud Run lowers the CPU quota to almost nothing (0.05 read): a reading under
             // THROTTLED is that, not the instance's CPU, and the last real reading stands (0.6.149 divided by it: 150%).
@@ -88,11 +113,14 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
             // (0.6.149) A late timer counts as a blocked instance only as far as the instance used CPU meanwhile: when the
             // last request ends, Cloud Run stops giving it CPU, and its timers wait without anything being blocked
             // ("frozen", kept apart).
-            const late = Math.max(0, wall - SAMPLE_MS);
-            const lag = Math.min(late, used);
             // (0.6.149) How busy the JavaScript thread was (event-loop utilization): one thread runs every check, so it
             // can be full while the instance's CPU share looks half used.
             const dA = e && last.elu ? e.active - last.elu.active : 0, dI = e && last.elu ? e.idle - last.elu.idle : 0;
+            // (0.6.153) ... as far as the JavaScript thread itself was busy meanwhile (dA, its active ms): the process's CPU
+            // also counts the other threads (garbage collection, the readers, the AI model) and showed a 3.9 s delay on a
+            // dashboard whose slowest request took 0.6 s.
+            const late = Math.max(0, wall - SAMPLE_MS);
+            const lag = Math.min(late, e && last.elu ? Math.max(0, dA) : used);
             const busyShare = dA + dI > 0 ? Math.max(0, Math.min(1, dA / (dA + dI))) : 0;
             minute.cpuMax = Math.max(minute.cpuMax, share); minute.cpuSum += share; minute.n++;
             minute.lagMax = Math.max(minute.lagMax, lag); minute.lagSum += lag;
@@ -103,7 +131,7 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
         minute.inFlightMax = Math.max(minute.inFlightMax, maxInFlight);
         minute.requests += requests;
         requests = 0; maxInFlight = inFlight; busy = inFlight > 0;
-        last = { at: t, cpu, elu: e };
+        last = { at: t, cpu, elu: e, gc };
     }
     function finishMinute() {
         if (!minute) return;
@@ -121,7 +149,9 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
             samples: x.samples, busySamples: x.n,
             // (0.6.149)
             threadAvg: x.n ? r3(x.eluSum / x.n) : 0, threadMax: r3(x.eluMax), frozenMaxMs: Math.round(x.frozenMax), extMb: Math.round(x.extMax / 1048576),
-            cpus: Number.isFinite(x.cpusMin) ? Math.round(x.cpusMin * 100) / 100 : null, slowest: x.slow.slice() };
+            cpus: Number.isFinite(x.cpusMin) ? Math.round(x.cpusMin * 100) / 100 : null, slowest: x.slow.slice(),
+            // (0.6.153)
+            gcMs: Math.round(x.gcMs), threads: x.threadsMax, threadHeapMb: Math.round(x.threadHeapMax / 1048576), nativeMb: Math.max(0, Math.round(x.nativeMax / 1048576)) };
     }
     function snapshot() {
         return { id, role, revision, startedAt, at: now(), cpus: Math.round(lim.cpus * 100) / 100, memoryMb: Math.round(lim.memory / 1048576), heapMb: Math.round(lim.heap / 1048576),
@@ -176,11 +206,14 @@ function resourcesView(states, nowMs = Date.now()) {
         const byMinute = new Map();
         for (const i of insts) for (const m of i.minutes || []) {
             if (nowMs - m.t > HOUR_MINUTES * 60000) continue;
-            const x = byMinute.get(m.t) || { t: m.t, cpuMax: 0, cpuAvg: 0, mem: 0, heap: 0, lagMaxMs: 0, requests: 0, instances: 0, threadAvg: null, threadMax: null, extMb: 0, frozenMaxMs: 0, slowest: [] };
+            const x = byMinute.get(m.t) || { t: m.t, cpuMax: 0, cpuAvg: 0, mem: 0, heap: 0, lagMaxMs: 0, requests: 0, instances: 0, threadAvg: null, threadMax: null, extMb: 0, frozenMaxMs: 0, slowest: [],
+                gcMs: null, threadHeapMb: null, nativeMb: null };
             x.cpuMax = Math.max(x.cpuMax, m.cpuMax); x.cpuAvg = Math.max(x.cpuAvg, m.cpuAvg); x.mem = Math.max(x.mem, m.mem); x.heap = Math.max(x.heap, m.heap);
             x.lagMaxMs = Math.max(x.lagMaxMs, m.lagMaxMs); x.requests += m.requests; x.instances++;
             // (0.6.149) Figures an instance of 0.6.148 or older doesn't keep stay null for it.
             if (typeof m.threadAvg === 'number') { x.threadAvg = Math.max(x.threadAvg || 0, m.threadAvg); x.threadMax = Math.max(x.threadMax || 0, m.threadMax || 0); }
+            // (0.6.153) The same: null for an instance of 0.6.152 or older.
+            if (typeof m.gcMs === 'number') { x.gcMs = Math.max(x.gcMs || 0, m.gcMs); x.threadHeapMb = Math.max(x.threadHeapMb || 0, m.threadHeapMb || 0); x.nativeMb = Math.max(x.nativeMb || 0, m.nativeMb || 0); }
             x.extMb = Math.max(x.extMb, m.extMb || 0); x.frozenMaxMs = Math.max(x.frozenMaxMs, m.frozenMaxMs || 0);
             x.slowest = x.slowest.concat((m.slowest || []).map(r => Object.assign({ instance: i.id }, r))).sort((a, b) => b.ms - a.ms).slice(0, 3);
             byMinute.set(m.t, x);
@@ -205,4 +238,4 @@ function resourcesView(states, nowMs = Date.now()) {
     return { services, lines: LINES, at: nowMs };
 }
 
-module.exports = { createResources, resourcesView, cpuLimit, memoryLimit, cpuLimitSource, memoryLimitSource, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };
+module.exports = { setThreadSource, gcMsSoFar, createResources, resourcesView, cpuLimit, memoryLimit, cpuLimitSource, memoryLimitSource, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };

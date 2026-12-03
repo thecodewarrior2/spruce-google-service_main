@@ -131,6 +131,11 @@ const reviewGroups = A.reviewGroups;
 // (0.6.92) Review's counts are items, as Review lists them (the copies of one email are one item; a company is one item in
 // Promotional), not emails. emails: the same queues in emails, for the sentences that say both.
 const itemCounts = (Q) => ({ moved: reviewGroups(Q.moved).length, suspicious: reviewGroups(Q.suspicious).length, promotional: A.promoGroups(Q.promotional).length, reported: reviewGroups(Q.reported).length });
+// (0.6.153) The same counts as itemCounts, without building the items: the copies of one campaign are one item (an email
+// without a campaign is its own), a company one item in Promotional.
+const countItems = (list) => { const seen = new Set(); let n = 0; for (const r of list) { if (!r.campaign) n++; else if (!seen.has(r.campaign)) { seen.add(r.campaign); n++; } } return n; };
+const countCompanies = (list) => { const seen = new Set(); for (const r of list) { const c = r.promotional && r.promotional.company; if (c) seen.add(c); } return seen.size; };
+const itemCount = (Q) => ({ moved: countItems(Q.moved), suspicious: countItems(Q.suspicious), promotional: countCompanies(Q.promotional), reported: countItems(Q.reported) });
 const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.length, promotional: Q.promotional.length, reported: Q.reported.length });
 // (0.6.1) What a moderator (MODERATOR_GROUP) may use: Today, Review, Threats → Campaigns and Re-checked, Mail
 // (Messages, an email's page, Check an email, Users) and Help; the review answers: phishing, false alarm (which moves
@@ -230,22 +235,32 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         p.catch(() => { if (shortCache.get(key) && shortCache.get(key).p === p) shortCache.delete(key); });
         return p;
     };
-    // (0.6.152) Review's counts (GET /api/pending), per period shown: { version, at, p }.
+    // (0.6.152) Review's counts (GET /api/pending), per period shown: { at, p }. (0.6.153) Worked out again after PENDING_MS,
+    // or at once after a change made on the dashboard (cleared with the other short-lived answers); not on every new record:
+    // a district's workers record emails all the time, and 0.6.152 worked it out again at nearly every look.
     const pendingMemo = new Map(), PENDING_MS = 30 * 1000;
     let pendingRuns = 0;   // (how many times they were worked out: for the tests)
+    // (0.6.153) Each record's own queue (review-queues.js baseQueueOf), kept between counts while the Sender lists and the
+    // settings it reads stay the same: the cache's records are replaced, not changed, so a changed one is classified again.
+    let queueBase = null, queueBaseFor = null;
+    const baseFor = (listed) => {
+        const sig = JSON.stringify([cfg.ignoreSuspicious, cfg.aiSuspicious]);
+        if (!queueBase || !queueBaseFor || queueBaseFor.listed !== listed || queueBaseFor.sig !== sig) { queueBase = new WeakMap(); queueBaseFor = { listed, sig }; }
+        return queueBase;
+    };
     async function pendingCounts(n) {
         pendingRuns++;
         const from = Date.now() - n * A.DAY;
         const { records: all, listed } = await reviewRecords(service, cache, Date.now() - 90 * A.DAY);
-        const version = cache.version;   // (what these records are: reading the older ones the first time raises it)
         const records = all.filter(r => (r.processedAt || 0) >= from);
         // (0.6.68) Each record classified once (review-queues.js), for the period shown and the last 90 days.
-        const base = new Map();
+        const base = baseFor(listed);
         const Q = RQ.queuesOf(records, { cfg, listed, base }), QA = RQ.queuesOf(all, { cfg, listed, base });
         const rescues = records.filter(rescueToCheck).length;
         // (0.6.92) Items, as Review lists them; unreviewedEmails: the moved emails, for noticing a new copy of a listed item.
-        const items = itemCounts(Q), itemsAll = itemCounts(QA);
-        return { version, rescues, items, Q: { moved: Q.moved.length, suspicious: Q.suspicious.length }, suspiciousAll: itemsAll.suspicious,
+        // (0.6.153) Counted without building the items (itemCount: the same numbers).
+        const items = itemCount(Q), itemsAll = itemCount(QA);
+        return { rescues, items, Q: { moved: Q.moved.length, suspicious: Q.suspicious.length }, suspiciousAll: itemsAll.suspicious,
             olderMoved: Math.max(0, itemsAll.moved - items.moved) };
     }
     let statusCache = null; const STATUS_CACHE_MS = 60 * 1000;   // (Health → Service status: see GET /api/status)
@@ -1067,17 +1082,13 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // still waiting from before it (within 90 days), so an empty Review can say where they are.
         'GET /api/pending': async (q) => {
             const n = nDays(q);
-            // (0.6.152) Review's counts, worked out once and shared by every open dashboard and its refresh every 30 s: again
-            // when the records changed (cache.version), a change was made on the dashboard (pendingMemo is cleared with the
-            // other short-lived answers), or after PENDING_MS (a setting or a sender list changed elsewhere). Classifying 90
-            // days of records took 0.5 to 1.5 s of the dashboard's only thread at each look of each open tab.
-            await cache.refresh();
+            // (0.6.152) Review's counts, worked out once and shared by every open dashboard and its refresh every 30 s (see
+            // pendingMemo). Classifying 90 days of records took 0.5 to 1.5 s of the dashboard's only thread at each look.
             let memo = pendingMemo.get(n);
-            if (!memo || memo.version !== cache.version || Date.now() - memo.at > PENDING_MS) {
-                const version = cache.version;
-                memo = { version, at: Date.now(), p: pendingCounts(n) };
+            if (!memo || Date.now() - memo.at > PENDING_MS) {
+                memo = { at: Date.now(), p: pendingCounts(n) };
                 pendingMemo.set(n, memo);
-                memo.p.then(r => { memo.version = r.version; }, () => { if (pendingMemo.get(n) === memo) pendingMemo.delete(n); });
+                memo.p.catch(() => { if (pendingMemo.get(n) === memo) pendingMemo.delete(n); });
             }
             const { rescues, items, Q, suspiciousAll, olderMoved } = await memo.p;
             const brake = !!(await shortLived('brake', 15000, () => store.getState('brake')));
@@ -1450,4 +1461,4 @@ async function reportEngine({ cfg, store }) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { reviewGroups, createApp, expectedProject, reportEngine, moderatorMay, MODERATOR_ROUTES };
+module.exports = { itemCount, itemCounts, reviewGroups, createApp, expectedProject, reportEngine, moderatorMay, MODERATOR_ROUTES };

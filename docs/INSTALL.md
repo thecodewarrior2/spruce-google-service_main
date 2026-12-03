@@ -645,6 +645,14 @@ once its last request ends, Cloud Run stops giving it CPU and its timers wait ("
 memory column says how much of it is outside the JavaScript heap (pictures being read, emails' raw bytes, the AI model's
 buffers), and the page lists the slowest requests of the hour (their route, with no query or ID).
 
+What 0.6.153 changed: a late answer counts only as far as the JavaScript thread itself was busy meanwhile (the CPU of the
+other threads, such as garbage collection, the attachment readers and the AI model, no longer counts as a delay). The
+JS thread column adds the time spent collecting garbage that minute (GC). The memory column splits what is outside the
+JavaScript heap: buffers (pictures and emails being read; 0.6.149 to 0.6.152 counted part of them twice), the attachment
+readers' heaps, and native memory (the AI model's runtime, the picture reader's, and memory freed but kept by the
+allocator). The image now limits the allocator to two memory pools (`MALLOC_ARENA_MAX=2`), so memory a thread frees can
+be used again by the others instead of the process holding more and more of it.
+
 Since 0.6.150 a worker above 75% of its memory decodes one picture or file at a time instead of two, and keeps no idle
 reader thread: it should stay further from its limit, at the cost of a little waiting for emails with pictures while it is
 that full.

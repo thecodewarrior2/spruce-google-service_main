@@ -1,5 +1,5 @@
 {
   "checksLevel": 105,
-  "fingerprint": "260c8ace10f0b22f4902a5b6c47551bbabf8c124c062054041eae347f5280567",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.150: attachments decode scheduling (stitching in the reader thread, one decode at a time above 75% memory); no verdict changes"
+  "fingerprint": "114cda2305b7818747b85c7ae6632948a7780d948f73cdb96966d6969af36778",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.153: the attachment readers' heaps reported to Health → Resources; the Sender lists' test kept while the lists are the same (the same answers)"
 }

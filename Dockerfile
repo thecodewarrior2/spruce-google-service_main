@@ -2,6 +2,10 @@
 # (docs/DEPLOY.md).
 FROM node:22-slim
 ENV NODE_ENV=production
+# (0.6.153) At most two memory pools in glibc's allocator: with one per thread (the attachment readers, the AI model's,
+# the picture reader's), memory freed by a thread stays with the process, and a busy worker's resident memory stayed near
+# its 1 GiB limit while its JavaScript heap used about 135 MB.
+ENV MALLOC_ARENA_MAX=2
 WORKDIR /app
 # .npmrc: the native AI engine (onnxruntime-node) installs without downloading GPU libraries. Only its
 # Linux x64 files are kept (its package carries every system's: about 250 MB more).

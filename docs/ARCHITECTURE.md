@@ -206,9 +206,13 @@ days); `GET /api/review`, `GET /api/pending` and the answers that also answer ot
 `promoWaiting`, which leave a reported email alone: `waitingForAnswer`) all read it.
 
 (0.6.152) `GET /api/pending` (Review's count, which every open dashboard asks for every 30 seconds) is worked out once per
-period shown and shared: again when the record cache's `version` changes (records read, dropped or marked stale), after a
-change made on the dashboard (every POST clears it), or after 30 seconds (a setting or a Sender list changed by another
-instance). The dashboard instance works it out as it starts (`app.warm`, a second after it listens), so the first person
+period shown and shared: again after a change made on the dashboard (every POST clears it), or after 30 seconds (new
+records, a setting or a Sender list changed by another instance). (0.6.153: not on every new record, as in 0.6.152: a
+district's workers record emails all the time.) Each record's own queue is kept between counts in a `WeakMap` while the
+Sender lists' test (`senderListTest`, kept while the lists are the same: its `sig`) and the settings it reads stay the same;
+the record cache replaces a changed record, so it is classified again. The counts are taken without building Review's
+items (`itemCount`, the same numbers as `itemCounts`), and the record cache sorts its records once per change
+(`RecordCache.list`), not on every call. The dashboard instance works it out as it starts (`app.warm`, a second after it listens), so the first person
 to look doesn't wait for 90 days of records to be read.
 
 ## The hourly job

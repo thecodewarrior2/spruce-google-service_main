@@ -107,11 +107,27 @@ function workerGrowthMb() {
 }
 const idleWorkers = [];
 let jobIds = 1;
+// (0.6.153) The readers alive (busy or idle), for Health → Resources: their JavaScript heaps (threadMemory).
+const liveWorkers = new Set();
+let threadMem = { count: 0, bytes: 0 }, threadMemReading = null;
 function newWorker() {
     const { Worker } = require('worker_threads');
     const w = new Worker(require('path').join(__dirname, 'attachment-worker.js'), { resourceLimits: { maxOldGenerationSizeMb: 512 } });
     w.unref();
+    liveWorkers.add(w);
+    w.once('exit', () => liveWorkers.delete(w));
+    try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
     return w;
+}
+// The readers' heaps as last read ({ count, bytes }), and a new reading started (each reader answers on its own thread).
+function threadMemory() {
+    if (!threadMemReading) {
+        const ws = [...liveWorkers];
+        threadMemReading = Promise.all(ws.map(w => (w.getHeapStatistics ? w.getHeapStatistics().then(h => h.total_heap_size || 0, () => 0) : Promise.resolve(0))))
+            .then(sizes => { threadMem = { count: ws.length, bytes: sizes.reduce((a, b) => a + b, 0) }; }, () => {})
+            .finally(() => { threadMemReading = null; });
+    }
+    return threadMem;
 }
 function inWorker(job, timeoutMs) {
     return new Promise((resolve, reject) => {
@@ -609,4 +625,4 @@ function pictureSize(kind, b) {
     return null;
 }
 
-module.exports = { readAttachments, sliceGroup, stitch, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { threadMemory, readAttachments, sliceGroup, stitch, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

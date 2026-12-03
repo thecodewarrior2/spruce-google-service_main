@@ -2566,7 +2566,10 @@ class Service {
         // (0.6.67) Built at most every 15 seconds (Review and the pending count ask on every page load and every 25 seconds per
         // open dashboard); a change to Spam senders here builds it again at once.
         if (this._senderListTest && this.now() - this._senderListTest.at < 15000) return this._senderListTest.fn;
-        const fn = await this.buildSenderListTest();
+        const prev = this._senderListTest;
+        let fn = await this.buildSenderListTest();
+        // (0.6.153) The same lists: the same test (Review's count keeps each email's queue while it stays the same).
+        if (prev && prev.fn.sig === fn.sig) fn = prev.fn;
         this._senderListTest = { at: this.now(), fn };
         return fn;
     }
@@ -2576,7 +2579,7 @@ class Service {
         const brands = new Set(Object.values((await this.store.getState('brandSenders')) || {}).map(v => v && String(v.domain || '').toLowerCase()).filter(Boolean));
         const suspended = [...(await this.allowSuspendedSet())];
         const promoSpam = await this.promoSpamMap().catch(() => ({}));
-        return (r) => {
+        const test = (r) => {
             if (!r || !r.sender) return null;
             // (0.6.129) Mail Gmail couldn't verify: only a Spam senders entry for unverified mail covers it.
             if (!r.auth || r.auth.dmarc !== 'pass') {
@@ -2592,6 +2595,9 @@ class Service {
             if (!r.inside && brands.has(E.registrableDomain(d) || d)) return 'Brand senders';
             return null;
         };
+        // (0.6.153) What the test depends on, to tell a rebuilt test that answers the same.
+        test.sig = JSON.stringify([spam, [...brands].sort(), suspended, promoSpam, this.cfg.allowAddresses, this.cfg.allowDomains]);
+        return test;
     }
     // (0.6.40) Spam from one address is spam wherever it waits: a Spam answer also answers every other email from the same
     // From address still waiting for review (moved or would move by the checks, or suspicious and still in the Inbox; nobody

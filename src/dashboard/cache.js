@@ -81,6 +81,8 @@ class RecordCache {
         // (0.6.152) Goes up whenever what the cache holds may have changed (records read, dropped, or the dashboard changed
         // some): an answer worked out from the records is good while it stays the same (Review's count, GET /api/pending).
         this.version = 0;
+        // (0.6.153) Every record held, newest first, as of version sortedVersion: list() sorted them all on every call.
+        this.sorted = null; this.sortedVersion = -1;
     }
     get keepMs() { return (typeof this.keepDays === 'function' ? this.keepDays() : this.keepDays) * DAY; }
     // Every record processed from sinceMs to before untilMs, PAGE at a time (newest first).
@@ -161,10 +163,14 @@ class RecordCache {
         const at = this.now(), s = Math.max(sinceMs, at - this.keepMs);
         if (s < at - this.startMs) this.olderUsedAt = at;
         if (s < this.from) await this.extend(s);
-        const out = [];
-        for (const r of this.byKey.values()) if (r.processedAt >= s) out.push(r);
-        out.sort((a, b) => b.processedAt - a.processedAt);
-        return out.length > limit ? out.slice(0, limit) : out;
+        if (!this.sorted || this.sortedVersion !== this.version) {
+            this.sorted = [...this.byKey.values()].sort((a, b) => b.processedAt - a.processedAt);
+            this.sortedVersion = this.version;
+        }
+        // (the first record older than s: newest first, so a binary search)
+        let lo = 0, hi = this.sorted.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (this.sorted[mid].processedAt >= s) lo = mid + 1; else hi = mid; }
+        return this.sorted.slice(0, Math.min(lo, limit));
     }
     // After the dashboard itself changed records (a release, a mark): seen at the next look, not 15 s later.
     stale() { this.loadedAt = Math.min(this.loadedAt, 1); this.version++; }

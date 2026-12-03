@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.153: Review's count, the record cache, and Resources' figures
+
+- **Review's count is worked out at most every 30 seconds** (and at once after a change made on the dashboard), shared by
+  every open dashboard. 0.6.152 worked it out again whenever a new email was recorded, which at a district is nearly every
+  look: the export showed 0.5 to 1.4 s per look as before.
+- **Each count is lighter:** each email's queue is remembered between counts while the Sender lists and settings stay the
+  same, the counts are taken without building Review's lists, and the dashboard's record cache sorts its records once per
+  change instead of on every read (every page that lists records used to sort all of them).
+- **Resources:** a delay counts only the time the JavaScript thread itself was busy (the other threads' CPU showed a 3.9 s
+  delay on a dashboard whose slowest request took 0.6 s); the time spent collecting garbage each minute; memory outside
+  the heap split into buffers, the attachment readers' heaps and native memory. Buffers were partly counted twice since
+  0.6.149 (Node's figure for them already includes the typed arrays).
+- **Memory:** the image sets `MALLOC_ARENA_MAX=2`, so the threads (attachment readers, the AI model's, the picture
+  reader's) share two memory pools instead of one each, whose freed memory stayed with the process: a busy worker sat at
+  80 to 97% of its 1 GiB while its JavaScript heap used about 135 MB. Compare the next export's native memory.
+- Verdicts don't change: the checks level stays.
+
 ## 0.6.152: Review's count worked out once
 
 - **Review's count** (the number beside Review, and the "nothing waiting" notes) is worked out once and shared by every

@@ -3172,9 +3172,13 @@
             const cols = [
                 { name: 'Instance', get: (i) => h('div', {}, h('code', { text: i.id, class: 'nowrap' }), i.old ? h('div', { class: 'small muted', title: i.revision, text: 'previous revision' }) : null) },
                 { name: 'Up for', get: (i) => age(i.startedAt), sort: (i) => i.startedAt },
-                { name: 'CPU', get: (i) => (i.last ? `${pct(i.last.cpuAvg)} / ${pct(i.last.cpuMax)}` : '–'), sort: (i) => (i.last ? i.last.cpuAvg : 0) },
-                { name: 'JS thread', get: (i) => (i.last && typeof i.last.threadAvg === 'number' ? `${pct(i.last.threadAvg)} / ${pct(i.last.threadMax)}` : '–'), sort: (i) => (i.last && i.last.threadAvg) || 0 },
-                { name: 'Memory', get: (i) => (i.last ? h('div', { title: `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB` }, h('span', { class: 'nowrap', text: `${num(i.last.rssMb)} MB (${pct(i.last.mem)})` }), typeof i.last.extMb === 'number' ? h('div', { class: 'small muted nowrap', text: `${num(i.last.extMb)} MB off heap` }) : null) : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
+                { name: 'CPU', get: (i) => (i.last ? h('span', { class: 'nowrap', text: `${pct(i.last.cpuAvg)} / ${pct(i.last.cpuMax)}` }) : '–'), sort: (i) => (i.last ? i.last.cpuAvg : 0) },
+                // (0.6.153) The time it spent collecting garbage that minute (the collection pauses it).
+                { name: 'JS thread', get: (i) => (i.last && typeof i.last.threadAvg === 'number' ? h('div', {}, h('span', { class: 'nowrap', text: `${pct(i.last.threadAvg)} / ${pct(i.last.threadMax)}` }),
+                    typeof i.last.gcMs === 'number' ? h('div', { class: 'small muted nowrap', text: `GC ${msF(i.last.gcMs)}` }) : null) : '–'), sort: (i) => (i.last && i.last.threadAvg) || 0 },
+                { name: 'Memory', get: (i) => (i.last ? h('div', { title: `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB` }, h('span', { class: 'nowrap', text: `${num(i.last.rssMb)} MB (${pct(i.last.mem)})` }), typeof i.last.extMb === 'number' ? h('div', { class: 'small muted nowrap', text: `${num(i.last.extMb)} MB buffers` }) : null,
+                    // (0.6.153) The attachment readers' heaps, and the native rest (the AI model's runtime, the picture reader's, memory kept after it was freed).
+                    typeof i.last.nativeMb === 'number' ? [h('div', { class: 'small muted nowrap', text: `${num(i.last.threadHeapMb || 0)} MB readers` }), h('div', { class: 'small muted nowrap', text: `${num(i.last.nativeMb)} MB native` })] : null) : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
                 { name: 'Heap', get: (i) => (i.last ? pct(i.last.heap) : '–'), sort: (i) => (i.last ? i.last.heap : 0) },
                 { name: 'Delay', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
                 { name: 'Requests', get: (i) => (i.last ? h('div', {}, h('span', { text: num(i.last.requests) }), h('div', { class: 'small muted nowrap', text: `up to ${num(i.last.inFlightMax)} at once` })) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
@@ -3197,7 +3201,7 @@
                 h('h3', { text: 'Delay: how late the busiest instance answered (peak each minute)' }),
                 resourceLine(sv.minutes, { label: 'Delay', get: (m) => m.lagMaxMs, fmt: msF, line: L.lagMs, lineText: `strain at ${msF(L.lagMs)}` }),
                 h('h3', { text: 'Instances now (their last minute)' }), h('div', { class: 'table-wrap' }, table),
-                h('p', { class: 'small muted', text: 'CPU and JS thread: the minute\'s average / peak. Delay: its peak. Memory: all of the instance\'s memory, and how much of it is outside the JavaScript heap.' }),
+                h('p', { class: 'small muted', text: 'CPU and JS thread: the minute\'s average / peak; GC: the time the thread spent collecting garbage that minute. Delay: its peak, counting only the time the JavaScript thread was busy. Memory: all of the instance\'s memory; of it, the buffers (pictures and emails being read), the attachment readers\' heaps, and native memory (the AI model\'s runtime, the picture reader\'s, and memory freed but kept by the allocator).' }),
                 slowest.length ? [h('h3', { text: 'Slowest requests in the last hour' }), h('div', { class: 'table-wrap' }, h('table', {},
                     h('thead', {}, h('tr', {}, ['Request', 'Took', 'Answer', 'When', 'Instance'].map(n => h('th', { text: n })))),
                     h('tbody', {}, slowest.map(r => h('tr', {}, h('td', {}, h('code', { text: r.route })), h('td', { text: msF(r.ms) }), h('td', { text: String(r.status || '–') }),
