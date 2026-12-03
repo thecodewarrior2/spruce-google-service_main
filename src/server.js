@@ -197,7 +197,11 @@ function helpDoc(id) {
     return out;
 }
 
-function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null }) {
+function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null }) {
+    // (0.6.154) The startup ramp (cfg.pushRamp): how many Gmail notifications this instance takes at once, by its age.
+    const startedAt = now();
+    let pushesInFlight = 0, pushesRefused = 0;
+    const pushLimit = () => { const r = cfg.pushRamp; if (!r || !r.length) return Infinity; return r[Math.min(r.length - 1, Math.floor((now() - startedAt) / 60000))]; };
     // (0.6.9) The approved versions from the release repository set now (settings.env or the dashboard): a new
     // reader when it changes.
     let releasesSource = null;
@@ -1090,13 +1094,13 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 pendingMemo.set(n, memo);
                 memo.p.catch(() => { if (pendingMemo.get(n) === memo) pendingMemo.delete(n); });
             }
-            const { rescues, items, Q, suspiciousAll, olderMoved } = await memo.p;
-            const brake = !!(await shortLived('brake', 15000, () => store.getState('brake')));
-            const spamBrake = !!(await shortLived('spamBrake', 15000, () => store.getState('spamBrake')));
-            const held = (await shortLived('held', 15000, () => store.listHeldCampaigns())).filter(c => !c.decision).length;
+            // (0.6.154) The counts and the four small reads together, not one after another (each waits on the database).
+            const [{ rescues, items, Q, suspiciousAll, olderMoved }, brakeV, spamBrakeV, heldList, reportedOn] = await Promise.all([memo.p, shortLived('brake', 15000, () => store.getState('brake')),
+                shortLived('spamBrake', 15000, () => store.getState('spamBrake')), shortLived('held', 15000, () => store.listHeldCampaigns()),
+                service.userReportsOn ? service.userReportsOn() : false]);
+            const brake = !!brakeV, spamBrake = !!spamBrakeV, held = heldList.filter(c => !c.decision).length;
             const suspicious = items.suspicious;
             const reported = items.reported;
-            const reportedOn = service.userReportsOn ? await service.userReportsOn() : false;
             return { brake, held, rescues, days: n, unreviewed: items.moved, unreviewedEmails: Q.moved, suspiciousEmails: Q.suspicious, suspicious, promotional: items.promotional, reported, reportedOn, suspiciousOff: !!cfg.ignoreSuspicious, older: olderMoved + Math.max(0, suspiciousAll - suspicious), olderMoved,
                 spamBrake, total: (brake ? 1 : 0) + (spamBrake ? 1 : 0) + held + rescues + reported };
         },
@@ -1308,6 +1312,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // person asks (a new dashboard instance took 26 s to answer its first look).
     handle.warm = () => { A.setTimeZone(cfg.timeZone); return api['GET /api/pending'](new URLSearchParams()).catch((e) => console.error('reading the records at start:', e && e.message)); };
     handle.pendingRuns = () => pendingRuns;
+    handle.pushStats = () => ({ inFlight: pushesInFlight, refused: pushesRefused, limit: pushLimit() });
     return handle;
     async function handle(req, res) {
         const url = new URL(req.url, 'http://local');
@@ -1320,6 +1325,13 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (route === 'POST /pubsub/push') {
                 const v = await verifyPush(req, cfg);
                 if (!v.ok) return send(res, 403, { error: v.why });
+                // (0.6.154) Over the startup ramp's limit: "later" at once, before anything is read; Pub/Sub delivers it again
+                // after the subscription's retry delay (10 s or more), most often to an instance already warm.
+                if (pushesInFlight >= pushLimit()) { pushesRefused++; if (onRampRefused) onRampRefused(); req.resume(); return send(res, 503, { retry: 'later', ramp: true }); }
+                pushesInFlight++;
+                try { return await pushOne(); } finally { pushesInFlight--; }
+            }
+            async function pushOne() {
                 const body = await readBody(req);
                 let note;
                 try { note = JSON.parse(Buffer.from(String((body.message && body.message.data) || ''), 'base64').toString('utf8')); } catch (e) { return send(res, 204, ''); }
@@ -1426,7 +1438,7 @@ async function main() {
     // (0.6.146) Health → Resources: this instance's CPU, memory and delays, sampled while it serves requests (src/resources.js).
     const resources = require('./resources').createResources({ role: cfg.role, store });
     resources.start();
-    const app = createApp({ cfg, store, service, scheduler, cloudrun });
+    const app = createApp({ cfg, store, service, scheduler, cloudrun, onRampRefused: () => resources.refused() });
     // (0.6.152) The dashboard reads its records as it starts, not on the first person's look.
     if (cfg.role !== 'worker' && app.warm) setTimeout(() => app.warm(), 1000).unref();
     // (0.6.149) Each request's route for the slowest requests: its method and its path's shape (no query; any part that

@@ -3178,10 +3178,12 @@
                     typeof i.last.gcMs === 'number' ? h('div', { class: 'small muted nowrap', text: `GC ${msF(i.last.gcMs)}` }) : null) : '–'), sort: (i) => (i.last && i.last.threadAvg) || 0 },
                 { name: 'Memory', get: (i) => (i.last ? h('div', { title: `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB` }, h('span', { class: 'nowrap', text: `${num(i.last.rssMb)} MB (${pct(i.last.mem)})` }), typeof i.last.extMb === 'number' ? h('div', { class: 'small muted nowrap', text: `${num(i.last.extMb)} MB buffers` }) : null,
                     // (0.6.153) The attachment readers' heaps, and the native rest (the AI model's runtime, the picture reader's, memory kept after it was freed).
-                    typeof i.last.nativeMb === 'number' ? [h('div', { class: 'small muted nowrap', text: `${num(i.last.threadHeapMb || 0)} MB readers` }), h('div', { class: 'small muted nowrap', text: `${num(i.last.nativeMb)} MB native` })] : null) : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
+                    typeof i.last.nativeMb === 'number' ? [h('div', { class: 'small muted nowrap', text: `${num(i.last.threadHeapMb || 0)} MB readers` }), h('div', { class: 'small muted nowrap', text: `${num(i.last.nativeMb)} MB native` }), i.last.ocr ? h('div', { class: 'small muted nowrap', text: 'picture reader on' }) : null] : null) : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
                 { name: 'Heap', get: (i) => (i.last ? pct(i.last.heap) : '–'), sort: (i) => (i.last ? i.last.heap : 0) },
                 { name: 'Delay', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
-                { name: 'Requests', get: (i) => (i.last ? h('div', {}, h('span', { text: num(i.last.requests) }), h('div', { class: 'small muted nowrap', text: `up to ${num(i.last.inFlightMax)} at once` })) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
+                { name: 'Requests', get: (i) => (i.last ? h('div', {}, h('span', { text: num(i.last.requests) }), h('div', { class: 'small muted nowrap', text: `up to ${num(i.last.inFlightMax)} at once` }),
+                    // (0.6.154) The startup ramp's "later" answers (Pub/Sub delivers them again).
+                    i.last.refused ? h('div', { class: 'small muted', title: 'answered "later" by the startup ramp; Pub/Sub delivers them again', text: `${num(i.last.refused)} answered later` }) : null) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
                 { name: 'Heard', get: (i) => `${age(i.at)} ago`, sort: (i) => -i.at }];
             const table = sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, sv.instances.map(i => h('tr', {}, cols.map(c => cell(c, i)))))));
             const lim = sv.instances[0];

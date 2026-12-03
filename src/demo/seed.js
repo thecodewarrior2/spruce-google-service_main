@@ -260,7 +260,7 @@ async function buildDemo({ now = Date.now(), cfg }) {
                 // (0.6.149) the JavaScript thread, memory outside the heap, frozen timers and the slowest requests (made up)
                 threadAvg: burst ? 0.96 : 0.3 + w, threadMax: burst ? 1 : 0.5 + w, extMb: burst ? 260 : 90 + k % 7, frozenMaxMs: k % 9 ? 0 : 2500, cpus: 1, samples: 30, busySamples: burst ? 29 : 8,
                 // (0.6.153) garbage collection, the attachment readers' heaps and native memory (made up)
-                gcMs: burst ? 2400 : 300 + k * 5, threads: burst ? 2 : 1, threadHeapMb: burst ? 120 : 45, nativeMb: Math.round(1024 * ((burst ? 0.71 : 0.52) + w / 2)) - 200 - (burst ? 260 : 90 + k % 7) - (burst ? 120 : 45),
+                gcMs: burst ? 2400 : 300 + k * 5, threads: burst ? 2 : 1, refused: k === 59 && !busy ? 3 : 0, ocr: k % 3 === 2, threadHeapMb: burst ? 120 : 45, nativeMb: Math.round(1024 * ((burst ? 0.71 : 0.52) + w / 2)) - 200 - (burst ? 260 : 90 + k % 7) - (burst ? 120 : 45),
                 slowest: [{ route: 'POST /pubsub/push', ms: burst ? 9000 + k * 40 : 900 + k * 7, status: 204 }, { route: 'POST /pubsub/push', ms: burst ? 7000 : 600, status: 204 }] }; });
         const inst = (id, busy, startedAgo, revision = 'spruce-worker-00042-demo') => ({ id, role: 'worker', revision, startedAt: now - startedAgo, at: now - 20000, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(busy) });
         await store.setState('resources-worker', { at: now, instances: { a1b2c3d4: inst('a1b2c3d4', true, 5 * 3600e3, 'spruce-worker-00041-demo'), e5f6a7b8: inst('e5f6a7b8', false, 50 * 60e3) } });

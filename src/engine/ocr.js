@@ -44,11 +44,18 @@ function textIn(buf, { timeoutMs = 4000 } = {}) {
         const r = await Promise.race([w.recognize(buf).catch(() => null), late]).finally(() => clearTimeout(timer));
         idleLater();
         if (!r) { await stop(); return ''; }   // a picture that took too long: the worker may still be busy with it
+        // (0.6.154) Its memory (a WebAssembly heap that grows to the largest picture read and never shrinks) goes back only
+        // when it stops: stopped after the read while the instance is over its memory line (attachments.js memoryHigh), and
+        // made again for the next picture (about a second). A busy worker held 500 to 630 MB of native memory.
+        if (memoryHigh()) await stop();
         return tidy(r.data && r.data.text);
     });
     chain = run.catch(() => '');
     return run.catch(() => '');
 }
+function memoryHigh() { try { return require('./attachments').memoryHigh(); } catch (e) { return false; } }
+// (0.6.154) Whether the picture reader is running now (Health → Resources).
+const alive = () => !!worker;
 function tidy(t) {
     const words = String(t || '').replace(/[^\S\n]+/g, ' ').split('\n').map(l => l.trim())
         // a line of OCR noise: fewer than two real words
@@ -56,4 +63,4 @@ function tidy(t) {
     return words.join('\n').slice(0, MAX_CHARS);
 }
 
-module.exports = { textIn, stop, tidy, MAX_CHARS };
+module.exports = { textIn, stop, tidy, alive, MAX_CHARS };

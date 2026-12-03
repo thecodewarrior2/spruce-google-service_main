@@ -140,8 +140,26 @@ test('(0.6.153) a delay counts only the JavaScript thread\'s own busy time; garb
 
 test('(0.6.153) the attachment readers\' heaps are read from the readers alive', async () => {
     const { threadMemory, readAttachments } = require('../src/engine/attachments');
-    assert.deepEqual(threadMemory(), { count: 0, bytes: 0 });
+    threadMemory();
     await new Promise(r => setTimeout(r, 10));
-    assert.deepEqual(threadMemory(), { count: 0, bytes: 0 }, 'none started');
+    const m = threadMemory();
+    assert.deepEqual([m.count, m.bytes, m.ocr], [0, 0, false], 'none started, the picture reader not running');
     assert.equal(typeof readAttachments, 'function');
+});
+
+test('(0.6.154) the notifications the startup ramp answered "later", and whether the picture reader ran, each minute', async () => {
+    let t = Date.UTC(2026, 11, 3, 9, 0, 0), ocr = false;
+    const r = createResources({ role: 'worker', now: () => t, cpuUsage: () => ({ user: 0, system: 0 }), memory: () => ({ rss: 1, heapUsed: 1 }),
+        limits: { cpus: 1, memory: 1024 * 1048576, heap: 512 * 1048576 }, elu: () => null, gcMs: () => 0, threads: () => ({ count: 0, bytes: 0, ocr }) });
+    const res = new EventEmitter();
+    r.request(res, 'POST /pubsub/push');
+    r.refused(); r.refused();
+    t += SAMPLE_MS; r.sample();
+    ocr = true; t += SAMPLE_MS; r.sample();
+    res.emit('finish');
+    r.finishMinute();
+    const m = r.snapshot().minutes[0];
+    assert.deepEqual([m.refused, m.ocr], [2, true]);
+    const v = resourcesView({ worker: { instances: { [r.id]: Object.assign(r.snapshot(), { at: t }) } } }, t);
+    assert.equal(v.services[0].minutes[0].refused, 2);
 });

@@ -116,15 +116,15 @@ function newWorker() {
     w.unref();
     liveWorkers.add(w);
     w.once('exit', () => liveWorkers.delete(w));
-    try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
     return w;
 }
 // The readers' heaps as last read ({ count, bytes }), and a new reading started (each reader answers on its own thread).
+const ocrAlive = () => { try { return require('./ocr').alive(); } catch (e) { return false; } };
 function threadMemory() {
     if (!threadMemReading) {
         const ws = [...liveWorkers];
         threadMemReading = Promise.all(ws.map(w => (w.getHeapStatistics ? w.getHeapStatistics().then(h => h.total_heap_size || 0, () => 0) : Promise.resolve(0))))
-            .then(sizes => { threadMem = { count: ws.length, bytes: sizes.reduce((a, b) => a + b, 0) }; }, () => {})
+            .then(sizes => { threadMem = { count: ws.length, bytes: sizes.reduce((a, b) => a + b, 0), ocr: ocrAlive() }; }, () => {})
             .finally(() => { threadMemReading = null; });
     }
     return threadMem;
@@ -625,4 +625,7 @@ function pictureSize(kind, b) {
     return null;
 }
 
+// (0.6.154) Registered as this module loads (0.6.153 waited for the first reader: an instance that only read pictures with
+// the picture reader reported nothing).
+try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
 module.exports = { threadMemory, readAttachments, sliceGroup, stitch, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

@@ -653,6 +653,12 @@ readers' heaps, and native memory (the AI model's runtime, the picture reader's,
 allocator). The image now limits the allocator to two memory pools (`MALLOC_ARENA_MAX=2`), so memory a thread frees can
 be used again by the others instead of the process holding more and more of it.
 
+What 0.6.154 added: a new worker instance takes Gmail notifications gradually (4 at once in its first minute, 8 in its
+second, 16 in its third and fourth, then 32: `PUSH_RAMP`, docs/DEPLOY.md); the others are answered "later" and Pub/Sub
+delivers them again, usually to an instance already running. The Requests column counts them ("answered later").
+The picture reader (OCR) is stopped after each picture while an instance is over 75% of its memory, so its memory goes
+back; the Memory column says when it was running.
+
 Since 0.6.150 a worker above 75% of its memory decodes one picture or file at a time instead of two, and keeps no idle
 reader thread: it should stay further from its limit, at the cost of a little waiting for emails with pictures while it is
 that full.

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.154: The worker's startup ramp; the picture reader's memory; Review's count reads together
+
+- **A new worker instance takes mail gradually:** 4 notifications at once in its first minute, 8 in its second, 16 in its
+  third and fourth, then 32 (`PUSH_RAMP`, docs/DEPLOY.md). Cloud Run sent a new instance up to 32 at once, and each took
+  40 to 60 s while the instance started; some ran past Pub/Sub's deadline and came back as duplicates ("held"). Over the
+  ramp, a notification is answered "later" at once, before anything is read, and Pub/Sub delivers it again after its retry
+  delay (10 s or more), usually to an instance already running. Nothing is lost. Health → Resources counts them.
+- **The picture reader (OCR) gives its memory back:** while an instance is over 75% of its memory limit, the reader stops
+  after each picture (and starts again for the next, in about a second). Its memory grows to the largest picture read and
+  is released only when it stops; the busiest worker held 500 to 630 MB of native memory. Health → Resources says when
+  it was running.
+- **Review's count** reads the brake, the spam brake, held campaigns and user reports together instead of one after another.
+- Verdicts don't change: the checks level stays. No installation change (`install.sh` isn't needed).
+
 ## 0.6.153: Review's count, the record cache, and Resources' figures
 
 - **Review's count is worked out at most every 30 seconds** (and at once after a change made on the dashboard), shared by

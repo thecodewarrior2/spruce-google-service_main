@@ -12,6 +12,13 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
 const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
+const PUSH_RAMP = [4, 8, 16, 16, 32];
+function pushRamp(v) {
+    if (v === undefined || v === '') return PUSH_RAMP.slice();
+    if (/^(off|0|none)$/i.test(String(v).trim())) return null;
+    const steps = String(v).split(/[,; ]+/).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 1000);
+    return steps.length ? steps : PUSH_RAMP.slice();
+}
 function withLivePolicy(c) {
     const envPolicy = Object.freeze(Object.fromEntries(POLICY_KEYS.map(k => [k, c[k]])));
     const live = Object.assign({}, envPolicy);
@@ -37,6 +44,11 @@ function loadConfig(env = process.env) {
         // 'all' (both) is for demo mode and a computer of your own.
         role: ['worker', 'admin'].includes(env.ROLE) ? env.ROLE : 'all',
         port: num(env.PORT, 8080),
+        // (0.6.154) The worker's own limit on Gmail notifications in flight, by its age in minutes: the first number for its first
+        // minute, the next for its second, and so on, the last one from then on (PUSH_RAMP, e.g. "4,8,16,16,32"; "off": none
+        // but Cloud Run's own --concurrency). Over it, a notification is answered "later" at once and Pub/Sub delivers it again
+        // (a new instance took 40 to 60 s per email when Cloud Run sent it 32 at once).
+        pushRamp: pushRamp(env.PUSH_RAMP),
         // 'monitor': record what would be moved, move nothing. 'enforce': move to Spam.
         mode: env.MODE === 'enforce' ? 'enforce' : 'monitor',
         orgDomains: list(env.ORG_DOMAINS),
@@ -241,4 +253,4 @@ function configProblems(c) {
     return p;
 }
 
-module.exports = { loadConfig, configProblems };
+module.exports = { pushRamp, loadConfig, configProblems };

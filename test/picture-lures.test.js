@@ -125,3 +125,18 @@ test('(0.6.150) heavy work: two at a time, one at a time while the instance\'s m
         assert.equal(await peak(), 1);
     } finally { setMemoryLimit(null); }
 });
+
+// 0.6.154: the picture reader's memory goes back only when it stops: while the instance is over its memory line it stops
+// after each read (and is made again for the next picture); otherwise it stays for the next one.
+test('the picture reader stops after a read while memory is high, and stays otherwise', async (t) => {
+    const { setMemoryLimit } = require('../src/engine/attachments');
+    t.after(async () => { setMemoryLimit(null); await ocr.stop(); });
+    const png = fs.readFileSync(path.join(__dirname, 'fixtures', 'ocr-made-up.png'));
+    setMemoryLimit(1e15);                                     // far from the line
+    await ocr.textIn(png, { timeoutMs: 20000 });
+    assert.equal(ocr.alive(), true, 'kept for the next picture');
+    setMemoryLimit(1);                                        // over it
+    const text = await ocr.textIn(png, { timeoutMs: 20000 });
+    assert.ok(text.length > 0, 'the picture is still read');
+    assert.equal(ocr.alive(), false, 'stopped after the read');
+});
