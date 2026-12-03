@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.147: Unsigned Reply-To at the sender's own domain; the AI's two scores on the review card
+
+- **Route (0.6.145) fix:** a Reply-To the sender's DKIM signature doesn't cover counts only when it points outside the
+  sender's organization (not the From's or the signer's domain). A marketing service that leaves its own Reply-To
+  unsigned (replies go back to the sender whoever wrote it) had 3 points, its sender check shown as "none" and its Spam
+  answer held back as unconfirmed. Unsigned subjects and text after `l=` are unchanged.
+- **Review card:** the AI gives two scores, phishing and spam. An email it reads as marketing (spam 50% or more) with a
+  low phishing score showed "AI 2%: it reads as genuine" under Points to safe beside "98% spam": it now says "2% phishing:
+  not phishing", and the AI section says it reads as marketing, not genuine.
+- Checks level raised (the Reply-To change judges email differently).
+
 ## 0.6.146: Resources
 
 - **Health → Resources:** each instance of the worker and the dashboard measures itself while it handles requests (Cloud

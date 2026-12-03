@@ -164,7 +164,11 @@ function readRoute(facts, ctx = {}) {
             signs.push({ weight: 3, kind: 'dkim-appended', text: `${signer}'s signature covers only the first part of this email's text (a length limit in the signature), and more text follows it: anyone along the way could have added that part, and it would still pass the sender check. The sender isn't counted as confirmed.` });
         }
         const present = (n) => headers.some(([h]) => h === n);
-        const unsigned = ['subject', 'reply-to'].filter(n => present(n) && aligned.every(s => !s.h.includes(n)));
+        // (0.6.147) A Reply-To at the sender's own organization (its From or signer's domain) sends replies back to the
+        // sender whoever wrote it, so leaving it unsigned changes nothing: only one elsewhere counts.
+        const replyDomains = headers.filter(([h]) => h === 'reply-to').flatMap(([, v]) => (String(v).match(/[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/gi) || []).map(a => a.split('@')[1].toLowerCase()));
+        const replyElsewhere = replyDomains.length === 0 || replyDomains.some(d => !sameOrg(E, d, fromDomain) && !aligned.some(s => sameOrg(E, d, s.d)));
+        const unsigned = ['subject', 'reply-to'].filter(n => present(n) && aligned.every(s => !s.h.includes(n)) && (n !== 'reply-to' || replyElsewhere));
         if (unsigned.length) {
             out.tamper = true;
             const what = unsigned.map(n => (n === 'subject' ? 'subject' : 'Reply-To address')).join(' and ');

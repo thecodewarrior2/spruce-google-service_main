@@ -1056,6 +1056,7 @@
                 : `at or over the move line (${pct(aiThreshold)}), but ${who}, so the AI score alone doesn't move it ("Let the AI alone move staff email" is off)`) : `at or over the move line (${pct(aiThreshold)}): the AI score alone moves an outside email`)
             : ai >= aiSuspicious ? `over the suspicious line (${pct(aiSuspicious)}), under the move line (${pct(aiThreshold)}): recorded as suspicious, not moved`
             : ai >= 0.5 ? `50% or more, so it leans toward phishing, but under the suspicious line (${pct(aiSuspicious)}): the AI alone does nothing`
+            : m.ai && typeof m.ai.spam === 'number' && m.ai.spam >= 0.5 ? `under 50%: the AI doesn't read it as phishing (it reads it as marketing: its spam score is below)`
             : `under 50%: the AI reads it as genuine`;
         const canRead = !m.pasted && !!m.key;
         const more = canRead ? h('button', { class: 'linkbtn', type: 'button', text: '…show more' }) : null;
@@ -3014,7 +3015,11 @@
         for (const l of m.links || []) against.push([l.severity === 'danger' ? 5 : 2, `Link: ${l.reason || l.url}`, 'link']);
         if (ai !== null && ai >= 0.5) against.unshift([ai >= aiThreshold ? 5 : ai >= aiSuspicious ? 3 : 1.5, `The AI scores it ${pct(ai)}: it reads like phishing`, `AI ${pct(ai)}`]);
         const pro = (m.signals || []).filter(x => x.weight < 0).map(x => [x.weight, x.text, `−${Math.abs(x.weight)}`]);
-        if (ai !== null && ai < 0.5) pro.unshift([ai < 0.2 ? 5 : 2, `The AI scores it ${pct(ai)}: it reads as genuine`, `AI ${pct(ai)}`]);
+        // (0.6.147) The AI gives two scores: phishing (this one) and spam. Low phishing beside high spam reads as marketing,
+        // not as genuine: the safe column says only that it isn't phishing.
+        if (ai !== null && ai < 0.5) pro.unshift(aiSpam !== null && aiSpam >= 0.5
+            ? [ai < 0.2 ? 3 : 1.5, `The AI scores it ${pct(ai)} phishing: not phishing (its other score, spam, is on the left)`, `phishing ${pct(ai)}`]
+            : [ai < 0.2 ? 5 : 2, `The AI scores it ${pct(ai)}: it reads as genuine`, `AI ${pct(ai)}`]);
         if (m.auth && m.auth.dmarc === 'pass') pro.push([2, 'Gmail confirmed the sender is real (DMARC)', '✓']);
         if (m.inside) pro.push([2, 'It comes from inside your organization', '✓']);
         // (0.6.3) A sender check that neither passed nor failed: said beside the evidence, not counted either way.

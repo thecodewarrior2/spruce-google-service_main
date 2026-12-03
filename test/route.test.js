@@ -93,6 +93,10 @@ test('a Reply-To or Subject the signature doesn\'t cover, with nothing else conf
     assert.equal(subj.signals.find(s => s.kind === 'dkim-unsigned-header').weight, 2);
     // covered by the signature: nothing
     assert.equal((await read(signed({ spf: 'none', spfFrom: 'x@relay.example', h: 'from:to:subject:reply-to:date', replyTo: 'Reply-To: help@bank.example\n' }))).auth.dmarc, 'pass');
+    // (0.6.147) an unsigned Reply-To at the sender's own organization: replies go to the sender anyway, nothing
+    const own = await read(signed({ spf: 'none', spfFrom: 'x@relay.example', replyTo: 'Reply-To: "Help desk" <help@news.bank.example>\n' }));
+    assert.equal(own.auth.dmarc, 'pass');
+    assert.deepEqual(kinds(await analyze(own, CTX)), []);
 });
 
 test('Spamhaus ZEN: the delivering server\'s address, one lookup, only the address sent', async () => {
