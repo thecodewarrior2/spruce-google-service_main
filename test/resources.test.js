@@ -1,0 +1,69 @@
+'use strict';
+// (0.6.146) Health → Resources (src/resources.js): each instance's CPU, memory and delays, measured while it serves requests.
+const test = require('node:test');
+const assert = require('node:assert');
+const { EventEmitter } = require('events');
+const { createResources, resourcesView, SAMPLE_MS, GONE_MS } = require('../src/resources');
+const { MemoryStore } = require('../src/store/memory');
+
+function rig() {
+    let t = Date.UTC(2026, 11, 3, 9, 0, 0), cpu = 0, rss = 300 * 1048576;
+    const store = new MemoryStore();
+    const r = createResources({ role: 'worker', store, now: () => t, cpuUsage: () => ({ user: cpu, system: 0 }), memory: () => ({ rss, heapUsed: 100 * 1048576 }),
+        limits: { cpus: 1, memory: 1024 * 1048576, heap: 512 * 1048576 } });
+    return { r, store, tick: (ms, cpuMs) => { t += ms; cpu += cpuMs * 1000; r.sample(); }, setRss: (mb) => { rss = mb * 1048576; }, now: () => t };
+}
+
+test('busy samples count CPU and delay; an idle instance\'s stalled timers aren\'t a hang', async () => {
+    const x = rig();
+    const res = new EventEmitter();
+    x.r.request(res);                                  // a request in flight
+    for (let i = 0; i < 10; i++) x.tick(SAMPLE_MS, SAMPLE_MS * 0.95);
+    x.tick(SAMPLE_MS + 3000, 100);                     // the event loop blocked 3 s
+    res.emit('finish');
+    x.tick(SAMPLE_MS, 0);                              // the last busy window closes
+    x.tick(60 * 1000, 0);                              // idle: Cloud Run froze its timers for a minute
+    x.tick(SAMPLE_MS, 0);
+    x.r.finishMinute();
+    await x.r.flushed();
+    const snap = x.r.snapshot();
+    const busy = snap.minutes[0];
+    assert.ok(busy.cpuMax >= 0.9, JSON.stringify(busy));
+    assert.equal(busy.lagMaxMs, 3000);
+    assert.ok(snap.minutes.every(m => m.lagMaxMs <= 3000), 'the idle minute adds no delay');
+    assert.equal(busy.requests, 1);
+    const st = await x.store.getState('resources-worker');
+    assert.deepEqual(Object.keys(st.instances), [x.r.id]);
+});
+
+test('memory is read on every sample, against the container\'s limit', async () => {
+    const x = rig();
+    x.setRss(900);
+    x.tick(SAMPLE_MS, 0);
+    x.r.request(new EventEmitter());
+    x.tick(SAMPLE_MS, 10);
+    x.r.finishMinute();
+    await x.r.flushed();
+    const m = x.r.snapshot().minutes[0];
+    assert.equal(m.rssMb, 900);
+    assert.ok(Math.abs(m.mem - 900 / 1024) < 0.001);
+});
+
+test('the view: the busiest instance each minute, strain named, stopped instances left out', () => {
+    const now = Date.UTC(2026, 11, 3, 10, 0, 0);
+    const mins = (cpu, mem, lag) => Array.from({ length: 10 }, (_, k) => ({ t: now - (10 - k) * 60000, cpuAvg: cpu, cpuMax: cpu, mem, heap: 0.3, lagMaxMs: lag, requests: 5, rssMb: 100, inFlightMax: 2, busySec: 30 }));
+    const v = resourcesView({
+        worker: { instances: {
+            a: { id: 'a', at: now - 30000, startedAt: now - 3600e3, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(0.95, 0.5, 20) },
+            b: { id: 'b', at: now - 30000, startedAt: now - 600e3, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(0.2, 0.9, 6000) },
+            gone: { id: 'gone', at: now - GONE_MS - 1, minutes: mins(1, 1, 99999) } } },
+        admin: null }, now);
+    const w = v.services.find(s => s.role === 'worker');
+    assert.deepEqual(w.instances.map(i => i.id).sort(), ['a', 'b']);
+    assert.equal(w.minutes.length, 10);
+    assert.equal(w.minutes[0].cpuAvg, 0.95);
+    assert.equal(w.minutes[0].mem, 0.9);
+    assert.equal(w.minutes[0].requests, 10);
+    assert.deepEqual(w.problems.map(p => p.kind).sort(), ['cpu', 'hang', 'memory']);
+    assert.deepEqual(v.services.find(s => s.role === 'admin'), { role: 'admin', instances: [], minutes: [], problems: [] });
+});

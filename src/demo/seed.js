@@ -250,6 +250,17 @@ async function buildDemo({ now = Date.now(), cfg }) {
             review: { at: now - 5 * 3600e3, suspended: true, changes: [{ kind: 'registered-again', text: 'it was registered again 6 days ago (it had been registered for 2 years): the domain lapsed and someone registered it anew', suspend: true }] } } } });
     // (0.6.32) A made-up training vendor's rule whose header was seen from an address it doesn't list.
     await store.setState('phishTraining', { rules: [{ id: 'demo-trainer', name: 'Madeup Trainer', header: 'x-madeup-test', headerShown: 'X-MADEUP-TEST', valueHash: null, ips: ['192.0.2.0/26'] }], domains: [], by: 'demo-admin@example.org', at: now - 20 * DAY });
+    // (0.6.146) Health → Resources: two made-up worker instances' last hour (one busy at a morning burst, its CPU high for a
+    // while) and the dashboard's one.
+    {
+        const m0 = Math.floor(now / 60000) * 60000;
+        const mins = (busy) => Array.from({ length: 60 }, (_, k) => { const t = m0 - (59 - k) * 60000, burst = busy && k >= 38 && k < 47, w = (k * 37) % 11 / 100;
+            return { t, busySec: burst ? 58 : 12 + k % 20, cpuAvg: burst ? 0.93 + w / 2 : 0.18 + w, cpuMax: burst ? 1 : 0.35 + w, lagAvgMs: burst ? 420 : 4, lagMaxMs: burst ? 1800 + k * 10 : 20 + k % 9,
+                mem: (burst ? 0.71 : 0.52) + w / 2, heap: 0.4 + w, rssMb: Math.round(1024 * ((burst ? 0.71 : 0.52) + w / 2)), inFlightMax: burst ? 32 : 3 + k % 5, requests: burst ? 900 : 40 + k % 30 }; });
+        const inst = (id, busy, startedAgo) => ({ id, role: 'worker', revision: 'spruce-worker-00042-demo', startedAt: now - startedAgo, at: now - 20000, cpus: 1, memoryMb: 1024, heapMb: 512, minutes: mins(busy) });
+        await store.setState('resources-worker', { at: now, instances: { a1b2c3d4: inst('a1b2c3d4', true, 5 * 3600e3), e5f6a7b8: inst('e5f6a7b8', false, 50 * 60e3) } });
+        await store.setState('resources-admin', { at: now, instances: { c9d0e1f2: Object.assign(inst('c9d0e1f2', false, 2 * 3600e3), { role: 'admin', revision: 'spruce-admin-00042-demo', memoryMb: 2048, heapMb: 1536 }) } });
+    }
     await store.setState('phishTrainingMissed', { 'demo-trainer': { name: 'Madeup Trainer', count: 2, first: now - 26 * 3600e3, last: now - 3 * 3600e3, notedAt: now - 26 * 3600e3, ip: '198.51.100.7', why: 'Gmail received it from 198.51.100.7, not one of the rule\'s sending addresses' } });
     // (0.6.35) A spam sender an admin added from Review (made up).
     await store.setState('spamSenders', { 'deal-blast.example': { by: 'demo-admin@example.org', at: now - 4 * DAY, from: 'review', count: 0 } });

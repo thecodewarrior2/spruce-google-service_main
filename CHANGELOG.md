@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.146: Resources
+
+- **Health → Resources:** each instance of the worker and the dashboard measures itself while it handles requests (Cloud
+  Run gives CPU only then, so an idle instance's stalled timers aren't counted as a hang): CPU against the CPU Cloud Run
+  gives it, memory against the instance's limit, the JavaScript heap, how late it answered (a blocked or hanging instance
+  answers late), and its requests. The page lists each service's instances with their last minute, draws the last hour
+  (the busiest instance each minute: CPU, memory, delay) and says when a service is under strain: CPU at 90% or more for
+  5 minutes, memory or heap at 85%, a delay of 1 s (5 s: a hang). docs/INSTALL.md, "Resources", says what to do.
+- Each instance writes its last hour once a minute while busy (state/resources-worker, -admin), numbers only.
+- Dashboard and monitoring only: the checks level is unchanged.
+
 ## 0.6.145: How an email reached Gmail
 
 - **Route checks** (src/engine/route.js). Only Gmail's own "Received" line is read: the server that handed the email to

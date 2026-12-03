@@ -1003,3 +1003,4 @@ ul.rules-list li { padding: 2px 0; }
 .stat-table thead th.stat-label { z-index: 3; }
 .stat-table tr.stat-section th span { position: sticky; left: 12px; }
 @media (max-width: 700px) { .stat-table th.stat-label { min-width: 130px; } }
+.nowrap { white-space: nowrap; }

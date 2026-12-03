@@ -1070,6 +1070,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // Health → Service status: what troubleshooting needs, checked in one place (statusChecks).
         // (0.6.7) Shared by every open dashboard for a minute: each look asks Cloud Run, Cloud Scheduler and the lists.
         // ?fresh=1 checks again now (at most every 5 s).
+        // (0.6.146) Health → Resources: each service's instances (CPU, memory, heap, delays) and the last hour (src/resources.js).
+        'GET /api/resources': async () => {
+            const states = {};
+            for (const role of ['worker', 'admin', 'all']) { const st = await store.getState(`resources-${role}`).catch(() => null); if (st || role !== 'all') states[role] = st; }
+            return require('./resources').resourcesView(states, Date.now());
+        },
         'GET /api/status': async (q) => {
             const fresh = q.get('fresh') === '1' && once('status-fresh', 5000);
             if (fresh || !statusCache || Date.now() - statusCache.at > STATUS_CACHE_MS) statusCache = { at: Date.now(), p: statusChecks().catch((e) => { statusCache = null; throw e; }) };
@@ -1375,11 +1381,16 @@ async function main() {
     // (the worker too, from 0.5.24: the installation's level, for the hourly look for a manual install)
     const cloudrun = cfg.demo ? { service: async () => ({ iap: false, image: `demo:${VERSION}-demo`, url: '', labels: {} }), invokers: async () => ['serviceAccount:spruce-invoker@demo.iam.gserviceaccount.com'] }
         : require('./cloudrun').createCloudRun();
-    http.createServer(createApp({ cfg, store, service, scheduler, cloudrun })).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
+    // (0.6.146) Health → Resources: this instance's CPU, memory and delays, sampled while it serves requests (src/resources.js).
+    const resources = require('./resources').createResources({ role: cfg.role, store });
+    resources.start();
+    const app = createApp({ cfg, store, service, scheduler, cloudrun });
+    http.createServer((req, res) => { resources.request(res); return app(req, res); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
     // Cloud Run stops an instance with SIGTERM and 10 seconds' grace: the counters it added up are written.
     process.on('SIGTERM', () => {
         setTimeout(() => process.exit(0), 8000).unref();
-        service.flushStats().catch(() => {}).finally(() => process.exit(0));
+        resources.finishMinute();
+        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {})]).finally(() => process.exit(0));
     });
 }
 

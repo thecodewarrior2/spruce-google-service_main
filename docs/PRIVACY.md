@@ -163,6 +163,9 @@ cleanup).
 To delete what the dashboard shows sooner, all at once: `bash deploy/clear-data.sh` (docs/INSTALL.md,
 "Clearing the dashboard's data").
 
+
+(0.6.146) For Health → Resources, each instance of the service keeps its own last hour of figures (CPU, memory, heap,
+delays, request counts) in the store: numbers only, nothing about any email or person.
 ## Who sees it
 
 - **The dashboard:** only through Identity-Aware Proxy, and only for the addresses in `ADMIN_EMAILS` or

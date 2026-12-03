@@ -613,6 +613,27 @@ Details).
   original (in Gmail: ⋮ → Show original → Copy to clipboard). You see what the service would decide, and
   its Message-ID.
 
+## Resources (Health → Resources, 0.6.146)
+
+Each instance of the worker and the dashboard measures itself while it handles requests and keeps its last hour: CPU (its
+share of the CPU Cloud Run gives it), memory (against the instance's limit), the JavaScript heap, and how late it answered
+(a blocked or hanging instance answers late). The page draws the busiest instance's figures minute by minute and says when
+a service is under strain:
+
+- **CPU at 90% or more for 5 minutes or more:** each instance is busy all the time and emails wait. More instances share
+  the work: raise `WORKER_MAX_INSTANCES` (30 by default) and run `bash deploy/update.sh`, or give each instance more CPU
+  (below). If it reaches the maximum number of instances, Cloud Run's page for spruce-worker shows the instance count at
+  its limit.
+- **Memory at 85% or more:** near 100% Cloud Run stops the instance ("Memory limit exceeded" in its logs) and its emails
+  are retried. Give it more memory: Cloud Run → spruce-worker (or spruce-admin) → Edit and deploy new revision →
+  Container → Memory (the worker has 1 GiB; 2 GiB is the next step), and CPU beside it.
+- **A delay of 1 s or more** (5 s or more: a hang): something blocked the instance; with high CPU it is the load, with low
+  CPU one slow piece of work (the email's details, a large attachment). Health → Service status and the logs say more.
+
+Settings → Update keeps a memory or CPU you set this way for the worker; `bash deploy/install.sh` sets the worker back to
+1 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
+shown; a stopped instance (Cloud Run stops idle ones) drops off the page.
+
 ## Troubleshooting
 
 **An alert email:** each alert's message says what happened, what it means for mail and what to do;

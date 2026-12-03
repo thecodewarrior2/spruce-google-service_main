@@ -573,6 +573,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   `admin.google.com/ac/moderation`) in a new window. Google's Admin console can't be shown inside another page, so it
   isn't embedded; your Google admin role decides which quarantines you see there.
 - **Health:**
+  - **Resources** (0.6.146): each instance of the worker and the dashboard, its CPU, memory, heap and how late it
+    answered, measured inside it while it handles requests, with the last hour drawn minute by minute and a warning
+    when a service is under strain (docs/INSTALL.md, "Resources", says what to do).
   - **Service status** (a status page since 0.6.0): one line on how it is, then whether the service works end to
     end, with what to do for each problem, and beside them the Readiness checks and the AI model in use, its
     reviews and false alarms:

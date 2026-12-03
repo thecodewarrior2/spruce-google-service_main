@@ -3121,6 +3121,80 @@
                         h('a', { class: 'btn spaced-btn', href: '#/health' }, 'Model health')) : null))];
     }
 
+    // --- Health → Resources (0.6.146): each service's instances, their CPU, memory and delays (src/resources.js) -------------
+    // One measure over the last hour, a line of the busiest instance's figure each minute, with the line where it means
+    // strain; a crosshair and tooltip give each minute.
+    function resourceLine(minutes, { label, get, max, fmt, line, lineText }) {
+        const W = chartWidth(), H = 150, L = 42, B = 22, T = 14, R = 10, pw = W - L - R, ph = H - B - T;
+        const t1 = minutes.length ? minutes[minutes.length - 1].t : Date.now(), t0 = t1 - 59 * 60000;
+        const top = max || niceAxis(Math.max(1, ...minutes.map(get))).max;
+        const x = (t) => L + ((t - t0) / (59 * 60000)) * pw, y = (v) => T + ph - (Math.min(v, top) / top) * ph;
+        const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${label}, last hour, each minute` });
+        for (let i = 0; i <= 4; i++) { const v = (top / 4) * i; svg.append(s('line', { class: i ? 'gridline' : 'baseline', x1: L, x2: W - R, y1: y(v), y2: y(v) })); svg.append(s('text', { x: L - 6, y: y(v) + 3.5, 'text-anchor': 'end' }, fmt(v))); }
+        for (const [k, txt] of [[0, '60 min ago'], [30, '30 min'], [59, 'now']]) svg.append(s('text', { x: x(t0 + k * 60000), y: H - 6, 'text-anchor': k === 0 ? 'start' : k === 59 ? 'end' : 'middle' }, txt));
+        if (line !== undefined && line <= top) { svg.append(s('line', { class: 'thresh', x1: L, x2: W - R, y1: y(line), y2: y(line), 'stroke-dasharray': '4 3' })); svg.append(s('text', { class: 'thresh-label', x: W - R, y: y(line) - 4, 'text-anchor': 'end' }, lineText)); }
+        // the line breaks where a minute has no figures (the service was idle or stopped)
+        let d = '', prev = null;
+        for (const m of minutes) { const cmd = prev !== null && m.t - prev === 60000 ? 'L' : 'M'; d += `${cmd}${x(m.t).toFixed(1)},${y(get(m)).toFixed(1)}`; prev = m.t; }
+        if (d) svg.append(s('path', { d, fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+        for (const m of minutes) if (!minutes.some(o => Math.abs(o.t - m.t) === 60000)) svg.append(s('circle', { cx: x(m.t), cy: y(get(m)), r: 3, fill: css('--s1') }));
+        const cross = s('line', { class: 'baseline', x1: 0, x2: 0, y1: T, y2: T + ph, visibility: 'hidden' });
+        const dot = s('circle', { r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2, visibility: 'hidden' });
+        svg.append(cross, dot);
+        const hit = s('rect', { class: 'hit', x: L, y: T, width: pw, height: ph, tabindex: 0 });
+        const at = (evt) => {
+            if (!minutes.length) return;
+            const r = svg.getBoundingClientRect(), px = ((evt.clientX || r.left + r.width) - r.left) * (W / r.width);
+            const m = minutes.reduce((a, b) => (Math.abs(x(b.t) - px) < Math.abs(x(a.t) - px) ? b : a));
+            cross.setAttribute('x1', x(m.t)); cross.setAttribute('x2', x(m.t)); cross.setAttribute('visibility', 'visible');
+            dot.setAttribute('cx', x(m.t)); dot.setAttribute('cy', y(get(m))); dot.setAttribute('visibility', 'visible');
+            showTip(evt, new Date(m.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), [{ name: label, value: fmt(get(m)) }, { name: 'Requests', value: num(m.requests) }, { name: 'Instances', value: num(m.instances) }]);
+        };
+        const off = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); hideTip(); };
+        hit.addEventListener('pointermove', at); hit.addEventListener('focus', at); hit.addEventListener('pointerleave', off); hit.addEventListener('blur', off);
+        svg.append(hit);
+        return h('div', { class: 'chart' }, svg);
+    }
+    async function resourcesPage() {
+        const d = await api('/api/resources');
+        const NAMES = { worker: ['Worker', 'checks every email (spruce-worker)'], admin: ['Dashboard', 'these pages (spruce-admin)'], all: ['Service', 'one service doing both'] };
+        const L = d.lines;
+        const msF = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`);
+        const age = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
+        const card = (sv) => {
+            const [name, what] = NAMES[sv.role] || [sv.role, ''];
+            if (!sv.instances.length) return h('section', { class: 'card' }, h('h2', { text: name }), h('div', { class: 'sub', text: `${what}: no instance has reported in the last 15 minutes (none was running, or this version isn't deployed there yet).` }));
+            const cols = [
+                { name: 'Instance', get: (i) => h('code', { text: i.id, class: 'nowrap' }) },
+                { name: 'Running for', get: (i) => age(i.startedAt), sort: (i) => i.startedAt },
+                { name: 'CPU (avg / peak)', get: (i) => (i.last ? `${pct(i.last.cpuAvg)} / ${pct(i.last.cpuMax)}` : '–'), sort: (i) => (i.last ? i.last.cpuAvg : 0) },
+                { name: 'Memory', get: (i) => (i.last ? `${num(i.last.rssMb)} of ${num(i.memoryMb)} MB (${pct(i.last.mem)})` : '–'), sort: (i) => (i.last ? i.last.mem : 0) },
+                { name: 'Heap', get: (i) => (i.last ? pct(i.last.heap) : '–'), sort: (i) => (i.last ? i.last.heap : 0) },
+                { name: 'Delay (peak)', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
+                { name: 'Requests', get: (i) => (i.last ? `${num(i.last.requests)} (up to ${num(i.last.inFlightMax)} at once)` : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
+                { name: 'Last heard', get: (i) => `${age(i.at)} ago`, sort: (i) => -i.at }];
+            const table = sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, sv.instances.map(i => h('tr', {}, cols.map(c => cell(c, i)))))));
+            const lim = sv.instances[0];
+            return h('section', { class: 'card' }, h('h2', { text: name }),
+                h('div', { class: 'sub', text: `${what}. ${num(sv.instances.length)} instance${sv.instances.length === 1 ? '' : 's'} now; each has ${lim.cpus} CPU and ${num(lim.memoryMb)} MB (heap ${num(lim.heapMb)} MB).` }),
+                sv.problems.length ? h('ul', { class: 'checks' }, sv.problems.map(p => h('li', { class: 'todo' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '!' }), h('span', { class: 'sr-only', text: 'Strain: ' }), h('span', { text: p.text }))))
+                    : h('ul', { class: 'checks' }, h('li', { class: 'ok' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '✓' }), h('span', { text: 'No sign of strain in the last hour.' }))),
+                h('h3', { text: 'CPU, busiest instance (average each minute)' }),
+                resourceLine(sv.minutes, { label: 'CPU', get: (m) => m.cpuAvg, max: 1, fmt: (v) => pct(v), line: L.cpu, lineText: `strain at ${pct(L.cpu)}` }),
+                h('h3', { text: 'Memory, busiest instance (share of its limit)' }),
+                resourceLine(sv.minutes, { label: 'Memory', get: (m) => m.mem, max: 1, fmt: (v) => pct(v), line: L.mem, lineText: `strain at ${pct(L.mem)}` }),
+                h('h3', { text: 'Delay: how late the busiest instance answered (peak each minute)' }),
+                resourceLine(sv.minutes, { label: 'Delay', get: (m) => m.lagMaxMs, fmt: msF, line: L.lagMs, lineText: `strain at ${msF(L.lagMs)}` }),
+                h('h3', { text: 'Instances now (their last minute)' }), h('div', { class: 'table-wrap' }, table));
+        };
+        const any = d.services.some(sv => sv.problems.length);
+        return [h('h1', { text: 'Resources' }),
+            h('p', { class: 'sub', text: 'How hard each instance of the service works: its CPU and memory against what Cloud Run gives it, and how late it answers (a blocked or hanging instance answers late). Measured inside each instance while it handles requests (Cloud Run gives CPU only then), kept for the last hour, nothing about any email.' }),
+            any ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
+                h('div', {}, h('b', { text: 'A service is under strain.' }), h('div', { class: 'small', text: 'What to do: more memory or CPU for it (Cloud Run → the service → Edit and deploy new revision → Container: Memory, CPU), or more instances (Maximum number of instances). docs/INSTALL.md, "Resources", says which and how.' }))) : null,
+            d.services.map(card)];
+    }
+
     // --- Settings → Weekly summary: the weekly summary email (off by default) ----------------------------
     function digestCard(d) {
         const g = d.digest || { enabled: false };
@@ -4499,7 +4573,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { statistics: statisticsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { resources: resourcesPage, statistics: statisticsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4511,7 +4585,7 @@
     const SECTIONS = {
         threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
