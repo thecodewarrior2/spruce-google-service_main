@@ -27,6 +27,13 @@ phase="${1:-}"
 FS="${SPRUCE_FIRESTORE_URL:-https://firestore.googleapis.com/v1}/projects/${PROJECT:-}/databases/(default)/documents"
 fs() { curl -sS --fail-with-body --max-time 20 -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 'content-type: application/json' "$@"; }
 now_ms() { date +%s%3N; }
+# A Cloud Run memory limit (512Mi, 1Gi, 1.5Gi, 2G…) in MiB; empty if it can't be read.
+worker_mi() { python3 -c '
+import re, sys
+m = re.fullmatch(r"([0-9.]+)\s*(Ki|Mi|Gi|K|M|G)?", sys.argv[1].strip())
+if m:
+    f = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024, "K": 1000 / 1048576, "M": 1e6 / 1048576, "G": 1e9 / 1048576, None: 1 / 1048576}[m.group(2)]
+    print(int(round(float(m.group(1)) * f)))' "${1:-}" 2>/dev/null || true; }
 failed() { echo "$1" > "$W/failed"; echo "Stopped: $1"; exit 0; }
 # A Firestore document's fields from KEY=VALUE pairs (numbers stay numbers): {"fields":{"value":{"mapValue":…}}}
 state_json() {
@@ -128,6 +135,13 @@ if n is not None: print(int(float(n)))' 2>/dev/null || true)"
         # (0.6.123) The dashboard 2 GiB (it reads emails for the retraining export, Check an email and an email's page): 1 GiB
         # ran out of memory. Set here too, so Settings → Update gives it without install.sh.
         extra=(); [ "$s" != spruce-admin ] || extra=("${admin_min[@]}" --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280)
+        # (0.6.155) The worker at least 1.5 GiB (as install.sh): a long-running instance reached 96% of 1 GiB. More set by
+        # hand (Cloud Run → Edit) is kept; unknown: left as it is.
+        if [ "$s" = spruce-worker ]; then
+            mem="$(gcloud run services describe "$s" --region="$REGION" --format='value(spec.template.spec.containers[0].resources.limits.memory)' 2>/dev/null || true)"
+            mi="$(worker_mi "$mem")"
+            if [[ "$mi" =~ ^[0-9]+$ ]] && [ "$mi" -lt 1536 ]; then extra=(--memory=1536Mi); fi
+        fi
         gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null || failed "$s couldn't be deployed"
         gcloud run services update-traffic "$s" --region="$REGION" --to-latest --quiet >/dev/null || failed "$s's traffic couldn't be moved to the new build"
     done

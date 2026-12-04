@@ -58,6 +58,16 @@ function gcMsSoFar() {
     return gcTotal;
 }
 function memoryLimit() { return memoryLimitSource().bytes; }
+// (0.6.155) The memory allocator the process runs with: 'jemalloc' when the image's LD_PRELOAD loaded it (its library is
+// among the process's mapped files), 'glibc' on Linux otherwise, '' where that can't be read (not Linux).
+let allocatorSeen = null;
+function allocator(maps = null) {
+    if (!maps && allocatorSeen !== null) return allocatorSeen;
+    let a;
+    try { a = /libjemalloc/.test((maps || (() => require('fs').readFileSync('/proc/self/maps', 'utf8')))()) ? 'jemalloc' : 'glibc'; } catch (e) { a = ''; }
+    if (!maps) allocatorSeen = a;
+    return a;
+}
 
 // One instance's sampler. role: 'worker', 'admin' or 'all'. now: the clock (the tests pass their own).
 function createResources({ role = 'all', store = null, now = () => Date.now(), revision = process.env.K_REVISION || '', cpuUsage = () => process.cpuUsage(), memory = () => process.memoryUsage(), limits = null,
@@ -158,7 +168,7 @@ function createResources({ role = 'all', store = null, now = () => Date.now(), r
     }
     function snapshot() {
         return { id, role, revision, startedAt, at: now(), cpus: Math.round(lim.cpus * 100) / 100, memoryMb: Math.round(lim.memory / 1048576), heapMb: Math.round(lim.heap / 1048576),
-            cpuFrom: lim.cpuFrom || '', memoryFrom: lim.memoryFrom || '', node: process.version, minutes: minutes.slice() };
+            cpuFrom: lim.cpuFrom || '', memoryFrom: lim.memoryFrom || '', node: process.version, allocator: lim.allocator !== undefined ? lim.allocator : allocator(), minutes: minutes.slice() };
     }
     // This instance's last hour into state/resources-<role>, with the other instances heard from in the last GONE_MS.
     async function save() {
@@ -227,7 +237,7 @@ function resourcesView(states, nowMs = Date.now()) {
         const minutes = [...byMinute.values()].sort((a, b) => a.t - b.t);
         // (0.6.149) The revision the newest instance runs; the others are a previous revision's, winding down after an update.
         const current = (insts.slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))[0] || {}).revision || '';
-        const instances = insts.map(i => { const m = (i.minutes || [])[(i.minutes || []).length - 1] || null; return { id: i.id, revision: i.revision || '', old: !!current && !!i.revision && i.revision !== current, startedAt: i.startedAt, at: i.at, cpus: m && typeof m.cpus === 'number' ? m.cpus : i.cpus, memoryMb: i.memoryMb, heapMb: i.heapMb, last: m }; })
+        const instances = insts.map(i => { const m = (i.minutes || [])[(i.minutes || []).length - 1] || null; return { id: i.id, revision: i.revision || '', old: !!current && !!i.revision && i.revision !== current, startedAt: i.startedAt, at: i.at, cpus: m && typeof m.cpus === 'number' ? m.cpus : i.cpus, memoryMb: i.memoryMb, heapMb: i.heapMb, allocator: i.allocator || '', last: m }; })
             .sort((a, b) => (b.at || 0) - (a.at || 0));
         const problems = [];
         const hot = minutes.filter(m => m.cpuAvg >= LINES.cpu).length;
@@ -244,4 +254,4 @@ function resourcesView(states, nowMs = Date.now()) {
     return { services, lines: LINES, at: nowMs };
 }
 
-module.exports = { setThreadSource, gcMsSoFar, createResources, resourcesView, cpuLimit, memoryLimit, cpuLimitSource, memoryLimitSource, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };
+module.exports = { allocator, setThreadSource, gcMsSoFar, createResources, resourcesView, cpuLimit, memoryLimit, cpuLimitSource, memoryLimitSource, SAMPLE_MS, HOUR_MINUTES, GONE_MS, LINES };

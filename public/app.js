@@ -3190,7 +3190,7 @@
             const threadMinutes = sv.minutes.filter(m => typeof m.threadAvg === 'number');
             const slowest = sv.minutes.flatMap(m => (m.slowest || []).map(r => Object.assign({ t: m.t }, r))).sort((a, b) => b.ms - a.ms).slice(0, 8);
             return h('section', { class: 'card' }, h('h2', { text: name }),
-                h('div', { class: 'sub', text: `${what}. ${num(sv.instances.length)} instance${sv.instances.length === 1 ? '' : 's'} now; each has ${lim.cpus} CPU and ${num(lim.memoryMb)} MB (heap ${num(lim.heapMb)} MB).` }),
+                h('div', { class: 'sub', text: `${what}. ${num(sv.instances.length)} instance${sv.instances.length === 1 ? '' : 's'} now; each has ${lim.cpus} CPU and ${num(lim.memoryMb)} MB (heap ${num(lim.heapMb)} MB)${lim.allocator ? `; memory allocator ${lim.allocator}` : ''}.` }),
                 sv.problems.length ? h('ul', { class: 'checks' }, sv.problems.map(p => h('li', { class: 'todo' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '!' }), h('span', { class: 'sr-only', text: 'Strain: ' }), h('span', { text: p.text }))))
                     : h('ul', { class: 'checks' }, h('li', { class: 'ok' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: '✓' }), h('span', { text: 'No sign of strain in the last hour.' }))),
                 h('h3', { text: 'CPU, busiest instance (average each minute)' }),

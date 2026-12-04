@@ -630,12 +630,12 @@ a service is under strain:
   its limit.
 - **Memory at 85% or more:** near 100% Cloud Run stops the instance ("Memory limit exceeded" in its logs) and its emails
   are retried. Give it more memory: Cloud Run → spruce-worker (or spruce-admin) → Edit and deploy new revision →
-  Container → Memory (the worker has 1 GiB; 2 GiB is the next step), and CPU beside it.
+  Container → Memory (the worker has 1.5 GiB since 0.6.155; 2 GiB is the next step), and CPU beside it.
 - **A delay of 1 s or more** (5 s or more: a hang): something blocked the instance; with high CPU it is the load, with low
   CPU one slow piece of work (the email's details, a large attachment). Health → Service status and the logs say more.
 
-Settings → Update keeps a memory or CPU you set this way for the worker; `bash deploy/install.sh` sets the worker back to
-1 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
+Settings → Update keeps a memory or CPU you set this way for the worker (it raises the worker only when it has less than
+1.5 GiB); `bash deploy/install.sh` sets the worker back to 1.5 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
 shown; a stopped instance (Cloud Run stops idle ones) drops off the page.
 
 What 0.6.149 changed in the figures: CPU is measured against the CPU the instance has at that moment (Cloud Run's startup
@@ -658,6 +658,11 @@ second, 16 in its third and fourth, then 32: `PUSH_RAMP`, docs/DEPLOY.md); the o
 delivers them again, usually to an instance already running. The Requests column counts them ("answered later").
 The picture reader (OCR) is stopped after each picture while an instance is over 75% of its memory, so its memory goes
 back; the Memory column says when it was running.
+
+What 0.6.155 changed: the image runs with jemalloc, a memory allocator that gives memory freed by the attachment
+readers back to the system after a few seconds (glibc's kept it: a worker running for hours held 600 to 700 MB of
+native memory and reached 96% of 1 GiB). The line under each service's name says which allocator its instances use. The
+worker gets 1.5 GiB (1 GiB before), from Settings → Update as from install.sh; more memory set by hand is kept.
 
 Since 0.6.150 a worker above 75% of its memory decodes one picture or file at a time instead of two, and keeps no idle
 reader thread: it should stay further from its limit, at the cost of a little waiting for emails with pictures while it is

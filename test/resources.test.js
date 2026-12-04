@@ -163,3 +163,18 @@ test('(0.6.154) the notifications the startup ramp answered "later", and whether
     const v = resourcesView({ worker: { instances: { [r.id]: Object.assign(r.snapshot(), { at: t }) } } }, t);
     assert.equal(v.services[0].minutes[0].refused, 2);
 });
+
+test('(0.6.155) the memory allocator each instance runs with, shown with its limits', async () => {
+    const { allocator, createResources, resourcesView } = require('../src/resources');
+    assert.equal(allocator(() => '7f00-7f01 r-xp 0 08:01 12 /usr/lib/x86_64-linux-gnu/libjemalloc.so.2\n'), 'jemalloc');
+    assert.equal(allocator(() => '7f00-7f01 r-xp 0 08:01 12 /usr/lib/x86_64-linux-gnu/libc.so.6\n'), 'glibc');
+    assert.equal(allocator(() => { throw new Error('no /proc'); }), '');
+    let t = 1796342400000;
+    const r = createResources({ role: 'worker', now: () => t, cpuUsage: () => ({ user: 0, system: 0 }), memory: () => ({ rss: 300 * 1048576, heapUsed: 0, heapTotal: 0, external: 0, arrayBuffers: 0 }),
+        limits: { cpus: 1, memory: 1536 * 1048576, heap: 768 * 1048576, allocator: 'jemalloc' }, elu: () => ({ active: 0, idle: 0 }), gcMs: () => 0, threads: () => null });
+    const snap = r.snapshot();
+    assert.equal(snap.allocator, 'jemalloc');
+    assert.equal(snap.memoryMb, 1536);
+    const view = resourcesView({ worker: { instances: { [snap.id]: snap } } }, t);
+    assert.equal(view.services[0].instances[0].allocator, 'jemalloc');
+});

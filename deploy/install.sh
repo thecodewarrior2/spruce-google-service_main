@@ -291,7 +291,7 @@ gcloud run services remove-iam-policy-binding spruce-worker --region="$REGION" -
 WF="$(env_file worker ROLE worker "${COMMON[@]}" PILOT_GROUP "$PILOT_GROUP" DIRECTORY_ADMIN "$DIRECTORY_ADMIN" \
     PUBSUB_TOPIC "projects/$PROJECT/topics/$TOPIC" PUSH_SERVICE_ACCOUNT "$SA_INVOKER" PUSH_AUDIENCE "$WORKER_AUD" ADMIN_EMAILS "$ADMIN_EMAILS" ADMIN_GROUP "$ADMIN_GROUP")"
 gcloud run deploy spruce-worker --image="$IMAGE" --region="$REGION" --service-account="$SA_RUN" --no-allow-unauthenticated \
-    --concurrency=32 --timeout=120 --memory=1Gi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
+    --concurrency=32 --timeout=120 --memory=1536Mi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
     --env-vars-file="$WF" --update-labels="$LABELS" --quiet
 # All traffic to this build, even after deploy/rollback.sh pinned an older one.
 gcloud run services update-traffic spruce-worker --region="$REGION" --to-latest --quiet >/dev/null

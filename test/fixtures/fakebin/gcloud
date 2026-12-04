@@ -17,6 +17,7 @@ case "$a" in
   "artifacts docker images describe"*) [ "${FAKE_IMAGE:-new}" = exists ] || exit 1 ;;
   "run services describe spruce-admin"*"--format=json"*) if [ "${FAKE_ADMIN_IAP:-on}" = on ]; then printf '{\n  "metadata": {\n    "annotations": {\n      "run.googleapis.com/iap-enabled": "true"\n    }\n  }\n}\n'; else echo '{}'; fi ;;
   "run services describe spruce-admin"*"containers[0].image"*) echo "us-east1-docker.pkg.dev/test-proj/spruce/mail-protection:${FAKE_ADMIN_VERSION:-${FAKE_INSTALLED:-0.2.14}}-src0123456789ab" ;;
+  "run services describe spruce-worker"*"resources.limits.memory"*) echo "${FAKE_WORKER_MEMORY:-}" ;;
   "run services describe spruce-worker"*"spruce-model"*) echo "${FAKE_MODEL:-0-4-0}" ;;
   "run services describe spruce-worker"*"spruce-version"*) echo "${FAKE_RUNNING:-0-3-8}" ;;
   "run services describe spruce-worker"*"spruce-install-level"*) echo "${FAKE_LEVEL:-1}" ;;

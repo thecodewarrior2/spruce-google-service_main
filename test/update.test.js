@@ -279,6 +279,16 @@ test('cloud-update.sh: nothing asked, nothing done; asked, the exact approved co
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WATCHED: '12000' });
         assert.match(r.calls, /run deploy spruce-admin .*--min-instances=1 --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280 --quiet/);
         assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--min-instances/);
+        assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--memory/, 'the worker\'s memory unknown: left as it is');
+        // (0.6.155) The worker at least 1.5 GiB: 1 GiB raised; more set by hand kept.
+        r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WORKER_MEMORY: '1Gi' });
+        assert.match(r.calls, /run deploy spruce-worker .*--update-labels=[^ ]+ --memory=1536Mi --quiet/);
+        assert.doesNotMatch(r.calls, /run deploy spruce-admin .*--memory=1536Mi/);
+        for (const kept of ['1536Mi', '2Gi', '4G']) {
+            r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WORKER_MEMORY: kept });
+            assert.match(r.calls, /run deploy spruce-worker /);
+            assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--memory/, kept);
+        }
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WATCHED: '9999' });
         assert.match(r.calls, /run deploy spruce-admin .*--min-instances=0 --memory=2Gi --update-env-vars=NODE_OPTIONS=--max-old-space-size=1280 --quiet/);
         assert.deepEqual(r.states.map(s => s.phase), ['building', 'done']);

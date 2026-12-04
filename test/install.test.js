@@ -59,7 +59,7 @@ test('install.sh: the whole install in order, and what each step sets up', { ski
             assert.ok(has(r.calls, new RegExp(`firestore indexes fields update expireAt --collection-group=${g} --disable-indexes`)), g);
         }
         assert.match(r.out, /Old documents expire by themselves \(Firestore TTL policies\)/);
-        assert.ok(has(r.calls, /run deploy spruce-worker .*--max-instances=30 --execution-environment=gen2 --cpu-boost/));
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--memory=1536Mi --max-instances=30 --execution-environment=gen2 --cpu-boost/), '(0.6.155) the worker 1.5 GiB');
         assert.ok(has(r.calls, /run deploy spruce-admin .*--memory=2Gi .*--cpu-boost/));
         // (0.6.123) The dashboard's JavaScript heap is set for its 2 GiB.
         assert.match(fs.readFileSync(path.join(w.fake, 'env-spruce-admin.yaml'), 'utf8'), /NODE_OPTIONS: "--max-old-space-size=1280"/);

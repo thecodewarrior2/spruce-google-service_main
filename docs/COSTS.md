@@ -33,7 +33,7 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 | 500 | $0 | $0 | $0 | no | $0 | **$0** |
 | 2,000 | about $2 / $4 | $0 | about $2 | no | $0 | **about $4 / $6** |
 | 5,000 | about $6 / $12 | under $0.25 | about $10 | no | $0 | **about $16 / $22** |
-| 10,000 | about $15 / $30 | about $0.45 / $0.55 | about $21 | about $20 | about $0.35 | **about $57 / $72** |
+| 10,000 | about $15 / $30 | about $0.45 / $0.55 | about $22 | about $20 | about $0.35 | **about $58 / $73** |
 
 - **Firestore reads, writes and deletes.** Per email: about 3 reads and 3 writes for the notification
   that brings it, 1 read for each of the two later notifications that bring nothing new (it was read,
@@ -45,7 +45,8 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 - **Cloud Run: the worker.** It checks the mail. Cloud Run bills an instance for all the time it has a
   request open, and most of that time is spent waiting for Gmail and Firestore, not computing: about 0.9
   million instance-seconds a month at 10,000 mailboxes, one instance busy most of the school day. It
-  costs the same in every US region.
+  costs the same in every US region. (0.6.155) Its 1.5 GiB instead of 1 GiB adds about $1 a month at 10,000 mailboxes
+  ($0.0000025 a GiB-second for the half GiB more), included below.
 - **Cloud Run: the dashboard always on.** From 10,000 watched mailboxes, one dashboard instance is kept
   running (`--min-instances=1`): about $20 a month for 1 vCPU and 2 GiB while idle (2 GiB since 0.6.123; about $13 with 1 GiB). Its pages open at once,
   and it doesn't read the last 32 days of records again (about 96,000 reads) each time it is opened after

@@ -43,7 +43,7 @@ Run's processor speed. A load test on a spare project is what settles them (belo
 | An email's explanation passes (26 sentences) | one by one | one batch: 23 ms instead of 46 ms |
 | Processor time per email (the made-up mix) | 97 ms (95th percentile 199 ms) | 9.5 ms (23 ms) |
 | One worker instance, realistic delays | 4.8 emails/s at 8 at a time | 7.7 emails/s at 8; 28 emails/s at 32 (the processor 40% busy; half the emails checked within 0.31 s, 95% within 0.52 s) |
-| Emails downloaded and checked at once, per instance | up to 8 (the requests) | at most 12, and only 2 of them over 4 MB (the rest wait their turn), so large attachments can't fill the worker's 1 GiB |
+| Emails downloaded and checked at once, per instance | up to 8 (the requests) | at most 12, and only 2 of them over 4 MB (the rest wait their turn), so large attachments can't fill the worker's 1.5 GiB (1 GiB before 0.6.155) |
 | The answers | | the same: 400 made-up inputs, largest difference 8.8e-6 in the margin, none on the other side of 50%, 65% or 90% |
 | The image | | ONNX Runtime for Linux x64 only: 47 MB (the package is 294 MB with the other systems') |
 | The dashboard when it starts | reads the retention period's records (60 days by default) | reads the last 32 days; older ones when a page shows them (Last 90 days), forgotten again after an hour without |
@@ -170,7 +170,7 @@ once a minute, shared by every open dashboard; large answers are sent compressed
 - **The dashboard:** every record of the period, as slim copies with shared strings; no copy of the
   records per page; past days' counters read once.
 - **Tokens:** calls for the same mailbox's token at once share one request.
-- **Cloud Run and Pub/Sub:** the worker up to 30 instances, gen2, startup CPU boost; the dashboard 2 GiB (0.6.123; 1 GiB before);
+- **Cloud Run and Pub/Sub:** the worker up to 30 instances, gen2, startup CPU boost, 1.5 GiB (0.6.155; 1 GiB before); the dashboard 2 GiB (0.6.123; 1 GiB before);
   Pub/Sub retries after 10 s instead of 30.
 
 ## The plan for the rest, most useful first
@@ -205,7 +205,7 @@ once a minute, shared by every open dashboard; large answers are sent compressed
    - a new installation in `us-central1` or `us-west1` pays half of `us-east1`'s Firestore prices
      (checked: below). Enterprise edition is cheaper per operation but means a new database.
 5. **Large emails.** `messages.get` with `format=raw` brings attachments too. Since 0.5.0 at most 2
-   emails over 4 MB are read and checked at once per instance (12 in all), so they can't fill the 1 GiB.
+   emails over 4 MB are read and checked at once per instance (12 in all), so they can't fill the 1.5 GiB.
    Still to do: `format=full`, whose attachments come as ids (same 60 units), which the parser would
    have to take, so a large email isn't downloaded whole.
 6. **The brake's size is the district's decision.** Its automatic limit is half the watched mailboxes an

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.155: jemalloc for the worker's memory; the worker gets 1.5 GiB
+
+- **The image runs with jemalloc** instead of glibc's memory allocator (`LD_PRELOAD`, Dockerfile). glibc kept the memory
+  the attachment readers (worker threads) freed: a worker running for almost three hours held 600 to 700 MB of native
+  memory beside a JavaScript heap near 250 MB, and reached 96% of its 1 GiB. jemalloc gives freed memory back after a few
+  seconds. Measured on the same made-up load (attachment readers and the AI model at once, 12 rounds): 757 MB at the end
+  with glibc, 593 MB with jemalloc (631 MB at most), at the same speed. The AI model's own memory pool was ruled out: with
+  and without it, 300 batches stayed flat and gave the same answers. The build stops if the library can't be installed.
+  Health → Resources says which allocator each service's instances run with.
+- **The worker gets 1.5 GiB** (1 GiB before), as a margin while jemalloc is watched. Settings → Update gives it (only to a
+  worker with less: memory set by hand in Cloud Run is kept), as does install.sh: no install.sh run needed. About $1 a
+  month more at 10,000 mailboxes (docs/COSTS.md).
+- Verdicts don't change: the checks level stays. The installation level stays.
+
 ## 0.6.154: The worker's startup ramp; the picture reader's memory; Review's count reads together
 
 - **A new worker instance takes mail gradually:** 4 notifications at once in its first minute, 8 in its second, 16 in its

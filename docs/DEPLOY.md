@@ -162,7 +162,7 @@ The push subscription is created after the worker exists (step 6).
 `spruce-invoker` may call it.
 
 ```bash
-gcloud run deploy spruce-worker --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --concurrency=32 --timeout=120 --memory=1Gi --max-instances=30 --execution-environment=gen2 --cpu-boost --set-env-vars=ROLE=worker,MODE=monitor,ORG_DOMAINS=ORG,PILOT_OU=/Staff/IT\ Pilot,DIRECTORY_ADMIN=spruce-directory@ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,PUBSUB_TOPIC=projects/PROJECT/topics/gmail-spruce,PUSH_SERVICE_ACCOUNT=spruce-invoker@PROJECT.iam.gserviceaccount.com,PUSH_AUDIENCE=WORKER_URL
+gcloud run deploy spruce-worker --source . --region=REGION --service-account=spruce-run@PROJECT.iam.gserviceaccount.com --no-allow-unauthenticated --concurrency=32 --timeout=120 --memory=1536Mi --max-instances=30 --execution-environment=gen2 --cpu-boost --set-env-vars=ROLE=worker,MODE=monitor,ORG_DOMAINS=ORG,PILOT_OU=/Staff/IT\ Pilot,DIRECTORY_ADMIN=spruce-directory@ORG,DELEGATED_SA=spruce-delegate@PROJECT.iam.gserviceaccount.com,PUBSUB_TOPIC=projects/PROJECT/topics/gmail-spruce,PUSH_SERVICE_ACCOUNT=spruce-invoker@PROJECT.iam.gserviceaccount.com,PUSH_AUDIENCE=WORKER_URL
 ```
 
 The first deploy prints `WORKER_URL`. Deploy again with `PUSH_AUDIENCE` set to it, then allow the
@@ -397,7 +397,7 @@ Those changes are kept in Firestore (`state/policy-<key>`) and read by both serv
 | `PHISHING_LISTS` | `true` | the phishing lists (daily `sync-feeds` job) |
 | `SITE_AGE` | `true` | registry dates of link and sender domains |
 | `RETENTION_DAYS` | `35` | days each email's record (and its checked-message marker, and Activity entries) is kept, 14 to 365; also on the dashboard (Settings → Policy). Each document gets its `expireAt` when written, from the value in force then, and Firestore's TTL policies delete it on that date: the oldest go first, never all at once. A lower value also reaches documents already written: the hourly cleanup deletes what is older (within 30 s a run). A higher one applies to documents written from then on |
-| `ATTACHMENT_MEMORY_GROWTH_MB` | `400` | (0.6.106) how much a worker instance's memory may grow while one attachment is decoded, 100 to 4,000 MB; past it the file counts as unread (a small sign from outside). Set it on the worker service with `gcloud run services update`, for a worker given more memory than install.sh's 1 GiB |
+| `ATTACHMENT_MEMORY_GROWTH_MB` | `400` | (0.6.106) how much a worker instance's memory may grow while one attachment is decoded, 100 to 4,000 MB; past it the file counts as unread (a small sign from outside). Set it on the worker service with `gcloud run services update`, for a worker given more memory than install.sh's 1.5 GiB |
 | `PUSH_RAMP` | `4,8,16,16,32` | (0.6.154) the worker's startup ramp: how many Gmail notifications a new instance takes at once in its first minute, its second, and so on, the last number from then on (Cloud Run's `--concurrency=32` stays the ceiling). Over it, a notification is answered "later" (503) at once and Pub/Sub delivers it again after the subscription's retry delay. `off`: no ramp. Set it on the worker service with `gcloud run services update spruce-worker --update-env-vars PUSH_RAMP=…` |
 | `WORKER_MAX_INSTANCES` (installer) | `30` | the most worker instances at once (1 to 100); they cost only while they work |
 | `BUDGET_ALERT` (installer only) | `1` | budget alert amount for the project, in the billing account's currency; `off` for none |

@@ -6,6 +6,14 @@ ENV NODE_ENV=production
 # the picture reader's), memory freed by a thread stays with the process, and a busy worker's resident memory stayed near
 # its 1 GiB limit while its JavaScript heap used about 135 MB.
 ENV MALLOC_ARENA_MAX=2
+# (0.6.155) jemalloc instead of glibc's allocator: glibc kept what the attachment readers (worker threads) freed, and a
+# worker running for hours held 600 to 700 MB of native memory with its JavaScript heap near 250 MB, up to 96% of its
+# limit. jemalloc gives freed memory back to the system after a few seconds. Measured on the same made-up load (readers and
+# the AI model): 757 MB with glibc, 593 MB with jemalloc, at the same speed. The build stops if the library isn't there.
+# Health → Resources says which allocator each instance runs with.
+RUN apt-get update && apt-get install -y --no-install-recommends libjemalloc2 && rm -rf /var/lib/apt/lists/* \
+    && lib="$(find /usr/lib -name 'libjemalloc.so.2' | head -n 1)" && [ -n "$lib" ] && ln -s "$lib" /usr/local/lib/libjemalloc.so.2
+ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 WORKDIR /app
 # .npmrc: the native AI engine (onnxruntime-node) installs without downloading GPU libraries. Only its
 # Linux x64 files are kept (its package carries every system's: about 250 MB more).
