@@ -108,3 +108,31 @@ test('Review → Promotional: each company shows the sender check, the AI\'s ans
     assert.ok(Math.abs(g.phishMax - 0.03) < 1e-9);
     assert.deepEqual(g.emails.map(e => [e.key, e.subject]), [['k1', 'Weekend sale 1'], ['k2', 'Weekend sale 2'], ['k4', 'Weekend sale 4']], 'one per subject, each with its key');
 });
+
+test('(0.6.156) not for a correspondent: an established sender writing to Primary with no unsubscribe header', async () => {
+    const { correspondent } = require('../src/promotional');
+    const c = cfg();
+    const ai = { probability: 0.01, spam: 0.97 };
+    // A teacher's worksheet from their personal address, as they have sent for a year (made up).
+    const usual = { category: 'primary', unsubscribe: null, history: { days: 365, emails: 54, activeDays: 120, breaks: ['attach'] } };
+    assert.equal(correspondent(usual), true);
+    assert.equal(aiMarketingSign(ai, c, usual), '', 'the AI\'s answer alone doesn\'t make it promotional');
+    // Each of these is still read as marketing.
+    for (const [why, extra] of [['Gmail\'s Promotions tab', { ...usual, category: 'promotions' }], ['Gmail\'s Updates tab', { ...usual, category: 'updates' }],
+        ['an unsubscribe header', { ...usual, unsubscribe: 'listed' }], ['a first email', { ...usual, history: { first: true } }],
+        ['a new sender', { ...usual, history: { days: 9, emails: 12 } }], ['few emails', { ...usual, history: { days: 200, emails: 3 } }],
+        ['answered phishing before', { ...usual, history: { ...usual.history, phish: true } }], ['no history known', { ...usual, history: null }], ['no facts', null]]) {
+        assert.equal(correspondent(extra), false, why);
+        assert.match(aiMarketingSign(ai, c, extra), /bulk marketing/, why);
+    }
+    // The pipeline: listed as promotional, or not.
+    const svc = new Service({ cfg: c, store: new MemoryStore(), gmail: { labelId: async () => 'L', modify: async () => ({}) }, log: { error() {}, warn() {} } });
+    const facts = { senderAddress: 'jo.madeup@freemail-madeup.example', subject: '', bodyText: 'Draw a healthy giant!' };
+    const res = (extra) => result({ verified: true, ai, extraFacts: extra });
+    assert.equal(await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PERSONAL'] }, facts, res(usual)), null);
+    const vendor = await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PERSONAL'] }, facts, res({ ...usual, history: { first: true } }));
+    assert.match(vendor.signs[0], /bulk marketing/, 'a vendor\'s first email from a personal address still counts');
+    // Gmail's own Promotions tab still counts, whoever sends.
+    const tab = await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] }, facts, res({ ...usual, category: 'promotions' }));
+    assert.match(tab.signs[0], /Promotions category/);
+});

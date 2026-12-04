@@ -1,5 +1,5 @@
 {
-  "checksLevel": 105,
-  "fingerprint": "0823ca46d8430072ac3b1fb76f3a7509c151e640c2072db82a274ef2465a3ee9",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.154: the picture reader stopped after a read while memory is high, and reported to Health → Resources (the same answers)"
+  "checksLevel": 106,
+  "fingerprint": "af27ee19d5b424b4898233d31b88c87cbff319849a22c3f74237d483f015f13b",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

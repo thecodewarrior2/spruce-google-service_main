@@ -235,3 +235,14 @@ test('0.6.66: starting Spam learning on the dashboard needs the agreement and th
         assert.equal((await post({ stop: true })).status, 200, 'stopping needs neither');
     } finally { await new Promise(r => srv.close(r)); }
 });
+
+test('(0.6.156) Spam learning never takes a correspondent on the AI\'s word alone', async () => {
+    const svc = make();
+    await svc.startSpamLearning(3, ADMIN);
+    const facts = { senderAddress: 'jo.madeup@freemail-madeup.example', subject: '', bodyText: 'Draw a healthy giant!' };
+    const usual = { category: 'primary', unsubscribe: null, history: { days: 365, emails: 54 } };
+    const res = (extra) => ({ status: 'clean', score: 0, inside: false, verified: true, ai: { probability: 0.01, spam: 0.99 }, extraFacts: extra });
+    assert.equal(await svc.learnSpam(PAT, facts, res(usual), { action: 'none' }, false), null, 'a year of mail to Primary, no unsubscribe header');
+    const cold = await svc.learnSpam(PAT, facts, res({ ...usual, history: { first: true } }), { action: 'none' }, false);
+    assert.ok(cold && /99% sure it is spam/.test(cold.why), 'a first email the AI is sure of is learned as before');
+});

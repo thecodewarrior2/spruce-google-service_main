@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.156: a correspondent's mail isn't promotional on the AI's word alone
+
+- **An established sender writing to Primary isn't listed as promotional for the AI's spam answer alone.** A teacher's
+  worksheet sent from their personal address (no subject, a PDF of a drawing activity), from a sender with a year of mail
+  to the district, in Gmail's Primary tab, was listed in Review → Promotional: the only sign was the AI reading it as
+  bulk marketing. Now the AI's answer doesn't count for mail Gmail put in Primary, with no unsubscribe header at all,
+  from a sender whose history here has at least 5 clean emails over 30 days and was never answered phishing. Bulk
+  senders must list an unsubscribe, and Gmail files their mail under Promotions or Updates. Gmail's Promotions tab and a
+  signed one-click unsubscribe still count for anyone, and a vendor's first email from a personal address still counts.
+- **Spam learning** doesn't learn such a sender from the AI's spam answer alone either.
+- The checks level is raised (106): delivered mail is checked again after the update. No installation change.
+
 ## 0.6.155: jemalloc for the worker's memory; the worker gets 1.5 GiB
 
 - **The image runs with jemalloc** instead of glibc's memory allocator (`LD_PRELOAD`, Dockerfile). glibc kept the memory

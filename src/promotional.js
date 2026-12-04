@@ -64,11 +64,23 @@ function promotionalSigns(facts, labelIds) {
 // (0.6.55) The AI's spam answer as a sign of marketing: at or above the move threshold (AI_MOVE_THRESHOLD), with the
 // phishing answer under the suspicious line. '' otherwise, or with a model that has no spam answer. For a verified
 // sender only (the pipeline's promotionalOf): it is listed for an admin's answer, never moved for it.
-function aiMarketingSign(ai, cfg) {
+// (0.6.156) Not for a correspondent: mail Gmail put in its Primary tab, with no unsubscribe header at all, from a sender
+// with a clean history here (at least ESTABLISHED.emails confirmed emails over ESTABLISHED.days days, never answered
+// phishing). That is a person writing as they always do (a teacher's worksheet from their personal address, sent to
+// colleagues), not a business's bulk marketing, whatever the AI reads in it: bulk senders must list an unsubscribe, and
+// Gmail files their mail under Promotions or Updates. A first email from a vendor's personal address still counts.
+const ESTABLISHED = { emails: 5, days: 30 };
+function correspondent(extra) {
+    const h = extra && extra.history;
+    return !!(extra && extra.category === 'primary' && !extra.unsubscribe && h && !h.first && !h.phish
+        && (h.emails || 0) >= ESTABLISHED.emails && (h.days || 0) >= ESTABLISHED.days);
+}
+function aiMarketingSign(ai, cfg, extra = null) {
     const q = ai && typeof ai.spam === 'number' ? ai.spam : null, p = ai && typeof ai.probability === 'number' ? ai.probability : null;
     const line = typeof cfg.aiSuspicious === 'number' ? cfg.aiSuspicious : 0.65;
     if (q === null || p === null || q < cfg.aiThreshold || p >= line) return '';
+    if (correspondent(extra)) return '';
     return `the AI read it as a business's bulk marketing (${Math.min(99, Math.round(q * 100))}% spam)`;
 }
 
-module.exports = { promotionalSigns, aiMarketingSign, oneClickSigned, headerValues, dkimTags };
+module.exports = { promotionalSigns, aiMarketingSign, correspondent, ESTABLISHED, oneClickSigned, headerValues, dkimTags };

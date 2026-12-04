@@ -399,7 +399,7 @@ fresh before each sender is learned, so Stop now applies at once.
 ## Promotional mail
 
 (0.6.52, `src/promotional.js`.) `promotionalSigns(facts, labelIds)`: Gmail's `CATEGORY_PROMOTIONS` label on the message, or
-(0.6.55) the AI's spam answer (`aiMarketingSign`, added by `promotionalOf`), or a signed one-click unsubscribe (`oneClickSigned`: `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`,
+(0.6.55) the AI's spam answer (`aiMarketingSign`, added by `promotionalOf`; 0.6.156: not for a `correspondent(extraFacts)`, mail in Gmail's Primary tab with no `List-Unsubscribe` from a sender whose history here has at least 5 clean emails over 30 days and no phishing answer; Spam learning's "AI is sure" path skips them too), or a signed one-click unsubscribe (`oneClickSigned`: `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`,
 a `DKIM-Signature` whose `d=` is the From address's organization and whose `h=` covers both, and Gmail's DKIM result
 passing). In `judge`, after the policy, Spam senders and the brake, an email whose decision is still `none` gets
 `promotionalOf` (`src/pipeline.js`): with `PROMOTIONAL` on, a verified sender from outside, not allowlisted, not a platform's
