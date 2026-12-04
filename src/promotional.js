@@ -68,19 +68,35 @@ function promotionalSigns(facts, labelIds) {
 // with a clean history here (at least ESTABLISHED.emails confirmed emails over ESTABLISHED.days days, never answered
 // phishing). That is a person writing as they always do (a teacher's worksheet from their personal address, sent to
 // colleagues), not a business's bulk marketing, whatever the AI reads in it: bulk senders must list an unsubscribe, and
-// Gmail files their mail under Promotions or Updates. A first email from a vendor's personal address still counts.
+// Gmail files their mail under Promotions or Updates.
 const ESTABLISHED = { emails: 5, days: 30 };
 function correspondent(extra) {
     const h = extra && extra.history;
     return !!(extra && extra.category === 'primary' && !extra.unsubscribe && h && !h.first && !h.phish
         && (h.emails || 0) >= ESTABLISHED.emails && (h.days || 0) >= ESTABLISHED.days);
 }
-function aiMarketingSign(ai, cfg, extra = null) {
+// (0.6.157) Nor a person's own mailbox at a personal mail provider (gmail.com, icloud.com…: shared.js isPersonalMailDomain;
+// not a company's shared mailbox there, info@ or news@) writing to Primary (or to a mailbox without Gmail's tabs) with no
+// unsubscribe header, to at most PERSONAL_MAX_COPIES people here: a student mailing a photo to their own school address,
+// whatever its history. A business's bulk marketing doesn't come from a personal mailbox one to one; a stranger's one-to-one
+// pitch from one is neither, and Promotional would file a person's address as a "company". Their phishing checks are unchanged.
+const PERSONAL_MAX_COPIES = 50;
+function personalOneToOne(extra, sender) {
+    const a = String(sender || '').toLowerCase(), d = a.split('@')[1] || '';
+    if (!d || !extra || extra.unsubscribe) return false;
+    if (extra.category && extra.category !== 'primary') return false;
+    if (typeof extra.recipients === 'number' && extra.recipients > PERSONAL_MAX_COPIES) return false;
+    const E = require('./engine/spruce').load();
+    return E.isPersonalMailDomain(d) && !E.isSharedMailbox(a);
+}
+// Whether the AI's spam answer alone may make it promotional (or Spam learning's "sure"): not for either of the above.
+const personAlone = (extra, sender) => correspondent(extra) || personalOneToOne(extra, sender);
+function aiMarketingSign(ai, cfg, extra = null, sender = '') {
     const q = ai && typeof ai.spam === 'number' ? ai.spam : null, p = ai && typeof ai.probability === 'number' ? ai.probability : null;
     const line = typeof cfg.aiSuspicious === 'number' ? cfg.aiSuspicious : 0.65;
     if (q === null || p === null || q < cfg.aiThreshold || p >= line) return '';
-    if (correspondent(extra)) return '';
+    if (personAlone(extra, sender)) return '';
     return `the AI read it as a business's bulk marketing (${Math.min(99, Math.round(q * 100))}% spam)`;
 }
 
-module.exports = { promotionalSigns, aiMarketingSign, correspondent, ESTABLISHED, oneClickSigned, headerValues, dkimTags };
+module.exports = { promotionalSigns, aiMarketingSign, correspondent, personalOneToOne, personAlone, PERSONAL_MAX_COPIES, ESTABLISHED, oneClickSigned, headerValues, dkimTags };

@@ -131,8 +131,35 @@ test('(0.6.156) not for a correspondent: an established sender writing to Primar
     const res = (extra) => result({ verified: true, ai, extraFacts: extra });
     assert.equal(await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PERSONAL'] }, facts, res(usual)), null);
     const vendor = await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PERSONAL'] }, facts, res({ ...usual, history: { first: true } }));
-    assert.match(vendor.signs[0], /bulk marketing/, 'a vendor\'s first email from a personal address still counts');
+    assert.match(vendor.signs[0], /bulk marketing/, 'a first email from a sender of its own domain still counts');
     // Gmail's own Promotions tab still counts, whoever sends.
     const tab = await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] }, facts, res({ ...usual, category: 'promotions' }));
     assert.match(tab.signs[0], /Promotions category/);
+});
+
+test('(0.6.157) not for a person\'s own mailbox at a personal mail provider writing one to one, whatever its history', async () => {
+    const { personalOneToOne, PERSONAL_MAX_COPIES } = require('../src/promotional');
+    const c = cfg();
+    const ai = { probability: 0.0, spam: 0.99 };
+    // A student mailing a photo from their own personal address to their school address (made up): no history here.
+    const me = 'someone@gmail.com';
+    const self = { category: 'primary', unsubscribe: null, recipients: 1, history: { first: true } };
+    assert.equal(personalOneToOne(self, me), true);
+    assert.equal(aiMarketingSign(ai, c, self, me), '', 'the AI\'s answer alone doesn\'t make it promotional');
+    assert.equal(aiMarketingSign(ai, c, { ...self, category: null }, me), '', 'a mailbox without Gmail\'s tabs');
+    assert.equal(aiMarketingSign(ai, c, { ...self, history: null }, 'coach.pat.sample@outlook.com'), '');
+    // Each of these is still read as marketing.
+    for (const [why, extra, from] of [['Gmail\'s Promotions tab', { ...self, category: 'promotions' }, me], ['Gmail\'s Updates tab', { ...self, category: 'updates' }, me],
+        ['an unsubscribe header', { ...self, unsubscribe: 'listed' }, me],
+        ['a company\'s own domain', self, 'jo.madeup@vendor-madeup.example'], [`more than ${PERSONAL_MAX_COPIES} people here`, { ...self, recipients: PERSONAL_MAX_COPIES + 1 }, me],
+        ['no facts', null, me]]) {
+        assert.equal(personalOneToOne(extra, from), false, why);
+        assert.match(aiMarketingSign(ai, c, extra, from), /bulk marketing/, why);
+    }
+    // The pipeline: not listed; and Spam learning doesn't learn it from the AI alone.
+    const svc = new Service({ cfg: c, store: new MemoryStore(), gmail: { labelId: async () => 'L', modify: async () => ({}) }, log: { error() {}, warn() {} } });
+    const facts = { senderAddress: me, subject: '[EXTERNAL]', bodyText: '' };
+    assert.equal(await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PERSONAL'] }, facts, result({ verified: true, ai, extraFacts: self })), null);
+    const tab = await svc.promotionalOf(PAT, { labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] }, facts, result({ verified: true, ai, extraFacts: { ...self, category: 'promotions' } }));
+    assert.match(tab.signs[0], /Promotions category/, 'Gmail\'s own Promotions tab still counts');
 });

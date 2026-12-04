@@ -27,7 +27,7 @@ const { indexOf: recheckIndex, lookFor, foundWords, eventNames, eventHasMessageI
 const { checksLevel: currentChecksLevel } = require('./checks-level');
 const { variantsOf: lookalikeVariants, weightOf: lookalikeWeight, NEW_DAYS: LOOKALIKE_NEW_DAYS } = require('./lookalike');
 const sims = require('./simulations');
-const { promotionalSigns, aiMarketingSign, correspondent } = require('./promotional');
+const { promotionalSigns, aiMarketingSign, personAlone } = require('./promotional');
 const remember = require('./remember');
 const StaffNames = require('./staff-names');
 const { MailboxHistory, newSender } = require('./mailbox-history');
@@ -1715,8 +1715,9 @@ class Service {
         const q = result.ai && typeof result.ai.spam === 'number' ? result.ai.spam : null;
         const p = result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : null;
         const promo = decision.action === 'promo';
-        // (0.6.156) Never a correspondent on the AI's word alone (promotional.js): an established sender writing to Primary.
-        const sure = decision.action === 'none' && result.status === 'clean' && q !== null && q >= SPAM_LEARN_SURE && (p === null || p < (this.cfg.aiSuspicious || AI_SUSPICIOUS)) && !correspondent(result.extraFacts);
+        // (0.6.156) Never a correspondent on the AI's word alone (promotional.js): an established sender writing to Primary;
+        // (0.6.157) nor a person's own mailbox at a personal mail provider writing one to one.
+        const sure = decision.action === 'none' && result.status === 'clean' && q !== null && q >= SPAM_LEARN_SURE && (p === null || p < (this.cfg.aiSuspicious || AI_SUSPICIOUS)) && !personAlone(result.extraFacts, facts.senderAddress);
         if (!promo && !sure) return null;
         // (0.6.67) The cheap, cached checks first; the reads only for a sender this run hasn't learned yet on this instance.
         const key = this.spamListKey(facts.senderAddress);
@@ -1843,7 +1844,7 @@ class Service {
     async promotionalOf(user, msg, facts, result, { allowlisted = false, relay = null } = {}) {
         if (!this.cfg.promotional || allowlisted || relay || !result || result.inside || !result.verified || result.status === 'trusted') return null;
         const signs = promotionalSigns(facts, (msg && msg.labelIds) || []);
-        const aiSign = aiMarketingSign(result.ai, this.cfg, result.extraFacts);
+        const aiSign = aiMarketingSign(result.ai, this.cfg, result.extraFacts, facts.senderAddress);
         if (aiSign) signs.push(aiSign);
         if (!signs.length) return null;
         const company = this.spamSenderKey(facts.senderAddress);

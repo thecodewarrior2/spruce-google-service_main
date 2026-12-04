@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.157: a person's own personal mailbox isn't promotional on the AI's word alone
+
+- **Mail from a person's own mailbox at a personal mail provider isn't listed as promotional for the AI's spam answer
+  alone, whatever its history.** A student mailed a photo from their own iCloud address to their school address
+  (subject only the "[EXTERNAL]" tag, no text, one picture): the AI read it as 99% bulk marketing, and it was listed in
+  Review → Promotional. 0.6.156 spared only established correspondents, and a first email from a personal address still
+  counted. Now the AI's answer doesn't count for mail from a personal mail provider (iCloud, Gmail, Outlook.com, Yahoo…;
+  not a company's shared mailbox there, such as deals@), in Gmail's Primary tab (or in a mailbox without Gmail's tabs), with
+  no unsubscribe header, sent to at most 50 people here. A business's bulk marketing doesn't come one to one from a
+  personal mailbox, and Promotional would file a person's address as a "company". Gmail's Promotions tab and a signed
+  one-click unsubscribe still count for anyone; the phishing checks are unchanged.
+- **Spam learning** doesn't learn such a sender from the AI's spam answer alone either.
+- The checks level is raised (107): delivered mail is checked again after the update. No installation change.
+
 ## 0.6.156: a correspondent's mail isn't promotional on the AI's word alone
 
 - **An established sender writing to Primary isn't listed as promotional for the AI's spam answer alone.** A teacher's
