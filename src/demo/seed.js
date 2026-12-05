@@ -126,6 +126,16 @@ function campaignTemplates() {
             extraHeaders: ['DKIM-Signature: v=1; a=rsa-sha256; d=summit-outfitters.example; s=k1; h=from:to:subject:list-unsubscribe:list-unsubscribe-post; bh=x; b=y',
                 'List-Unsubscribe: <https://em.summit-outfitters.example/u>', 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'].join('\r\n'),
             html: '<p>This weekend only: 30% off rain jackets and hiking boots in store and online.</p><p><a href="https://summit-outfitters.example/sale">Shop the sale</a></p><p>You get this because you joined our list. <a href="https://em.summit-outfitters.example/u">Unsubscribe</a></p>' }) },
+        // (0.6.158) Adult content (src/adult.js), in mild words: a made-up dating site's promotion from a sender Gmail confirmed,
+        // with a signed one-click unsubscribe (promotional, and still moved), and a sextortion email from a free mail account.
+        { id: 'adult-dating', recipients: 6, daysAgo: 1, spread: 0.3, make: (to) => eml({ fromName: 'Madeup Matches', from: 'hello@mail.madeup-matches.example', to, dmarc: 'pass',
+            subject: 'You have 3 new matches tonight',
+            extraHeaders: ['DKIM-Signature: v=1; a=rsa-sha256; d=madeup-matches.example; s=k1; h=from:to:subject:list-unsubscribe:list-unsubscribe-post; bh=x; b=y',
+                'List-Unsubscribe: <https://mail.madeup-matches.example/u>', 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'].join('\r\n'),
+            html: '<p>Hot singles in your area want to meet you tonight.</p><p><a href="https://madeup-matches.example/profiles">See their profiles</a> (18+ only)</p><p><a href="https://mail.madeup-matches.example/u">Unsubscribe</a></p>' }) },
+        { id: 'sextortion', recipients: 3, daysAgo: 2, spread: 0.2, make: (to) => eml({ fromName: 'Security Notice', from: 'notice.x91@freemail.example', to, dmarc: 'pass',
+            subject: 'I know what you did',
+            html: '<p>I recorded you through your webcam while you were watching adult videos.</p><p>Send 1200 USD in bitcoin to the wallet below within 48 hours, or I will send the video to all your contacts.</p>' }) },
     ];
 }
 

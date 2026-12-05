@@ -92,11 +92,14 @@
     };
     // (0.6.27) Spam or phishing, plainly: what the service took the email for (its trigger, or an admin's "Spam"
     // answer), as a coloured label beside the subject and at the top of an opened email.
-    const kindOf = (m) => (!m ? null : m.kind !== undefined ? m.kind : m.spam || m.trigger === 'spam' ? 'spam' : m.action === 'promo' ? 'promotional' : ['move', 'would-move', 'flag'].includes(m.action) ? 'phishing' : null);
+    // (0.6.158) Adult content and sextortion (the record's adult) come first: their own label.
+    const kindOf = (m) => (!m ? null : m.kind !== undefined ? m.kind : m.adult === 'sextortion' ? 'sextortion' : m.adult === 'adult' ? 'adult' : m.spam || m.trigger === 'spam' ? 'spam' : m.action === 'promo' ? 'promotional' : ['move', 'would-move', 'flag'].includes(m.action) ? 'phishing' : null);
     const KIND = { spam: ['Spam', 'Unwanted bulk or marketing mail, not phishing: moved to Spam as spam'], phishing: ['Phishing', 'Taken for phishing by the rules or the AI'],
-        promotional: ['Promotional', 'Marketing or subscribed mail (Gmail\'s Promotions category, or a one-click unsubscribe the sender signed): never moved for that; an admin answers it in Review → Promotional'] };
+        promotional: ['Promotional', 'Marketing or subscribed mail (Gmail\'s Promotions category, or a one-click unsubscribe the sender signed): never moved for that; an admin answers it in Review → Promotional'],
+        adult: ['Adult', 'Explicit sexual content (adult spam, an adult site\'s promotion): moved to Spam from outside, whatever the sender check says; left for review from inside'],
+        sextortion: ['Sextortion', 'Claims a compromising recording of its reader and demands payment: extortion, moved as phishing from outside; left for review from inside'] };
     const kindTag = (k) => (KIND[k] ? h('span', { class: `kind-tag ${k}`, title: KIND[k][1], text: KIND[k][0] }) : null);
-    const asKind = (m) => { const k = kindOf(m), a = (ACTION[m.action] || [m.action])[0]; return k === 'spam' ? `${a}: spam, not phishing` : k === 'phishing' && m.action !== 'flag' ? `${a}: phishing` : a; };
+    const asKind = (m) => { const k = kindOf(m), a = (ACTION[m.action] || [m.action])[0]; return k === 'spam' ? `${a}: spam, not phishing` : k === 'phishing' && m.action !== 'flag' ? `${a}: phishing` : k === 'adult' ? `${a}: adult content` : k === 'sextortion' ? `${a}: sextortion` : a; };
     // Re-checked after delivery (0.5.35): what happened, and the outcomes that mean phishing had been delivered.
     const RECHECK_BAD = ['moved', 'would-move', 'held', 'not-in-inbox'];
     const WHERE = { archived: 'archived by its reader', spam: 'in Spam', trash: 'in the Trash', inbox: 'in the Inbox' };
@@ -528,7 +531,9 @@
             kpi('Campaigns', num(sm.campaigns), 'same sender and subject')),
             h('div', { class: 'kpi-strip' },
                 h('span', {}, h('b', { text: num(d.mode === 'enforce' ? sm.wouldMove : sm.moved) }), ` ${d.mode === 'enforce' ? 'recorded, not moved (monitor phase or brake)' : 'moved'}${d.mode !== 'enforce' && sm.moved ? ` · ${movedBack}` : ''}`),
-                h('span', {}, h('b', { text: num(sm.flagged) }), ' suspicious only, below the move rules')));
+                h('span', {}, h('b', { text: num(sm.flagged) }), ' suspicious only, below the move rules'),
+                // (0.6.158) Adult content and sextortion, counted apart (they are also in the counts above).
+                sm.adult ? h('a', { href: '#/messages?action=adult', title: 'Adult content and sextortion: moved from outside, left for review from inside' }, h('b', { text: num(sm.adult) }), ' adult content') : null));
         // (0.6.70) Re-checking delivered mail: while it runs (or for a day after), how many emails and mailboxes, how far it got.
         const rc = recheckCard(d.recheck, d.mode);
         if (rc) out.push(rc);
@@ -820,7 +825,10 @@
         const search = h('input', { type: 'search', placeholder: 'Search sender, recipient, subject or Message-ID', value: filt.q, 'aria-label': 'Search' });
         // (0.6.83) And what an admin answered: confirmed phishing, spam, or safe.
         const ANSWERED_FILTERS = { 'answered-phishing': 'Admin confirmed phishing', 'answered-spam': 'Admin confirmed spam', 'answered-safe': 'Admin confirmed safe (Mark safe)' };
+        // (0.6.158) And by category: adult content (sextortion included), or sextortion alone.
+        const CATEGORY_FILTERS = { adult: 'Adult content (sextortion included)', sextortion: 'Sextortion' };
         const action = h('select', { 'aria-label': 'Action' }, h('option', { value: '', text: 'Any action' }), Object.entries(ACTION).map(([k, [l]]) => h('option', { value: k, text: l, selected: filt.action === k })),
+            h('optgroup', { label: 'Category' }, Object.entries(CATEGORY_FILTERS).map(([k, l]) => h('option', { value: k, text: l, selected: filt.action === k }))),
             h('optgroup', { label: 'Answered by an admin' }, Object.entries(ANSWERED_FILTERS).map(([k, l]) => h('option', { value: k, text: l, selected: filt.action === k }))));
         const state = h('select', { 'aria-label': 'Where it is' }, h('option', { value: '', text: 'Anywhere' }), Object.entries(STATE).map(([k, [l]]) => h('option', { value: k, text: l, selected: filt.state === k })));
         const apply = () => go(`#/messages?${q(Object.assign({}, filt, { q: search.value.trim(), action: action.value, state: state.value }))}`);
@@ -1199,6 +1207,8 @@
         if (m.unclear && m.markedBy) return `Answered Not sure by ${m.markedBy}: left as it is, and not used to train the AI.`;
         return 'Not answered yet.';
     }
+    // (0.6.158) Adult content or sextortion (src/adult.js): its category and the names of the rules that matched.
+    const adultRow = (m) => (m && (m.adult === 'adult' || m.adult === 'sextortion') ? [h('dt', { text: 'Category' }), h('dd', {}, kindTag(m.adult), h('span', { text: `${m.adult === 'sextortion' ? 'Sextortion' : 'Adult content'}${(m.adultTerms || []).length ? `: ${m.adultTerms.join(', ')}` : ''}${m.adultLabel ? ' (labelled in its mailbox)' : ''}` }))] : null);
     // (0.6.92) What the email's page ("More details", retired) showed beside Review's evidence, now in the card itself: the
     // answer, how strong the evidence is, what the AI thought (its spam answer too), the sender check in full, what moved it,
     // the mode, the lookups, the attachments, and the IDs with Copy (and Copy for Vault). Open: opts.open.
@@ -1214,6 +1224,7 @@
             // (0.6.145) The server that handed it to Gmail (from Gmail's own record), and the lists it is on.
             m.route && m.route.ip ? [h('dt', { text: 'Delivered by' }), h('dd', { text: `${m.route.server || 'a server with no name'} (${m.route.ip})${m.route.listed && m.route.listed.length ? `, on ${m.route.listed.join(', ')}` : ''}` })] : null,
             h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it', spam: 'Taken for spam', promotional: 'Promotional (never moved for that)' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
+            adultRow(m),
             m.mode ? [h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : m.mode })] : null,
             m.pasted ? null : [h('dt', { text: 'Looked up' }), h('dd', { text: m.checks ? [m.checks.cloudflare ? `Cloudflare: ${m.checks.cloudflare} site${m.checks.cloudflare === 1 ? '' : 's'}` : '', m.checks.safeBrowsing ? `Safe Browsing: ${m.checks.safeBrowsing} link${m.checks.safeBrowsing === 1 ? '' : 's'}` : '', m.checks.lists ? 'phishing lists' : '', m.checks.ages ? `site age: ${m.checks.ages}` : '', m.checks.notChecked ? `${m.checks.notChecked} not checked` : ''].filter(Boolean).join(' · ') || 'nothing to look up' : 'offline checks only' })],
             h('dt', { text: 'Attachments' }), h('dd', { text: m.attachments && m.attachments.length ? m.attachments.map(a => a.name || a.type).join(', ') : 'none' }),
@@ -1293,6 +1304,7 @@
                     h('section', { class: 'card' }, h('h2', { text: 'Details' }), h('dl', { class: 'kv' },
                         h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarcException ? `${m.auth.dmarcException.was} (counted as verified by a DMARC exception: ${m.auth.dmarcException.kind === 'dkim' ? 'DKIM' : 'SPF'} ${m.auth.dmarcException.domain}${m.auth.dmarcException.shared ? ', a shared sending service' : ''})` : m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
                         h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
+                        adultRow(m),
                         h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : (m.mode || '–') }),
                         h('dt', { text: 'Looked up' }), h('dd', { text: m.checks ? [m.checks.cloudflare ? `Cloudflare: ${m.checks.cloudflare} site${m.checks.cloudflare === 1 ? '' : 's'}` : '', m.checks.safeBrowsing ? `Safe Browsing: ${m.checks.safeBrowsing} link${m.checks.safeBrowsing === 1 ? '' : 's'}` : '', m.checks.lists ? 'phishing lists' : '', m.checks.ages ? `site age: ${m.checks.ages}` : '', m.checks.notChecked ? `${m.checks.notChecked} not checked` : ''].filter(Boolean).join(' · ') || 'nothing to look up' : 'offline checks only' }),
                         h('dt', { text: 'Attachments' }), h('dd', { text: m.attachments && m.attachments.length ? m.attachments.map(a => a.name || a.type).join(', ') : 'none' }),
@@ -3013,6 +3025,8 @@
         // (0.6.118) The column's title says what is in it: the AI's spam answer among phishing signs is "phishing or spam".
         const againstTitle = spamItem ? 'Points to spam' : aiSpam !== null && aiSpam >= 0.5 ? 'Points to phishing or spam' : 'Points to phishing';
         for (const l of m.links || []) against.push([l.severity === 'danger' ? 5 : 2, `Link: ${l.reason || l.url}`, 'link']);
+        // (0.6.158) Adult content or sextortion: what matched (the rules' names, not the email's words).
+        if (m.adult === 'adult' || m.adult === 'sextortion') against.unshift([5, `${m.adult === 'sextortion' ? 'Sextortion: it claims a compromising recording and demands payment' : 'Adult content: explicit sexual wording or an adult site'}${(m.adultTerms || []).length ? ` (${m.adultTerms.join(', ')})` : ''}`, m.adult === 'sextortion' ? 'sextortion' : 'adult']);
         if (ai !== null && ai >= 0.5) against.unshift([ai >= aiThreshold ? 5 : ai >= aiSuspicious ? 3 : 1.5, `The AI scores it ${pct(ai)}: it reads like phishing`, `AI ${pct(ai)}`]);
         const pro = (m.signals || []).filter(x => x.weight < 0).map(x => [x.weight, x.text, `−${Math.abs(x.weight)}`]);
         // (0.6.147) The AI gives two scores: phishing (this one) and spam. Low phishing beside high spam reads as marketing,
@@ -3586,7 +3600,7 @@
             : 'Off: mail from inside the organization (your domains, Gmail confirming the sender is real (DMARC)) isn\'t read by the AI. The rule checks read it as any email: its links, its headers and the rest; a forged inside address (DMARC not passing) is outside mail, and the AI reads it') },
         { key: 'aiMovesInside', label: 'Let the AI alone move staff email', show: (v, d) => (v ? `On: an email from inside the organization that the AI scores ${pct(d.aiThreshold)} or more is ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} on the AI score alone, as outside mail is, whatever the rules find. The AI reads inside mail for it`
             : 'Off: the AI score alone never moves mail from inside the organization (your domains, Gmail confirming the sender is real (DMARC)); the rules still can (a staff account taken over), and a forged inside address is outside mail') },
-        { key: 'suspiciousLabel', label: 'Suspicious label', show: (v, d) => (v ? `On: an email that is suspicious but not moved gets the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'} in its mailbox, so its reader sees it (in monitor mode too). Nothing is moved by it${d.ignoreSuspicious ? '. None get it while Ignore suspicious is on' : ''}`
+        { key: 'suspiciousLabel', label: 'Suspicious label', show: (v, d) => (v ? `On: an email that is suspicious but not moved gets the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'} in its mailbox, so its reader sees it (in monitor mode too). Nothing is moved by it${d.ignoreSuspicious ? '. None get it while Ignore suspicious is on' : ''}${d.adultLabelName ? `. Adult content and sextortion also get ${d.adultLabelName}, moved or not` : ''}`
             : 'Off: suspicious emails that aren\'t moved stay in the Inbox unmarked; only the dashboard lists them (Review)') },
         // (0.6.111) Off by default (src/intel/follow.js): links followed through their redirects by the service itself.
         { key: 'followLinks', label: 'Follow links', show: (v) => (v === 'all' ? 'All links: the service follows each link in an outside email through its redirects, as a click would, and checks where it ends; each site is asked for its headers, and a web page at the end is read as text (never run) for a redirect written in it. Unsubscribe, sign-in and one-time links, mailing services\' click tracking, a verified sender\'s own links, Trusted senders and mail from inside are never followed; at most 5 links an email, each answer kept a day'
@@ -3757,7 +3771,7 @@
         } else if (key === 'suspiciousLabel') {
             // (0.5.33) Off by default; visible to the email's reader, never moves anything.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-suspicious-label', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
-            const choices = h('div', { class: 'choices' }, radio(false, 'Off: suspicious emails stay in the Inbox as they arrived (the default)'), radio(true, `On: they get the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'}, which their reader sees`));
+            const choices = h('div', { class: 'choices' }, radio(false, 'Off: suspicious emails stay in the Inbox as they arrived (the default)'), radio(true, `On: they get the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'}, which their reader sees${d.adultLabelName ? ` (and adult content or sextortion, moved or not, gets ${d.adultLabelName})` : ''}`));
             read = () => choices.querySelector('input:checked').value === 'on';
             extra = [choices, h('div', { class: 'small muted', text: 'Only emails that are suspicious but not moved (Review → Suspicious, not moved) get it, in monitor mode too; nothing is moved by it. Marking one a false alarm takes the label off. Turning it off labels no more; the ones labeled keep it.' })];
         } else if (key === 'senderStanding') {

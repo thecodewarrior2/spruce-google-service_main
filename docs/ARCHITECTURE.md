@@ -110,7 +110,10 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    monitor mode a move is recorded as "would move". (0.6.59; 0.6.65) Settings → Policy → Skip review (`strictWhy`,
    setting `strictSpam`): an outside email with a chosen sign (forged headers, spam headers, the sender on a threat
    list, a failed or missing DMARC check, a dangerous link; `result.strictSigns` from `analyze`) is moved with trigger
-   `rules` and never waits for review; never a Trusted sender Gmail confirmed or mail from inside. Then, in `judge`:
+   `rules` and never waits for review; never a Trusted sender Gmail confirmed or mail from inside. (0.6.158) Adult content
+   (`result.adult` from `analyze`, `src/adult.js`; "Adult content" below): from outside, whatever the DMARC result, moved
+   with trigger `spam` (sextortion: `rules`), under `MOVE_ON_RULES`; from inside (or a Classroom notification or a Google
+   share from one of your people), flagged. Then, in `judge`:
    Spam senders, promotional mail, and (0.6.59) Spam learning (`learnSpam`, below). (0.6.76) Then **sender standing**
    (`src/standing.js`, `applyStanding`; Settings → Policy → Sender standing, `SENDER_STANDING`: off, show (the default)
    or on): only where the AI's score is the only thing that objects (`whyNotEligible`: status clean, no flagged link,
@@ -417,6 +420,29 @@ The first read after the update fills `promoSpam` once from the last 90 days' pr
 is on Spam senders (`backfillPromoSpam`). `keep` adds the company to `promoKept` and marks those records
 `promoKept` (Undo: `undo: 'keep'`, `removePromoKept`). `aggregate.js` leaves `promo` records out of the summary counts, the
 trend, campaigns, users and model health.
+
+## Adult content
+
+(0.6.158, `src/adult.js`.) `adultOf({ subject, text, pictureText, links })` runs in `analyze` (result `adult`): `null`, or
+`{ kind: 'adult'|'sextortion', terms }`, `terms` at most 5 names of the rules that matched (never the email's words). The
+text is the subject, the visible text (a notification's note too), the words read from a picture-only email
+(`att.pictureText`), the links' text (a linked picture's alt text) and their paths; NFKC, invisible characters dropped,
+lower case. `NEUTRAL` patterns are taken out first (sex education, sexual health, harassment, assault, orientation, breast
+cancer, adult education and learners, a form's "Sex: M/F", pornography as a policy word…). Adult: one `STRONG` phrase, or
+two different `WEAK` terms, an adult-site host (`adultHost`: an adult top-level domain, a known adult site's name, or the
+token `sex`/`milf` in a host's labels) counting as one. `SUPPORT` (counseling, a health class, Title IX, prevention,
+awareness, online safety, LGBTQ+…) or `FILTER` wording (a web filter's or parental controls' report), or a warning
+about the scam: only an adult-site host with a strong phrase counts. `SCHOOL` wording (students, parents, teachers,
+schools, the district): a strong phrase still counts, weaker terms alone don't. Sextortion (`SX_CLAIM`, `SX_PAY`, `SX_THREAT`): a
+claim of a recording (recorded you, the webcam, adult sites visited; "a compromising video" only with a threat to share),
+a payment (bitcoin, a wallet, an amount) and a deadline or a threat to send it to contacts; never with `SUPPORT` wording or
+a warning about the scam. `policy.js decide`: from outside, `adultMove` (after the rules and the AI, before the spam signs
+and Skip review), trigger `spam` (sextortion `rules`), its why from `adultWhy`; from inside or with `MOVE_ON_RULES` off,
+`flag`. `standing.js whyNotEligible` refuses it. The record keeps `adult` and `adultTerms`; `adultLabel` when
+`Service.adultLabel` added `ADULT_LABEL_NAME` (with `SUSPICIOUS_LABEL` on, a move, a "would move" or a flag, not an
+automatic answer; on arrival and on a re-check); `mark` takes it off a false alarm. `aggregate.js`: `summary.adult`,
+`filterRecords` action `adult` or `sextortion` (`CATEGORY`), `verdictKind` returns the kind first, and `statistics`'
+Volume metrics `adult` and `sextortion`.
 
 ## The same company's two domains
 

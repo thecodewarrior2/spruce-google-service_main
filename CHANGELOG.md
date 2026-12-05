@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.158: Adult content is its own category
+
+- **Explicit sexual mail and sextortion have their own label, count and filter** (`src/adult.js`), instead of passing as
+  ordinary promotional mail or spam. A strict check of the subject, the text (and the words read from an email that is only
+  pictures), the links' text (a linked picture's alt text) and the links' hosts and paths. It needs one explicit phrase
+  ("hot singles near you", "nude pics", "sex cams", "escort service"…) or two weaker terms together ("porn", "nudes",
+  "xxx", "horny", "hookup"…; a link to an adult site, such as one on the `.xxx` top-level domain, counts as one). Never one
+  ambiguous word: health, sex education, anatomy, reproductive health, LGBTQ+ support, abuse prevention, Title IX and
+  counseling wording is taken out before matching ("sex education", "breast cancer", "adult education", "adult learners",
+  a form's "Sex: M/F"), names and places (a parent named Dick, Essex) aren't terms, and an email about the subject (a
+  counselor, a health class, an online-safety night, a web filter's report) doesn't count unless it
+  links to an adult site with an explicit phrase. Beside a school's words (students, parents, teachers, schools), weaker
+  terms alone don't count, but an explicit phrase still does: adult spam often names teachers or students itself. **Sextortion**: a claim of a compromising recording (recorded you, your
+  webcam, the adult sites you visited), a payment demand (bitcoin, a wallet, an amount) and a deadline or a threat to send
+  it to the reader's contacts, all three; never a warning about the scam.
+- **From outside the organization it is moved to Spam**, even from a sender Gmail confirmed (DMARC) and even when it is
+  promotional (it isn't listed in Review → Promotional): adult content as spam (trigger "spam", the spam brake),
+  sextortion as phishing, extortion (trigger "rules", the domain-wide brake). Under the same switch as the rules
+  (`MOVE_ON_RULES`), monitor mode ("would move") and the brakes. **Mail from inside is never moved for this alone**: it is
+  flagged for review. Trusted senders are never moved, as before; Sender standing never clears it.
+- **The record** keeps `adult` (`adult` or `sextortion`) and up to 5 names of the rules that matched (`adultTerms`, such as
+  "hot singles" or "bitcoin": the rules' names, never the email's text).
+- **The Gmail label `SPRUCE/Adult`** (`ADULT_LABEL_NAME`; empty for none) on adult content and sextortion, moved or not,
+  while the opt-in labels are on (Settings → Policy → Suspicious label), in monitor mode too. Marked safe, it comes off.
+- **Dashboard**: Today counts adult content beside the suspicious emails (linking to the list); Mail → Messages filters by
+  category (Adult content, Sextortion); the emails carry an Adult or Sextortion tag, and an email's details say which, with
+  the rules that matched; Review lists them among the signs; Health → Statistics counts both (Volume), by version, week or
+  day.
+- The checks level is raised (108): delivered mail is checked again after the update. No installation change.
+
 ## 0.6.157: a person's own personal mailbox isn't promotional on the AI's word alone
 
 - **Mail from a person's own mailbox at a personal mail provider isn't listed as promotional for the AI's spam answer

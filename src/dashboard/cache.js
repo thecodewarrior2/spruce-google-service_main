@@ -55,6 +55,8 @@ function slimmer() {
         // (0.6.52) Review → Promotional: the company and why, and an admin's Keep.
         promotional: r.promotional ? Object.freeze({ company: I(r.promotional.company), signs: Object.freeze((r.promotional.signs || []).map(I)) }) : undefined,
         promoKept: r.promoKept ? Object.freeze({ by: I(r.promoKept.by), at: r.promoKept.at }) : undefined,
+        // (0.6.158) Adult content or sextortion: the category (its count, filter and tag) and the rules' names that matched.
+        adult: I(r.adult) || undefined, adultTerms: Array.isArray(r.adultTerms) ? Object.freeze(r.adultTerms.map(I)) : undefined,
         // (0.6.60) Reported by its reader with Gmail's Report phishing (Settings → User reports): Review → Reported.
         userReported: r.userReported ? Object.freeze({ at: r.userReported.at || null }) : undefined,
         // Re-checked after delivery (0.5.35): what was found, when, and what Gmail's logs say.

@@ -9,6 +9,8 @@
 //               spam answer at or above the threshold for an unverified sender outside, nothing else suspicious.
 //   would-move  the same, in monitor mode or while the brake is on (braked): recorded, nothing moved. (The
 //               campaign hold and an admin's decision on a campaign come after this: pipeline.js.)
+//               (0.6.158) Or adult content from outside the organization (src/adult.js: trigger 'spam'), even from a sender
+//               Gmail confirmed and even when it is promotional; sextortion (trigger 'rules') as phishing, extortion.
 //   flag        suspicious but not moved (amber verdict, an AI score of cfg.aiSuspicious or more below the
 //               threshold, or a high one the policy doesn't act on, such as an inside sender): recorded.
 //   (The suspicious line is never above the move threshold: config.js and pipeline.js policyValue.)
@@ -130,6 +132,24 @@ function strictWhy(result, cfg) {
     return why.length ? why.join(', and ') : null;
 }
 
+// (0.6.158) Adult content (src/adult.js; result.adult { kind: 'adult'|'sextortion', terms }): from outside the organization it
+// is moved, whatever Gmail's sender check (DMARC) says and even when it is promotional: an adult email is never wanted in a
+// school's mailboxes, and no admin needs to answer it first. Adult spam is moved as spam (trigger 'spam': the spam brake);
+// sextortion as phishing (trigger 'rules': extortion, the domain-wide brake). Under the same switch as the rules
+// (MOVE_ON_RULES), monitor mode and the brakes. Never moved from inside (your domains with DMARC passing, a Classroom
+// notification or a Google share from one of your people): flagged for review instead. Trusted senders are never moved.
+const ADULT_WORDS = { adult: 'adult content', sextortion: 'sextortion' };
+function adultOfResult(result) {
+    const a = result && result.adult;
+    return a && ADULT_WORDS[a.kind] ? { kind: a.kind, terms: (Array.isArray(a.terms) ? a.terms : []).slice(0, 5) } : null;
+}
+function adultWhy(a) {
+    const terms = a.terms.length ? ` (${a.terms.join(', ')})` : '';
+    return a.kind === 'sextortion'
+        ? `sextortion${terms}: it claims a compromising recording of its reader and demands payment, extortion, moved as phishing whatever the sender check says`
+        : `adult content${terms}: explicit sexual mail from outside the organization is moved to Spam, whatever the sender check says`;
+}
+
 // The action for an analyzed email ({ action, trigger, why, braked }); state.brake: the domain-wide brake is on.
 function decide(result, cfg, state = {}) {
     if (result.status === 'trusted') return { action: 'none', trigger: null, why: 'the sender is on Trusted senders (Settings → Sender lists)' };
@@ -147,19 +167,31 @@ function decide(result, cfg, state = {}) {
     // nothing else suspicious. Moved to Spam like the rest (the user can take it back out), under the same switch as
     // the rules (MOVE_ON_RULES), monitor mode and the brake; never from inside the organization.
     // (0.6.55) Or the AI's spam answer for an unverified sender (aiSpamOf), by the same rules.
+    // (0.6.158) Adult content or sextortion from outside (adultOfResult): moved whatever the sender check says.
+    const adult = adultOfResult(result);
+    const insideLike = !!(result.inside || result.classroomInside || result.shareInside);
+    const adultMove = !ruleMove && !aiMove && cfg.moveOnRules && !!adult && !insideLike;
     const spamWhy = result.spam || aiSpamOf(result, cfg);
-    const spamMove = !ruleMove && !aiMove && cfg.moveOnRules && !!spamWhy && !result.inside && !result.classroomInside && !result.shareInside;
+    const spamMove = !ruleMove && !aiMove && !adultMove && cfg.moveOnRules && !!spamWhy && !result.inside && !result.classroomInside && !result.shareInside;
     // (0.6.59) Skip review (strictWhy; Straight to Spam before 0.6.65): moved by the policy's own choice, counted with the rules (trigger 'rules').
-    const strict = !ruleMove && !aiMove && !spamMove ? strictWhy(result, cfg) : null;
-    if (!ruleMove && !aiMove && !spamMove && !strict) {
+    const strict = !ruleMove && !aiMove && !adultMove && !spamMove ? strictWhy(result, cfg) : null;
+    // Said beside another reason that moves it or leaves it for review.
+    const adultNote = adult ? `${ADULT_WORDS[adult.kind]}${adult.terms.length ? ` (${adult.terms.join(', ')})` : ''}${adult.kind === 'sextortion' ? ', extortion' : ''}` : '';
+    if (!ruleMove && !aiMove && !adultMove && !spamMove && !strict) {
         const line = typeof cfg.aiSuspicious === 'number' ? cfg.aiSuspicious : AI_SUSPICIOUS;
         const byRules = (result.status === 'caution' && !rulesOnlyVerified(result, cfg)) || result.status === 'flagged';
         const byAi = p !== null && p >= line;
-        const suspicious = byRules || aiHigh || byAi;
+        const suspicious = byRules || aiHigh || byAi || !!adult;
         // (0.6.128) The reader's own personal account, proven (selfProven: they have written to it from this mailbox): only
         // the rules' own signs leave it for review; the AI's score doesn't.
         if (suspicious && result.selfPersonal && result.selfProven && !byRules && !(result.confirmedBy && result.confirmedBy.length)) {
             return { action: 'none', trigger: null, why: noted(`the AI scored it ${p === null ? '' : `${Math.round(p * 100)}% `}phishing, but it comes from the reader's own personal account, which they have written to from this mailbox; not left for review`) };
+        }
+        // (0.6.158) Adult content left for review: from inside (never moved on this alone), or with moving on the rules off.
+        if (adult) {
+            const where = insideLike ? 'from inside the organization, which is never moved for this alone' : 'not moved: moving on the rule checks is off (MOVE_ON_RULES)';
+            const other = byRules || aiHigh || byAi ? `; ${suspiciousWhy(result, cfg)}` : '';
+            return { action: 'flag', trigger: null, why: noted(`${adultNote}, ${where}; left for review${other}`) };
         }
         return { action: suspicious ? 'flag' : 'none', trigger: null, why: noted(suspicious ? suspiciousWhy(result, cfg) : '') };
     }
@@ -170,19 +202,19 @@ function decide(result, cfg, state = {}) {
         // (0.6.128) Proven the reader's own (they have written to the account from this mailbox) and only the AI, the spam signs
         // or Skip review would have moved it: nothing. The rules' own signs still leave it for review.
         if (result.selfProven && !ruleMove) {
-            const by = strict ? `Skip review (${strict})` : spamMove ? `the spam signs (${spamWhy.why})` : `the AI (${Math.round(p * 100)}% sure)`;
+            const by = strict ? `Skip review (${strict})` : adultMove ? adultNote : spamMove ? `the spam signs (${spamWhy.why})` : `the AI (${Math.round(p * 100)}% sure)`;
             return { action: 'none', trigger: null, why: noted(`${by} would have moved it, but it comes from the reader's own personal account, which they have written to from this mailbox; not left for review`) };
         }
-        const would = strict ? `Skip review (${strict})` : spamMove ? `the spam signs (${spamWhy.why})` : [ruleMove ? `the rule checks (score ${result.score})` : '', aiMove ? `the AI (${Math.round(p * 100)}% sure)` : ''].filter(Boolean).join(' and ');
+        const would = strict ? `Skip review (${strict})` : adultMove ? adultNote : spamMove ? `the spam signs (${spamWhy.why})` : [ruleMove ? `the rule checks (score ${result.score})` : '', aiMove ? `the AI (${Math.round(p * 100)}% sure)` : ''].filter(Boolean).join(' and ');
         return { action: 'flag', trigger: null, why: noted(`suspicious: ${would} would have moved it, but it comes from the reader's own name on a personal email account Gmail verified (people send themselves files and pictures), which the checks alone never move; left for review`) };
     }
-    const trigger = ruleMove && aiMove ? 'rules+ai' : ruleMove ? 'rules' : aiMove ? 'ai' : spamMove ? 'spam' : 'rules';
+    const trigger = ruleMove && aiMove ? 'rules+ai' : ruleMove ? 'rules' : aiMove ? 'ai' : adultMove ? (adult.kind === 'sextortion' ? 'rules' : 'spam') : spamMove ? 'spam' : 'rules';
     // (0.6.39) In plain words: what scored how much, and the level that moves.
-    const why = strict ? noted(`straight to Spam, skipping review (Settings → Policy → Skip review): ${strict}`) : spamMove ? noted(`spam: ${spamWhy.why}`) : noted([ruleMove ? `the rule checks scored it ${result.score} (moved from 5)` : '',
-                       aiMove ? `the AI was ${Math.round(p * 100)}% sure it is phishing (moved from ${Math.round(cfg.aiThreshold * 100)}%)${result.inside ? ' (the sender is staff; "Let the AI alone move staff email" is on)' : ''}` : ''].filter(Boolean).join(' and '));
+    const why = adultMove ? noted(adultWhy(adult)) : strict ? noted(`straight to Spam, skipping review (Settings → Policy → Skip review): ${strict}`) : spamMove ? noted(`spam: ${spamWhy.why}`) : noted([ruleMove ? `the rule checks scored it ${result.score} (moved from 5)` : '',
+                       aiMove ? `the AI was ${Math.round(p * 100)}% sure it is phishing (moved from ${Math.round(cfg.aiThreshold * 100)}%)${result.inside ? ' (the sender is staff; "Let the AI alone move staff email" is on)' : ''}` : '', adult ? adultNote : ''].filter(Boolean).join(' and '));
     if (cfg.mode !== 'enforce') return { action: 'would-move', trigger, why: `${why} (monitor mode: nothing is moved)` };
     if (state.brake) return { action: 'would-move', trigger, why: `${why} (not moved: the brake is on)`, braked: true };
     return { action: 'move', trigger, why };
 }
 
-module.exports = { decide, isAllowed, suspiciousWhy, rulesOnlyVerified, aiSpamOf, strictWhy, strictKinds, STRICT_KINDS, AI_SUSPICIOUS };
+module.exports = { decide, adultOfResult, isAllowed, suspiciousWhy, rulesOnlyVerified, aiSpamOf, strictWhy, strictKinds, STRICT_KINDS, AI_SUSPICIOUS };

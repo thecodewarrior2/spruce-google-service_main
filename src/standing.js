@@ -74,6 +74,7 @@ function whyNotEligible(result, facts, decision, { relay = false } = {}) {
     if ((s.forgedHeaders || []).length || (s.spamHeaders || []).length || s.senderListed || s.dangerousLinks) return 'its headers or a list say otherwise';
     if ((result.signals || []).some(x => x && x.weight > 0 && BLOCKING_SIGNS.test(String(x.kind || '')))) return 'a sign the rules found';
     if (result.spamSender || result.allowSuspended) return 'a sender list';
+    if (result.adult) return 'adult content';   // (0.6.158) src/adult.js: not the AI's alone
     const p = result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : null;
     if (p === null) return 'no AI score';
     return null;

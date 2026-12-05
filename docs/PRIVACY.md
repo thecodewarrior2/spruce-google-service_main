@@ -57,6 +57,8 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
 - the subject (`STORE_SUBJECTS`);
 - the time;
 - the checks' findings (the extension's short texts and weights);
+- (0.6.158) for adult content or sextortion, that category and up to 5 names of the rules that matched (such as "hot
+  singles" or "bitcoin"), never the email's words;
 - the flagged links;
 - the AI score, and up to three short quotes (160 characters) the model weighed most (`STORE_AI_QUOTES`);
 - Gmail's DMARC, SPF and DKIM results;

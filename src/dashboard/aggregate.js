@@ -40,6 +40,8 @@
     // (0.6.52) Promotional mail (action 'promo'): recorded for Review → Promotional only, never moved or suspicious; left out
     // of the counts, trends, campaigns, users and model health below, which are about what the checks found.
     const isPromo = (r) => r.action === 'promo';
+    // (0.6.158) Adult content or sextortion (src/adult.js; the record's adult): its own count and filter.
+    const isAdult = (r) => r.adult === 'adult' || r.adult === 'sextortion';
 
     // What a signal is about, for "top reasons" (the extension's sign texts, grouped).
     function signalCategory(s) {
@@ -77,7 +79,7 @@
         const camps = new Set(moved.map(r => r.campaign));
         return {
             days: n, scanned: sum('scanned'), moved: moved.length, wouldMove: rs.filter(r => r.action === 'would-move').length,
-            flagged: rs.filter(r => r.action === 'flag').length, promotional: rs.filter(isPromo).length, released: released.length, userReleased: userReleased.length,
+            flagged: rs.filter(r => r.action === 'flag').length, promotional: rs.filter(isPromo).length, adult: rs.filter(isAdult).length, released: released.length, userReleased: userReleased.length,
             falseAlarms: rs.filter(r => r.falseAlarm === true).length, usersAffected: users.size, campaigns: camps.size,
             releaseRate: moved.length ? released.length / moved.length : 0, errors: sum('errors'),
             byTrigger: Object.fromEntries(Object.keys(TRIGGERS).map(k => [k, rs.filter(r => (r.action === 'move' || r.action === 'would-move') && r.trigger === k).length])),
@@ -165,9 +167,11 @@
         'answered-spam': (r) => !!r.markedBy && r.falseAlarm === false && !!r.spam,
         'answered-safe': (r) => !!r.markedBy && r.falseAlarm === true && !r.autoAnswered
     };
+    // (0.6.158) And by category: adult content (sextortion included), or sextortion alone.
+    const CATEGORY = { adult: isAdult, sextortion: (r) => r.adult === 'sextortion' };
     function filterRecords(records, q = {}) {
         const text = String(q.q || '').toLowerCase();
-        const byAction = ANSWERED[q.action] || ((r) => r.action === q.action);
+        const byAction = ANSWERED[q.action] || CATEGORY[q.action] || ((r) => r.action === q.action);
         return records.filter(r => (!q.user || r.user === q.user) && (!q.campaign || r.campaign === q.campaign)
             && (!q.action || byAction(r)) && (!q.state || r.state === q.state)
             && (!q.since || r.processedAt >= q.since)
@@ -330,6 +334,8 @@
         ['Volume', 'wouldMove', 'Would move (monitor mode or held)', 'count'],
         ['Volume', 'suspicious', 'Suspicious, not moved', 'count'],
         ['Volume', 'promotional', 'Promotional', 'count'],
+        ['Volume', 'adult', 'Adult content (sextortion included)', 'count'],
+        ['Volume', 'sextortion', 'Sextortion', 'count'],
         ['Volume', 'actedPer1000', 'Moved or would move, per 1,000 checked', 'rate1000'],
         ['Volume', 'suspiciousPer1000', 'Suspicious, per 1,000 checked', 'rate1000'],
         ['What moved it', 'byRules', 'Rules', 'count'],
@@ -461,7 +467,7 @@
             const m = {
                 checked: x.checked, recorded: x.recs.length,
                 moved: moved.length, wouldMove: arr.filter(([, a]) => a.action === 'would-move').length, suspicious: susp.length,
-                promotional: x.recs.length - rs.length,
+                promotional: x.recs.length - rs.length, adult: x.recs.filter(isAdult).length, sextortion: x.recs.filter(r => r.adult === 'sextortion').length,
                 byRules: trig('rules'), byAi: trig('ai'), byBoth: trig('rules+ai'), bySpam: trig('spam'), byAdmin: trig('admin'),
                 confirmed: rs.filter(phish).length, confirmedSpam: rs.filter(r => r.falseAlarm === false && r.spam).length, falseAlarms: rs.filter(wrong).length,
                 toReview: toAnswer.length, unanswered: toAnswer.length - answered.length, reviewShare: ratio(answered.length, toAnswer.length),
@@ -620,9 +626,10 @@
     }
     // (0.6.27) What the service took an email for, in one word for the dashboard: 'spam' (moved or to be moved as spam:
     // trigger 'spam', or an admin's "Spam" answer), 'phishing' (moved, to be moved or flagged on the rules or the AI),
-    // or null (nothing found).
+    // or null (nothing found); (0.6.158) 'adult' or 'sextortion' first (src/adult.js).
     function verdictKind(r) {
         if (!r) return null;
+        if (isAdult(r)) return r.adult;   // (0.6.158) 'adult' or 'sextortion': their own label
         if (r.spam || r.trigger === 'spam') return 'spam';
         if (isPromo(r)) return 'promotional';
         return ['move', 'would-move', 'flag'].includes(r.action) ? 'phishing' : null;

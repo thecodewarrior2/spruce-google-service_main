@@ -775,6 +775,8 @@ ul.plain-list li { margin: 2px 0; overflow-wrap: break-word; word-break: normal;
 .kind-tag.spam { color: var(--s5); border-color: var(--s5); background: color-mix(in srgb, var(--s5) 14%, transparent); }
 .kind-tag.phishing { color: var(--critical); border-color: var(--critical); background: color-mix(in srgb, var(--critical) 14%, transparent); }
 .kind-tag.promotional { color: var(--s1); border-color: var(--s1); background: color-mix(in srgb, var(--s1) 12%, transparent); }   /* (0.6.52) never moved */
+.kind-tag.adult { color: var(--serious); border-color: var(--serious); background: color-mix(in srgb, var(--serious) 14%, transparent); }   /* (0.6.158) */
+.kind-tag.sextortion { color: var(--critical); border-color: var(--critical); background: color-mix(in srgb, var(--critical) 14%, transparent); }
 .rv-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .rv-verdict .kind-tag { font-size: 12px; padding: 2px 9px; }
 .decision .kind-tag { margin-left: 8px; }

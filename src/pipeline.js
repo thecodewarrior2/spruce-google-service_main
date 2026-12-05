@@ -739,7 +739,7 @@ class Service {
                 : value === 'short' ? `${by} set Follow links to short links only on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened. Unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, each answer kept a day.`
                 : `${by} turned off Follow links on the dashboard (${how}): links are judged by their own host again, and nothing is followed.`)
             : key === 'suspiciousLabel' ? (value
-                ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too. Nothing is moved by it.`
+                ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too${this.cfg.adultLabelName ? `; adult content and sextortion, moved or not, get ${this.cfg.adultLabelName}` : ''}. Nothing is moved by it.`
                 : `${by} turned off the Suspicious label on the dashboard (${how}): no more emails get it; the ones that have it keep it.`)
             : key === 'senderStanding' ? (value === 'on'
                 ? `${by} turned on sender standing on the dashboard (${how}): where only the AI objects to an email from a sender with standing (one that has mailed you the same way for a month, or one an admin marked safe), it is no longer marked suspicious, and it goes to Review instead of being moved. Every other check judges it as before.`
@@ -1454,7 +1454,10 @@ class Service {
             try { await this.gmail.modify(user, msg.id, [await this.gmail.labelId(user, this.cfg.suspiciousLabelName)], []); labeled = true; }
             catch (e) { this.log.error(`suspicious label ${user} ${msg.id}:`, e); }
         }
+        // (0.6.158) Adult content or sextortion: the SPRUCE/Adult label, while the opt-in labels are on.
+        const adultLabeled = await this.adultLabel(user, msg.id, result, decision);
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, userPlaced, labeled });
+        if (adultLabeled) rec.adultLabel = true;
         if (standingNote) rec.standing = Object.assign({}, standingNote, decision.standing ? { applied: 'review' } : {});
         await this.store.saveRecord(rec);
         if (standingNote && standingNote.ok) await this.count(day, decision.standing ? 'standingHeld' : standingNote.effect === 'clear' ? 'standingWouldClear' : 'standingWouldReview');
@@ -1506,6 +1509,9 @@ class Service {
             // (0.6.137) What judged it: this build, its checks level and the AI model (Health → Statistics compares them).
             ver: this.versionStamp(),
             ...(decision.promotional ? { promotional: { company: decision.promotional.company, signs: decision.promotional.signs.slice(0, 4) } } : {}),
+            // (0.6.158) Adult content or sextortion (src/adult.js): its kind and the names of the rules that matched (short words
+            // such as "hot singles" or "bitcoin", never the email's own text), as the other signs' words are kept.
+            ...(result.adult && result.adult.kind ? { adult: result.adult.kind, adultTerms: (result.adult.terms || []).slice(0, 5).map(t => String(t).slice(0, 40)) } : {}),
             // How sure: strong = the rules flagged it and something outside the email confirms it.
             evidence: result.strong ? 'strong' : 'weak', confirmedBy: result.confirmedBy || [],
             ownAddressUnverified: !!(result.ownAddress && !result.inside), userPlaced: userPlaced || undefined,
@@ -1525,6 +1531,16 @@ class Service {
             ...(result.extraFacts ? { aiContext: result.extraFacts } : {}),
             ...(decision.autoAnswer ? { falseAlarm: true, markedBy: decision.autoAnswer.by, autoAnswered: { kind: decision.autoAnswer.kind, at: now } } : {})
         };
+    }
+
+    // (0.6.158) The SPRUCE/Adult label (ADULT_LABEL_NAME) on adult content or sextortion (src/adult.js) recorded as moved, "would
+    // move" or suspicious, while the opt-in labels are on (the Suspicious label setting, Settings → Policy): in monitor mode
+    // too, as the Suspicious label. Not on an email a remembered answer or a dismissed campaign answered. Whether it was added.
+    async adultLabel(user, id, result, decision) {
+        if (!result || !result.adult || !this.cfg.suspiciousLabel || !this.cfg.adultLabelName) return false;
+        if (!decision || decision.autoAnswer || !['move', 'would-move', 'flag'].includes(decision.action)) return false;
+        try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.adultLabelName)], []); return true; }
+        catch (e) { this.log.error(`adult label ${user} ${id}:`, e); return false; }
     }
 
     // The brakes, for a move about to be made (enforce mode). In order:
@@ -2836,6 +2852,11 @@ class Service {
             try { const sl = await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName, { create: false }); if (sl) await this.gmail.modify(rec.user, rec.messageId, [], [sl]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
             catch (e) { this.log.error(`suspicious label off ${rec.user} ${rec.messageId}:`, e); }
         }
+        // (0.6.158) And the Adult label: marked safe, it isn't adult content to its reader either.
+        if (falseAlarm && rec.adultLabel && this.cfg.adultLabelName) {
+            try { const al = await this.gmail.labelId(rec.user, this.cfg.adultLabelName, { create: false }); if (al) await this.gmail.modify(rec.user, rec.messageId, [], [al]); out = await this.store.updateRecord(key, { adultLabel: false }); }
+            catch (e) { this.log.error(`adult label off ${rec.user} ${rec.messageId}:`, e); }
+        }
         // (0.6.109) And the monitor-mode label (MONITOR_LABEL) an email that would have been moved was given, on arrival or on a
         // re-check: marked safe, it no longer says so in its reader's mailbox.
         if (falseAlarm && this.cfg.monitorLabel && rec.state === 'inbox' && (rec.action === 'would-move' || (rec.recheck && ['would-move', 'held'].includes(rec.recheck.outcome)))) {
@@ -3696,12 +3717,15 @@ class Service {
             try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.suspiciousLabelName)], []); labeled = true; }
             catch (e) { this.log.error(`suspicious label ${user} ${id}:`, e); }
         }
+        // (0.6.158) Adult content found on a re-check gets the Adult label too (once).
+        const adultLabeled = !(before && before.adultLabel) && await this.adultLabel(user, id, result, decision);
         const found = foundWords(item);
         decision = Object.assign({}, decision, { why: `found on a re-check (${found}): ${decision.why}` });
         const outcome = state === 'moved' ? 'moved' : decision.action === 'would-move' ? (held ? 'held' : 'would-move') : where !== 'inbox' ? 'not-in-inbox' : 'flag';
         const recheck = { at: now, source: item.source, site: item.site || null, list: item.list || null, round: item.round || null, version: item.version || null,
             before: was, beforeScore: before ? before.score : null, outcome, where, opened, movedAt: state === 'moved' ? now : null, clicks: null };
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, labeled });
+        if (adultLabeled) rec.adultLabel = true;
         rec.recheck = recheck;
         const answeredAs = answer ? { falseAlarm: false, spam: !!answer.spam, markedBy: answer.by, answeredFrom: 'another copy' } : null;
         if (answeredAs) Object.assign(rec, answeredAs);

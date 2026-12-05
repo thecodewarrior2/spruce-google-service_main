@@ -507,6 +507,9 @@ async function analyze(facts, ctx = {}) {
         },
         // (0.6.19) Spam, not phishing: moved to Spam by the policy (trigger 'spam') when nothing else is wrong.
         spam: spam || undefined,
+        // (0.6.158) Adult content or sextortion (src/adult.js): { kind, terms } (the rules' names, never the email's words), or
+        // undefined. policy.js moves it from outside the organization, whatever the sender check says; flags it from inside.
+        adult: safeOne(() => require('../adult').adultOf({ subject: facts.subject, text: bodyText, pictureText: att.pictureText || '', links: facts.links || [] })) || undefined,
         ai,
         language: { code: language.code, name: language.name, english: language.english },
         // Only for the retraining export (src/training.js), which takes the people out: never stored.

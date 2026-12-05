@@ -163,6 +163,7 @@ For each new Inbox message:
 | A rules score of 3 or more, or an AI score of **65%** or more (`AI_SUSPICIOUS_THRESHOLD`), below what moves it | Recorded as suspicious, not moved |
 | (0.6.40) The same rules score of 3 or more from an outside sender Gmail confirmed (DMARC), with the AI under the suspicious line | Nothing: the rules alone are too weak to ask about (newsletters and notices trip them). Staff mail, a platform's notification (a share) and a link check's verdict still count |
 | (0.6.56) An **identical email an admin marked safe** (the same sender, subject, text, links and attachments, by a one-way fingerprint), Gmail confirming the sender and nothing outside the email against it; or a copy of a campaign an admin dismissed | Answered the same way: recorded as Not phishing, never moved, not listed for review (Settings → Sender lists → Remembered answers, 90 days) |
+| (0.6.158) **Adult content** (explicit sexual wording or an adult site's promotion: one explicit phrase, or two weaker terms together) or **sextortion** (a claimed compromising recording, a payment demand and a deadline or threat), from an outside sender, Gmail confirming it or not, promotional or not | **Move to Spam**: adult content as spam, sextortion as phishing (extortion); `MOVE_ON_RULES`, monitor mode and the brakes apply. From inside: recorded as suspicious, never moved for this alone |
 | (0.6.52) **Promotional**: Gmail put it in its Promotions category, or the sender signed a one-click unsubscribe (bulk senders must add one to marketing mail), or (0.6.55) the AI's spam answer is 90% or more (0.6.156: not from a correspondent: a sender with at least 5 clean emails over 30 days writing to Gmail's Primary tab, with no unsubscribe header; 0.6.157: nor from a person's own mailbox at a personal mail provider, iCloud or Gmail, writing to Primary with no unsubscribe header to at most 50 people here); from an outside sender Gmail verified (DMARC), and nothing else found | Never moved for that: listed in **Review → Promotional** for an admin to answer once per company (Spam, or Keep); in enforce mode labeled `SPRUCE/Promotional` |
 | Allowlisted sender, DMARC passing | Nothing |
 
@@ -355,6 +356,20 @@ senders kept**: its later promotional mail isn't listed (it is still checked, an
 admin removes it there. Mail from your own domains (staff and school newsletters), Trusted senders, platform shares, and a
 sender the reader took back out of Spam are never listed. In enforce mode the email also gets the Gmail label
 `SPRUCE/Promotional` (`PROMOTIONAL_LABEL_NAME`, empty for none); `PROMOTIONAL=off` turns it all off.
+
+**Adult content** (0.6.158, `src/adult.js`): explicit sexual mail (adult spam, an adult site's promotion) and sextortion are
+a category of their own, so they can be counted and found. The check is strict: one explicit phrase ("hot singles near
+you", "nude pics", "sex cams"…), or two weaker terms together ("porn", "nudes", "xxx"…; a link to an adult site counts as
+one); never a single ambiguous word, and never health, sex education, anatomy, reproductive health, LGBTQ+ support, abuse
+prevention, Title IX or counseling wording ("sex education", "breast cancer", "adult education", a form's "Sex: M/F"). An
+email about the subject (a counselor, a health class, a web filter's report, a warning about the scam) doesn't count.
+Beside a school's words (students, parents, teachers), weaker terms alone don't count, but an explicit phrase does. Sextortion needs a claimed compromising recording, a payment demand (bitcoin, a wallet, an amount)
+and a deadline or a threat to send it to the reader's contacts. From outside it is moved to Spam whatever Gmail's sender
+check says, promotional or not (adult content as spam, sextortion as phishing); from inside it is only flagged for review.
+Monitor mode, `MOVE_ON_RULES`, the brakes and Trusted senders work as for any move. The record keeps the category and up to
+5 names of the rules that matched, never the email's words. While the Suspicious label is on (Settings → Policy), such an
+email also gets the Gmail label `SPRUCE/Adult` (`ADULT_LABEL_NAME`, empty for none), moved or not; marked safe, it comes
+off. Today counts it, Mail → Messages filters by it (Adult content, Sextortion), and Health → Statistics counts both.
 
 **Spam people took back** (0.6.26): when someone moves mail the service moved as spam (trigger `spam`) back out
 of Spam, that sender's spam isn't moved for them again for 6 months: a sender is its organization's domain, or the

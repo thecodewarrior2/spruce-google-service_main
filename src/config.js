@@ -166,6 +166,9 @@ function loadConfig(env = process.env) {
         // so its reader sees it too ('' adds none).
         promotional: bool(env.PROMOTIONAL, true),
         promotionalLabelName: env.PROMOTIONAL_LABEL_NAME === undefined ? 'SPRUCE/Promotional' : env.PROMOTIONAL_LABEL_NAME,
+        // (0.6.158) Adult content and sextortion (src/adult.js): this Gmail label is added to such an email while the opt-in
+        // labels are on (the Suspicious label setting, Settings → Policy), in monitor mode too, moved or not ('' adds none).
+        adultLabelName: env.ADULT_LABEL_NAME === undefined ? 'SPRUCE/Adult' : env.ADULT_LABEL_NAME,
         // Health → Activity (what admins did, alerts, errors) is kept this many days (0.5.29; the email records
         // RETENTION_DAYS). 30 to 1,825. It holds no email text: mailbox addresses, sender domains, admins.
         auditDays: Math.min(1825, Math.max(30, Math.round(num(env.AUDIT_DAYS, 365)))),
