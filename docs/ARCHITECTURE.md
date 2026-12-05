@@ -589,7 +589,9 @@ and can answer the tagged emails as false alarms.
 (0.6.161) Settings → Policy → Landing page (`landingPage`, `LANDING_PAGE`; off by default; needs Follow links on:
 `src/intel/landing.js`, wired by `pipeline.js linkFollower()` as `ctx.follow.landing`). After `followLinks` (analyze.js)
 has followed a link of an outside email through its redirects (only links follow.js tried: `j.followTried`), the page
-where it ends is asked for once, beside the network lookups (`readLandings`, at most 3 pages an email, at once):
+where it ends is asked for once, beside the network lookups (`readLandings`, at most 3 pages an email, at once). (0.6.163)
+And a link follow.js refused at its first step only for its sign-in words (`ctx.follow.signInOnly`, below; nothing was
+followed): its own address, read as a sign-in address.
 
 - **What is fetched:** one GET of the final address, with tracking codes and any query value holding an email address left
   out (`sendable`), a fixed User-Agent (`Mozilla/5.0 (compatible; page-check)`), no cookies, no Referer, no keep-alive
@@ -600,6 +602,21 @@ where it ends is asked for once, beside the network lookups (`readLandings`, at 
   (`follower.eligible`): never unsubscribe, sign-in, password-reset or one-time links (`isSingleUseToken`), mailing
   services' click tracking, a verified sender's own links, the organization's or a big brand's sites. Never for Trusted
   senders or mail from inside.
+- **The sign-in exception** (0.6.163, the maintainer's decision "Read only"): follow.js `refusal(url, text, o)` says why an
+  address isn't requested: `null` (it may be), `'refused'`, or `'sign-in-words'` when the single-use rule refused it only
+  for its sign-in words (`signInWordsOnly`: a host or path word login, log-in, signin, sign-in, verify, verification,
+  validate or auth, or the link text's "log in", "sign in", "verify", and its address without query and fragment, those
+  words taken out, no longer single-use). Every other refusal (private addresses, ports, click tracking, your own or a big
+  brand's sites, a verified sender's own links, reset, password, one-time, unsubscribe, invite words, token parameters
+  with no sign-in word) applies as before; `eligible()` is `refusal() === null`, so Follow links' own redirect following is
+  unchanged and never follows such a link. landing.js `access()` reads a `'sign-in-words'` address with its query string
+  and fragment removed (`signInAddress`), and refuses it when its path still looks like it carries a token
+  (`tokenLikePath`: a segment of 20+ characters that looks random, hex or mixed letters and digits with high entropy and
+  no word-like parts; a JWT-like `a.b.c`; reset, magic, token, otp, one-time, confirm…, unsubscribe, activate…, invite…,
+  approve…, oauth…; a callback or authorize segment with an id). One GET, no redirect followed (an HTTP redirect is
+  recorded as `redirect: true` with `redirectHost`, its target's host only), every other limit. The answer carries
+  `signInWordsException: true` (its own cache key). `pipeline.js linkFollower()` gives `signInOnly(u, t)` (the setting's
+  own mode: in Short links only, a non-short link is refused for that, not its words) only with Landing page on.
 - **What never is:** its scripts (nothing runs), its forms (none sent), its pictures, scripts, style sheets, frames, links
   or redirects (nothing else on it is requested; a redirect is only noted).
 - **What is read** (htmlparser2, in memory; `parsePage`): a password field; a form whose action is on another registrable
@@ -608,7 +625,8 @@ where it ends is asked for once, beside the network lookups (`readLandings`, at 
   name under another ending: `unsure`; else `no`); a sign-in look (an email or user field with a password field or "sign
   in"/"log in", or "verify your account"); a meta refresh or a script setting the location (`redirect`, a hint); a parked,
   for-sale or error page (an HTTP error, "not found", "account suspended").
-- **What is kept:** `{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }`, a day, in
+- **What is kept:** `{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }` (0.6.163: and
+  `redirectHost`, `signInWordsException` when so; on the record, not in the retraining export), a day, in
   memory and the shared store (`cache/landing|<hash of host and path>`; a failure 30 minutes), so a campaign's copies cost
   one request. Nothing of the page's text, title or address beyond its host. At most 600 pages an hour per instance, 60 to
   one site. Each page read from the network adds to the day's counter `landingRead` (Health → Model health, Settings → About).

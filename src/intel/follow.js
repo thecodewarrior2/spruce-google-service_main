@@ -18,7 +18,9 @@
 //     password-reset or one-time link (E.isSingleUseToken), never a mailing service's per-reader click tracking, never a
 //     verified sender's own links (its own site and click tracking: they lead where it says), never the organization's
 //     own or a big brand's sites; a chain stops (unrequested) at the first step that is one of them. Never mail from
-//     inside or from Trusted senders. Each answer is kept a day, so a campaign's link is followed once.
+//     inside or from Trusted senders. Each answer is kept a day, so a campaign's link is followed once. (0.6.163) A link refused
+//     only for its sign-in words (login, signin, verify, auth…) is still never followed here: refusal() names that reason so
+//     the landing reader (src/intel/landing.js) alone may read its address once, without its query string, by its own rules.
 //   - Telling a sender the email arrived. → 'all' does (the risk the setting states); 'short' tells only the short-link
 //     service. A site can also answer the service differently than a reader (cloaking): a clean answer proves nothing.
 //   - Being steered into the service's own network (169.254.169.254, 10.x…). → http(s) on the usual ports only, no address
@@ -114,6 +116,29 @@ function pageRedirect(html, base) {
     return null;
 }
 
+// (0.6.163) The sign-in words of the single-use rule (E.isSingleUseToken): a host or path word such as login, signin, verify,
+// auth, and the link text's "log in", "sign in", "verify". Whether a link is refused ONLY for them: one of them is there, and
+// its address without the query string and fragment, those words taken out (of the address and of the link text), is no
+// longer single-use (no reset, password, one-time, unsubscribe, invite… word, no token parameter left). Follow links still
+// never follows such a link; only the landing reader (src/intel/landing.js) may read its address, without its query.
+const SIGN_IN_PATH_WORDS = /(\/)(login|log-in|signin|sign-in|verify|verification|validate|auth)(?=[\/_.?#&=-]|$)/gi;
+const SIGN_IN_TEXT_WORDS = /\b(log ?in|log-in|sign ?in|sign-in|verify|verification)\b/gi;
+function decodedTwice(s) {
+    let out = String(s || '');
+    for (let i = 0; i < 2; i++) { try { out = decodeURIComponent(out); } catch (e) { break; } }
+    return out;
+}
+function signInWordsOnly(E, url, text = '') {
+    let u;
+    try { u = new URL(url); } catch (e) { return false; }
+    const t = String(text || '');
+    const present = new RegExp(SIGN_IN_PATH_WORDS.source, 'i').test(decodedTwice(url)) || new RegExp(SIGN_IN_PATH_WORDS.source, 'i').test(url)
+        || new RegExp(SIGN_IN_TEXT_WORDS.source, 'i').test(t);
+    if (!present) return false;
+    const bare = decodedTwice(`${u.origin}${u.pathname}`).replace(SIGN_IN_PATH_WORDS, '$1-');
+    try { return !E.isSingleUseToken(bare, t.replace(SIGN_IN_TEXT_WORDS, ' ')); } catch (e) { return false; }
+}
+
 function createFollower({ engine, store = null, log = console, request = null, resolve = null, now = () => Date.now() } = {}) {
     const E = engine;
     const shorteners = new Set(E.publicShorteners || []);
@@ -182,21 +207,26 @@ function createFollower({ engine, store = null, log = console, request = null, r
     }));
 
     // Whether a link (or a step of its chain) may be requested. o: { mode: 'short'|'all', orgDomains, senderDomain, verified }.
-    function eligible(url, text = '', o = {}) {
+    // (0.6.163) Through refusal(): null (it may be), 'sign-in-words' (refused only for sign-in words, signInWordsOnly: never followed
+    // here; src/intel/landing.js alone may read such an address, without its query, as a sign-in address) or 'refused'.
+    function refusal(url, text = '', o = {}) {
         let u;
-        try { u = new URL(url); } catch (e) { return false; }
-        if (!/^https?:$/.test(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) return false;
+        try { u = new URL(url); } catch (e) { return 'refused'; }
+        if (!/^https?:$/.test(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) return 'refused';
         const host = u.hostname.toLowerCase().replace(/\.$/, '');
-        if (net.isIP(host.replace(/^\[|\]$/g, ''))) return false;
-        try { if (E.isSingleUseToken(url, text)) return false; } catch (e) { return false; }
-        if (isShortener(host)) return true;
-        if (o.mode !== 'all') return false;
-        if (under(host, trackers) || under(host, o.orgDomains || [])) return false;
+        if (net.isIP(host.replace(/^\[|\]$/g, ''))) return 'refused';
+        let signIn = false;
+        try { if (E.isSingleUseToken(url, text)) { if (!signInWordsOnly(E, url, text)) return 'refused'; signIn = true; } } catch (e) { return 'refused'; }
+        const ok = signIn ? 'sign-in-words' : null;
+        if (isShortener(host)) return ok;
+        if (o.mode !== 'all') return 'refused';
+        if (under(host, trackers) || under(host, o.orgDomains || [])) return 'refused';
         const reg = regOf(host);
-        if (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) return false;
-        if (o.verified && o.senderDomain && reg === regOf(String(o.senderDomain).toLowerCase())) return false;
-        return true;
+        if (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) return 'refused';
+        if (o.verified && o.senderDomain && reg === regOf(String(o.senderDomain).toLowerCase())) return 'refused';
+        return ok;
     }
+    function eligible(url, text = '', o = {}) { return refusal(url, text, o) === null; }
     const keyOf = (url, mode) => crypto.createHash('sha256').update(`spruce-follow|${mode === 'all' ? 'all' : 'short'}|${url}`).digest('hex').slice(0, 32);
 
     // A link that couldn't be followed, remembered for FAIL_MS (here and for every instance).
@@ -275,7 +305,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});
         return value && Object.assign({}, value, { from: 'network' });
     }
-    return { follow, eligible, stats, PER_EMAIL, _ask: ask, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
+    return { follow, eligible, refusal, stats, PER_EMAIL, _ask: ask, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
 }
 
-module.exports = { createFollower, privateAddress, checkedLookup, withoutTracking, pageRedirect, PAGE_MAX, PAGE_STEPS, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };
+module.exports = { createFollower, signInWordsOnly, privateAddress, checkedLookup, withoutTracking, pageRedirect, PAGE_MAX, PAGE_STEPS, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };

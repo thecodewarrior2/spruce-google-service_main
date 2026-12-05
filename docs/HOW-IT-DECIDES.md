@@ -106,6 +106,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   another site, and the brand it names. Measured, not counted yet (weight 0, shown on the email and in Health → Model
   health, Signs on false alarms): a password field under a brand's name on a site that isn't the brand's
   (`landing-password-not-brand`), and a sign-in page whose form sends to another site (`landing-signin-form-elsewhere`).
+  (0.6.163) Most phishing sign-in pages have an address with login, sign-in, verify or auth in it, which Follow links never
+  follows (a one-time link could be used up). The landing reader may read such an address anyway, read-only: only when
+  those words are the one reason it was refused, with its query string and `#` part removed (where a one-time code
+  travels), and never when its path still looks like it carries one (a long random segment, a JWT, a reset, magic, token,
+  one-time, confirm, unsubscribe, activate, invite or approve word, an OAuth callback with an id). One request, no redirect
+  followed. The email's page says "read without its query, as a sign-in address". Still weight 0: no verdict changes.
 - **The sender's mail records** (0.6.162, always, for outside mail; never Trusted senders or mail from inside): two public DNS
   lookups about the sender's domain, kept a day. Measured, not counted yet (weight 0): the sender's domain, or the Reply-To
   domain when it differs, can't receive mail: no mail servers (MX) and no address, or a "null MX" saying it accepts none

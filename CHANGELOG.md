@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.163: Landing page reads sign-in addresses too, read-only, without their query
+
+- **Settings → Policy → Landing page** (`src/intel/landing.js`; still off by default, still needs Follow links). Follow links
+  never requests an address whose host or path says login, sign-in, verify or auth (a one-time link could be used up), so
+  0.6.161's reader skipped most phishing sign-in pages. The maintainer decided (2026-12-05, "Read only"): the landing reader
+  may read such an address, read-only, while still never consuming a one-time link.
+  - **Only that refusal is lifted, and only for the reader:** `src/intel/follow.js` now names its reason (`refusal()`:
+    `'sign-in-words'` when the single-use rule refused the address only for its sign-in words). Every other refusal applies
+    as before (private addresses, other ports, mailing services' click tracking, your own and big brands' sites, a verified
+    sender's own links, password-reset, one-time, unsubscribe and invite links, a token with no sign-in word). Follow links'
+    own redirect following is unchanged (`eligible()` is the same answer) and never follows such a link.
+  - **How it is read:** with its whole query string and `#` part removed (where one-time codes travel), never when its path
+    still looks like it carries one: a segment of 20 or more characters that looks random, a JWT-like `a.b.c`, a reset,
+    magic, token, otp, one-time, confirm, unsubscribe, activate, invite or approve word, an OAuth callback or authorize
+    address with an id. One GET, no redirect followed (an HTTP redirect is recorded as a redirect with its target's host
+    only), and every other limit of 0.6.161 (5 seconds, 512 KB, web pages only, no cookies, nothing run, nothing else
+    fetched, the hourly limits).
+  - **Which links:** the page a followed link ends on, as before, now also when the chain stopped at a sign-in address;
+    and a link Follow links refused at its first step for this reason (nothing followed): its own address.
+  - **Shown:** the email's page says "read without its query, as a sign-in address" (`signInWordsException`, on the record
+    only, not in the retraining export), and a redirect's target host ("not followed"). The settings page and the event
+    for turning it on say so.
+- **No email is judged differently:** the landing signs still weigh 0. The checks level stays 109 (analyze.js's plumbing
+  recorded as cosmetic). **Demo:** a few made-up landing pages read as sign-in addresses.
+
 ## 0.6.162: The sender's mail records (MX, BIMI) measured; certificate logs as a second source of look-alikes
 
 - **The sender's mail records** (`src/intel/mailrecords.js`; always on for mail from outside, never Trusted senders or mail

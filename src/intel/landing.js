@@ -22,11 +22,21 @@
 //   - only http(s) on ports 80 and 443, no address written as numbers, no user name or password in the address, and each
 //     host's addresses checked as the connection is made (follow.js checkedLookup): a private, loopback, link-local or
 //     reserved address is refused;
-//   - never a link Follow links doesn't follow (unsubscribe, sign-in, password-reset and one-time links, mailing services'
-//     click tracking, a verified sender's own links, the organization's own or a big brand's sites; Trusted senders and mail
-//     from inside are never read), and never a page whose address follow.js wouldn't request (the same rules, as for 'all');
+//   - never a link Follow links doesn't follow (unsubscribe, password-reset and one-time links, mailing services' click
+//     tracking, a verified sender's own links, the organization's own or a big brand's sites; Trusted senders and mail from
+//     inside are never read), and never a page whose address follow.js wouldn't request (the same rules, as for 'all'),
+//     with one exception, below;
 //   - tracking codes (utm_…) and any part of the address that holds an email address are left out of the request;
 //   - a fixed, neutral User-Agent that names no person, district or service.
+// (0.6.163) The sign-in exception (the maintainer's decision, "Read only"): an address follow.js refuses ONLY for its sign-in
+// words (login, signin, verify, auth…: follow.js refusal() 'sign-in-words'; every other refusal still applies) may be read,
+// read-only, as a sign-in address: requested with its query string and fragment removed entirely (where a one-time code
+// travels), and refused when its path still looks like it carries one (tokenLikePath: a random-looking segment of 20 or more
+// characters, a JWT-like a.b.c, a word such as reset, magic, token, otp, one-time, confirm, unsubscribe, activate, invite,
+// approve, an OAuth callback or authorize address with an id). One GET, no redirect followed (a redirect is recorded with its
+// target's host only: redirectHost), every limit above. The answer says so: signInWordsException: true. Follow links itself
+// never follows such a link. When follow.js refused a link at its first step for this reason (nothing was followed),
+// analyze.js readLandings reads the link's own address this way.
 // A failure (a timeout, a refusal, a limit reached) changes nothing: the link has no landing facts.
 const dns = require('dns');
 const http = require('http');
@@ -64,6 +74,8 @@ function fetchPage(url, { lookup = checkedLookup(dns.lookup), timeoutMs = PAGE_M
             headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', 'accept-language': 'en' } }, (res) => {
             res0 = res;
             const out = { status: res.statusCode };
+            // (0.6.163) A redirect is never followed: only its target's host is noted.
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { try { out.redirectHost = new URL(res.headers.location, u).hostname.toLowerCase().replace(/\.$/, '').slice(0, 253); } catch (e) { /* none */ } }
             if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(String(res.headers['content-type'] || ''))) { finish(null, out); return; }   // the body is never read
             const chunks = []; let size = 0;
             const done = () => { out.html = Buffer.concat(chunks).toString('utf8'); finish(null, out); };
@@ -170,6 +182,51 @@ function sendable(url) {
     return u.href;
 }
 
+// (0.6.163) Whether a sign-in address's path still looks like it carries a one-time code or a reader's own token (it is then
+// never requested, even without its query): a segment of 20 or more characters that looks random (hex, or letters and digits
+// or mixed case with no word-like parts and high entropy), a JWT-like a.b.c, a one-time word, or an OAuth callback or
+// authorize address with an id.
+const TOKEN_WORD_RE = /(^|[^a-z])(reset|magic|token|tokens|otp|onetime|one-time|one_time|confirm\w*|unsubscribe|unsub|activat\w*|invit\w*|approv\w*|oauth\w*|nonce|ticket|passcode|passwordless)(?![a-z])/i;
+const JWT_RE = /[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
+function entropy(s) {
+    const n = new Map();
+    for (const c of s) n.set(c, (n.get(c) || 0) + 1);
+    let e = 0;
+    for (const k of n.values()) { const p = k / s.length; e -= p * Math.log2(p); }
+    return e;
+}
+function randomLooking(seg) {
+    const s = String(seg || '');
+    if (s.length < 20) return false;
+    if (/^[0-9a-f]{20,}$/i.test(s)) return true;
+    if (/[^A-Za-z0-9_\-+=~.%/]/.test(s)) return false;
+    const parts = s.split(/[-_.~]+/).filter(Boolean);
+    if (parts.every(p => /^[a-z]{1,15}$/.test(p) || /^[A-Z][a-z]{1,14}$/.test(p) || /^\d{1,8}$/.test(p))) return false;   // a word-like slug
+    const mixed = (/\d/.test(s) && /[a-z]/i.test(s)) || (/[a-z]/.test(s) && /[A-Z]/.test(s));
+    return mixed && entropy(s) >= 3;
+}
+function tokenLikePath(pathname) {
+    const raw = String(pathname || '');
+    let dec = raw;
+    for (let i = 0; i < 2; i++) { try { dec = decodeURIComponent(dec); } catch (e) { break; } }
+    if (JWT_RE.test(raw) || JWT_RE.test(dec)) return true;
+    if (TOKEN_WORD_RE.test(dec)) return true;
+    const segs = [...new Set([...raw.split('/'), ...dec.split('/')])].filter(Boolean);
+    if (segs.some(randomLooking)) return true;
+    if (segs.some(g => /^(callback|authori[sz]e|cb)$/i.test(g)) && segs.some(g => !/^(callback|authori[sz]e|cb)$/i.test(g) && (/\d/.test(g) || /^[A-Za-z0-9_-]{12,}$/.test(g)))) return true;
+    return false;
+}
+// The address a sign-in address is requested at: no query string, no fragment; null when it can't be (a token-like path, an
+// email address in the path).
+function signInAddress(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+    u.search = ''; u.hash = '';
+    if (/@|%40/i.test(u.pathname) || tokenLikePath(u.pathname)) return null;
+    return u.href;
+}
+
 // The landing-page reader. follower: follow.js's (its eligible() decides what may be requested, as for 'all'); get: the page
 // request (tests); resolve: the DNS lookup used by the checked lookup (tests); onRead: called once per page read from the
 // network (Health's count of pages read today).
@@ -182,12 +239,21 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
     const stats = { read: 0, cached: 0, refused: 0, failed: 0 };
     const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.$/, ''); } catch (e) { return ''; } };
 
-    // Whether a page may be requested: what follow.js would request in 'all' mode, and nothing else.
-    function eligible(url, o = {}) {
-        if (!follower || typeof follower.eligible !== 'function') return false;
-        try { return !!follower.eligible(url, '', Object.assign({}, o, { mode: 'all' })) && !!sendable(url); } catch (e) { return false; }
+    // Whether a page may be requested, and at which address: what follow.js would request in 'all' mode ({ target, signIn:
+    // false }), or (0.6.163) an address it refuses only for its sign-in words, as a sign-in address ({ target, signIn: true }:
+    // no query, no token-like path); null for anything else. o.text: the link's text, when the link's own address is read.
+    function access(url, o = {}) {
+        if (!follower || typeof follower.eligible !== 'function') return null;
+        const opts = Object.assign({}, o, { mode: 'all' }), text = String(o.text || '');
+        let why;
+        try { why = typeof follower.refusal === 'function' ? follower.refusal(url, text, opts) : (follower.eligible(url, text, opts) ? null : 'refused'); } catch (e) { return null; }
+        if (why === null) { const target = sendable(url); return target ? { target, signIn: false } : null; }
+        if (why !== 'sign-in-words') return null;
+        const target = signInAddress(url);
+        return target ? { target, signIn: true } : null;
     }
-    const keyOf = (url) => { let u; try { u = new URL(url); } catch (e) { return ''; } return crypto.createHash('sha256').update(`spruce-landing|${u.hostname.toLowerCase()}|${u.pathname}`).digest('hex').slice(0, 32); };
+    const eligible = (url, o = {}) => !!access(url, o);
+    const keyOf = (url, signIn) => { let u; try { u = new URL(url); } catch (e) { return ''; } return crypto.createHash('sha256').update(`spruce-landing|${signIn ? 'sign-in|' : ''}${u.hostname.toLowerCase()}|${u.pathname}`).digest('hex').slice(0, 32); };
     const remember = async (key, value, ms) => {
         memory.set(key, { at: now(), value });
         if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
@@ -195,10 +261,12 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
     };
 
     // What the page at url shows: { host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect, from }
-    // or null (not read: not allowed, a limit, a failure). o: { orgDomains, senderDomain, verified, fresh }.
+    // (and redirectHost for an HTTP redirect, signInWordsException: true for a sign-in address) or null (not read: not allowed,
+    // a limit, a failure). o: { orgDomains, senderDomain, verified, fresh, text }.
     async function read(url, o = {}) {
-        if (!eligible(url, o)) { stats.refused++; return null; }
-        const target = sendable(url), host = hostOf(target), key = keyOf(target);
+        const may = access(url, o);
+        if (!may) { stats.refused++; return null; }
+        const target = may.target, host = hostOf(target), key = keyOf(target, may.signIn);
         if (!host || !key) return null;
         const mem = memory.get(key);
         if (mem && !mem.value && now() - mem.at < FAIL_MS) { stats.cached++; return null; }
@@ -228,11 +296,14 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
         const facts = r && typeof r.html === 'string' ? parsePage(r.html, target, E)
             : { password: false, formElsewhere: false, brand: '', brandOwner: '', signIn: false, redirect: status >= 300 && status < 400, parked: false };
         if (status >= 400) facts.parked = true;
-        const value = Object.assign({ host: host.slice(0, 253), status }, facts);
+        if (status >= 300 && status < 400) facts.redirect = true;
+        const value = Object.assign({ host: host.slice(0, 253), status }, facts,
+            status >= 300 && status < 400 && r && r.redirectHost ? { redirectHost: String(r.redirectHost).slice(0, 253) } : {},
+            may.signIn ? { signInWordsException: true } : {});
         await remember(key, value, CACHE_MS);
         return Object.assign({}, value, { from: 'network' });
     }
     return { read, eligible, stats, PER_EMAIL };
 }
 
-module.exports = { createLandingReader, fetchPage, parsePage, sendable, PAGE_MS, LANDING_MAX, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };
+module.exports = { createLandingReader, fetchPage, parsePage, sendable, signInAddress, tokenLikePath, PAGE_MS, LANDING_MAX, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };

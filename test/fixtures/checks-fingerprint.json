@@ -1,5 +1,5 @@
 {
   "checksLevel": 109,
-  "fingerprint": "242237b08258afca4fc6fa91e598c4e6ded621a85c9fd4ba0bd62c3c68a90249",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.162: plumbing for the sender's mail records (MX, BIMI: weight-0 signs added after the verdict, aiFacts5.senderMx, result.mailRecords); no verdict changes"
+  "fingerprint": "c21505076dd3e0dbda590b906547e8f3112bb1de18723b2206ba6a89fda31561",
+  "note": "Recorded by tools/checks-level.js --cosmetic: analyze.js readLandings: also reads, at weight 0, a link refused only for its sign-in words (landing plumbing, no verdict changes)"
 }

@@ -359,9 +359,10 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
         const phish = answer === 'phishing';
         const signals = ANSWER_SIGNS.filter(([, , pp, ps]) => r() < (phish ? pp : answer === 'safe' ? ps : (pp + ps) / 2)).map(([k, w, , , text]) => ({ weight: w, kind: k, text }));
         // (0.6.161) A measured landing-page sign and the page's facts on a few (drawn without the generator, so the rest of the
-        // demo stays the same): a made-up sign-in page under a brand's name on a site that isn't the brand's.
+        // demo stays the same): a made-up sign-in page under a brand's name on a site that isn't the brand's (0.6.163: some read as
+        // sign-in addresses, without their query).
         const landingPage = (phish && i % 5 === 0) || (answer === 'safe' && i % 25 === 0)
-            ? { host: `docs.account-check-madeup-${i}.example`, status: 200, password: true, formElsewhere: phish, brand: 'Microsoft', brandOwner: 'no', signIn: true, parked: false, redirect: false } : null;
+            ? { host: `docs.account-check-madeup-${i}.example`, status: 200, password: true, formElsewhere: phish, brand: 'Microsoft', brandOwner: 'no', signIn: true, parked: false, redirect: false, ...(phish && i % 10 === 0 ? { signInWordsException: true } : {}) } : null;
         if (landingPage) {
             signals.push({ weight: 0, kind: 'landing-password-not-brand', text: `A link leads to a page (${landingPage.host}) that asks for a password under Microsoft's name, but ${landingPage.host} isn't Microsoft's site (the page was read as text by the service, never run). Not counted yet: being measured.` });
             if (landingPage.formElsewhere) signals.push({ weight: 0, kind: 'landing-signin-form-elsewhere', text: `A link leads to a sign-in page (${landingPage.host}) whose form sends what is typed to another site (the page was read as text by the service, never run). Not counted yet: being measured.` });

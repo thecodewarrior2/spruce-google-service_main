@@ -289,3 +289,124 @@ test('the export\'s extra.route: a listed delivering server only when a list who
     assert.equal(only.extra.route, undefined, 'nothing left: no route');
     assert.equal(only.routeListed, undefined, 'the lists\' names are never exported');
 });
+
+// 0.6.163: the sign-in exception (the maintainer's decision, "Read only"). An address Follow links refuses only for its sign-in
+// words (login, signin, verify, auth…) may be read by the landing reader, read-only: without its query string and fragment,
+// never when its path looks like it carries a one-time code, one GET, no redirect followed. Every other refusal still applies.
+const RANDOM32 = 'AbC123xYz789QwE456rTy012uIo345pZ';
+
+test('sign-in addresses: a fake brand sign-in page at /login read and flagged; /verify read without its query; nothing else fetched', async () => {
+    const srv = await pageServer();
+    let followed = 0;
+    const f = createFollower({ engine: E, request: async () => { followed++; throw new Error('never asked'); }, log: { warn() {} } });
+    const r = L.createLandingReader({ engine: E, follower: f, store: new MemoryStore(), get: srv.get, log: { warn() {} } });
+    try {
+        const page = await r.read('https://docs.office-check-madeup.example/login?client=madeup&session=k2m9q7#step2', WHO);
+        assert.deepEqual(Object.assign({}, page, { from: undefined }), { host: 'docs.office-check-madeup.example', status: 200, password: true, formElsewhere: true, brand: 'Microsoft', brandOwner: 'no', signIn: true, redirect: false, parked: false, signInWordsException: true, from: undefined });
+        const verify = await r.read('https://plain-madeup.example/verify?token=abc', WHO);
+        assert.equal(verify.signInWordsException, true);
+        assert.deepEqual(srv.seen.map(s => [s.host, s.path, s.method]), [['docs.office-check-madeup.example', '/login', 'GET'], ['plain-madeup.example', '/verify', 'GET']], 'the server sees no query, no fragment');
+        assert.ok(srv.seen.every(s => !s.cookie && !s.referer && s.ua === L.UA));
+        // Read again with another query: the answer kept, no second request.
+        assert.equal((await r.read('https://plain-madeup.example/verify?token=other', WHO)).from, 'cache');
+        assert.equal(srv.seen.length, 2);
+        // A page read normally (not a sign-in address) carries no exception.
+        const plain = await r.read('https://plain-madeup.example/menu', WHO);
+        assert.equal(plain.signInWordsException, undefined);
+        // Follow links itself still never follows them.
+        assert.equal(await f.follow('https://docs.office-check-madeup.example/login?client=madeup', '', Object.assign({ mode: 'all' }, WHO)), null);
+        assert.equal(followed, 0);
+    } finally { await srv.close(); }
+});
+
+test('sign-in addresses: a token-like path is never read (a random segment, a magic link, a JWT, a reset, an OAuth callback); the other refusals still apply', async () => {
+    let asked = 0;
+    const f = createFollower({ engine: E, request: async () => { throw new Error('never asked'); }, log: { warn() {} } });
+    const r = L.createLandingReader({ engine: E, follower: f, get: async () => { asked++; return { status: 200, html: '' }; }, log: { warn() {} } });
+    const never = [
+        `https://plain-madeup.example/reset/${RANDOM32}`,
+        `https://plain-madeup.example/login/${RANDOM32}`,
+        `https://plain-madeup.example/verify/${'a8f3k2m9q7w1z5x0c4v6b8n2'}`,
+        'https://plain-madeup.example/magic-link/abc',
+        'https://plain-madeup.example/login/magic/abc',
+        'https://plain-madeup.example/signin/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJtYWRldXAifQ.c2lnbmF0dXJlbWFkZXVw',
+        'https://plain-madeup.example/auth/callback/482913',
+        'https://plain-madeup.example/login/authorize/client7731',
+        'https://plain-madeup.example/verify/one-time/code',
+        'https://plain-madeup.example/login/confirm',
+        'https://plain-madeup.example/login/invite/team',
+        'https://plain-madeup.example/login-reset',
+        'https://plain-madeup.example/login/token/x',
+        'https://plain-madeup.example/verify-otp',
+        'https://plain-madeup.example/unsubscribe/login',
+        // the other refusals, unchanged: your own domain, an address written as numbers, a big brand's site, a verified
+        // sender's own site, a mailing service's click tracking, another port, an email address in the path
+        `https://portal.${ORG}/login`, 'https://203.0.113.9/login', 'https://www.microsoft.com/login', 'https://sender-madeup.example/login',
+        `https://${[...(E.builtinTrackers || [])].find(d => !(E.publicShorteners || []).includes(d))}/login`,
+        'http://plain-madeup.example:8080/login', 'https://plain-madeup.example/login/pat%40maple-schools.example'
+    ];
+    for (const u of never) assert.equal(await r.read(u, WHO), null, u);
+    assert.equal(asked, 0, 'nothing requested');
+    // What follow.js says of them: only the sign-in words are split out; everything else is refused as before.
+    const all = Object.assign({ mode: 'all' }, WHO);
+    assert.equal(f.refusal('https://plain-madeup.example/login', '', all), 'sign-in-words');
+    assert.equal(f.refusal('https://login.plain-madeup.example/', '', all), 'sign-in-words');
+    assert.equal(f.refusal('https://plain-madeup.example/page', 'Sign in', all), 'sign-in-words');
+    assert.equal(f.refusal('https://plain-madeup.example/page', 'Reset your password', all), 'refused');
+    assert.equal(f.refusal('https://plain-madeup.example/page?token=abc', '', all), 'refused', 'a token with no sign-in word');
+    assert.equal(f.refusal(`https://portal.${ORG}/login`, '', all), 'refused');
+    assert.equal(f.refusal('https://plain-madeup.example/login', '', Object.assign({}, all, { mode: 'short' })), 'refused', 'short mode: not a short link');
+    assert.equal(f.refusal('https://plain-madeup.example/menu', '', all), null);
+    for (const u of ['https://plain-madeup.example/login', 'https://plain-madeup.example/verify?token=abc', 'https://plain-madeup.example/page?token=abc'])
+        assert.equal(f.eligible(u, '', all), false, u);
+    assert.equal(L.tokenLikePath('/account/sign-on/welcome-back-page'), false, 'a word-like slug');
+    assert.equal(L.signInAddress('https://plain-madeup.example/verify?token=abc#x'), 'https://plain-madeup.example/verify');
+});
+
+test('sign-in addresses: a redirect is not followed, only its target\'s host recorded', async () => {
+    const seen = [];
+    const server = http.createServer((req, res) => { seen.push(`${req.headers.host.split(':')[0]}${req.url}`); res.writeHead(302, { location: 'https://next-madeup.example/home?k=1', 'content-type': 'text/html' }); res.end('<a href="https://next-madeup.example/home">moved</a>'); });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    const lookup = (host, opts, cb) => (opts && opts.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4));
+    const get = (url) => { const u = new URL(url); u.protocol = 'http:'; u.port = String(port); return L.fetchPage(u.href, { lookup }); };
+    try {
+        const r = L.createLandingReader({ engine: E, follower: follower(), get, log: { warn() {} } });
+        const p = await r.read('https://hop-madeup.example/signin?next=abc', WHO);
+        assert.deepEqual([p.status, p.redirect, p.redirectHost, p.signInWordsException], [302, true, 'next-madeup.example', true]);
+        assert.deepEqual(seen, ['hop-madeup.example/signin'], 'one request, the redirect not followed');
+        assert.ok(!JSON.stringify(p).includes('/home'), 'the target\'s host only');
+    } finally { server.closeAllConnections && server.closeAllConnections(); await new Promise(r => server.close(r)); }
+});
+
+test('sign-in addresses in analyze: a link Follow links refused at its first step for its sign-in words is read as such; weight 0, the same verdict', async () => {
+    const srv = await pageServer();
+    try {
+        const base = { STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: PAT, MODE: 'monitor', FOLLOW_LINKS: 'all' };
+        let followed = 0;
+        const mk = (env) => {
+            const f = createFollower({ engine: E, request: async () => { followed++; throw new Error('never asked'); }, log: { warn() {} } });
+            const landing = L.createLandingReader({ engine: E, follower: f, get: srv.get, log: { warn() {} } });
+            return new Service({ cfg: loadConfig(Object.assign({}, base, env)), store: new MemoryStore(), gmail: {}, intel: { follower: f, landing }, log: { error() {}, warn() {} } });
+        };
+        const facts = await readMessage(raw({ link: 'https://docs.office-check-madeup.example/login?session=k2m9q7&user=pat.fakewell%40maple-schools.example' }));
+        const ctx = { mailbox: PAT, orgDomains: [ORG] };
+        const without = await analyze(facts, Object.assign({}, ctx, { follow: mk({}).linkFollower() }));
+        assert.equal(without.aiFacts5.landing, null, 'Landing page off: nothing read');
+        assert.equal(srv.seen.length, 0);
+        const withIt = await analyze(facts, Object.assign({}, ctx, { follow: mk({ LANDING_PAGE: 'true' }).linkFollower() }));
+        assert.deepEqual(srv.seen.map(s => [s.host, s.path]), [['docs.office-check-madeup.example', '/login']], 'its own address, without the query (nor the reader\'s address)');
+        assert.equal(followed, 0, 'Follow links followed nothing');
+        assert.deepEqual(withIt.aiFacts5.landing, [Object.assign({}, FAKE_PAGE, { signInWordsException: true })]);
+        assert.deepEqual(withIt.signals.filter(s => /^landing-/.test(s.kind)).map(s => [s.kind, s.weight]), [['landing-password-not-brand', 0], ['landing-signin-form-elsewhere', 0]]);
+        assert.deepEqual([withIt.status, withIt.score, withIt.strong, withIt.confirmedBy], [without.status, without.score, without.strong, without.confirmedBy], 'the same verdict');
+        assert.deepEqual(withIt.signals.filter(s => !/^landing-/.test(s.kind)), without.signals);
+        // A one-time link (a reset) in the same place is never read.
+        const reset = await analyze(await readMessage(raw({ link: 'https://docs.office-check-madeup.example/reset-password?token=a8f3k2' })), Object.assign({}, ctx, { follow: mk({ LANDING_PAGE: 'true' }).linkFollower() }));
+        assert.equal((reset.aiFacts5.landing || []).length, 0);
+        assert.equal(srv.seen.length, 1);
+        // On the record, not in the export.
+        assert.equal(CF.cleanFacts5({ landing: withIt.aiFacts5.landing }).landing[0].signInWordsException, true);
+        assert.equal(CF.cleanFacts5({ landing: withIt.aiFacts5.landing }, { forExport: true }).landing[0].signInWordsException, undefined);
+    } finally { await srv.close(); }
+});

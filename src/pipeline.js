@@ -754,7 +754,7 @@ class Service {
                 : value === 'short' ? `${by} set Follow links to short links only on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened. Unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, each answer kept a day.`
                 : `${by} turned off Follow links on the dashboard (${how}): links are judged by their own host again, and nothing is followed.`)
             : key === 'landingPage' ? (value
-                ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
+                ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. A sign-in address Follow links never follows (login, verify…) is read without its query string, never when its path looks like it carries a one-time code. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
                 : `${by} turned off Landing page on the dashboard (${how}): no page a link leads to is read any more.`)
             : key === 'certWatch' ? (value
                 ? `${by} turned on Certificate logs on the dashboard (${how}): ${this.cfg.lookalikeWatch ? 'once a day' : 'once the look-alike watch is on (LOOKALIKE_WATCH), once a day'}, crt.sh (a public search of the Certificate Transparency logs) is asked for new certificates whose names contain your domain's name; a domain whose own name imitates yours joins Threats → Look-alikes, marked "found in certificate logs", with the same alert and sign as one the DNS watch finds. Only your domain's name is sent, to crt.sh.`
@@ -1159,7 +1159,10 @@ class Service {
             const L = this._landing;
             landing = { PER_EMAIL: L.PER_EMAIL, read: (u, x) => L.read(u, Object.assign({}, opts, x)) };
         }
-        return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)), ...(landing ? { landing } : {}) };
+        // (0.6.163) signInOnly: whether Follow links refuses a link only for its sign-in words (its landing page may then be read
+        // as a sign-in address: src/intel/landing.js); only with Landing page on.
+        return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)),
+            ...(landing ? { landing, signInOnly: (u, t, x) => typeof f.refusal === 'function' && f.refusal(u, t, Object.assign({}, opts, x)) === 'sign-in-words' } : {}) };
     }
     // (0.6.162) The sender's mail records (src/intel/mailrecords.js): MX of the sender's and Reply-To domains, and BIMI and DMARC
     // when Gmail confirmed the sender, from Cloudflare's public resolver; weight-0 signs only. null without the network checks

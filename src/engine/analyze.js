@@ -100,7 +100,8 @@ async function followLinks(E, judged, follower, who = {}) {
 }
 
 // (0.6.161) Settings → Policy → Landing page (off by default, with Follow links on; src/intel/follow.js's ctx.follow.landing,
-// src/intel/landing.js): the page each followed link ends on (only links follow.js tried: never one it refuses), read once,
+// src/intel/landing.js): the page each followed link ends on (only links follow.js tried, or 0.6.163 refused only for their
+// sign-in words, read as sign-in addresses), read once,
 // never run, at most landing.PER_EMAIL an email, at once. [{ host, status, password, formElsewhere, brand, brandOwner,
 // signIn, parked, redirect }] (no text of the page).
 async function readLandings(judged, follower, who = {}) {
@@ -109,11 +110,17 @@ async function readLandings(judged, follower, who = {}) {
     const seen = new Set(), jobs = [];
     for (const j of judged) {
         if (jobs.length >= (L.PER_EMAIL || 3)) break;
-        if (!j.followTried) continue;
-        const to = j.finalUrl || j.url;
+        // (0.6.163) Or a link Follow links refused at its first step only for its sign-in words (follower.signInOnly: nothing
+        // was followed): its own address, which landing.js reads as a sign-in address (no query, no token-like path).
+        let own = false;
+        if (!j.followTried) {
+            try { own = j.severity !== 'danger' && !(j.finalUrl && j.finalUrl !== j.url) && typeof follower.signInOnly === 'function' && !!follower.signInOnly(j.url, j.text || '', who); } catch (e) { own = false; }
+            if (!own) continue;
+        }
+        const to = own ? j.url : (j.finalUrl || j.url);
         if (seen.has(to)) continue;
         seen.add(to);
-        jobs.push(L.read(to, who).catch(() => null));
+        jobs.push(L.read(to, own ? Object.assign({}, who, { text: j.text || '' }) : who).catch(() => null));
     }
     return (await Promise.all(jobs)).filter(Boolean).map(({ from, ...p }) => p);
 }

@@ -148,7 +148,8 @@ const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-s
 // modelInputParts, format 4) is unchanged, and changes only with a new model. Kept on an email's record (rec.aiFacts5) as they
 // were on arrival, and given to the retraining export, so a later model can learn from them. Never content: yes/no answers,
 // a brand's name, hosts and domains already in the record, an HTTP status. Each part is null when unknown or not looked at.
-//   landing       [{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }], the pages the
+//   landing       [{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }] (0.6.163: and on the
+//                 record only, redirectHost and signInWordsException when so), the pages the
 //                 first links led to (src/intel/landing.js, Settings → Policy → Landing page), at most LANDING_FACTS; null
 //                 when no page was read (the setting off, mail from inside or Trusted senders, nothing to read);
 //   route         { unrelatedServer, resentCopy, oldSignature, serverListed, listedTrainable } (src/engine/route.js, 0.6.145):
@@ -188,7 +189,11 @@ function cleanFacts5(x, { forExport = false, mapHost = (h) => h } = {}) {
         password: yes(p.password), formElsewhere: yes(p.formElsewhere),
         brand: typeof p.brand === 'string' ? p.brand.replace(/[^\w .&'-]/g, '').slice(0, 40) : '',
         brandOwner: ['yes', 'no', 'unsure'].includes(p.brandOwner) && p.brand ? p.brandOwner : '',
-        signIn: yes(p.signIn), parked: yes(p.parked), redirect: yes(p.redirect)
+        signIn: yes(p.signIn), parked: yes(p.parked), redirect: yes(p.redirect),
+        // (0.6.163) On the record only (the email's page), not in the export: the redirect's target host (never followed), and
+        // that the page was read as a sign-in address (its query left out: src/intel/landing.js).
+        ...(!forExport && p.redirect === true && host(p.redirectHost) ? { redirectHost: host(p.redirectHost) } : {}),
+        ...(!forExport && p.signInWordsException === true ? { signInWordsException: true } : {})
     })) : null;
     const r = x.route && typeof x.route === 'object' ? x.route : null;
     const route = r ? {
