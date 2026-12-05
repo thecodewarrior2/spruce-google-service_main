@@ -298,7 +298,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -405,11 +405,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ landingPage: 'Landing page is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
+            : bad({ landingPage: 'Landing page is on or off.', certWatch: 'Certificate logs is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
     }
     if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
@@ -430,7 +430,7 @@ function policyWords(key, v) {
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -756,6 +756,9 @@ class Service {
             : key === 'landingPage' ? (value
                 ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
                 : `${by} turned off Landing page on the dashboard (${how}): no page a link leads to is read any more.`)
+            : key === 'certWatch' ? (value
+                ? `${by} turned on Certificate logs on the dashboard (${how}): ${this.cfg.lookalikeWatch ? 'once a day' : 'once the look-alike watch is on (LOOKALIKE_WATCH), once a day'}, crt.sh (a public search of the Certificate Transparency logs) is asked for new certificates whose names contain your domain's name; a domain whose own name imitates yours joins Threats → Look-alikes, marked "found in certificate logs", with the same alert and sign as one the DNS watch finds. Only your domain's name is sent, to crt.sh.`
+                : `${by} turned off Certificate logs on the dashboard (${how}): crt.sh isn't asked any more; the look-alikes it found stay on the list.`)
             : key === 'suspiciousLabel' ? (value
                 ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too${this.cfg.adultLabelName ? `; adult content and sextortion, moved or not, get ${this.cfg.adultLabelName}` : ''}. Nothing is moved by it.`
                 : `${by} turned off the Suspicious label on the dashboard (${how}): no more emails get it; the ones that have it keep it.`)
@@ -925,7 +928,7 @@ class Service {
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
         await this.selfProof(mailbox, facts, result);
         let decision = decide(result, this.cfg, {});
@@ -1158,6 +1161,15 @@ class Service {
         }
         return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)), ...(landing ? { landing } : {}) };
     }
+    // (0.6.162) The sender's mail records (src/intel/mailrecords.js): MX of the sender's and Reply-To domains, and BIMI and DMARC
+    // when Gmail confirmed the sender, from Cloudflare's public resolver; weight-0 signs only. null without the network checks
+    // (tests, or no way to reach DNS): nothing is looked up.
+    mailRecordsReader() {
+        if (this._mailRecords !== undefined) return this._mailRecords;
+        const own = this.intel && this.intel.mailRecords;
+        this._mailRecords = own || (this.intel && this.intel.http ? require('./intel/mailrecords').createMailRecords({ http: this.intel.http, store: this.store, engine: spruce.load(), log: this.log, now: () => this.now() }) : null);
+        return this._mailRecords;
+    }
     // (0.6.161) aiFacts5.linkSitesNew (src/context-facts.js): for each of the email's first link sites (registrable domains; never
     // the organization's own, a big brand's or a free-mail service's, which the re-check index leaves out), whether an earlier
     // email to the organization, received in the re-check window (RECHECK_DAYS), had it: the re-check index (src/recheck.js)
@@ -1265,7 +1277,7 @@ class Service {
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
-        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+        const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             threadSize: await this.threadSizeOf(rec.user, rec.threadId, facts) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
@@ -1282,7 +1294,7 @@ class Service {
         };
         // (0.6.161) aiFacts5 as read now, its link sites' newness as it was on arrival.
         const facts5 = result.aiFacts5 ? CF.cleanFacts5(Object.assign({}, result.aiFacts5, { linkSitesNew: rec.aiFacts5 ? rec.aiFacts5.linkSitesNew : null })) : null;
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1408,7 +1420,7 @@ class Service {
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
-            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
         // (0.6.55) In Gmail's Promotions tab: never moved on the AI's spam answer alone (policy.js aiSpamOf).
@@ -1603,6 +1615,8 @@ class Service {
             ...(result.extraFacts ? { aiContext: result.extraFacts } : {}),
             // (0.6.161) Facts recorded for a future input format (src/context-facts.js cleanFacts5): read by no model today.
             ...(result.aiFacts5 ? { aiFacts5: CF.cleanFacts5(result.aiFacts5) } : {}),
+            // (0.6.162) The sender's mail records (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
+            ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}),
             ...(result.nearPrint ? { nearPrint: result.nearPrint } : {}),
             ...(decision.autoAnswer ? autoAnswerFields(decision.autoAnswer, now) : {})
         };
@@ -3460,6 +3474,11 @@ class Service {
             const budget = Math.min(12 * 1000, 95 * 1000 - (Date.now() - started));
             if (budget > 0) { const l = await this.lookalikeStep({ budgetMs: budget }); if (l) out.lookalikes = l; }
         } catch (e) { this.log.error('look-alike watch:', e); }
+        // (0.6.162) Settings → Policy → Certificate logs (off by default): one crt.sh query, once a day per label.
+        try {
+            const budget = Math.min(40 * 1000, 92 * 1000 - (Date.now() - started));
+            if (budget >= 15 * 1000) { const c = await this.certWatchStep({ budgetMs: budget }); if (c) out.certWatch = c; }
+        } catch (e) { this.log.error('certificate logs:', e); }
         // An update from Settings → Update that failed, or stopped (0.5.28): the build records it in Activity;
         // the admins are emailed here, once (the build itself can't send the email).
         try { await this.updateProblems(); } catch (e) { this.log.error('the last update\'s outcome:', e); }
@@ -3883,7 +3902,7 @@ class Service {
         const [allowLinkDomains, colleagues, lookalikes, brandSenders, threadInfo0, standingDoc, recipients] = await Promise.all([this.allowLinkDomainsNow(), this.colleagueNames(), this.lookalikeMap(), this.brandSenderSet(), this.threadInfoOf(user, msg.threadId, facts),
             this.standingDocFor(facts), this.copiesSoFar(campaignKey, this.dayOf(this.now())).catch(() => null)]);
         const threadInfo = threadInfo0 && this.threadUnknown(user, facts) ? null : threadInfo0;   // (0.6.96, 0.6.97)
-        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
+        return { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains, trusted, firstTime, intel: this.intel, colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), aiInside: this.aiReadsInside(), lookalikes, brandSenders,
             threadSize: threadInfo ? threadInfo.size : null, extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, now: this.now(),
             correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache };
     }
@@ -4307,18 +4326,88 @@ class Service {
         w.candidates = cands.length;
         await this.store.setState('lookalikeWatch', w);
         this.lookalikeCache = null;
-        // (0.5.51) Delivered mail from them, asking for replies to them or linking to them: checked again.
-        if (newly.length) {
-            try { await this.recheckFromLists([{ name: 'found', source: 'lookalike', kind: 'domain', entries: newly.map(e => e.domain) }]); }
-            catch (e) { this.log.error('re-check, look-alikes:', e); }
-        }
-        if (newly.length) {
-            const words = (e) => `${e.domain} (mail servers: ${e.mx ? 'yes' : 'no'}; a website: ${e.web ? 'yes' : 'no'}${typeof e.ageDays === 'number' ? `; registered ${e.ageDays} day${e.ageDays === 1 ? '' : 's'} ago` : ''})`;
-            await this.alert('lookalike', `${newly.length === 1 ? 'A domain that imitates yours was registered' : `${newly.length} domains that imitate yours were registered`}: ${newly.slice(0, 5).map(words).join('; ')}${newly.length > 5 ? ` and ${newly.length - 5} more` : ''}. `
-                + `Mail from ${newly.length === 1 ? 'it' : 'them'}, replies to ${newly.length === 1 ? 'it' : 'them'} and links to ${newly.length === 1 ? 'it' : 'them'} now count as strong signs of phishing. If the district registered ${newly.length === 1 ? 'it' : 'one'} itself, mark it so: dashboard, Threats → Look-alikes. More: docs/ALERTS.md, "A look-alike of your domain".`,
-                { domains: newly.map(e => e.domain).slice(0, 20) });
-        }
+        await this.lookalikesFound(newly);
         return { asked, failed, cursor: w.cursor, of: cands.length, found: Object.keys(w.found).length, newly: newly.length };
+    }
+    // New look-alikes, from the DNS watch or (0.6.162) the certificate logs: delivered mail from them, asking for replies to them
+    // or linking to them is checked again (0.5.51), and the admins are alerted.
+    async lookalikesFound(newly) {
+        if (!newly.length) return;
+        try { await this.recheckFromLists([{ name: 'found', source: 'lookalike', kind: 'domain', entries: newly.map(e => e.domain) }]); }
+        catch (e) { this.log.error('re-check, look-alikes:', e); }
+        const day = (t) => Math.max(0, Math.floor((this.now() - t) / DAY));
+        const words = (e) => `${e.domain} (mail servers: ${e.mx ? 'yes' : 'no'}; a website: ${e.web ? 'yes' : 'no'}${typeof e.ageDays === 'number' ? `; registered ${e.ageDays} day${e.ageDays === 1 ? '' : 's'} ago` : ''}`
+            + `${e.source === 'ct' && e.ct ? `; found in certificate logs${e.ct.issued ? `: a certificate issued ${day(e.ct.issued)} day${day(e.ct.issued) === 1 ? '' : 's'} ago` : ''}${e.ct.names && e.ct.names[0] ? ` for ${e.ct.names[0]}` : ''}` : ''})`;
+        await this.alert('lookalike', `${newly.length === 1 ? 'A domain that imitates yours was registered' : `${newly.length} domains that imitate yours were registered`}: ${newly.slice(0, 5).map(words).join('; ')}${newly.length > 5 ? ` and ${newly.length - 5} more` : ''}. `
+            + `Mail from ${newly.length === 1 ? 'it' : 'them'}, replies to ${newly.length === 1 ? 'it' : 'them'} and links to ${newly.length === 1 ? 'it' : 'them'} now count as strong signs of phishing. If the district registered ${newly.length === 1 ? 'it' : 'one'} itself, mark it so: dashboard, Threats → Look-alikes. More: docs/ALERTS.md, "A look-alike of your domain".`,
+            { domains: newly.map(e => e.domain).slice(0, 20) });
+    }
+    // (0.6.162) Settings → Policy → Certificate logs (CERT_WATCH, off by default; src/intel/certlog.js): a second source for the
+    // look-alike watch. One label a run (at most one run an hour), every label once a day; a failure is tried again the next
+    // hour. A domain whose own name imitates yours, not yet on the list, joins it ("found in certificate logs": source 'ct'):
+    // new when its certificate was issued in the last LOOKALIKE_NEW_DAYS days, else there before the watch; one the DNS watch
+    // already lists only gets the note. A name DNS says doesn't exist (any more) is left out. The judging code is the same: the
+    // list only grows, as with the DNS watch. State (state/certWatch): { cursor, roundStartedAt, lastRoundAt, lastAt, lastTryAt,
+    // error, runs, found, labels }.
+    certLog() {
+        if (this._certLog !== undefined) return this._certLog;
+        const own = this.intel && this.intel.certLog;
+        this._certLog = own || (this.intel && this.intel.http ? require('./intel/certlog').createCertLog({ http: this.intel.http }) : null);
+        return this._certLog;
+    }
+    async certWatchStep({ budgetMs = 40000 } = {}) {
+        if (!this.cfg.certWatch || !this.cfg.lookalikeWatch || !this.cfg.orgDomains.length) return null;
+        const CL = require('./intel/certlog'), log = this.certLog();
+        if (!log) return null;
+        const E = spruce.load(), now = this.now();
+        const c = Object.assign({ cursor: 0, roundStartedAt: 0, lastRoundAt: null, lastAt: null, lastTryAt: null, error: null, runs: 0, found: 0 }, await this.store.getState('certWatch'));
+        const labels = CL.labelsOf(E, this.cfg.orgDomains);
+        c.labels = labels.map(l => l.label);
+        if (!labels.length) { c.error = `Your domain's name is shorter than ${CL.MIN_LABEL} letters: the certificate search would match far too much, so it isn't asked.`; await this.store.setState('certWatch', c); return { skipped: 'short' }; }
+        if (c.cursor >= labels.length || !c.roundStartedAt) {
+            if (c.roundStartedAt && now - c.roundStartedAt < DAY) return { idle: true };
+            c.cursor = 0; c.roundStartedAt = now;
+        }
+        if (c.lastTryAt && now - c.lastTryAt < 50 * 60 * 1000) return { idle: true };   // (at most one query an hour)
+        const { label } = labels[c.cursor];
+        c.lastTryAt = now;
+        let rows;
+        try {
+            rows = await Promise.race([log.search(label), new Promise((_, rej) => setTimeout(() => rej(new Error('crt.sh: no answer in time')), Math.max(1000, budgetMs)).unref())]);
+        } catch (e) {
+            c.error = String(e && e.message || e).slice(0, 200);
+            await this.store.setState('certWatch', c);
+            this.log.warn && this.log.warn(`certificate logs: ${c.error}`);
+            return { failed: c.error };
+        }
+        const hits = CL.lookalikesIn(E, rows, this.cfg.orgDomains);
+        const w = Object.assign({ cursor: 0, passStartedAt: 0, passes: 0, baselineDone: false, lastPassAt: null, found: {} }, await this.store.getState('lookalikeWatch'));
+        const newly = [];
+        let added = 0;
+        for (const h of hits.values()) {
+            const e = w.found[h.domain];
+            if (e) {   // (on the list already, from DNS or an earlier query: only the note)
+                e.ct = { first: (e.ct && e.ct.first) || now, issued: Math.max((e.ct && e.ct.issued) || 0, h.issued || 0) || null, names: h.names };
+                continue;
+            }
+            const r = this.intel && this.intel.dnsCheck ? await this.intel.dnsCheck(h.domain).catch(() => null) : null;
+            if (r && !r.exists) continue;
+            const ageDays = this.intel && this.intel.rdap ? await this.intel.rdap.ageDays(h.domain).catch(() => null) : null;
+            const fresh = (h.issued && now - h.issued < LOOKALIKE_NEW_DAYS * DAY) || (typeof ageDays === 'number' && ageDays < LOOKALIKE_NEW_DAYS);
+            const entry = { domain: h.domain, first: now, last: now, mx: r ? r.mx : null, web: r ? r.web : null, ageDays: typeof ageDays === 'number' ? ageDays : null,
+                status: fresh ? 'new' : 'baseline', gone: null, source: 'ct', ct: { first: now, issued: h.issued || null, names: h.names } };
+            w.found[h.domain] = entry;
+            added++;
+            if (entry.status === 'new') newly.push(entry);
+        }
+        await this.store.setState('lookalikeWatch', w);
+        this.lookalikeCache = null;
+        c.cursor++; c.runs = (c.runs || 0) + 1; c.lastAt = now; c.error = null;
+        c.found = Object.values(w.found).filter(e => e.ct).length;
+        if (c.cursor >= labels.length) c.lastRoundAt = now;
+        await this.store.setState('certWatch', c);
+        await this.lookalikesFound(newly);
+        return { label, certificates: rows.length, matched: hits.size, added, newly: newly.length };
     }
     // An admin's mark on a found look-alike: ours, harmless, threat, or back to watching as found.
     async markLookalike(domain, status, by) {

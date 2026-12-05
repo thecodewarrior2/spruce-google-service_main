@@ -1225,6 +1225,16 @@
         return pages.length ? [h('dt', { text: 'Landing pages' }), h('dd', {}, pages.map(p => h('div', { text: landingWords(p) })),
             h('div', { class: 'small muted', text: 'Read once as text by the service, never run (Settings → Policy → Landing page). Measured, not counted.' }))] : null;
     };
+    // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and its BIMI.
+    const mailRecordsRow = (m) => {
+        const x = m && m.mailRecords;
+        if (!x || !x.sender) return null;
+        const mx = (r) => `${r.domain}: ${r.mail === true ? (r.why === 'address' ? 'receives mail (no MX, an address)' : 'receives mail (MX)') : r.mail === false ? (r.why === 'null-mx' ? 'accepts no mail (a null MX)' : r.why === 'nxdomain' ? 'doesn\'t exist' : 'can\'t receive mail (no MX, no address)') : 'not known'}`;
+        const b = x.bimi;
+        return [h('dt', { text: 'Mail records' }), h('dd', {}, h('div', { text: [x.sender, ...(x.replyTo || [])].map(mx).join('; ') }),
+            b ? h('div', { text: `BIMI: ${b.vmc ? 'a logo with a Verified Mark Certificate' : b.record ? 'a logo, no Verified Mark Certificate' : 'none'}${b.domain !== x.sender.domain ? ` (on ${b.domain})` : ''}; DMARC ${b.dmarc ? `p=${b.dmarc}${b.enforced ? '' : b.dmarc === 'none' ? '' : ' (not on all failing mail)'}` : 'none'}` }) : null,
+            h('div', { class: 'small muted', text: 'Looked up in public DNS by the service (nothing downloaded). Measured, not counted.' }))];
+    };
     // (0.6.158) Adult content or sextortion (src/adult.js): its category and the names of the rules that matched.
     const adultRow = (m) => (m && (m.adult === 'adult' || m.adult === 'sextortion') ? [h('dt', { text: 'Category' }), h('dd', {}, kindTag(m.adult), h('span', { text: `${m.adult === 'sextortion' ? 'Sextortion' : 'Adult content'}${(m.adultTerms || []).length ? `: ${m.adultTerms.join(', ')}` : ''}${m.adultLabel ? ' (labelled in its mailbox)' : ''}` }))] : null);
     // (0.6.92) What the email's page ("More details", retired) showed beside Review's evidence, now in the card itself: the
@@ -1243,6 +1253,8 @@
             m.route && m.route.ip ? [h('dt', { text: 'Delivered by' }), h('dd', { text: `${m.route.server || 'a server with no name'} (${m.route.ip})${m.route.listed && m.route.listed.length ? `, on ${m.route.listed.join(', ')}` : ''}` })] : null,
             // (0.6.161) The pages its links led to, read as text (Settings → Policy → Landing page): what each showed, never its text.
             landingRow(m),
+            // (0.6.162) The sender's mail servers and BIMI, from public DNS.
+            mailRecordsRow(m),
             h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it', spam: 'Taken for spam', promotional: 'Promotional (never moved for that)' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
             adultRow(m),
             m.mode ? [h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : m.mode })] : null,
@@ -3701,6 +3713,9 @@
         // (0.6.161) Off by default (src/intel/landing.js): the page a followed link ends on, read once as text, never run.
         { key: 'landingPage', label: 'Landing page', show: (v, d) => (v ? `On${d.followLinks === 'short' || d.followLinks === 'all' ? '' : ', but Follow links is off, so no page is read until it is on'}: after a link in an outside email is followed${d.followLinks === 'short' ? ' (short links only: only their destinations)' : ''}, the page it ends on is asked for once (one request, at most 5 seconds and 512 KB) and read as text for a few facts: a password field, a sign-in form that sends what is typed to another site, the brand it names and whether the site is that brand's, a parked or error page. Nothing on it runs, no form is sent, no cookies are kept, and nothing else on it (pictures, scripts, frames, its links) is fetched. Only those answers are kept, a day; the signs they make weigh 0 (measured on the email's page and in Health → Model health, not counted)`
             : 'Off: no page a link leads to is read (the default)') },
+        // (0.6.162) Off by default (src/intel/certlog.js): crt.sh asked once a day, a second source for Threats → Look-alikes.
+        { key: 'certWatch', label: 'Certificate logs', show: (v, d) => (v ? `On${d.lookalikeWatch ? '' : ', but the look-alike watch is off (LOOKALIKE_WATCH), so nothing is asked until it is on'}: once a day, crt.sh (a public search of the Certificate Transparency logs, where every web certificate is written when it is issued) is asked for certificates whose names contain your domain's name. A domain whose own name imitates yours joins Threats → Look-alikes, marked "found in certificate logs", with the same alert and the same sign in mail as one the DNS watch finds. Only your domain's name is sent, to crt.sh; nothing about any email`
+            : 'Off: only the DNS watch looks for look-alikes of your domain (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
         { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${d.suspiciousLabel ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
             : 'Off: emails that are suspicious but not moved are listed in Review → Suspicious for an answer (the default)') },
@@ -3731,7 +3746,7 @@
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3744,20 +3759,20 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
             if (p.changed) return `Changed here by ${p.changed.by}, ${when(p.changed.at)}. settings.env (${ENV_NAME[key]}) says ${short(key, p.env)}.`;
             if (p.replaced) return `From settings.env (${ENV_NAME[key]}). It replaced ${short(key, p.replaced.value)}, set here by ${p.replaced.by}.`;
             // (install.sh doesn't pass these: off, or for recheck on, unless changed here or set in the services' environment)
-            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
+            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage' || key === 'certWatch') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'nearCopyAnswers') return !p.env || p.env === 'all' ? `All answers: the default (${ENV_NAME[key]}).` : `${p.env === 'off' ? 'Off' : 'Phishing and Spam only'} in the services' environment (${ENV_NAME[key]}).`;
@@ -3881,6 +3896,12 @@
             choices.addEventListener('change', () => { agreeBox.hidden = !(choices.querySelector('input:checked').value === 'on' && !value); const c = agreeBox.querySelector('input'); if (c) c.checked = false; update(); });
             read = () => choices.querySelector('input:checked').value === 'on';
             extra = [choices, agreeBox, h('div', { class: 'small muted', text: `Needs Follow links on (${d.followLinks === 'all' ? 'it is: all links' : d.followLinks === 'short' ? 'it is: short links only, so only their destinations are read' : 'it is off now'}). Only for outside mail, never Trusted senders or mail from inside, and never a link Follow links doesn't follow (unsubscribe, sign-in, password-reset and one-time links, click tracking, a verified sender's own links, your own and big brands' sites). Read: one request a page (GET), at most 5 seconds and 512 KB of a web page's text, at most 3 pages an email, 600 an hour, 60 to one site; addresses inside a private network are refused; tracking codes and any email address in the link are left out of the request; a fixed browser name that names no one; no cookies. Never: running its scripts, sending a form, fetching its pictures, scripts, frames or links. Kept: a password field (yes/no), a form sending elsewhere, a sign-in look, a parked or error page, the brand it names and whether the site is that brand's, the host and the answer's status, for a day; never its text. Its signs weigh 0: measured, not counted.` })];
+        } else if (key === 'certWatch') {
+            // (0.6.162) Off by default; a second source of look-alikes for the existing watch.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-cert-watch', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio(false, 'Off: only the DNS watch looks for look-alikes (the default)'), radio(true, 'On: also ask the public certificate logs (crt.sh) once a day for new certificates naming a look-alike of your domain'));
+            read = () => choices.querySelector('input:checked').value === 'on';
+            extra = [choices, h('div', { class: 'small muted', text: `Why: a phishing site needs a certificate before it is used, and every certificate is written in public logs when it is issued, so a look-alike often shows there days before the first email; and the logs find names the DNS watch's list of typing variants doesn't make (your name with -benefits or -portal added, under any ending). Sent: only your domain's name (${(d.orgDomains || []).join(', ') || 'ORG_DOMAINS'}: its name before the ending, which is public in DNS anyway), with % around it, to crt.sh, one query an hour at most and each name once a day; nothing about any email or person. Counted: a domain whose own name contains yours or is one small change from it; never your own domains, and never a vendor's site that only has your name in front of its own domain (yourdistrict.vendor.example, the way school platforms name your site). Needs the look-alike watch on (LOOKALIKE_WATCH${d.lookalikeWatch ? ': it is' : ': it is off now'}). A failed query (crt.sh is often busy) is tried again the next hour. Turning it off keeps what it found.` })];
         } else if (key === 'suspiciousLabel') {
             // (0.5.33) Off by default; visible to the email's reader, never moves anything.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-suspicious-label', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
@@ -4178,11 +4199,16 @@
                 ` Mail from ${fresh.length === 1 ? 'it' : 'them'} is a strong sign. If the district registered ${fresh.length === 1 ? 'it' : 'one'} itself, mark it "It's ours".`)) : null,
             h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('The watch', pass),
+                // (0.6.162) Settings → Policy → Certificate logs: the second source, when on.
+                kvRow('Certificate logs', ((c) => (!c || !c.on ? h('span', {}, 'Off: only the DNS names above are asked. ', h('a', { href: '#/settings', text: 'Settings → Policy → Certificate logs' }))
+                    : `On: crt.sh (the public Certificate Transparency logs) is asked once a day for certificates naming ${(c.labels || []).join(', ') || 'your domain\'s name'}; a domain whose own name imitates yours is listed here, "found in certificate logs". ${c.lastAt ? `Last answer ${when(c.lastAt)}` : 'Not asked yet'}${c.error ? `; the last try failed (${c.error}), tried again within the hour` : ''}. ${num(c.found || 0)} on the list were seen there.`))(d.certWatch)),
                 kvRow('How it counts', 'New (registered since the watch began, or in the last 30 days) or marked a threat: the sender\'s domain 5, the reply address 5, a link 4 (strong evidence). There before the watch: 3, 3, 2. The district\'s own, or harmless: nothing.'),
-                kvRow('What is sent', 'Only the look-alike names, to Cloudflare\'s public resolver (cloudflare-dns.com); a registry\'s date for each one found (RDAP). Nothing about any email.'))),
+                kvRow('What is sent', `Only the look-alike names, to Cloudflare's public resolver (cloudflare-dns.com); a registry's date for each one found (RDAP)${d.certWatch && d.certWatch.on ? '; your domain\'s name, to crt.sh, once a day' : ''}. Nothing about any email.`))),
             h('section', { class: 'card' }, h('h2', { text: `Found (${num(d.found.length)})` }),
                 d.found.length ? dataTable([
-                    { name: 'Domain', get: e => h('span', { class: 'list-name' }, e.status === 'new' && !e.gone ? alertIcon('New') : null, e.domain) },
+                    { name: 'Domain', get: e => h('div', {}, h('span', { class: 'list-name' }, e.status === 'new' && !e.gone ? alertIcon('New') : null, e.domain),
+                        // (0.6.162) found (or also seen) in the certificate logs: the certificate's names and date
+                        e.ct ? h('div', { class: 'small muted', text: `${e.source === 'ct' ? 'Found in certificate logs' : 'Also in certificate logs'}${e.ct.names && e.ct.names.length ? `: ${e.ct.names.join(', ')}` : ''}${e.ct.issued ? ` (issued ${dayOf(e.ct.issued)})` : ''}` }) : null) },
                     { name: 'Found', get: e => h('span', { class: 'nowrap', text: dayOf(e.first) }), sort: e => e.first || 0 },
                     { name: 'Registered', get: e => (typeof e.ageDays === 'number' ? `${num(e.ageDays)} day${e.ageDays === 1 ? '' : 's'} before` : 'not known'), sort: e => (typeof e.ageDays === 'number' ? e.ageDays : -1) },
                     { name: 'Has', get: e => [e.mx ? 'Mail' : '', e.web ? 'Website' : ''].filter(Boolean).join(', ') || 'Nothing yet' },

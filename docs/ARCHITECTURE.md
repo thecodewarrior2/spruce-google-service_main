@@ -31,6 +31,10 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
                                           its API key in Secret Manager (spruce-safe-browsing-key)
        ──▶ registries (RDAP, via IANA)    domain names, at most once a month each
        ──▶ cloudflare-dns.com             the look-alike watch: look-alike names of ORG_DOMAINS, a pass a day
+       ··▶ crt.sh                         OFF by default (Settings → Policy → Certificate logs, 0.6.162): the label of
+                                          ORG_DOMAINS (maple-schools), once a day per label, for certificates naming look-alikes
+       ──▶ cloudflare-dns.com             the sender's mail records (0.6.162): outside senders' and Reply-To domains (MX, A),
+                                          and a confirmed sender's default._bimi. and _dmarc. TXT records, kept a day
        ──▶ cloudflare-dns.com, RDAP       brand ownership (0.5.64): a domain whose sender's name claims a brand,
                                           and the brand's domains (DMARC records, name servers, registration)
        ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Spamhaus): domain and host names, with the DQS key
@@ -240,7 +244,8 @@ the worker's 120-second request time. In order:
    isn't searched) and its record marked `userReported`, or, for an email the checks let through, read, checked and
    recorded (`state: 'reported'` when out of the Inbox). Review → Reported lists them (`reportedUnreviewed`); nothing is
    moved. An alert is marked read only once all its messages are done.
-6. **The look-alike watch:** the next 80 look-alike names, up to 12 seconds (a pass a day).
+6. **The look-alike watch:** the next 80 look-alike names, up to 12 seconds (a pass a day). (0.6.162) Then, with Settings →
+   Policy → Certificate logs on, one crt.sh query (`certWatchStep`, up to 40 seconds, only with 15 seconds left to give).
 7. **Updates:** an update from the dashboard that failed or stalled, an approved version that needs a manual
    install; each alerted once.
 8. **Watches:** a renewal the daily job didn't finish (a whole domain) is continued (0.6.56: from the list the daily run
@@ -310,6 +315,34 @@ swapped or replaced by look-alikes, other endings, a district's usual forms (`na
 name exist, with mail servers, with a website); a pass a day. The first pass takes stock; a name that
 appears later, or one registered in the last 30 days, is an alert and a strong sign in mail from it, replies
 to it and links to it. Admins mark each one: the district's own, harmless, or a threat.
+
+### Certificate logs, a second source (0.6.162)
+
+Settings → Policy → Certificate logs (`certWatch`, `CERT_WATCH`; off by default; needs `LOOKALIKE_WATCH` on;
+`src/intel/certlog.js`, `pipeline.js certWatchStep`, state `certWatch`). Every web certificate is written in public Certificate
+Transparency logs when it is issued, usually before the site is used, so a look-alike shows there early, and the logs find
+names the DNS watch's fixed list doesn't make (your name with any word added, under any ending).
+
+- **The query:** `https://crt.sh/?q=%25<label>%25&output=json&exclude=expired`, where the label is each organization domain's
+  name before its ending (`labelsOf`: `maple-schools`, and `mapleschools` for a name with a hyphen), at least 5 letters
+  (`MIN_LABEL`: a shorter one would match half the internet, and is never asked: the step says so). One label a run, at most
+  one run an hour (`lastTryAt`), every label once a day (`roundStartedAt`); a fixed User-Agent naming no one; at most 40 s
+  (crt.sh's substring searches take 5 to 40 s, and it often answers 502 when busy: tried again the next hour). Only the label
+  is sent, nothing about any email or person.
+- **What counts** (`lookalikesIn`): each certificate name (a wildcard's `*.` dropped) whose own registrable domain's name
+  contains the label (or, without hyphens, the hyphen-less label), or is one of `labelEdits` (one change from it). A name
+  that has the label only in a subdomain of another domain never counts (`maple-schools.vendor.example`: the way school
+  platforms name a district's site), nor a platform's shared domain (`…web.app` reads as `web.app`), nor your own domains.
+  At most 50 a query, the newest first.
+- **What it does:** a domain not on the watch's list is checked with the DNS watch's own lookup (`dnsCheck`: left out when
+  it doesn't exist any more) and its registry age, then added to `state/lookalikeWatch.found` with `source: 'ct'` and `ct: {
+  first, issued, names }`: `new` when its latest certificate was issued (or it was registered) in the last 30 days, else
+  `baseline` (there before). A domain already listed (from DNS) only gets the `ct` note; its status never changes. New ones
+  go through `lookalikesFound`, the DNS watch's own path: the re-check of delivered mail and the `lookalike` alert (naming
+  the certificate).
+- **Judging is unchanged:** `analyze.js watchedLookalikeSigns` reads the same map (`lookalikeMap`, from the list), with the same
+  weights; only the list grows, as it does each day with the DNS watch, and a newly listed look-alike's delivered mail is
+  checked again by the existing re-check. So the checks level isn't raised for it.
 
 ## Spam senders
 
@@ -585,6 +618,31 @@ where it ends is asked for once, beside the network lookups (`readLandings`, at 
   route signs of 0.6.145: `/^(route|landing)-/`), never in a near copy's carried Mark safe (`near-copy.js signKindsOf`).
   No email is judged differently: the checks level stays.
 
+## The sender's mail records
+
+(0.6.162) For every email from outside (never Trusted senders or mail from inside), `analyze.js` asks `ctx.mailRecords`
+(`pipeline.js mailRecordsReader`, `src/intel/mailrecords.js`) beside the network checks, at most 4 s (`MAIL_RECORDS_WAIT_MS`;
+unknown after that):
+
+- **MX** (`mailOf`): the sender's domain and up to 2 Reply-To domains that differ from it (never the organization's own).
+  MX records (`mx`); with none, an A or AAAA record (`address`: RFC 5321's implicit MX); a "null MX" (`0 .`, RFC 7505:
+  `null-mx`), nothing (`none`) or no such domain (`nxdomain`) can't receive mail.
+- **BIMI** (`bimiOf`), only when Gmail's DMARC passed for the sender: `default._bimi.<domain>` TXT, else its organizational
+  domain's; `v=BIMI1` with an https `l=` (a logo) or `a=` (a Verified Mark Certificate; `l=` and `a=` both empty is a
+  declination); and `_dmarc.<domain>` (else the organizational domain's `sp=`, then `p=`): `enforced` when p=quarantine or
+  p=reject with no `pct` below 100, as BIMI requires. The logo and the certificate are never fetched or validated.
+- **Kept:** each answer a day per domain (memory, and the shared store: `cache/mx|…`, `cache/bimi|…`, keyed by a hash), a
+  failure 30 minutes; one lookup at a time per domain; at most 3,000 domains an hour per instance. Through
+  `src/intel/http.js` (3 s per request at most, 8 at a time to cloudflare-dns.com, backing off when it is busy).
+- **Signs, measured** (`mailRecordSigns`, added after the verdict, weight 0): `sender-no-mx` (the sender's or a Reply-To
+  domain exists but can't receive mail; one sign naming both; not for a domain that doesn't exist, which the engine's
+  `sender-domain-missing` already counts) and `bimi-vmc` (a certificate and DMARC at enforcement). Shown on the email,
+  counted in Health → Model health, Signs on false alarms and Proposed weights (the measured kinds:
+  `/^(route-|landing-|bimi-vmc$|sender-no-mx$)/`), never in a near copy's carried Mark safe (`near-copy.js signKindsOf`).
+- **On the record:** `mailRecords` (`cleanMailRecords`: `{ sender: { domain, mail, why }, replyTo: [..], bimi: { domain, record,
+  vmc, dmarc, enforced } }`; the email's page shows it), and `aiFacts5.senderMx`. No email is judged differently: the
+  checks level stays (analyze.js's plumbing recorded as cosmetic).
+
 ## Facts recorded for a future input format (not read by the model today)
 
 (0.6.161) The model's input format is fixed (`vendor/spruce/ai.js modelInputParts`, format 4) and changes only with a new
@@ -597,7 +655,7 @@ export gives it (`facts.aiFacts5`). It is not part of `aiFacts`, so the model's 
 | `landing` | up to 3 landing pages (above): `{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }` | no page was read (the setting off, mail from inside or Trusted senders) |
 | `route` | `{ unrelatedServer, resentCopy, oldSignature, serverListed, listedTrainable }`: the route checks of 0.6.145 (the delivering server not the sender's nor in its SPF, a signed email re-sent to others, a signature days old, the server on a list; `listedTrainable`: on a list other than Spamhaus, abuse.ch or Lumu) | Gmail's record of the delivering server wasn't read, or the mail is from inside |
 | `linkSitesNew` | up to 5 `{ site, first }`: each link site (registrable domain; never the organization's own, a big brand's or a free-mail service's) and whether no earlier email to the organization in the re-check window had it (`pipeline.js linkSitesNew`: one query of the re-check index, `seen.ix`, a site; the index holds the sender's and Reply-To domains too, so a site seen only as a sender counts as seen) | re-checking is off, the store can't say, or promotional mail |
-| `senderMx` | whether the sender's domain has mail servers | always: not looked up yet |
+| `senderMx` | (0.6.162) whether the sender's domain can receive mail: MX, or an address (A or AAAA) as the implicit MX; `false` for a null MX, none, or a domain that doesn't exist (the sender's mail records, below) | mail from inside or Trusted senders, or the lookup failed or took too long |
 
 The export keeps the same, with the organization's domains replaced (`[OUR-DOMAIN]`), without `listedTrainable`, and
 `route.serverListed` only when a list whose terms allow training has the server (`null` when only Spamhaus, abuse.ch or

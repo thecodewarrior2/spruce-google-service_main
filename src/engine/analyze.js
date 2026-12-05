@@ -128,6 +128,18 @@ function landingSigns(pages) {
     return out;
 }
 
+// (0.6.162) The sender's mail records (src/intel/mailrecords.js, ctx.mailRecords from pipeline.js): its domain's and the
+// Reply-To domains' mail servers, and its BIMI record and DMARC policy when Gmail confirmed it. At most MAIL_RECORDS_WAIT_MS:
+// unknown (null) after that or on a failure. Never decides anything (weight 0).
+const MAIL_RECORDS_WAIT_MS = 4000;
+function mailRecordsOf(reader, facts, verified, orgDomains) {
+    const at = (a) => String(a || '').slice(String(a || '').lastIndexOf('@') + 1).toLowerCase();
+    let timer;
+    const late = new Promise(r => { timer = setTimeout(() => r(null), MAIL_RECORDS_WAIT_MS); });
+    const look = Promise.resolve().then(() => reader.lookup({ senderDomain: at(facts.senderAddress), replyDomains: (facts.replyTo || []).map(at), verified, orgDomains })).catch(() => null);
+    return Promise.race([look, late]).finally(() => clearTimeout(timer));
+}
+
 // The extension's emailContentSignals: links flagged dangerous (hidden links not counted). 5 when two or more,
 // or every link, are dangerous; else 3.
 // (0.6.25) The links sign has one weight however many links are flagged, set by the worst of them:
@@ -276,6 +288,9 @@ async function analyze(facts, ctx = {}) {
     const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho).catch(() => []) : [];
     // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
+    // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and, when
+    // Gmail confirmed it, its BIMI record and DMARC policy. Beside the lookups below, at most MAIL_RECORDS_WAIT_MS (weight 0).
+    const mailRecordsP = ctx.mailRecords && !ctx.trusted && !inside ? mailRecordsOf(ctx.mailRecords, facts, verified, ctx.orgDomains || []) : Promise.resolve(null);
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     // (0.6.145) How it reached Gmail (src/engine/route.js): the delivering server, signs of a re-sent or altered signed email,
@@ -286,6 +301,7 @@ async function analyze(facts, ctx = {}) {
         .catch(() => ({ signals: [], checks: { failed: true } }));
     const routeLook = await routeLookP;
     const landing = await landingP;
+    const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${facts.visibleText}\n${facts.hiddenText}`;
     const ownership = await ownershipP;
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
@@ -372,6 +388,8 @@ async function analyze(facts, ctx = {}) {
     const verdict = E.applyEmailSignals(base, signals) || base;
     // (0.6.161) The landing pages' signs come after the verdict (weight 0: nothing they say judges the email).
     signals.push(...safe(() => landingSigns(landing)));
+    // (0.6.162) And the sender's mail records' (bimi-vmc, sender-no-mx): weight 0, nothing they say judges the email.
+    signals.push(...safe(() => require('../intel/mailrecords').mailRecordSigns(mailRecords)));
     // What confirms it from outside the email's own text: a link a security service blocks or a
     // phishing list has, a sender on a list or blocked, a brand-new look-alike sender domain, a sender or
     // reply address the look-alike watch found newly registered, or Gmail's DMARC check failing. Rules
@@ -516,7 +534,9 @@ async function analyze(facts, ctx = {}) {
         // (0.6.145) The server that delivered it to Gmail, and the lists it is on (src/engine/route.js).
         route: route.server ? { server: route.server.name || '', ip: route.server.ip, listed: routeLook.found } : null,
         // (0.6.161) Facts recorded for a future input format (src/context-facts.js facts5Of): read by no model today.
-        aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside })),
+        aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside, senderMx: mailRecords && mailRecords.sender ? mailRecords.sender.mail : null })),
+        // (0.6.162) The sender's mail records as looked up (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
+        mailRecords: mailRecords ? safeOne(() => require('../intel/mailrecords').cleanMailRecords(mailRecords)) : null,
         inside,
         ownAddress,
         verified,

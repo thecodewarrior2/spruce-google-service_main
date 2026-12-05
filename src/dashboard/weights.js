@@ -51,7 +51,7 @@ function signsOf(r, category) {
     if (Array.isArray(r.answerSigns)) return r.answerSigns.map(s => ({ key: s.k, weight: Number(s.w) || 0 }));
     const out = [];
     for (const s of r.signals || []) {
-        if (!s || !(s.weight > 0 || /^(route|landing)-/.test(String(s.kind || '')))) continue;
+        if (!s || !(s.weight > 0 || /^(route-|landing-|bimi-vmc$|sender-no-mx$)/.test(String(s.kind || '')))) continue;
         out.push({ key: s.kind || `other:${category ? category(s) : 'Other signs'}`, weight: Number(s.weight) || 0 });
     }
     return out;
@@ -246,10 +246,10 @@ function proposal(records, opts = {}) {
     const signs = keys.map((k, i) => {
         const st = stats.get(k), ci = interval(draws[i]), cur = current.get(k), lo = Math.min(...st.weights), hi = Math.max(...st.weights);
         const change = !ci ? 'unknown' : cur < ci[0] ? 'raise' : cur > ci[1] ? 'lower' : 'keep';
-        return { key: k, current: cur, currentRange: lo === hi ? null : [lo, hi], proposed: proposed.get(k), interval: ci, change, n: st.n, phishing: st.phishing, safe: st.safe, measured: /^(route|landing)-/.test(k) && cur === 0 };
+        return { key: k, current: cur, currentRange: lo === hi ? null : [lo, hi], proposed: proposed.get(k), interval: ci, change, n: st.n, phishing: st.phishing, safe: st.safe, measured: /^(route-|landing-|bimi-vmc$|sender-no-mx$)/.test(k) && cur === 0 };
     });
     const few = all.filter(x => !keys.includes(x.key)).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).slice(0, 60)
-        .map(x => ({ key: x.key, current: current.get(x.key), n: x.n, phishing: x.phishing, safe: x.safe, measured: /^(route|landing)-/.test(x.key) && current.get(x.key) === 0 }));
+        .map(x => ({ key: x.key, current: current.get(x.key), n: x.n, phishing: x.phishing, safe: x.safe, measured: /^(route-|landing-|bimi-vmc$|sender-no-mx$)/.test(x.key) && current.get(x.key) === 0 }));
     // The context the fit controls for (not signs: shown for reading only), in the same points.
     const ctxRows = [['personal', 3], ['unconfirmed', 4], ['inside', 5], ['rarer', 6]].map(([key, j], i) => ({ key, points: Math.round(beta[j] * s * 10) / 10, interval: ctx[i].length ? (() => { const so = ctx[i].slice().sort((a, b) => a - b); return [Math.round(quantile(so, 0.025) * 10) / 10, Math.round(quantile(so, 0.975) * 10) / 10]; })() : null,
         n: key === 'rarer' ? rows.filter(r => [...r.signs.keys()].some(k => !keys.includes(k))).length : rows.filter(r => r.kind === key).length }));

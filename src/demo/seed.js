@@ -245,10 +245,15 @@ async function buildDemo({ now = Date.now(), cfg }) {
     // The look-alike watch (0.5.36): four made-up look-alikes found, one new (the payroll lure's domain).
     const H = 3600e3, lv = require('../lookalike').variantsOf(require('../engine/spruce').load(), [ORG]);
     await store.setState('lookalikeWatch', { cursor: 240, candidates: lv.length, passes: 9, baselineDone: true, passStartedAt: now - 3 * H, lastPassAt: now - 27 * H, found: {
-        'maple-schools-payroll.example': { domain: 'maple-schools-payroll.example', first: now - 6 * DAY + 4 * H, last: now - 3 * H, mx: true, web: true, ageDays: 1, status: 'new', gone: null },
+        'maple-schools-payroll.example': { domain: 'maple-schools-payroll.example', first: now - 6 * DAY + 4 * H, last: now - 3 * H, mx: true, web: true, ageDays: 1, status: 'new', gone: null,
+            ct: { first: now - 5 * DAY, issued: now - 6 * DAY, names: ['maple-schools-payroll.example', 'login.maple-schools-payroll.example'] } },
+        // (0.6.162) Found in the certificate logs (Settings → Policy → Certificate logs), not one of the DNS watch's names (made up).
+        'maple-schools-benefits.example': { domain: 'maple-schools-benefits.example', first: now - 9 * DAY, last: now - 9 * DAY, mx: false, web: true, ageDays: 140, status: 'baseline', gone: null, source: 'ct',
+            ct: { first: now - 9 * DAY, issued: now - 70 * DAY, names: ['portal.maple-schools-benefits.example'] } },
         'maple-schools.org': { domain: 'maple-schools.org', first: now - 20 * DAY, last: now - 3 * H, mx: true, web: true, ageDays: 2900, status: 'ours', firstStatus: 'baseline', by: `it.director@${ORG}`, at: now - 19 * DAY, gone: null },
         'maple-school.com': { domain: 'maple-school.com', first: now - 20 * DAY, last: now - 3 * H, mx: false, web: true, ageDays: 1400, status: 'baseline', gone: null },
         'mapleschools.net': { domain: 'mapleschools.net', first: now - 20 * DAY, last: now - 3 * H, mx: true, web: true, ageDays: 3650, status: 'harmless', firstStatus: 'baseline', by: `it.director@${ORG}`, at: now - 19 * DAY, gone: null } } });
+    await store.setState('certWatch', { cursor: 1, roundStartedAt: now - 5 * H, lastRoundAt: now - 5 * H, lastAt: now - 5 * H, lastTryAt: now - 5 * H, error: null, runs: 12, found: 2, labels: ['maple-schools', 'mapleschools'] });
     store.events.push({ at: now - 6 * DAY + 4 * H, kind: 'lookalike', alert: true, text: 'A domain that imitates yours was registered: maple-schools-payroll.example (mail servers: yes; a website: yes; registered 1 day ago). Mail from it, replies to it and links to it now count as strong signs of phishing. If the district registered it itself, mark it so: dashboard, Threats → Look-alikes. More: docs/ALERTS.md, "A look-alike of your domain".' });
     // Spam people took back (0.6.26): four people took a made-up coupon mailer's spam back out of Spam.
     // (0.6.29) A brand sender a reviewer confirmed (made up: a payment company sending a store's invoices).
@@ -361,10 +366,16 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
             signals.push({ weight: 0, kind: 'landing-password-not-brand', text: `A link leads to a page (${landingPage.host}) that asks for a password under Microsoft's name, but ${landingPage.host} isn't Microsoft's site (the page was read as text by the service, never run). Not counted yet: being measured.` });
             if (landingPage.formElsewhere) signals.push({ weight: 0, kind: 'landing-signin-form-elsewhere', text: `A link leads to a sign-in page (${landingPage.host}) whose form sends what is typed to another site (the page was read as text by the service, never run). Not counted yet: being measured.` });
         }
+        // (0.6.162) The mail records' measured signs on a few (drawn without the generator too): a verified brand's BIMI on some
+        // genuine mail, a sender domain that can't receive mail on some phishing.
+        // (pushed below, once the sender's domain is drawn; weight 0, so the score is the same)
+        const bimi = answer === 'safe' && i % 4 === 1 && kind === 'company', noMx = phish && i % 6 === 2 && kind === 'unconfirmed';
         const score = signals.reduce((a, x) => a + x.weight, 0);
         const ai = Math.round((phish ? 0.35 + 0.65 * Math.sqrt(r()) : answer === 'spam' ? 0.2 + 0.5 * r() : 0.75 * r() * r() + (r() < 0.15 ? 0.25 : 0)) * 1000) / 1000;
         const at = now - r.int(1, 30) * DAY + r.int(7, 17) * 3600 * 1000 - DAY / 2;
         const domain = kind === 'inside' ? ORG : kind === 'personal' ? 'gmail.com' : `${['northfield-supply', 'brightpath-learning', 'madeup-billing', 'sample-notices', 'example-deliveries'][r.int(0, 4)]}.example`;
+        if (bimi) signals.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${domain} publishes a BIMI brand logo with a Verified Mark Certificate, and enforces DMARC (p=reject): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
+        if (noMx) signals.push({ weight: 0, kind: 'sender-no-mx', text: `The sender's domain ${domain} can't receive mail (it has no mail servers (MX) and no address): an answer would bounce. Not counted yet: being measured.` });
         const address = kind === 'inside' ? `office.desk@${ORG}` : kind === 'personal' ? 'someone@gmail.com' : `notices@${domain}`;
         const status = score >= 5 ? 'flagged' : score >= 3 ? 'caution' : 'clean';
         const outside = kind !== 'inside';
@@ -382,7 +393,9 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
             mode: enforce ? 'enforce' : 'monitor', evidence: 'weak', inside: !outside,
             state: action === 'move' ? (phish || answer === 'spam' ? 'moved' : 'released') : 'inbox', ...(action === 'move' && answer === 'safe' ? { releasedBy: by, releasedAt: at + 2 * 3600 * 1000 } : {}),
             falseAlarm: answer === 'safe', spam: answer === 'spam', markedBy: by,
-            ...(landingPage ? { aiFacts5: { landing: [landingPage], route: null, linkSitesNew: [{ site: landingPage.host.split('.').slice(-2).join('.'), first: true }], senderMx: null } } : {}) });
+            ...(landingPage || noMx ? { aiFacts5: { landing: landingPage ? [landingPage] : null, route: null, linkSitesNew: landingPage ? [{ site: landingPage.host.split('.').slice(-2).join('.'), first: true }] : null, senderMx: noMx ? false : null } } : {}),
+            ...(bimi ? { mailRecords: { sender: { domain, mail: true, why: 'mx' }, replyTo: [], bimi: { domain, record: true, vmc: true, dmarc: 'reject', enforced: true } } }
+                : noMx ? { mailRecords: { sender: { domain, mail: false, why: 'none' }, replyTo: [], bimi: null } } : {}) });
     }
 }
 

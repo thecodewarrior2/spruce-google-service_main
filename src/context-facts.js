@@ -159,10 +159,12 @@ const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-s
 //                 brand's or a free-mail service's): first, no earlier email to the organization in the re-check window
 //                 (RECHECK_DAYS) had it (pipeline.js linkSitesNew, from the re-check index); null when unknown (re-checking
 //                 off, or not looked up);
-//   senderMx      whether the sender's domain has mail servers (MX): not looked up yet, always null.
+//   senderMx      (0.6.162) whether the sender's domain can receive mail: mail servers (MX), or an address (A/AAAA) as the
+//                 implicit MX; false for a null MX, none, or a domain that doesn't exist (src/intel/mailrecords.js); null when
+//                 not looked up (mail from inside, Trusted senders) or the lookup failed.
 const LANDING_FACTS = 3, LINK_SITES = 5;
 const NO_TRAINING_LISTS = /URLhaus|ThreatFox|abuse\.ch|Spamhaus|Lumu/i;
-function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false } = {}) {
+function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false, senderMx = null } = {}) {
     const kinds = new Set((signals || []).map(s => s && s.kind).filter(Boolean));
     const found = Array.isArray(routeFound) ? routeFound : [];
     return cleanFacts5({
@@ -172,7 +174,7 @@ function facts5Of({ landing = null, signals = [], routeServer = null, routeFound
             serverListed: found.length > 0, listedTrainable: found.some(n => !NO_TRAINING_LISTS.test(String(n || '')))
         },
         linkSitesNew: null,
-        senderMx: null
+        senderMx: inside || typeof senderMx !== 'boolean' ? null : senderMx
     });
 }
 // Only the known keys, each of its kind. forExport: as the retraining export gives them (sites and hosts with the organization's

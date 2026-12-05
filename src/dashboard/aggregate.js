@@ -48,6 +48,7 @@
         const k = s.kind || '', t = String(s.text || '');
         if (k === 'dangerous-links' || /links? (is|are) flagged as dangerous/.test(t)) return 'Dangerous links';
         if (/^landing-/.test(k)) return 'Landing page';   // (0.6.161) src/intel/landing.js, measured at weight 0
+        if (k === 'bimi-vmc' || k === 'sender-no-mx') return 'Sender\'s mail records';   // (0.6.162) src/intel/mailrecords.js, measured at weight 0
         if (k === 'scam-sender-list' || k === 'sender-domain-blocked' || k === 'sender-domain-listed') return 'Sender on a threat list';
         if (k === 'young-sender-domain' || k === 'young-link-domain' || k === 'young-lookalike-sender') return 'Brand-new site or domain';
         if (k === 'sender-domain-missing') return 'Made-up sender domain';
@@ -301,7 +302,7 @@
             const seen = new Set();
             for (const sg of r.signals || []) {
                 // (0.6.145) and the signs being measured before they count (weight 0 for now: src/engine/route.js)
-                if (!(sg && (sg.weight > 0 || /^(route|landing)-/.test(String(sg.kind || ''))))) continue;
+                if (!(sg && (sg.weight > 0 || /^(route-|landing-|bimi-vmc$|sender-no-mx$)/.test(String(sg.kind || ''))))) continue;
                 const k = sg.kind || `other:${signalCategory(sg)}`;
                 if (seen.has(k)) continue;
                 seen.add(k);

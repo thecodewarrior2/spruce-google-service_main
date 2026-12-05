@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.162: The sender's mail records (MX, BIMI) measured; certificate logs as a second source of look-alikes
+
+- **The sender's mail records** (`src/intel/mailrecords.js`; always on for mail from outside, never Trusted senders or mail
+  from inside). Two public DNS lookups, through Cloudflare's resolver as the look-alike watch and the ownership check do,
+  beside the other lookups (at most 4 seconds, else unknown), each answer kept a day per domain and shared by every
+  instance (a failure 30 minutes): domain names only, nothing of the email.
+  - **MX:** can the sender's domain receive mail, and the Reply-To domain when it differs? Mail servers (MX), or with none
+    an address (A or AAAA, the implicit MX); a "null MX" (`0 .`) or nothing can't. New sign `sender-no-mx` (one sign naming
+    the sender's domain, the Reply-To's or both; not for a domain that doesn't exist, which `sender-domain-missing` already
+    counts). `aiFacts5.senderMx` (0.6.161's placeholder) now holds the answer: `true`, `false`, or `null` when not looked up.
+  - **BIMI**, only for a sender Gmail confirmed (DMARC passed): does its domain (or its organizational domain) publish
+    `default._bimi` with a Verified Mark Certificate (`a=`), and is its DMARC policy at enforcement (`_dmarc`: p=quarantine
+    or p=reject, no pct below 100)? New sign `bimi-vmc`, a verified brand: evidence toward genuine. The logo and the
+    certificate are never downloaded or checked: only the TXT records are read.
+- **Measured, not counted:** both signs weigh 0 and are added after the verdict: shown on the email's page (and its new
+  "Mail records" line), counted in Health → Model health, Signs on false alarms and in Proposed weights, like the route
+  and landing signs. They never decide whether a near copy's Mark safe carries. No email is judged differently: the checks
+  level stays 109 (analyze.js's plumbing recorded as cosmetic).
+- **Settings → Policy → Certificate logs** (`src/intel/certlog.js`; `CERT_WATCH`, off by default, needs the look-alike watch;
+  a settings file never turns it on). Once a day crt.sh, a public search of the Certificate Transparency logs where every
+  web certificate is written when issued, is asked for certificates whose names contain your domain's name (one query an
+  hour at most, one label each: `maple-schools`, and `mapleschools` for a name with a hyphen; a label under 5 letters is
+  never asked; a failure is tried again the next hour). A domain whose own name contains your label, or is one change
+  from it, joins Threats → Look-alikes marked "found in certificate logs" (with its certificate's names and date): `new`
+  (an alert, the re-check of delivered mail, a strong sign in mail) when its certificate is under 30 days old, else "there
+  before" (a small sign, no alert), exactly as a domain the DNS watch finds. Never a vendor's site named after you
+  (`yours.vendor.example`), a platform's shared domain, or your own; a name DNS says no longer exists is left out; one the
+  DNS watch already lists only gets the note. Only the label is sent, to crt.sh. **Checks level:** not raised. The judging
+  code is unchanged (the same look-alike signs and weights read the same list); only the list grows, as it does every day
+  from the DNS watch, and a newly listed domain's delivered mail is checked again by the existing re-check.
+- **Threats → Look-alikes** says whether the certificate logs are asked and how the last query went. **Demo:** a made-up
+  look-alike found in the certificate logs, and a few answered emails with the new measured signs.
+
 ## 0.6.161: Landing pages, read as text and measured; facts recorded for a future AI input format
 
 - **Settings → Policy → Landing page** (`src/intel/landing.js`; `LANDING_PAGE`, off by default, needs Follow links on; a
