@@ -137,7 +137,9 @@ function signKindsOf(signals) {
     const out = new Set();
     for (const s of signals || []) {
         const k = String((s && s.kind) || '');
-        if (!k || NEUTRAL_SIGNS.has(k)) continue;
+        // (0.6.161) Nor the landing-page signs (measured, not counted, and found only when a page was read): they never decide
+        // whether an answer carries.
+        if (!k || NEUTRAL_SIGNS.has(k) || /^landing-/.test(k)) continue;
         out.add(k);
         for (const sub of Array.isArray(s.kinds) ? s.kinds : []) out.add(`${k}:${String(sub).slice(0, 30)}`);
     }

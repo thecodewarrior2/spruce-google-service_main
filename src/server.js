@@ -108,7 +108,7 @@ const DEMO_PROJECT = 'demo-project';
 const POLICY_TRIES = 5, POLICY_LOCK_MS = 10 * 60 * 1000;
 // What a policy change is for, in Activity's words (a wrong project ID, 0.5.30).
 const POLICY_WHAT = { mode: 'the mode', aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads inside mail',
-    aiMovesInside: 'whether the Let the AI alone move staff email', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', lumu: 'Lumu (on or off)', suspiciousLabel: 'the Suspicious label', followLinks: 'Follow links (off, short links only, or all links)', ignoreSuspicious: 'Ignore suspicious', nearCopyAnswers: 'near-copy answers', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
+    aiMovesInside: 'whether the Let the AI alone move staff email', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', lumu: 'Lumu (on or off)', suspiciousLabel: 'the Suspicious label', followLinks: 'Follow links (off, short links only, or all links)', landingPage: 'Landing page (reading the page a followed link ends on)', ignoreSuspicious: 'Ignore suspicious', nearCopyAnswers: 'near-copy answers', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
     strictSpam: 'Skip review', allowDomains: 'the allowlisted domains', allowAddresses: 'the allowlisted addresses', allowLinkDomains: 'the allowed link domains', releasesRepo: 'the release repository', modelRepo: 'the model repository', retentionDays: 'how long records are kept', watchScope: 'who is checked (the pilot or the whole domain)' };
 // The project ID a policy change must be confirmed with ('' when the dashboard doesn't know it).
 const expectedProject = (cfg) => cfg.project || (cfg.demo ? DEMO_PROJECT : '');
@@ -355,6 +355,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const rows = await store.getStats(days[0], days[6]).catch(() => []);
         const sum = (f) => rows.reduce((t, r) => t + (Number(r[f]) || 0), 0);
         return { cleared: sum('standingCleared'), held: sum('standingHeld'), wouldClear: sum('standingWouldClear'), wouldReview: sum('standingWouldReview') };
+    };
+    // (0.6.161) The landing pages read today (Settings → Policy → Landing page), from the day's counter.
+    const landingToday = async () => {
+        const day = A.dayIn(Date.now(), cfg.timeZone);
+        const rows = await store.getStats(day, day).catch(() => []);
+        return rows.reduce((t, r) => t + (Number(r.landingRead) || 0), 0);
     };
     // (0.6.137) Health → Statistics.
     const statisticsOf = async (q) => {
@@ -766,7 +772,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const { records } = await load(q);
             const tx = (await store.getState('trainingExport')) || {};
             const E = spruce.load();
-            return Object.assign(A.modelHealth(records, Date.now(), nDays(q), { orgDomains: cfg.orgDomains, aiSuspicious: cfg.aiSuspicious, aiThreshold: cfg.aiThreshold }), { current: `${E.modelInfo.name} ${E.modelInfo.version}`, threshold: cfg.aiThreshold, trainingExport: !!tx.enabled });
+            return Object.assign(A.modelHealth(records, Date.now(), nDays(q), { orgDomains: cfg.orgDomains, aiSuspicious: cfg.aiSuspicious, aiThreshold: cfg.aiThreshold }), { current: `${E.modelInfo.name} ${E.modelInfo.version}`, threshold: cfg.aiThreshold, trainingExport: !!tx.enabled,
+                // (0.6.161) Settings → Policy → Landing page: whether it reads pages, and how many it read today.
+                landing: { on: !!cfg.landingPage, follow: cfg.followLinks || 'off', today: await landingToday() } });
         },
         // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them, a proposal only
         // (src/dashboard/weights.js): nothing that judges email reads it. Worked out from the dashboard's copy of the records
@@ -812,7 +820,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const mb = await mailboxes();
             // (the list, only with ?mailboxes=1, at most 500: Settings → Mailboxes reads GET /api/mailboxes since 0.5.53)
             const listed = q && q.get && q.get('mailboxes') ? await store.listWatched(500) : null;
-            return { mode: cfg.mode, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, moveOnRules: cfg.moveOnRules, aiMovesInside: cfg.aiMovesInside, aiScansInside: cfg.aiScansInside, strictSpam: cfg.strictSpam || [], suspiciousLabel: cfg.suspiciousLabel, suspiciousLabelName: cfg.suspiciousLabelName, adultLabelName: cfg.adultLabelName || '', followLinks: cfg.followLinks || 'off', ignoreSuspicious: !!cfg.ignoreSuspicious, senderStanding: cfg.senderStanding || 'off', nearCopyAnswers: cfg.nearCopyAnswers || 'all', standingWeek: await standingWeek(), recheck: cfg.recheck, recheckDays: cfg.recheckDays, recheckAfterUpdateHours: cfg.recheck ? cfg.recheckAfterUpdateHours : 0, brakePerHour: cfg.brakePerHour,
+            return { mode: cfg.mode, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, moveOnRules: cfg.moveOnRules, aiMovesInside: cfg.aiMovesInside, aiScansInside: cfg.aiScansInside, strictSpam: cfg.strictSpam || [], suspiciousLabel: cfg.suspiciousLabel, suspiciousLabelName: cfg.suspiciousLabelName, adultLabelName: cfg.adultLabelName || '', followLinks: cfg.followLinks || 'off', landingPage: !!cfg.landingPage, ignoreSuspicious: !!cfg.ignoreSuspicious, senderStanding: cfg.senderStanding || 'off', nearCopyAnswers: cfg.nearCopyAnswers || 'all', standingWeek: await standingWeek(), recheck: cfg.recheck, recheckDays: cfg.recheckDays, recheckAfterUpdateHours: cfg.recheck ? cfg.recheckAfterUpdateHours : 0, brakePerHour: cfg.brakePerHour,
                      brakeLimit: await service.brakeLimit(), spamBrakePerHour: cfg.spamBrakePerHour || 0, campaignHoldAfter: cfg.campaignHoldAfter, alertEmail: cfg.alertEmail || '',
                      orgDomains: cfg.orgDomains, pilotGroups: cfg.pilotGroups, pilotOu: cfg.pilotOu, pilotUsers: cfg.pilotUsers.length, watchScope: cfg.watchScope, allowDomains: cfg.allowDomains, allowLinkDomains: cfg.allowLinkDomains || [], allowAddresses: cfg.allowAddresses.length,
                      retentionDays: cfg.retentionDays, storeSubjects: cfg.storeSubjects, storeAiQuotes: cfg.storeAiQuotes, movedLabel: cfg.movedLabel,
@@ -822,7 +830,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                      mailboxes: listed && listed.map(u => ({ email: u.email, lastNotification: u.lastNotification || null, watchExpiration: u.watchExpiration || null })),
                      renew, digest, trainingExport, timeZone: cfg.timeZone, version: VERSION, donateButton: cfg.donateButton,
                      policy, projectKnown: !!expectedProject(cfg), demoProjectId: cfg.demo ? DEMO_PROJECT : null,
-                     checks: { cloudflare: cfg.cloudflareThreats, safeBrowsing: await safeBrowsingOn(), phishingLists: cfg.phishingLists, siteAge: cfg.siteAge, followLinks: cfg.followLinks || 'off' },
+                     checks: { cloudflare: cfg.cloudflareThreats, safeBrowsing: await safeBrowsingOn(), phishingLists: cfg.phishingLists, siteAge: cfg.siteAge, followLinks: cfg.followLinks || 'off', landingPage: !!cfg.landingPage, landingToday: await landingToday() },
                      // Settings → Safe Browsing (0.5.23): on or off, whether a key is saved (who, when), how the lookups go. Never the key.
                      safeBrowsing: await safeBrowsingInfo(),
                      // Settings → Spamhaus, Settings → abuse.ch (0.5.37): on or off, a key saved (who, when; never the key), how it goes.

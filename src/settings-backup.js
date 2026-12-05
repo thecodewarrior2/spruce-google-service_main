@@ -53,6 +53,8 @@ const GATED = {
     senderStanding: (v, cur) => (v === 'on' && cur !== 'on' ? 'turning on sender standing is done on the Policy page' : null),
     // (0.6.159) Near-copy answers carrying a Mark safe: turned on on the Policy page, not by a file.
     nearCopyAnswers: (v, cur) => (v === 'all' && cur !== 'all' ? 'carrying Mark safe answers to near copies is turned on on the Policy page' : null),
+    // (0.6.161) Reading the pages links lead to: turned on on the Policy page (its risks agreed to there), not by a file.
+    landingPage: (v, cur) => (v === true && cur !== true ? 'reading the pages links lead to (Landing page) is turned on on the Policy page' : null),
     watchScope: (v, cur) => (v !== cur ? 'who is checked is confirmed with your own address on the Policy page' : null),
     releasesRepo: (v, cur) => (v !== cur ? 'where updates come from is confirmed with your own address on Settings → Update' : null),
     modelRepo: (v, cur) => (v !== cur ? 'where the AI model comes from is confirmed with your own address on Settings → Update' : null)

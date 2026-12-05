@@ -42,7 +42,7 @@ function slimmer() {
         subject: I(r.subject), campaign: I(r.campaign), campaignLabel: I(r.campaignLabel),
         status: I(r.status), score: r.score, evidence: I(r.evidence), action: I(r.action), trigger: I(r.trigger), why: I(r.why), mode: I(r.mode),
         ai: r.ai ? Object.freeze({ probability: r.ai.probability, ...(typeof r.ai.spam === 'number' ? { spam: r.ai.spam } : {}), model: I(r.ai.model) }) : r.ai,
-        signals: Object.freeze((r.signals || []).filter(x => x && (x.weight >= 2 || /^route-/.test(String(x.kind || '')))).map(x => Object.freeze({ kind: I(x.kind), text: I(x.text), weight: x.weight }))),
+        signals: Object.freeze((r.signals || []).filter(x => x && (x.weight >= 2 || /^(route|landing)-/.test(String(x.kind || '')))).map(x => Object.freeze({ kind: I(x.kind), text: I(x.text), weight: x.weight }))),
         state: I(r.state), held: I(r.held), braked: r.braked, userPlaced: r.userPlaced, ownAddressUnverified: r.ownAddressUnverified,
         releasedBy: I(r.releasedBy), releasedAt: r.releasedAt, releasedByUser: r.releasedByUser, falseAlarm: r.falseAlarm, unclear: r.unclear, markedBy: I(r.markedBy),
         heldMovedBy: I(r.heldMovedBy), heldMovedAt: r.heldMovedAt, inside: r.inside,
@@ -74,7 +74,7 @@ function slimmer() {
         // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): an email an admin answered keeps every sign that
         // counts, as its kind and points only (the signals above keep only those of 2 points or more), so the proposal can
         // weigh the 1-point signs too. A sign without a kind is kept as the dashboard's group for it.
-        answerSigns: r.markedBy && r.action !== 'promo' ? Object.freeze((r.signals || []).filter(x => x && (x.weight > 0 || /^route-/.test(String(x.kind || ''))))
+        answerSigns: r.markedBy && r.action !== 'promo' ? Object.freeze((r.signals || []).filter(x => x && (x.weight > 0 || /^(route|landing)-/.test(String(x.kind || ''))))
             .map(x => Object.freeze({ k: I(x.kind || `other:${categoryOf(x)}`), w: Number(x.weight) || 0 }))) : undefined
     });
 }

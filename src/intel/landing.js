@@ -1,0 +1,238 @@
+'use strict';
+// (0.6.161) Settings → Policy → Landing page (off by default; needs Follow links on): what the page a link in an outside email
+// ends on looks like, read once by the service itself, never run. After src/intel/follow.js has followed a link through its
+// redirects, the page where it ends is asked for once (one GET) and its HTML read as text for a few facts:
+//   password       a password field (<input type=password>);
+//   formElsewhere  a form that sends what is typed to another site than the page's own;
+//   brand          the brand the page names (its title, its site name, its first headings, a picture's alt text), read with
+//                  the engine's own brand list (vendor/spruce/shared.js displayNameBrand), and brandOwner: whether the page's
+//                  site is that brand's ('yes'), carries its name under another ending ('unsure') or isn't ('no'); '' for none;
+//   signIn         a sign-in look (an email or user field with a password field, "sign in", "verify your account");
+//   redirect       a meta refresh or a script that sends the reader on (a hint: nothing is run or followed from here);
+//   parked         a parked or for-sale domain, or an error page (an HTTP error, "not found", "account suspended").
+// Only these yes/no answers, the brand's name, the host and the HTTP status are kept (a day, per host and path): nothing of
+// the page's text, its title or its address beyond the host. The signs made from them weigh 0 (measured, not counted:
+// analyze.js), so no email is judged differently for them.
+//
+// What is never done, whatever the page says:
+//   - nothing on it runs (no JavaScript), no form is ever sent, no cookie is kept or sent, no Referer;
+//   - nothing else is fetched: no picture, script, style sheet, frame, or a link or redirect on the page;
+//   - one GET a page, at most PAGE_MS (5 s) in all and LANDING_MAX (512 KB) read; only a web page's text (text/html or
+//     XHTML) is read; anything else is closed at its headers;
+//   - only http(s) on ports 80 and 443, no address written as numbers, no user name or password in the address, and each
+//     host's addresses checked as the connection is made (follow.js checkedLookup): a private, loopback, link-local or
+//     reserved address is refused;
+//   - never a link Follow links doesn't follow (unsubscribe, sign-in, password-reset and one-time links, mailing services'
+//     click tracking, a verified sender's own links, the organization's own or a big brand's sites; Trusted senders and mail
+//     from inside are never read), and never a page whose address follow.js wouldn't request (the same rules, as for 'all');
+//   - tracking codes (utm_…) and any part of the address that holds an email address are left out of the request;
+//   - a fixed, neutral User-Agent that names no person, district or service.
+// A failure (a timeout, a refusal, a limit reached) changes nothing: the link has no landing facts.
+const dns = require('dns');
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
+const { Parser } = require('htmlparser2');
+const { checkedLookup, withoutTracking, pageRedirect } = require('./follow');
+
+const PAGE_MS = 5000, LANDING_MAX = 512 * 1024, PER_EMAIL = 3, PER_HOUR = 600, PER_HOST_HOUR = 60;
+const CACHE_MS = 24 * 3600 * 1000, FAIL_MS = 30 * 60 * 1000, MEMORY_MS = 10 * 60 * 1000, MEMORY_MAX = 2000;
+const UA = 'Mozilla/5.0 (compatible; page-check)';
+// How much of the page's own words are looked at for the sign-in and parked phrases (in memory only, never kept).
+const TEXT_MAX = 40000;
+
+// One GET for a web page: { status, html?, truncated? } or throws (no answer in PAGE_MS, a refused address, a network error).
+// Redirects are not followed (follow.js already did). Only a web page's text is read, at most maxBytes.
+function fetchPage(url, { lookup = checkedLookup(dns.lookup), timeoutMs = PAGE_MS, maxBytes = LANDING_MAX } = {}) {
+    return new Promise((resolveP, reject) => {
+        let u;
+        try { u = new URL(url); } catch (e) { reject(new Error('not an address')); return; }
+        if (!/^https?:$/.test(u.protocol)) { reject(new Error('not a web address')); return; }
+        u.hash = '';
+        const lib = u.protocol === 'https:' ? https : http;
+        let settled = false, req = null, res0 = null;
+        const finish = (err, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (res0) res0.destroy();
+            if (req) req.destroy();
+            if (err) reject(err); else resolveP(value);
+        };
+        const timer = setTimeout(() => finish(Object.assign(new Error('no answer in time'), { code: 'ETIMEDOUT' })), timeoutMs);
+        req = lib.request(u, { method: 'GET', lookup, agent: false, timeout: timeoutMs,
+            headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', 'accept-language': 'en' } }, (res) => {
+            res0 = res;
+            const out = { status: res.statusCode };
+            if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(String(res.headers['content-type'] || ''))) { finish(null, out); return; }   // the body is never read
+            const chunks = []; let size = 0;
+            const done = () => { out.html = Buffer.concat(chunks).toString('utf8'); finish(null, out); };
+            res.on('data', (c) => {
+                if (settled) return;
+                const room = maxBytes - size;
+                chunks.push(c.length > room ? c.subarray(0, room) : c);
+                size += Math.min(c.length, room);
+                if (size >= maxBytes) { out.truncated = true; done(); }
+            });
+            res.on('end', done);
+            res.on('error', done);
+        });
+        req.on('timeout', () => finish(Object.assign(new Error('no answer in time'), { code: 'ETIMEDOUT' })));
+        req.on('error', (e) => finish(e));
+        req.end();
+    });
+}
+
+const SIGN_IN_RE = /\b(sign[\s-]?in|log[\s-]?in|log[\s-]?on|verify your (account|identity|email|mailbox)|confirm your (account|identity|password|email)|enter your password|re-?enter (your )?password|account (verification|suspended|locked|will be (closed|suspended)))\b/i;
+const VERIFY_RE = /\b(verify|confirm|validate|unlock|restore) (your )?(account|identity|email|mailbox|password)\b/i;
+const PARKED_RE = /\b(this domain (name )?(is|may be) for sale|buy this domain|domain (name )?(is )?parked|parked (free|domain|by)|domain parking|parkingcrew|sedoparking|bodis\.com|hugedomains|afternic|this domain is available|domain for sale|account (has been )?suspended|this account has been suspended|website (is )?(currently )?unavailable|site not found|page not found|404 not found|403 forbidden|500 internal server error|bad gateway|service unavailable|welcome to nginx|apache2? (ubuntu |debian )?default page|it works!|index of \/|coming soon)\b/i;
+const USER_FIELD_RE = /e-?mail|user(name|id)?\b|login|log-in|account|identifier|\bid\b/i;
+
+// What a page's HTML shows (nothing is run): see the file's head. pageUrl: the address it was fetched from.
+function parsePage(html, pageUrl, E) {
+    const text = String(html || '').slice(0, LANDING_MAX);
+    let page;
+    try { page = new URL(pageUrl); } catch (e) { page = null; }
+    const host = page ? page.hostname.toLowerCase().replace(/\.$/, '') : '';
+    const regOf = (h) => { try { return (E && E.registrableDomain(h)) || h; } catch (e) { return h; } };
+    const st = { title: '', siteName: '', heads: [], alts: [], words: '', script: '', password: false, userField: false, formHosts: [], refresh: false };
+    const stack = [];
+    const inTag = (t) => stack.includes(t);
+    const parser = new Parser({
+        onopentag(name, a) {
+            const n = String(name || '').toLowerCase();
+            if (!['input', 'img', 'meta', 'br', 'hr', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr'].includes(n)) stack.push(n);
+            if (n === 'input') {
+                const type = String(a.type || 'text').toLowerCase();
+                if (type === 'password') st.password = true;
+                else if (['text', 'email', 'tel', ''].includes(type) && (type === 'email' || USER_FIELD_RE.test(`${a.name || ''} ${a.id || ''} ${a.autocomplete || ''} ${a.placeholder || ''} ${a['aria-label'] || ''}`))) st.userField = true;
+                if (['submit', 'button'].includes(type) && a.value && st.words.length < TEXT_MAX) st.words += ` ${a.value}`;
+                if (a.placeholder && st.words.length < TEXT_MAX) st.words += ` ${a.placeholder}`;
+            } else if (n === 'form') {
+                let to = null;
+                try { to = new URL(String(a.action || '').trim() || pageUrl, pageUrl); } catch (e) { to = null; }
+                if (to && /^https?:$/.test(to.protocol)) st.formHosts.push(to.hostname.toLowerCase().replace(/\.$/, ''));
+            } else if (n === 'meta') {
+                if (/^\s*refresh\s*$/i.test(String(a['http-equiv'] || ''))) st.refresh = true;
+                if (/^(og:site_name|application-name|og:title)$/i.test(String(a.property || a.name || '')) && a.content && st.siteName.length < 200) st.siteName += ` ${a.content}`;
+            } else if (n === 'img' && a.alt && st.alts.length < 10) st.alts.push(String(a.alt).slice(0, 100));
+        },
+        ontext(t) {
+            if (inTag('script')) { if (st.script.length < 64 * 1024) st.script += t; return; }
+            if (inTag('style') || inTag('noscript') || inTag('template')) return;
+            if (inTag('title')) { if (st.title.length < 300) st.title += t; return; }
+            if ((inTag('h1') || inTag('h2')) && st.heads.join(' ').length < 300) st.heads.push(t);
+            if (st.words.length < TEXT_MAX) st.words += ` ${t}`;
+        },
+        onclosetag(name) {
+            const n = String(name || '').toLowerCase();
+            const i = stack.lastIndexOf(n);
+            if (i >= 0) stack.length = i;
+        }
+    }, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+    try { parser.write(text); parser.end(); } catch (e) { /* what was read so far */ }
+    const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const title = clean(st.title).slice(0, 200), words = clean(st.words).slice(0, TEXT_MAX);
+    // The brand the page names: its title first, then its site name, its headings, a picture's alt text (a logo).
+    let brand = null;
+    for (const s of [title, clean(st.siteName), clean(st.heads.join(' ')), ...st.alts.map(clean)]) {
+        if (!s) continue;
+        try { brand = E && E.displayNameBrand(s.slice(0, 200)); } catch (e) { brand = null; }
+        if (brand) break;
+    }
+    let brandOwner = '';
+    if (brand && host) {
+        let owned = false;
+        try { owned = !!E.senderDomainOwnedBy(brand, host); } catch (e) { owned = false; }
+        let sameName = false;
+        try { sameName = E.companyNameOf(regOf(host)) === brand.name; } catch (e) { sameName = false; }
+        brandOwner = owned ? 'yes' : sameName ? 'unsure' : 'no';
+    }
+    const reg = host ? regOf(host) : '';
+    const formElsewhere = !!reg && st.formHosts.some(h => h && regOf(h) !== reg);
+    const look = `${title} ${words}`;
+    const signIn = (st.password && (st.userField || SIGN_IN_RE.test(look))) || (st.userField && VERIFY_RE.test(look));
+    let redirect = st.refresh;
+    if (!redirect) { try { redirect = !!pageRedirect(text, pageUrl); } catch (e) { redirect = false; } }
+    if (!redirect) redirect = /\b(?:window|document|top|self)\s*\.\s*location\b|\blocation\s*\.\s*(?:href\s*=|replace\s*\(|assign\s*\()|\blocation\s*=\s*[^=]/.test(st.script);
+    const parked = PARKED_RE.test(`${title} ${words.slice(0, 4000)}`);
+    return { password: st.password, formElsewhere, brand: brand ? String(brand.name).slice(0, 40) : '', brandOwner, signIn: !!signIn, redirect: !!redirect, parked };
+}
+
+// The address as it is requested: no #part, no tracking codes, and no query value holding an email address (a phishing page's
+// link often carries the reader's own address, to fill it in: the service never sends it). null when the path itself holds one.
+function sendable(url) {
+    let u;
+    try { u = new URL(withoutTracking(url)); } catch (e) { return null; }
+    u.hash = '';
+    if (/@|%40/i.test(u.pathname)) return null;
+    for (const [k, v] of [...u.searchParams.entries()]) if (/@/.test(v) || /@|%40/i.test(k)) u.searchParams.delete(k);
+    return u.href;
+}
+
+// The landing-page reader. follower: follow.js's (its eligible() decides what may be requested, as for 'all'); get: the page
+// request (tests); resolve: the DNS lookup used by the checked lookup (tests); onRead: called once per page read from the
+// network (Health's count of pages read today).
+function createLandingReader({ engine, follower, store = null, log = console, get = null, resolve = null, now = () => Date.now(), onRead = null } = {}) {
+    const E = engine;
+    const lookup = checkedLookup(resolve || dns.lookup);
+    const ask = get || ((url) => fetchPage(url, { lookup }));
+    const memory = new Map(), perHost = new Map();
+    let hour = { start: now(), n: 0 };
+    const stats = { read: 0, cached: 0, refused: 0, failed: 0 };
+    const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.$/, ''); } catch (e) { return ''; } };
+
+    // Whether a page may be requested: what follow.js would request in 'all' mode, and nothing else.
+    function eligible(url, o = {}) {
+        if (!follower || typeof follower.eligible !== 'function') return false;
+        try { return !!follower.eligible(url, '', Object.assign({}, o, { mode: 'all' })) && !!sendable(url); } catch (e) { return false; }
+    }
+    const keyOf = (url) => { let u; try { u = new URL(url); } catch (e) { return ''; } return crypto.createHash('sha256').update(`spruce-landing|${u.hostname.toLowerCase()}|${u.pathname}`).digest('hex').slice(0, 32); };
+    const remember = async (key, value, ms) => {
+        memory.set(key, { at: now(), value });
+        if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
+        if (store && store.setCached) await store.setCached('landing', key, value || { failed: true }, ms).catch(() => {});
+    };
+
+    // What the page at url shows: { host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect, from }
+    // or null (not read: not allowed, a limit, a failure). o: { orgDomains, senderDomain, verified, fresh }.
+    async function read(url, o = {}) {
+        if (!eligible(url, o)) { stats.refused++; return null; }
+        const target = sendable(url), host = hostOf(target), key = keyOf(target);
+        if (!host || !key) return null;
+        const mem = memory.get(key);
+        if (mem && !mem.value && now() - mem.at < FAIL_MS) { stats.cached++; return null; }
+        if (mem && mem.value && !o.fresh && now() - mem.at < MEMORY_MS) { stats.cached++; return Object.assign({}, mem.value, { from: 'cache' }); }
+        if (store && store.getCached) {
+            const c = await store.getCached('landing', key).catch(() => null);
+            if (c && c.failed) { stats.cached++; memory.set(key, { at: now(), value: null }); return null; }
+            if (c && c.host && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c }); return Object.assign({}, c, { from: 'cache' }); }
+        }
+        if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
+        if (hour.n >= PER_HOUR) { stats.refused++; return null; }
+        let c = perHost.get(host);
+        if (!c || now() - c.start >= 3600 * 1000) { c = { start: now(), n: 0 }; perHost.set(host, c); if (perHost.size > 500) perHost.delete(perHost.keys().next().value); }
+        if (c.n >= PER_HOST_HOUR) { stats.refused++; return null; }
+        hour.n++; c.n++;
+        let r;
+        try { r = await ask(target); }
+        catch (e) {
+            stats.failed++;
+            log.warn && log.warn(`landing page ${host}: ${String(e && e.message || e).slice(0, 120)}`);
+            await remember(key, null, FAIL_MS);
+            return null;
+        }
+        stats.read++;
+        if (onRead) { try { await onRead(); } catch (e) { /* only a count */ } }
+        const status = Number(r && r.status) || 0;
+        const facts = r && typeof r.html === 'string' ? parsePage(r.html, target, E)
+            : { password: false, formElsewhere: false, brand: '', brandOwner: '', signIn: false, redirect: status >= 300 && status < 400, parked: false };
+        if (status >= 400) facts.parked = true;
+        const value = Object.assign({ host: host.slice(0, 253), status }, facts);
+        await remember(key, value, CACHE_MS);
+        return Object.assign({}, value, { from: 'network' });
+    }
+    return { read, eligible, stats, PER_EMAIL };
+}
+
+module.exports = { createLandingReader, fetchPage, parsePage, sendable, PAGE_MS, LANDING_MAX, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };

@@ -353,6 +353,14 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
         const kind = pickKind(kinds[answer]);
         const phish = answer === 'phishing';
         const signals = ANSWER_SIGNS.filter(([, , pp, ps]) => r() < (phish ? pp : answer === 'safe' ? ps : (pp + ps) / 2)).map(([k, w, , , text]) => ({ weight: w, kind: k, text }));
+        // (0.6.161) A measured landing-page sign and the page's facts on a few (drawn without the generator, so the rest of the
+        // demo stays the same): a made-up sign-in page under a brand's name on a site that isn't the brand's.
+        const landingPage = (phish && i % 5 === 0) || (answer === 'safe' && i % 25 === 0)
+            ? { host: `docs.account-check-madeup-${i}.example`, status: 200, password: true, formElsewhere: phish, brand: 'Microsoft', brandOwner: 'no', signIn: true, parked: false, redirect: false } : null;
+        if (landingPage) {
+            signals.push({ weight: 0, kind: 'landing-password-not-brand', text: `A link leads to a page (${landingPage.host}) that asks for a password under Microsoft's name, but ${landingPage.host} isn't Microsoft's site (the page was read as text by the service, never run). Not counted yet: being measured.` });
+            if (landingPage.formElsewhere) signals.push({ weight: 0, kind: 'landing-signin-form-elsewhere', text: `A link leads to a sign-in page (${landingPage.host}) whose form sends what is typed to another site (the page was read as text by the service, never run). Not counted yet: being measured.` });
+        }
         const score = signals.reduce((a, x) => a + x.weight, 0);
         const ai = Math.round((phish ? 0.35 + 0.65 * Math.sqrt(r()) : answer === 'spam' ? 0.2 + 0.5 * r() : 0.75 * r() * r() + (r() < 0.15 ? 0.25 : 0)) * 1000) / 1000;
         const at = now - r.int(1, 30) * DAY + r.int(7, 17) * 3600 * 1000 - DAY / 2;
@@ -373,7 +381,8 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
             why: moves ? (score >= 5 ? `the rule checks scored it ${score} (moved from 5)` : `the AI was ${Math.round(ai * 100)}% sure it is phishing (moved from 90%)`) : score >= 3 ? `the rule checks scored it ${score} (suspicious from 3, moved from 5)` : `the AI scored it ${Math.round(ai * 100)}% (suspicious from 65%, moved from 90%)`,
             mode: enforce ? 'enforce' : 'monitor', evidence: 'weak', inside: !outside,
             state: action === 'move' ? (phish || answer === 'spam' ? 'moved' : 'released') : 'inbox', ...(action === 'move' && answer === 'safe' ? { releasedBy: by, releasedAt: at + 2 * 3600 * 1000 } : {}),
-            falseAlarm: answer === 'safe', spam: answer === 'spam', markedBy: by });
+            falseAlarm: answer === 'safe', spam: answer === 'spam', markedBy: by,
+            ...(landingPage ? { aiFacts5: { landing: [landingPage], route: null, linkSitesNew: [{ site: landingPage.host.split('.').slice(-2).join('.'), first: true }], senderMx: null } } : {}) });
     }
 }
 

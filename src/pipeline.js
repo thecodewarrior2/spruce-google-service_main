@@ -23,7 +23,7 @@ const { looksLikeReply } = require('./engine/replychain');
 const training = require('./training');
 const spruce = require('./engine/spruce');
 const repos = require('./repos');
-const { indexOf: recheckIndex, lookFor, foundWords, eventNames, eventHasMessageId, eventType } = require('./recheck');
+const { indexOf: recheckIndex, lookFor, foundWords, eventNames, eventHasMessageId, eventType, hashOf: recheckHash } = require('./recheck');
 const { checksLevel: currentChecksLevel } = require('./checks-level');
 const { variantsOf: lookalikeVariants, weightOf: lookalikeWeight, NEW_DAYS: LOOKALIKE_NEW_DAYS } = require('./lookalike');
 const sims = require('./simulations');
@@ -298,7 +298,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -405,11 +405,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
+            : bad({ landingPage: 'Landing page is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
     }
     if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
@@ -430,7 +430,7 @@ function policyWords(key, v) {
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -753,6 +753,9 @@ class Service {
                 ? `${by} set Follow links to all links on the dashboard (${how}): every link in an outside email (but unsubscribe, sign-in, one-time links and mailing services' click tracking) is followed through its redirects by the service itself, and where it ends is checked like any link. The service asks each site for its headers (and, from 0.6.135, reads up to 64 KB of a web page at the end as text, never run, for a redirect written in it: a meta refresh or a written-out script address), so the sites a link passes through, the sender's own included, see a request from Google Cloud: a sender may learn the email arrived. Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, 100 to one site, each answer kept a day.`
                 : value === 'short' ? `${by} set Follow links to short links only on the dashboard (${how}): where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened. Unsubscribe, sign-in and one-time links, mailing services' click tracking, Trusted senders and mail from inside are never followed; at most 5 links an email, 300 requests an hour, each answer kept a day.`
                 : `${by} turned off Follow links on the dashboard (${how}): links are judged by their own host again, and nothing is followed.`)
+            : key === 'landingPage' ? (value
+                ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
+                : `${by} turned off Landing page on the dashboard (${how}): no page a link leads to is read any more.`)
             : key === 'suspiciousLabel' ? (value
                 ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too${this.cfg.adultLabelName ? `; adult content and sextortion, moved or not, get ${this.cfg.adultLabelName}` : ''}. Nothing is moved by it.`
                 : `${by} turned off the Suspicious label on the dashboard (${how}): no more emails get it; the ones that have it keep it.`)
@@ -1145,7 +1148,35 @@ class Service {
         if (mode !== 'short' && mode !== 'all') return null;
         if (!this._follower) this._follower = (this.intel && this.intel.follower) || require('./intel/follow').createFollower({ engine: spruce.load(), store: this.store, log: this.log, now: () => this.now() });
         const f = this._follower, opts = { mode, orgDomains: this.cfg.orgDomains || [] };
-        return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)) };
+        // (0.6.161) Settings → Policy → Landing page (src/intel/landing.js): the page a followed link ends on, read once, never run.
+        let landing;
+        if (this.cfg.landingPage) {
+            if (!this._landing) this._landing = (this.intel && this.intel.landing) || require('./intel/landing').createLandingReader({ engine: spruce.load(), follower: f, store: this.store, log: this.log, now: () => this.now(),
+                onRead: () => this.count(this.dayOf(this.now()), 'landingRead') });
+            const L = this._landing;
+            landing = { PER_EMAIL: L.PER_EMAIL, read: (u, x) => L.read(u, Object.assign({}, opts, x)) };
+        }
+        return { mode, PER_EMAIL: f.PER_EMAIL, eligible: (u, t, x) => f.eligible(u, t, Object.assign({}, opts, x)), follow: (u, t, x) => f.follow(u, t, Object.assign({}, opts, x)), ...(landing ? { landing } : {}) };
+    }
+    // (0.6.161) aiFacts5.linkSitesNew (src/context-facts.js): for each of the email's first link sites (registrable domains; never
+    // the organization's own, a big brand's or a free-mail service's, which the re-check index leaves out), whether an earlier
+    // email to the organization, received in the re-check window (RECHECK_DAYS), had it: the re-check index (src/recheck.js)
+    // holds each delivered email's link sites as hashes (its sender's and Reply-To domains too). Only for an outside email being
+    // recorded, one small query a site; null when re-checking is off or the store can't say. Nothing is decided on it.
+    async linkSitesNew(result, msg, user) {
+        const f5 = result && result.aiFacts5;
+        if (!f5 || result.inside || !this.cfg.recheck || !this.store.findIndexed) return;
+        const E = spruce.load(), org = this.cfg.orgDomains || [];
+        const sites = (result.linkDomains || []).map(d => String(d || '').toLowerCase()).filter(d => d.includes('.') && !org.some(o => d === o || d.endsWith(`.${o}`))
+            && !(E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(d)) && !E.isPersonalMailDomain(d)).slice(0, CF.LINK_SITES);
+        if (!sites.length) { f5.linkSitesNew = []; return; }
+        const rx = Number(msg && msg.internalDate) || this.now(), since = rx - (this.cfg.recheckDays || 7) * DAY;
+        try {
+            f5.linkSitesNew = await Promise.all(sites.map(async (site) => {
+                const got = await this.store.findIndexed([`d${recheckHash(site)}`], since, 5);
+                return { site, first: !got.some(g => g.receivedAt < rx && !(g.user === user && g.id === (msg && msg.id))) };
+            }));
+        } catch (e) { f5.linkSitesNew = null; }
     }
     // (0.6.128) The reader's own name on a personal account (result.selfPersonal): proven theirs when they have written to that
     // account from this mailbox (mailbox-history.js readerWrote); then the AI's score alone doesn't even leave it for review
@@ -1249,7 +1280,9 @@ class Service {
             model: ai ? ai.model : null, ai: ai && typeof ai.probability === 'number' ? ai.probability : null,
             score: result.score, status: result.status, action: decision.action, trigger: decision.trigger, why: decision.why
         };
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        // (0.6.161) aiFacts5 as read now, its link sites' newness as it was on arrival.
+        const facts5 = result.aiFacts5 ? CF.cleanFacts5(Object.assign({}, result.aiFacts5, { linkSitesNew: rec.aiFacts5 ? rec.aiFacts5.linkSitesNew : null })) : null;
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1491,6 +1524,8 @@ class Service {
         }
         // (0.6.158) Adult content or sextortion: the SPRUCE/Adult label, while the opt-in labels are on.
         const adultLabeled = await this.adultLabel(user, msg.id, result, decision);
+        // (0.6.161) Not for promotional mail (much of it, and nothing to review): its link sites stay unknown.
+        if (decision.action !== 'promo') await this.linkSitesNew(result, msg, user).catch(() => {});
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, userPlaced, labeled });
         if (adultLabeled) rec.adultLabel = true;
         if (standingNote) rec.standing = Object.assign({}, standingNote, decision.standing ? { applied: 'review' } : {});
@@ -1566,6 +1601,8 @@ class Service {
             // (0.6.85) What the AI's next input format reads beyond the email (src/context-facts.js): labels and counts, never
             // content; the retraining export gives them to the training computer as they were on arrival.
             ...(result.extraFacts ? { aiContext: result.extraFacts } : {}),
+            // (0.6.161) Facts recorded for a future input format (src/context-facts.js cleanFacts5): read by no model today.
+            ...(result.aiFacts5 ? { aiFacts5: CF.cleanFacts5(result.aiFacts5) } : {}),
             ...(result.nearPrint ? { nearPrint: result.nearPrint } : {}),
             ...(decision.autoAnswer ? autoAnswerFields(decision.autoAnswer, now) : {})
         };
@@ -3946,6 +3983,7 @@ class Service {
         const outcome = state === 'moved' ? 'moved' : decision.action === 'would-move' ? (held ? 'held' : 'would-move') : where !== 'inbox' ? 'not-in-inbox' : 'flag';
         const recheck = { at: now, source: item.source, site: item.site || null, list: item.list || null, round: item.round || null, version: item.version || null,
             before: was, beforeScore: before ? before.score : null, outcome, where, opened, movedAt: state === 'moved' ? now : null, clicks: null };
+        await this.linkSitesNew(result, msg, user).catch(() => {});
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, labeled });
         if (adultLabeled) rec.adultLabel = true;
         rec.recheck = recheck;
@@ -4505,7 +4543,9 @@ class Service {
                 const label = rec.falseAlarm === false ? 1 : 0;
                 // (0.6.26) The three-way class (genuine, spam, phishing) beside the two-way label the training reads today.
                 // (0.5.56) The whole body (aiFacts holds only what the model is given, at most 8,000 characters).
-                rows.push({ at: rec.processedAt, row: training.example(rec, label, Object.assign({}, result.aiFacts, { bodyText: String(facts.visibleText || '') }), facts.people, this.cfg.orgDomains) });
+                // (0.6.161) And the facts recorded for a future input format, as they were on arrival (rec.aiFacts5; none for an email
+                // recorded before 0.6.161): no page is read for the export.
+                rows.push({ at: rec.processedAt, row: training.example(rec, label, Object.assign({}, result.aiFacts, { bodyText: String(facts.visibleText || ''), routeListed: (rec.route && rec.route.listed) || (result.route && result.route.listed) || [] }, rec.aiFacts5 ? { aiFacts5: rec.aiFacts5 } : {}), facts.people, this.cfg.orgDomains) });
             } catch (e) { counts.failed++; this.log.error(`retraining export ${copies[0].key}:`, e); }
         }, () => rows.length >= max || Date.now() - started > budgetMs);
         counts.notReached = groups.length - reached;

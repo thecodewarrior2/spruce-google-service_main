@@ -80,6 +80,7 @@ async function followLinks(E, judged, follower, who = {}) {
         if (tried >= follower.PER_EMAIL) break;
         if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', who)) continue;
         tried++;
+        j.followTried = true;   // (0.6.161) only such a link's landing page may be read (readLandings)
         const r = await follower.follow(j.url, j.text || '', who).catch(() => null);
         if (!r || !r.final) continue;
         j.finalUrl = dotless(r.final);
@@ -95,6 +96,35 @@ async function followLinks(E, judged, follower, who = {}) {
         const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
         out.push(Object.assign({ from: host(j.url), to: host(j.finalUrl) }, r.pageSteps ? { page: true } : {}));
     }
+    return out;
+}
+
+// (0.6.161) Settings → Policy → Landing page (off by default, with Follow links on; src/intel/follow.js's ctx.follow.landing,
+// src/intel/landing.js): the page each followed link ends on (only links follow.js tried: never one it refuses), read once,
+// never run, at most landing.PER_EMAIL an email, at once. [{ host, status, password, formElsewhere, brand, brandOwner,
+// signIn, parked, redirect }] (no text of the page).
+async function readLandings(judged, follower, who = {}) {
+    const L = follower && follower.landing;
+    if (!L) return null;
+    const seen = new Set(), jobs = [];
+    for (const j of judged) {
+        if (jobs.length >= (L.PER_EMAIL || 3)) break;
+        if (!j.followTried) continue;
+        const to = j.finalUrl || j.url;
+        if (seen.has(to)) continue;
+        seen.add(to);
+        jobs.push(L.read(to, who).catch(() => null));
+    }
+    return (await Promise.all(jobs)).filter(Boolean).map(({ from, ...p }) => p);
+}
+// (0.6.161) The landing pages' signs: weight 0, measured, not counted (shown on the email, counted in Health → Model health,
+// Signs on false alarms), so reviews can show whether they find phishing before they get a weight. Added after the verdict.
+function landingSigns(pages) {
+    const out = [];
+    const pw = (pages || []).find(p => p.password && p.brand && p.brandOwner === 'no');
+    if (pw) out.push({ weight: 0, kind: 'landing-password-not-brand', text: `A link leads to a page (${pw.host}) that asks for a password under ${pw.brand}'s name, but ${pw.host} isn't ${pw.brand}'s site (the page was read as text by the service, never run). Not counted yet: being measured.` });
+    const fe = (pages || []).find(p => p.signIn && p.formElsewhere);
+    if (fe) out.push({ weight: 0, kind: 'landing-signin-form-elsewhere', text: `A link leads to a sign-in page (${fe.host}) whose form sends what is typed to another site (the page was read as text by the service, never run). Not counted yet: being measured.` });
     return out;
 }
 
@@ -242,7 +272,10 @@ async function analyze(facts, ctx = {}) {
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
     // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
     // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
-    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh }).catch(() => []) : [];
+    const followWho = { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh };
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho).catch(() => []) : [];
+    // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
+    const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
     // The network checks (they may flag links, so they come before the link signs are counted).
     // Allowlisted senders (ctx.trusted) are never moved, so their mail costs no lookups (nor the ownership one).
     // (0.6.145) How it reached Gmail (src/engine/route.js): the delivering server, signs of a re-sent or altered signed email,
@@ -252,6 +285,7 @@ async function analyze(facts, ctx = {}) {
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
         .catch(() => ({ signals: [], checks: { failed: true } }));
     const routeLook = await routeLookP;
+    const landing = await landingP;
     const allText = `${facts.subject}\n${facts.visibleText}\n${facts.hiddenText}`;
     const ownership = await ownershipP;
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
@@ -336,6 +370,8 @@ async function analyze(facts, ctx = {}) {
     const spam = safeOne(() => signsNeedingCompany(signals, facts, inside, { verified, senderAge: net.senderAge }));
     const base = { status: ctx.trusted ? 'trusted' : 'clean', reasons: [], move: false };
     const verdict = E.applyEmailSignals(base, signals) || base;
+    // (0.6.161) The landing pages' signs come after the verdict (weight 0: nothing they say judges the email).
+    signals.push(...safe(() => landingSigns(landing)));
     // What confirms it from outside the email's own text: a link a security service blocks or a
     // phishing list has, a sender on a list or blocked, a brand-new look-alike sender domain, a sender or
     // reply address the look-alike watch found newly registered, or Gmail's DMARC check failing. Rules
@@ -479,6 +515,8 @@ async function analyze(facts, ctx = {}) {
         checks: net.checks,
         // (0.6.145) The server that delivered it to Gmail, and the lists it is on (src/engine/route.js).
         route: route.server ? { server: route.server.name || '', ip: route.server.ip, listed: routeLook.found } : null,
+        // (0.6.161) Facts recorded for a future input format (src/context-facts.js facts5Of): read by no model today.
+        aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside })),
         inside,
         ownAddress,
         verified,

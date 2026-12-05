@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.6.161: Landing pages, read as text and measured; facts recorded for a future AI input format
+
+- **Settings → Policy → Landing page** (`src/intel/landing.js`; `LANDING_PAGE`, off by default, needs Follow links on; a
+  settings file never turns it on). After a link in an outside email is followed through its redirects, the page where it
+  ends is asked for once and read as text for a few facts. **Fetched:** one GET of the final address (tracking codes and any
+  query value holding an email address left out), at most 5 seconds and 512 KB of a web page's text, a fixed User-Agent
+  that names no one, no cookies, no Referer; http(s) on ports 80 and 443 only, a host resolving to a private address
+  refused; only an address Follow links itself would request (never unsubscribe, sign-in, password-reset or one-time
+  links, click tracking, a verified sender's own links, your own or big brands' sites), never for Trusted senders or mail
+  from inside; at most 3 pages an email, 600 an hour, 60 to one site. **Never:** running its scripts, sending a form, or
+  fetching anything else on it (pictures, scripts, style sheets, frames, links, redirects).
+- **Read from it:** a password field, a form sending what is typed to another site, the brand it names (the engine's brand
+  list) and whether the site is that brand's (`yes`, `no`, `unsure`), a sign-in look, a meta refresh or script redirect
+  (a hint), a parked or error page. Kept a day per host and path (a campaign's copies cost one request): those answers,
+  the brand's name, the host and the HTTP status, never the page's text.
+- **Measured, not counted:** two new signs at weight 0, `landing-password-not-brand` (a password field under a brand's
+  name on a site that isn't the brand's) and `landing-signin-form-elsewhere` (a sign-in page whose form sends elsewhere),
+  added after the verdict: shown on the email's page, counted in Health → Model health, Signs on false alarms and in
+  Proposed weights, like the route signs of 0.6.145. They never decide whether a near copy's Mark safe carries. No email is
+  judged differently: the checks level stays 109 (analyze.js's plumbing recorded as cosmetic).
+- **The email's page** lists the landing pages read and what each showed. **Health → Model health** and **Settings →
+  About** say how many pages were read today.
+- **Facts recorded for a future input format** (`aiFacts5` on each recorded email and in the retraining export; read by no
+  model today, the model's input, format 4, is unchanged): the landing pages' facts (up to 3), the route checks' answers
+  (the delivering server not the sender's nor in its SPF, a re-sent signed email, an old signature, a listed server), and
+  whether each of up to 5 link sites was new to your organization (from the re-check index's link-site hashes over the
+  re-check window); whether the sender's domain has mail servers is kept as `null` until it is looked up. The export
+  replaces your domains and gives a listed server only when a list whose terms allow training has it.
+- **The retraining export's `extra.route`** (0.6.145) now leaves out `route-server-listed` unless a list whose terms allow
+  training has the delivering server: never on Spamhaus's, abuse.ch's or Lumu's word alone (their terms don't allow it),
+  nor when the record doesn't say which list. Export only: nothing is judged differently.
+
 ## 0.6.160: Rule weights learned from the admins' answers, as a proposal
 
 - **Health → Proposed weights** (`src/dashboard/weights.js`, `GET /api/weights`, `POST /api/weights`; admins only). What

@@ -1,5 +1,5 @@
 {
   "checksLevel": 109,
-  "fingerprint": "cb6a90df274a942899045625a22d7ee66a70766ceee15cc1af6637276404db3b",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "23e006a9c71368becabe64115d32717e3b7007f543195ed4eaa5e585c60f51e5",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.161: plumbing for the landing-page reader (weight-0 signs added after the verdict) and aiFacts5 on the result; no verdict changes"
 }

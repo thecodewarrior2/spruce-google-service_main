@@ -144,4 +144,58 @@ function cleanContext(x) {
 }
 const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-signature', 'route-server-listed', 'dkim-appended', 'dkim-unsigned-header'];
 
-module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext };
+// (0.6.161) Facts recorded for a future input format (format 5), read by no model today: the model's input (vendor/spruce/ai.js
+// modelInputParts, format 4) is unchanged, and changes only with a new model. Kept on an email's record (rec.aiFacts5) as they
+// were on arrival, and given to the retraining export, so a later model can learn from them. Never content: yes/no answers,
+// a brand's name, hosts and domains already in the record, an HTTP status. Each part is null when unknown or not looked at.
+//   landing       [{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }], the pages the
+//                 first links led to (src/intel/landing.js, Settings → Policy → Landing page), at most LANDING_FACTS; null
+//                 when no page was read (the setting off, mail from inside or Trusted senders, nothing to read);
+//   route         { unrelatedServer, resentCopy, oldSignature, serverListed, listedTrainable } (src/engine/route.js, 0.6.145):
+//                 the delivering server isn't the sender's nor in its SPF, a signed email re-sent to others (DKIM replay),
+//                 a signature days old, the server on a list (listedTrainable: on a list whose terms allow training, so not
+//                 only Spamhaus, abuse.ch or Lumu); null when Gmail's record of it wasn't read, or for mail from inside;
+//   linkSitesNew  [{ site, first }], the email's first LINK_SITES link sites (registrable domains; never your own, a big
+//                 brand's or a free-mail service's): first, no earlier email to the organization in the re-check window
+//                 (RECHECK_DAYS) had it (pipeline.js linkSitesNew, from the re-check index); null when unknown (re-checking
+//                 off, or not looked up);
+//   senderMx      whether the sender's domain has mail servers (MX): not looked up yet, always null.
+const LANDING_FACTS = 3, LINK_SITES = 5;
+const NO_TRAINING_LISTS = /URLhaus|ThreatFox|abuse\.ch|Spamhaus|Lumu/i;
+function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false } = {}) {
+    const kinds = new Set((signals || []).map(s => s && s.kind).filter(Boolean));
+    const found = Array.isArray(routeFound) ? routeFound : [];
+    return cleanFacts5({
+        landing: Array.isArray(landing) ? landing : null,
+        route: inside || !routeServer ? null : {
+            unrelatedServer: kinds.has('route-unrelated-server'), resentCopy: kinds.has('route-resent-copy'), oldSignature: kinds.has('route-old-signature'),
+            serverListed: found.length > 0, listedTrainable: found.some(n => !NO_TRAINING_LISTS.test(String(n || '')))
+        },
+        linkSitesNew: null,
+        senderMx: null
+    });
+}
+// Only the known keys, each of its kind. forExport: as the retraining export gives them (sites and hosts with the organization's
+// domains replaced by mapHost; a listed server only when a list that allows training has it, else unknown).
+function cleanFacts5(x, { forExport = false, mapHost = (h) => h } = {}) {
+    if (!x || typeof x !== 'object') return null;
+    const yes = (v) => v === true;
+    const host = (v) => (typeof v === 'string' && /^[a-z0-9.-]{1,253}$/i.test(v) ? mapHost(v.toLowerCase()) : '');
+    const landing = Array.isArray(x.landing) ? x.landing.filter(p => p && typeof p === 'object' && host(p.host)).slice(0, LANDING_FACTS).map(p => ({
+        host: host(p.host), status: Number.isInteger(p.status) && p.status >= 0 && p.status < 1000 ? p.status : 0,
+        password: yes(p.password), formElsewhere: yes(p.formElsewhere),
+        brand: typeof p.brand === 'string' ? p.brand.replace(/[^\w .&'-]/g, '').slice(0, 40) : '',
+        brandOwner: ['yes', 'no', 'unsure'].includes(p.brandOwner) && p.brand ? p.brandOwner : '',
+        signIn: yes(p.signIn), parked: yes(p.parked), redirect: yes(p.redirect)
+    })) : null;
+    const r = x.route && typeof x.route === 'object' ? x.route : null;
+    const route = r ? {
+        unrelatedServer: yes(r.unrelatedServer), resentCopy: yes(r.resentCopy), oldSignature: yes(r.oldSignature),
+        serverListed: forExport ? (yes(r.listedTrainable) ? true : yes(r.serverListed) ? null : false) : yes(r.serverListed),
+        ...(forExport ? {} : { listedTrainable: yes(r.listedTrainable) })
+    } : null;
+    const linkSitesNew = Array.isArray(x.linkSitesNew) ? x.linkSitesNew.filter(s => s && host(s.site) && typeof s.first === 'boolean').slice(0, LINK_SITES).map(s => ({ site: host(s.site), first: s.first })) : null;
+    return { landing, route, linkSitesNew, senderMx: typeof x.senderMx === 'boolean' ? x.senderMx : null };
+}
+
+module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext, facts5Of, cleanFacts5, LANDING_FACTS, LINK_SITES };

@@ -101,6 +101,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   the same); a signature made days before it arrived; and the delivering server on Spamhaus's IP lists (ZEN) or domain list
   (DBL), the phishing lists, or ThreatFox's or Lumu's server addresses. They get weights once reviews show which ones
   find phishing rather than false alarms: (0.6.160) Health → Proposed weights shows what your answers say they should be.
+- **Landing pages** (0.6.161, Settings → Policy → Landing page, off by default, with Follow links on): the page a
+  followed link ends on is read once as text (never run) for a password field, a sign-in form sending what is typed to
+  another site, and the brand it names. Measured, not counted yet (weight 0, shown on the email and in Health → Model
+  health, Signs on false alarms): a password field under a brand's name on a site that isn't the brand's
+  (`landing-password-not-brand`), and a sign-in page whose form sends to another site (`landing-signin-form-elsewhere`).
 - **Imitation:** a brand's name on an address that isn't the brand's (unless your reviewers confirmed that sender: Brand
   senders), look-alikes of your own domain, which a daily watch finds as soon as they are registered, and (since 0.6.87)
   look-alikes of the companies that mail you: a sender, reply address or link one small change away from a vendor with

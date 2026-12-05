@@ -551,6 +551,58 @@ Allowlist. While suspended, `allowedNow`, `allowLinkDomainsNow`, `brandSenderSet
 listed, and each email from it is tagged (`allowSuspended`). "Still trusted" (`resolveAllowReview`) takes a new snapshot
 and can answer the tagged emails as false alarms.
 
+## Landing pages
+
+(0.6.161) Settings → Policy → Landing page (`landingPage`, `LANDING_PAGE`; off by default; needs Follow links on:
+`src/intel/landing.js`, wired by `pipeline.js linkFollower()` as `ctx.follow.landing`). After `followLinks` (analyze.js)
+has followed a link of an outside email through its redirects (only links follow.js tried: `j.followTried`), the page
+where it ends is asked for once, beside the network lookups (`readLandings`, at most 3 pages an email, at once):
+
+- **What is fetched:** one GET of the final address, with tracking codes and any query value holding an email address left
+  out (`sendable`), a fixed User-Agent (`Mozilla/5.0 (compatible; page-check)`), no cookies, no Referer, no keep-alive
+  agent; at most 5 s in all (`PAGE_MS`) and 512 KB of a web page's text (`LANDING_MAX`); only `text/html` and XHTML are
+  read, anything else is closed at its headers. http(s) on ports 80 and 443 only, never an address written as numbers or
+  with a user name; each host's addresses are checked as the connection is made (follow.js `checkedLookup`): private,
+  loopback, link-local and reserved addresses are refused. Only an address follow.js would request in `all` mode
+  (`follower.eligible`): never unsubscribe, sign-in, password-reset or one-time links (`isSingleUseToken`), mailing
+  services' click tracking, a verified sender's own links, the organization's or a big brand's sites. Never for Trusted
+  senders or mail from inside.
+- **What never is:** its scripts (nothing runs), its forms (none sent), its pictures, scripts, style sheets, frames, links
+  or redirects (nothing else on it is requested; a redirect is only noted).
+- **What is read** (htmlparser2, in memory; `parsePage`): a password field; a form whose action is on another registrable
+  domain than the page's (`formElsewhere`); the brand the page names (its title, site name, first headings or a picture's
+  alt text, by the engine's `displayNameBrand`) and whether the site is that brand's (`senderDomainOwnedBy`: `yes`; its
+  name under another ending: `unsure`; else `no`); a sign-in look (an email or user field with a password field or "sign
+  in"/"log in", or "verify your account"); a meta refresh or a script setting the location (`redirect`, a hint); a parked,
+  for-sale or error page (an HTTP error, "not found", "account suspended").
+- **What is kept:** `{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }`, a day, in
+  memory and the shared store (`cache/landing|<hash of host and path>`; a failure 30 minutes), so a campaign's copies cost
+  one request. Nothing of the page's text, title or address beyond its host. At most 600 pages an hour per instance, 60 to
+  one site. Each page read from the network adds to the day's counter `landingRead` (Health → Model health, Settings → About).
+- **Signs, measured:** `landing-password-not-brand` (a password field under a brand's name on a site that isn't the brand's)
+  and `landing-signin-form-elsewhere` (a sign-in page whose form sends to another site), weight 0, added after the verdict
+  (`landingSigns`): shown on the email, counted in Health → Model health, Signs on false alarms and Proposed weights (as the
+  route signs of 0.6.145: `/^(route|landing)-/`), never in a near copy's carried Mark safe (`near-copy.js signKindsOf`).
+  No email is judged differently: the checks level stays.
+
+## Facts recorded for a future input format (not read by the model today)
+
+(0.6.161) The model's input format is fixed (`vendor/spruce/ai.js modelInputParts`, format 4) and changes only with a new
+model. So that the next model can learn from more than format 4 says, each recorded email keeps `aiFacts5`
+(`src/context-facts.js facts5Of`, cleaned by `cleanFacts5`; `rec.aiFacts5`), as it was on arrival, and the retraining
+export gives it (`facts.aiFacts5`). It is not part of `aiFacts`, so the model's input is the same with or without it.
+
+| Part | What it is | Unknown (`null`) when |
+|---|---|---|
+| `landing` | up to 3 landing pages (above): `{ host, status, password, formElsewhere, brand, brandOwner, signIn, parked, redirect }` | no page was read (the setting off, mail from inside or Trusted senders) |
+| `route` | `{ unrelatedServer, resentCopy, oldSignature, serverListed, listedTrainable }`: the route checks of 0.6.145 (the delivering server not the sender's nor in its SPF, a signed email re-sent to others, a signature days old, the server on a list; `listedTrainable`: on a list other than Spamhaus, abuse.ch or Lumu) | Gmail's record of the delivering server wasn't read, or the mail is from inside |
+| `linkSitesNew` | up to 5 `{ site, first }`: each link site (registrable domain; never the organization's own, a big brand's or a free-mail service's) and whether no earlier email to the organization in the re-check window had it (`pipeline.js linkSitesNew`: one query of the re-check index, `seen.ix`, a site; the index holds the sender's and Reply-To domains too, so a site seen only as a sender counts as seen) | re-checking is off, the store can't say, or promotional mail |
+| `senderMx` | whether the sender's domain has mail servers | always: not looked up yet |
+
+The export keeps the same, with the organization's domains replaced (`[OUR-DOMAIN]`), without `listedTrainable`, and
+`route.serverListed` only when a list whose terms allow training has the server (`null` when only Spamhaus, abuse.ch or
+Lumu do: their data is never exported for retraining). Nothing in it is content.
+
 ## Optional services
 
 All off by default, each turned on on its own Settings page with a key kept in Secret Manager:

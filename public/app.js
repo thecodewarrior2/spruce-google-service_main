@@ -1213,6 +1213,18 @@
         if (m.unclear && m.markedBy) return `Answered Not sure by ${m.markedBy}: left as it is, and not used to train the AI.`;
         return 'Not answered yet.';
     }
+    // (0.6.161) Landing pages (src/intel/landing.js): what each page a followed link ended on showed.
+    function landingWords(p) {
+        const said = [p.password ? 'a password field' : '', p.signIn ? 'a sign-in look' : '', p.formElsewhere ? 'a form sending to another site' : '',
+            p.brand ? `names ${p.brand} (${p.brandOwner === 'yes' ? `${p.brand}'s own site` : p.brandOwner === 'unsure' ? `${p.brand}'s name under another ending` : `not ${p.brand}'s site`})` : '',
+            p.redirect ? 'sends the reader on' : '', p.parked ? 'a parked or error page' : ''].filter(Boolean);
+        return `${p.host}${p.status ? ` (${p.status})` : ''}: ${said.length ? said.join(', ') : 'nothing of note'}`;
+    }
+    const landingRow = (m) => {
+        const pages = m && m.aiFacts5 && Array.isArray(m.aiFacts5.landing) ? m.aiFacts5.landing : [];
+        return pages.length ? [h('dt', { text: 'Landing pages' }), h('dd', {}, pages.map(p => h('div', { text: landingWords(p) })),
+            h('div', { class: 'small muted', text: 'Read once as text by the service, never run (Settings → Policy → Landing page). Measured, not counted.' }))] : null;
+    };
     // (0.6.158) Adult content or sextortion (src/adult.js): its category and the names of the rules that matched.
     const adultRow = (m) => (m && (m.adult === 'adult' || m.adult === 'sextortion') ? [h('dt', { text: 'Category' }), h('dd', {}, kindTag(m.adult), h('span', { text: `${m.adult === 'sextortion' ? 'Sextortion' : 'Adult content'}${(m.adultTerms || []).length ? `: ${m.adultTerms.join(', ')}` : ''}${m.adultLabel ? ' (labelled in its mailbox)' : ''}` }))] : null);
     // (0.6.92) What the email's page ("More details", retired) showed beside Review's evidence, now in the card itself: the
@@ -1229,6 +1241,8 @@
             h('dt', { text: 'Sender check' }), h('dd', { text: m.auth ? `DMARC ${m.auth.dmarcException ? `${m.auth.dmarcException.was} (counted as verified by a DMARC exception: ${m.auth.dmarcException.kind === 'dkim' ? 'DKIM' : 'SPF'} ${m.auth.dmarcException.domain}${m.auth.dmarcException.shared ? ', a shared sending service' : ''})` : m.auth.dmarc || '–'}${m.auth.derived ? ` (worked out from ${m.auth.derived}: Gmail wrote no DMARC result)` : ''}${m.auth.gmailDmarc ? ` (Gmail's result was ${m.auth.gmailDmarc}, but the signature leaves out ${(m.auth.tamper || []).includes('dkim-appended') ? 'text added after it' : 'the subject or Reply-To'}, so the sender isn't counted as confirmed)` : ''}, SPF ${m.auth.spf || '–'}, DKIM ${m.auth.dkim || '–'}` : 'not recorded' }),
             // (0.6.145) The server that handed it to Gmail (from Gmail's own record), and the lists it is on.
             m.route && m.route.ip ? [h('dt', { text: 'Delivered by' }), h('dd', { text: `${m.route.server || 'a server with no name'} (${m.route.ip})${m.route.listed && m.route.listed.length ? `, on ${m.route.listed.join(', ')}` : ''}` })] : null,
+            // (0.6.161) The pages its links led to, read as text (Settings → Policy → Landing page): what each showed, never its text.
+            landingRow(m),
             h('dt', { text: 'What moved it' }), h('dd', { text: m.trigger ? ({ rules: 'Rules', ai: 'AI score', 'rules+ai': 'Rules and AI', admin: 'An admin marked its campaign Phishing, and the search for its copies found it', spam: 'Taken for spam', promotional: 'Promotional (never moved for that)' })[m.trigger] || m.trigger : m.state === 'moved' && m.heldMovedBy ? `none: ${m.heldMovedBy} confirmed it as phishing` : 'none' }),
             adultRow(m),
             m.mode ? [h('dt', { text: 'Mode when it arrived' }), h('dd', { text: m.mode === 'enforce' ? 'Enforce (moves mail)' : m.mode === 'monitor' ? 'Monitor (moves nothing)' : m.mode })] : null,
@@ -1387,6 +1401,8 @@
                     dataTable([{ name: 'What moved it', get: r => r.label }, { name: 'Moved', num: true, get: r => num(r.moved) }, { name: 'Moved back', num: true, get: r => num(r.released) }, { name: 'By users', num: true, get: r => num(r.byUser || 0) }, { name: 'Rate', num: true, get: r => pct(r.rate, 1) }], d.byTrigger),
                     h('p', { class: 'small muted', text: modelLine(d) }))),
             togetherCard(d), signsCard(d.signs),
+            // (0.6.161) Settings → Policy → Landing page: how many pages were read today (their signs are measured above).
+            d.landing && d.landing.on ? h('p', { class: 'small muted' }, `Landing pages read today: ${num(d.landing.today || 0)}${d.landing.follow === 'off' ? ' (Follow links is off, so none are read)' : ''}. Their signs (landing …) weigh 0 and are counted in Signs on false alarms. `, h('a', { href: '#/settings', text: 'Settings → Policy → Landing page' })) : null,
             h('p', { class: 'small muted' }, 'The signs\' points as your answers would set them (a proposal): ', h('a', { href: '#/weights', text: 'Health → Proposed weights' }), '. Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
     }
     // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them (src/dashboard/weights.js).
@@ -2477,7 +2493,9 @@
                     // (0.6.112) Settings → Policy → Follow links (0.6.111): what the service follows itself, if anything.
                     kvRow('Following links', h('span', {}, ((m) => (m === 'all' ? 'All links: each link in an outside email is followed through its redirects by the service itself, as a click would (headers, and the text of a web page at the end, never run, for a redirect written in it), and where it ends is checked'
                         : m === 'short' ? 'Short links only: the short-link service (bit.ly, tinyurl…) is asked where each short link in an outside email leads, and the destination is checked; the page at the end isn\'t opened'
-                        : 'Off: a link is judged by its own host and what decodes offline; nothing is followed'))(d.checks && d.checks.followLinks), ' (', h('a', { href: '#/settings', text: 'Settings → Policy → Follow links' }), ')')))),
+                        : 'Off: a link is judged by its own host and what decodes offline; nothing is followed'))(d.checks && d.checks.followLinks), ' (', h('a', { href: '#/settings', text: 'Settings → Policy → Follow links' }), ')')),
+                    // (0.6.161) Settings → Policy → Landing page: the pages followed links end on, read as text, never run.
+                    kvRow('Landing pages', h('span', {}, d.checks && d.checks.landingPage ? `On: the page a followed link ends on is read once as text (never run) for a password field, a sign-in form sending elsewhere, the brand it names and a parked page; ${num(d.checks.landingToday || 0)} read today${d.checks.followLinks === 'off' ? ' (Follow links is off, so none are read)' : ''}` : 'Off: no page a link leads to is read', ' (', h('a', { href: '#/settings', text: 'Settings → Policy → Landing page' }), ')')))),
             listsCard];
     }
 
@@ -3680,6 +3698,9 @@
         { key: 'followLinks', label: 'Follow links', show: (v) => (v === 'all' ? 'All links: the service follows each link in an outside email through its redirects, as a click would, and checks where it ends; each site is asked for its headers, and a web page at the end is read as text (never run) for a redirect written in it. Unsubscribe, sign-in and one-time links, mailing services\' click tracking, a verified sender\'s own links, Trusted senders and mail from inside are never followed; at most 5 links an email, each answer kept a day'
             : v === 'short' ? 'Short links only: where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened'
             : 'Off: a link is judged by its own host and what decodes offline; nothing is followed (the default)') },
+        // (0.6.161) Off by default (src/intel/landing.js): the page a followed link ends on, read once as text, never run.
+        { key: 'landingPage', label: 'Landing page', show: (v, d) => (v ? `On${d.followLinks === 'short' || d.followLinks === 'all' ? '' : ', but Follow links is off, so no page is read until it is on'}: after a link in an outside email is followed${d.followLinks === 'short' ? ' (short links only: only their destinations)' : ''}, the page it ends on is asked for once (one request, at most 5 seconds and 512 KB) and read as text for a few facts: a password field, a sign-in form that sends what is typed to another site, the brand it names and whether the site is that brand's, a parked or error page. Nothing on it runs, no form is sent, no cookies are kept, and nothing else on it (pictures, scripts, frames, its links) is fetched. Only those answers are kept, a day; the signs they make weigh 0 (measured on the email's page and in Health → Model health, not counted)`
+            : 'Off: no page a link leads to is read (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
         { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${d.suspiciousLabel ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
             : 'Off: emails that are suspicious but not moved are listed in Review → Suspicious for an answer (the default)') },
@@ -3710,7 +3731,7 @@
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3723,20 +3744,20 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
             if (p.changed) return `Changed here by ${p.changed.by}, ${when(p.changed.at)}. settings.env (${ENV_NAME[key]}) says ${short(key, p.env)}.`;
             if (p.replaced) return `From settings.env (${ENV_NAME[key]}). It replaced ${short(key, p.replaced.value)}, set here by ${p.replaced.by}.`;
             // (install.sh doesn't pass these: off, or for recheck on, unless changed here or set in the services' environment)
-            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
+            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'nearCopyAnswers') return !p.env || p.env === 'all' ? `All answers: the default (${ENV_NAME[key]}).` : `${p.env === 'off' ? 'Off' : 'Phishing and Spam only'} in the services' environment (${ENV_NAME[key]}).`;
@@ -3850,6 +3871,16 @@
             choices.addEventListener('change', sync);
             read = () => choices.querySelector('input:checked').value;
             extra = [choices, agreeBox, h('div', { class: 'small muted', text: 'Safeguards: never followed: unsubscribe, sign-in, password-reset and one-time links, mailing services\' per-reader click tracking, a verified sender\'s own links, your own and big brands\' sites, Trusted senders, mail from inside your organization. Addresses inside a private network are refused. Headers, and for All links up to 64 KB of a web page\'s text (never run, never kept) to find a redirect written in it, at most 2 such steps a link. At most 5 links an email; 300 (short links) or 1,500 (all links) requests an hour, 100 to any one site, and none for a while to a site that says it is busy; each answer is kept a day (a failure 30 minutes) and shared by every instance, and re-checks follow links afresh. Tracking codes in a link (utm_…) are never sent, no cookies, nothing about the reader; no outside service or API is used. A failure changes nothing: the link is judged as before.' })];
+        } else if (key === 'landingPage') {
+            // (0.6.161) Off by default. Turning it on means agreeing to its risks, spelled out with its safeguards.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-landing-page', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio(false, 'Off: no page a link leads to is read (the default)'), radio(true, 'On: read the page a followed link ends on, once, as text, for a few facts'));
+            agreeBox = h('div', { class: 'agree', hidden: true },
+                h('div', { class: 'alert warning' }, h('div', {}, h('b', { text: 'Before you turn it on. ' }), 'The service asks for the page each followed link ends on, as a reader\'s browser would: the page\'s site sees a request from Google Cloud, so a sender may learn the email arrived and was checked, and a site can show the service something other than what a reader would see (a clean page proves nothing). Nothing on the page runs and no form is sent, so a page built by code isn\'t seen as a reader sees it.')),
+                h('label', { class: 'choice' }, h('input', { type: 'checkbox', onchange: update }), h('span', { text: 'I understand the risks of reading the pages links lead to.' })));
+            choices.addEventListener('change', () => { agreeBox.hidden = !(choices.querySelector('input:checked').value === 'on' && !value); const c = agreeBox.querySelector('input'); if (c) c.checked = false; update(); });
+            read = () => choices.querySelector('input:checked').value === 'on';
+            extra = [choices, agreeBox, h('div', { class: 'small muted', text: `Needs Follow links on (${d.followLinks === 'all' ? 'it is: all links' : d.followLinks === 'short' ? 'it is: short links only, so only their destinations are read' : 'it is off now'}). Only for outside mail, never Trusted senders or mail from inside, and never a link Follow links doesn't follow (unsubscribe, sign-in, password-reset and one-time links, click tracking, a verified sender's own links, your own and big brands' sites). Read: one request a page (GET), at most 5 seconds and 512 KB of a web page's text, at most 3 pages an email, 600 an hour, 60 to one site; addresses inside a private network are refused; tracking codes and any email address in the link are left out of the request; a fixed browser name that names no one; no cookies. Never: running its scripts, sending a form, fetching its pictures, scripts, frames or links. Kept: a password field (yes/no), a form sending elsewhere, a sign-in look, a parked or error page, the brand it names and whether the site is that brand's, the host and the answer's status, for a day; never its text. Its signs weigh 0: measured, not counted.` })];
         } else if (key === 'suspiciousLabel') {
             // (0.5.33) Off by default; visible to the email's reader, never moves anything.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-suspicious-label', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));

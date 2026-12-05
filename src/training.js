@@ -303,8 +303,25 @@ function deidentify(aiFacts, { people = {}, mailbox = '', orgDomains = [], label
     if (f.extra && typeof f.extra === 'object') {
         const x = require('./context-facts').cleanContext(f.extra) || {};
         if (x.mailer) x.mailer = replaceOrg(x.mailer, orgDomains);
+        // (0.6.161) A delivering server on a list (route-server-listed) only when a list whose terms allow training has it
+        // (f.routeListed: the lists' names as recorded; or aiFacts5's listedTrainable): never on Spamhaus's, abuse.ch's or
+        // Lumu's word alone, nor when it isn't known which list it was.
+        if (Array.isArray(x.route) && x.route.includes('route-server-listed')) {
+            const trainable = (Array.isArray(f.routeListed) && f.routeListed.some(n => n && !NO_TRAINING_RE.test(String(n))))
+                || !!(f.aiFacts5 && f.aiFacts5.route && f.aiFacts5.route.listedTrainable === true);
+            if (!trainable) x.route = x.route.filter(k => k !== 'route-server-listed');
+            if (!x.route.length) delete x.route;
+        }
         const docText = clean(cut(f.extra.attachmentText, 1000)), picText = clean(cut(f.extra.pictureText, 1000));
         out.extra = Object.assign(x, docText ? { attachmentText: docText } : {}, picText ? { pictureText: picText } : {});
+    }
+    // (0.6.161) The facts recorded for a future input format (src/context-facts.js cleanFacts5), as they were on arrival: yes/no
+    // answers, a brand's name, an HTTP status, and hosts and link sites (as the links' hosts above, the organization's own
+    // replaced). Nothing of a page's text. A delivering server on a list counts only when a list whose terms allow training has
+    // it (never Spamhaus's, abuse.ch's or Lumu's alone: unknown then).
+    if (f.aiFacts5 && typeof f.aiFacts5 === 'object') {
+        const x = require('./context-facts').cleanFacts5(f.aiFacts5, { forExport: true, mapHost: (h) => replaceOrg(h, orgDomains) });
+        if (x) out.aiFacts5 = x;
     }
     return out;
 }
