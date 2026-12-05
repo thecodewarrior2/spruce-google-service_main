@@ -72,4 +72,4 @@ function fingerprintOf(facts, user) {
     return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 }
 
-module.exports = { fingerprintOf, linkKey, KEEP_MS, MAX_REMEMBERED, SHARE_HOSTS };
+module.exports = { fingerprintOf, linkKey, KEEP_MS, MAX_REMEMBERED, SHARE_HOSTS, GREETING, SUBJECT_NAME, dropPattern };

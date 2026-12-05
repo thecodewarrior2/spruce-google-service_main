@@ -29,6 +29,7 @@ const { variantsOf: lookalikeVariants, weightOf: lookalikeWeight, NEW_DAYS: LOOK
 const sims = require('./simulations');
 const { promotionalSigns, aiMarketingSign, personAlone } = require('./promotional');
 const remember = require('./remember');
+const nearCopy = require('./near-copy');
 const StaffNames = require('./staff-names');
 const { MailboxHistory, newSender } = require('./mailbox-history');
 const ST = require('./standing');
@@ -209,6 +210,17 @@ function verdictOf(rec) {
     if (rec.action === 'promo') return 'Promotional';
     return 'Not flagged';
 }
+// (0.6.159) A near-copy answer in words: "it.madeup@… answered a near copy (93% alike) Phishing on 2026-12-03".
+const ANSWER_WORDS = { safe: 'Safe', phishing: 'Phishing', spam: 'Spam' };
+const nearWhy = (a) => `${a.by} answered a near copy of it (${a.alike}% alike, from the same sender) ${ANSWER_WORDS[a.answer] || a.answer}${a.answeredAt ? ` on ${new Date(a.answeredAt).toISOString().slice(0, 10)}` : ''}`;
+// What a record answered by itself carries: the answer, who gave it (the admin whose answer it repeats) and how. A near-copy
+// answer can be undone like an admin's (Undo, within UNDO_MS: back in Review, back in the Inbox if it was moved).
+function autoAnswerFields(a, now) {
+    if (a.kind !== 'near') return { falseAlarm: true, markedBy: a.by, autoAnswered: { kind: a.kind, at: now } };
+    return { falseAlarm: a.answer === 'safe', spam: a.answer === 'spam', markedBy: a.by,
+        autoAnswered: { kind: 'near', at: now, answer: a.answer, alike: a.alike, answeredAt: a.answeredAt || null, answeredKey: a.key || null, id: a.id || null },
+        undo: { at: now, by: 'a near-copy answer', falseAlarm: null, spam: false, unclear: false, markedBy: null, state: 'inbox' } };
+}
 // Sender addresses are remembered as a hash only (as the extension's senderHistoryKey).
 const senderHash = (address) => crypto.createHash('sha256').update(String(address || '').toLowerCase()).digest('hex').slice(0, 16);
 const recordKey = (user, messageId) => `${user}|${messageId}`;
@@ -286,7 +298,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -378,6 +390,8 @@ function policyValue(key, v, now = {}) {
     }
     if (key === 'watchScope') return v === 'pilot' || v === 'domain' ? v : bad('Who is checked is the pilot or the whole domain.');
     if (key === 'senderStanding') { const t = String(v || '').trim().toLowerCase(); return ['off', 'show', 'on'].includes(t) ? t : bad('Sender standing is off, show or on.'); }
+    // (0.6.159) Near-copy answers: all (Mark safe, Phishing and Spam carry), not-safe (Phishing and Spam only) or off.
+    if (key === 'nearCopyAnswers') { const t = String(v || '').trim().toLowerCase(); return ['all', 'not-safe', 'off'].includes(t) ? t : bad('Near-copy answers are all, not-safe (Phishing and Spam only) or off.'); }
     // (0.6.111) Follow links: off, short (short links only) or all; true/false as on (short) and off.
     if (key === 'followLinks') { if (v === true) return 'short'; if (v === false) return 'off'; const t = String(v || '').trim().toLowerCase(); return ['off', 'short', 'all'].includes(t) ? t : bad('Follow links is off, short (short links only) or all.'); }
     const pc = (x) => `${Math.round(Number(x) * 1000) / 10}%`;
@@ -410,6 +424,7 @@ function policyWords(key, v) {
     if (key === 'releasesRepo' || key === 'modelRepo') return String(v || '').trim() ? repos.shown(v) : 'not set';
     if (key === 'watchScope') return v === 'domain' ? 'the whole domain' : 'the pilot';
     if (key === 'senderStanding') return v === 'on' ? 'on' : v === 'off' ? 'off' : 'show only';
+    if (key === 'nearCopyAnswers') return v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam answers only' : 'all answers';
     if (key === 'followLinks') return v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off';
     if (key === 'aiThreshold' || key === 'aiSuspicious') return `${Math.round(Number(v) * 1000) / 10}%`;
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
@@ -703,7 +718,7 @@ class Service {
     policyKeys() { return POLICY_KEYS.slice(); }
     forgetSettingsCaches() {
         this._dmarcExc = null;   // (0.6.130)
-        for (const k of ['_spamSenders', '_spamRemoved', '_senderListTest', '_remembered', '_brandSenders', '_promoKept', '_promoSpam', '_spamLearning', '_userReportsOn', '_learnedKeys']) this[k] = null;
+        for (const k of ['_spamSenders', '_spamRemoved', '_senderListTest', '_remembered', '_brandSenders', '_promoKept', '_promoSpam', '_spamLearning', '_userReportsOn', '_learnedKeys', '_near']) this[k] = null;
         this.lookalikeCache = null; this.scopeCache = null;
     }
     async setPolicy(key, raw, by) {
@@ -745,6 +760,10 @@ class Service {
                 ? `${by} turned on sender standing on the dashboard (${how}): where only the AI objects to an email from a sender with standing (one that has mailed you the same way for a month, or one an admin marked safe), it is no longer marked suspicious, and it goes to Review instead of being moved. Every other check judges it as before.`
                 : value === 'off' ? `${by} turned off sender standing on the dashboard (${how}): the AI's score judges every email as before, and nothing more is learned about senders.`
                 : `${by} set sender standing to show only on the dashboard (${how}): what it would change is recorded and shown, and nothing changes.`)
+            : key === 'nearCopyAnswers' ? (value === 'off'
+                ? `${by} turned off near-copy answers on the dashboard (${how}): an answer covers only identical copies again (and a dismissed campaign); the near-copy answers kept stay listed until they expire or are removed, and aren't used.`
+                : value === 'not-safe' ? `${by} set near-copy answers to Phishing and Spam answers only on the dashboard (${how}): a near copy of an email answered Phishing or Spam, from the same sender organization with Gmail confirming it, is answered the same way; a Mark safe covers only identical copies again.`
+                : `${by} turned on near-copy answers for all answers on the dashboard (${how}): a near copy of an answered email (the same template with other numbers, dates or names), from the same sender organization with Gmail confirming it, gets the same answer; a Mark safe only when the copy has no sign the answered email didn't have and leads nowhere new.`)
             : key === 'ignoreSuspicious' ? (value
                 ? `${by} turned on Ignore suspicious on the dashboard (${how}): emails that are suspicious but not moved are still checked, recorded and looked at again later (and moved if they then should be), but Review no longer lists them (no Suspicious tab) and they get no Suspicious label.`
                 : `${by} turned off Ignore suspicious on the dashboard (${how}): Review lists suspicious emails that weren't moved again (Review → Suspicious)${this.cfg.suspiciousLabel ? `, and new ones get the label ${this.cfg.suspiciousLabelName}` : ''}.`)
@@ -1367,6 +1386,10 @@ class Service {
         // is clean and never needs it.
         let fp;
         Object.defineProperty(result, 'fingerprint', { configurable: true, enumerable: false, get: () => (fp === undefined ? (fp = remember.fingerprintOf(facts, user)) : fp) });
+        // (0.6.159) And its near-copy fingerprint (src/near-copy.js: 128 bits and a few hashes of where it leads, never text),
+        // worked out the same way only when read.
+        let np;
+        Object.defineProperty(result, 'nearPrint', { configurable: true, enumerable: false, get: () => (np === undefined ? (np = nearCopy.nearPrintOf(facts, user, spruce.load())) : np) });
         // (0.6.30) From a domain an allow list holds but the 30-day check suspended: tagged, so an admin finds (and can
         // release) the emails it got while waiting for review (Settings → Sender lists).
         result.allowSuspended = await this.allowSuspendedFor((facts.senderAddress.split('@')[1] || '').toLowerCase());
@@ -1417,8 +1440,16 @@ class Service {
         const campaignLabel = this.cfg.storeSubjects ? campaign.label : senderDomain;
         // (0.6.56) An identical email an admin answered Not phishing, or a copy of a campaign an admin dismissed: answered
         // the same way (recorded, never moved, no Suspicious label, not listed for review).
-        const auto = !alreadyMoved && ['move', 'would-move', 'flag'].includes(decision.action) ? await this.autoAnswerOf(result, verified, decision, campaign.key).catch((e) => { this.log.error('remembered answer:', e); return null; }) : null;
-        if (auto) decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; ${auto.kind === 'remembered' ? `${auto.by} marked an identical email safe` : `${auto.by} dismissed this campaign as a false alarm`}, so it is answered the same way and left alone`, autoAnswer: auto };
+        let auto = !alreadyMoved && ['move', 'would-move', 'flag'].includes(decision.action) ? await this.autoAnswerOf(result, verified, decision, campaign.key).catch((e) => { this.log.error('remembered answer:', e); return null; }) : null;
+        // (0.6.159) A near copy of an email answered Phishing or Spam is moved as that answer moves it; never one its reader put in
+        // the Inbox themselves.
+        if (auto && auto.answer && auto.answer !== 'safe' && userPlaced) auto = null;
+        if (auto && auto.answer && auto.answer !== 'safe') {
+            const monitor = this.cfg.mode !== 'enforce';
+            decision = { action: monitor ? 'would-move' : 'move', trigger: auto.answer === 'spam' ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger,
+                why: `${decision.why}; ${nearWhy(auto)}, so it is answered the same way${monitor ? ' (monitor mode: not moved)' : ''}`, autoAnswer: auto };
+            if (!monitor && await this.brakeOn(now)) decision = Object.assign({}, decision, { action: 'would-move', braked: true, why: `${decision.why}; the brake is on, so it was left in the Inbox` });
+        } else if (auto) decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; ${auto.kind === 'near' ? nearWhy(auto) : auto.kind === 'remembered' ? `${auto.by} marked an identical email safe` : `${auto.by} dismissed this campaign as a false alarm`}, so it is answered the same way and left alone`, autoAnswer: auto };
         // (0.6.76) Sender standing: only where the AI alone objects (src/standing.js).
         let standingNote = null;
         if (!alreadyMoved && !userPlaced && !auto) {
@@ -1432,7 +1463,11 @@ class Service {
         // The brake was already on (decide): held for the admin's resume.
         let held = decision.braked ? 'brake' : null;
         result.senderVerified = verified;   // (0.6.105) for the campaign brake (releasedCovers)
-        if (decision.action === 'move' && !alreadyMoved) ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now));
+        if (decision.action === 'move' && !alreadyMoved) {
+            const aa = decision.autoAnswer;
+            ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now));
+            if (aa && !decision.autoAnswer) decision = Object.assign({}, decision, { autoAnswer: aa });   // (0.6.159) held, still answered
+        }
 
         let state = 'inbox';
         if (decision.action === 'move') {
@@ -1461,7 +1496,9 @@ class Service {
         if (standingNote) rec.standing = Object.assign({}, standingNote, decision.standing ? { applied: 'review' } : {});
         await this.store.saveRecord(rec);
         if (standingNote && standingNote.ok) await this.count(day, decision.standing ? 'standingHeld' : standingNote.effect === 'clear' ? 'standingWouldClear' : 'standingWouldReview');
-        await this.count(day, decision.autoAnswer ? 'autoAnswered' : decision.action === 'move' ? 'moved' : decision.action === 'would-move' ? 'wouldMove' : decision.action === 'promo' ? 'promotional' : 'flagged');
+        const nearHard = !!(decision.autoAnswer && decision.autoAnswer.answer && decision.autoAnswer.answer !== 'safe');
+        if (decision.autoAnswer && decision.autoAnswer.kind === 'near') await this.count(day, 'nearCopyAnswered');
+        await this.count(day, decision.autoAnswer && !nearHard ? 'autoAnswered' : decision.action === 'move' ? 'moved' : decision.action === 'would-move' ? 'wouldMove' : decision.action === 'promo' ? 'promotional' : 'flagged');
         await this.countVersion(day, `va_${decision.action === 'would-move' ? 'wouldMove' : decision.action === 'move' ? 'moved' : decision.action === 'promo' ? 'promo' : 'flag'}`);
         if (decision.action === 'move' && !this.alerted.has(campaign.key)) {
             // (counted until the campaign's alert is sent; after that this instance writes nothing more)
@@ -1529,7 +1566,8 @@ class Service {
             // (0.6.85) What the AI's next input format reads beyond the email (src/context-facts.js): labels and counts, never
             // content; the retraining export gives them to the training computer as they were on arrival.
             ...(result.extraFacts ? { aiContext: result.extraFacts } : {}),
-            ...(decision.autoAnswer ? { falseAlarm: true, markedBy: decision.autoAnswer.by, autoAnswered: { kind: decision.autoAnswer.kind, at: now } } : {})
+            ...(result.nearPrint ? { nearPrint: result.nearPrint } : {}),
+            ...(decision.autoAnswer ? autoAnswerFields(decision.autoAnswer, now) : {})
         };
     }
 
@@ -1565,7 +1603,10 @@ class Service {
         const spam = decision.trigger === 'spam';
         // (0.6.90) A company an admin answered Spam in Review → Promotional is the admin's decision too.
         const adminSpamSender = spam && ((!!result.spamSender && result.spamSenderFrom !== 'learning') || !!result.promoSpam);
-        if (!result.strong && !adminSpamSender && !(cs && cs.decision === 'confirmed')) {
+        // (0.6.159) A near copy of an email an admin answered Phishing or Spam is the admin's answer too: not held by the campaign
+        // hold (the domain-wide brake still holds it).
+        const adminAnswer = !!(decision.autoAnswer && decision.autoAnswer.answer && decision.autoAnswer.answer !== 'safe');
+        if (!result.strong && !adminSpamSender && !adminAnswer && !(cs && cs.decision === 'confirmed')) {
             const h = await this.store.campaignHold(campaignKey, this.cfg.campaignHoldAfter, now, campaignLabel);
             if (h.decision === 'released' && !(cs && cs.decision === 'released') && this.releasedCovers(h, result, !!result.senderVerified)) return released(decision);
             if (h.held) {
@@ -2254,20 +2295,33 @@ class Service {
         return { added: !had, answered };
     }
     async forgetAnswer(fp, by, { quiet = false } = {}) {
+        if (String(fp || '').startsWith('near:')) return this.forgetNear(fp, by, { quiet });
         const all = Object.assign({}, (await this.store.getState('rememberedSafe')) || {});
         const e = all[fp];
         if (!e) return { error: 'That answer isn\'t remembered.', status: 404 };
         delete all[fp];
         await this.store.setState('rememberedSafe', all);
         this._remembered = null;
+        // (0.6.159) The same answer's near-copy answer (one row in the list) goes with it.
+        if (e.key) await this.forgetNearOf(e.key).catch(() => {});
         if (!quiet) await this.store.addEvent({ kind: 'settings', text: `${by} removed a remembered Marked safe answer (an email from ${e.sender}, marked safe by ${e.by}): its later copies are judged as usual again.` });
         return { ok: true, list: await this.rememberedList() };
     }
     // Settings → Sender lists → Remembered answers, most recently seen first (the fingerprint's first 12 digits as its id).
     async rememberedList() {
         const all = await this.rememberedMap();
-        return Object.entries(all).map(([fp, v]) => ({ id: fp, sender: v.sender, label: v.label, was: v.was || null, by: v.by, at: v.at, last: v.last, hits: v.hits || 0, until: (v.at || 0) + remember.KEEP_MS }))
-            .sort((a, b) => (b.last || 0) - (a.last || 0));
+        // (0.6.159) And the near-copy answers (kind 'near', with their answer: safe, phishing or spam). A Mark safe kept both ways
+        // (identical and near copies) is one row, under the identical answer's id: Remove takes both.
+        const near = [...(await this.nearMap()).byOrg.values()].flat();
+        const nearByKey = new Map(near.filter(v => v.key).map(v => [v.key, v]));
+        const rows = Object.entries(all).map(([fp, v]) => {
+            const nv = v.key ? nearByKey.get(v.key) : null;
+            if (nv) nearByKey.delete(v.key);
+            return { id: fp, kind: nv ? 'near' : 'identical', answer: 'safe', ...(nv ? { org: nv.org } : {}), sender: v.sender, label: v.label, was: v.was || null, by: v.by, at: v.at,
+                last: Math.max(v.last || 0, (nv && nv.last) || 0), hits: (v.hits || 0) + ((nv && nv.hits) || 0), until: (v.at || 0) + remember.KEEP_MS };
+        });
+        const alone = near.filter(v => !v.key || nearByKey.get(v.key) === v).map(v => ({ id: v.id, kind: 'near', answer: v.a, org: v.org, sender: v.sender, label: v.label, was: v.was || null, by: v.by, at: v.at, last: v.last, hits: v.hits || 0, until: (v.at || 0) + remember.KEEP_MS }));
+        return [...rows, ...alone].sort((a, b) => (b.last || 0) - (a.last || 0));
     }
     // Whether an email the checks would record is answered already: an identical email an admin answered Not phishing
     // (Gmail confirmed the sender; not for spam), or a campaign an admin dismissed as a false alarm. Never when something
@@ -2339,8 +2393,10 @@ class Service {
         const domains = result && Array.isArray(result.linkDomains) ? result.linkDomains : ((result && result.links) || []).map(l => linkDomainOf(E, l.finalUrl || l.url));
         return domains.every(d => !d || allowed.has(d));
     }
+    // (0.6.159) Then a near-copy answer (nearAnswerOf): { kind: 'near', answer, by, alike, … }.
     async autoAnswerOf(result, verified, decision, campaignKey) {
-        if (!result || result.strong || decision.trigger === 'spam' || (result.links || []).some(l => l.severity === 'danger')) return null;
+        if (!result) return null;
+        if (result.strong || decision.trigger === 'spam' || (result.links || []).some(l => l.severity === 'danger')) return this.nearAnswerOf(result, verified, decision).catch((e) => { this.log.error('near-copy answer:', e); return null; });
         if (verified && result.fingerprint) {
             const e = (await this.rememberedMap())[result.fingerprint];
             if (e) {
@@ -2359,7 +2415,165 @@ class Service {
         }
         const cs = await this.store.getCampaign(campaignKey);
         if (this.releasedCovers(cs, result, verified)) return { kind: 'campaign', by: cs.decidedBy || 'an admin' };
+        return this.nearAnswerOf(result, verified, decision).catch((e) => { this.log.error('near-copy answer:', e); return null; });
+    }
+
+    // --- (0.6.159) Near-copy answers (src/near-copy.js) ------------------------------------------------------------------
+    // State nearCopies: "fingerprint:organization" → { org, h, x, sg, ai, a, by, at, last, hits, key, sender, label, was }, each
+    // an admin's answer (a: safe, phishing or spam) on an email from that sender organization Gmail confirmed: its near-copy
+    // fingerprint (h, x: no text), the sign kinds it had (sg, the service's own words) and the AI's score (ai). At most
+    // NEAR_PER_ORG per organization and NEAR_MAX in all, the least recently seen dropped first; each lasts remember.KEEP_MS (90
+    // days). Read at most once a minute and indexed by organization in memory: a lookup compares one organization's answers
+    // (a few dozen 128-bit comparisons).
+    nearSetting() { const v = this.cfg.nearCopyAnswers; return v === 'off' || v === 'not-safe' ? v : 'all'; }
+    // The state's changes one at a time in this instance (a bulk answer marks many emails at once: none lost to another's write).
+    nearWrite(fn) {
+        const run = (this._nearLock || Promise.resolve()).then(async () => {
+            const all = Object.assign({}, (await this.store.getState('nearCopies')) || {});
+            const out = await fn(all);
+            if (out !== false) { await this.store.setState('nearCopies', all); this._near = null; }
+            return out;
+        });
+        this._nearLock = run.catch(() => {});
+        return run;
+    }
+    async nearMap() {
+        if (this._near && this.now() - this._near.at < 60000) return this._near;
+        const all = Object.assign({}, (await this.store.getState('nearCopies')) || {});
+        const now = this.now(), byOrg = new Map();
+        for (const [k, e] of Object.entries(all)) {
+            if (!e || !e.org || now - (e.at || 0) > remember.KEEP_MS) { delete all[k]; continue; }
+            const l = byOrg.get(e.org) || [];
+            l.push(Object.assign({ id: `near:${k}` }, e));
+            byOrg.set(e.org, l);
+        }
+        this._near = { at: now, all, byOrg };
+        return this._near;
+    }
+    // Whether an email may be answered by, or give, a near-copy answer at all: Gmail confirmed the sender, from outside, not a
+    // platform's notification (a share: DMARC confirms the platform, not the person), with a fingerprint.
+    nearEligible(r, verified) {
+        return !!(r && verified && r.nearPrint && r.nearPrint.h && !r.inside && !r.classroomInside && !r.shareInside && !r.platformNote && !r.ownAddressUnverified);
+    }
+    // Why a Mark safe kept as `e` may not cover this email (its result or record), or null when it may: never against strong
+    // evidence, a dangerous link, a spam trigger, a link list that isn't whole, adult content, a sign the answered email didn't
+    // have or one that never carries over (a look-alike, a list, a request for bank details…), a link, reply address or
+    // attachment kind the answered email didn't have, or an AI score much higher than the answered email's.
+    nearSafeBlock(e, r, { trigger = null } = {}) {
+        if (r.strong || r.evidence === 'strong') return 'strong evidence';
+        if (trigger === 'spam') return 'a spam answer';
+        if ((r.links || []).some(l => l && l.severity === 'danger')) return 'a dangerous link';
+        if (r.linkDomainsComplete === false) return 'too many links to compare';
+        if (r.adult) return 'adult content';
+        const kinds = nearCopy.signKindsOf(r.signals);
+        if (kinds.some(k => nearCopy.NEVER_SAFE_SIGNS.test(k))) return 'a sign a Mark safe never carries over';
+        const had = new Set(e.sg || []);
+        if (kinds.some(k => !had.has(k))) return 'a sign the answered email didn\'t have';
+        const x = new Set(e.x || []);
+        if ((r.nearPrint.x || []).some(k => !x.has(k))) return 'a link, reply address or attachment the answered email didn\'t have';
+        const p = r.ai && typeof r.ai.probability === 'number' ? r.ai.probability : null;
+        if (p !== null && p > (typeof e.ai === 'number' ? e.ai : 0) + 0.15) return 'the AI finds it much more like phishing';
         return null;
+    }
+    // The near-copy answer for an email the checks would record (result: analyze's, with nearPrint and senderAddress), or null:
+    // the closest kept answer of its sender organization at NEAR_MIN_BITS or more (a Mark safe only when nearSafeBlock allows it).
+    async nearAnswerOf(result, verified, decision) {
+        const mode = this.nearSetting();
+        if (mode === 'off' || !this.nearEligible(result, verified)) return null;
+        const org = nearCopy.senderOrgOf(result.senderAddress, spruce.load());
+        const list = org ? (await this.nearMap()).byOrg.get(org) : null;
+        if (!list || !list.length) return null;
+        const hits = list.map(e => ({ e, bits: nearCopy.agreeingBits(e.h, result.nearPrint.h) })).filter(x => x.bits >= nearCopy.NEAR_MIN_BITS)
+            .sort((a, b) => b.bits - a.bits || (b.e.at || 0) - (a.e.at || 0));
+        for (const { e, bits } of hits) {
+            if (e.a === 'safe' && (mode !== 'all' || this.nearSafeBlock(e, result, { trigger: decision && decision.trigger }))) continue;
+            this.nearHit(e.id);
+            return { kind: 'near', answer: e.a, by: e.by, alike: nearCopy.alikePercent(bits), answeredAt: e.at, key: e.key, id: e.id };
+        }
+        return null;
+    }
+    // Seen again: counted (written at most every 10 minutes per answer, as remembered answers' copies).
+    nearHit(id) {
+        this._nearHits = this._nearHits || new Map();
+        const pend = this._nearHits.get(id) || { n: 0, at: 0 };
+        pend.n++;
+        this._nearHits.set(id, pend);
+        if (this.now() - pend.at <= 10 * 60 * 1000) return;
+        const n = pend.n; pend.n = 0; pend.at = this.now();
+        const k = id.slice('near:'.length);
+        this.nearWrite((all) => {
+            if (!all[k]) return false;
+            all[k] = Object.assign({}, all[k], { hits: (all[k].hits || 0) + n, last: this.now() });
+            return true;
+        }).catch((err) => this.log.error('near-copy answer count:', err));
+    }
+    // An admin's answer (safe, phishing or spam) on a recorded email: kept for its near copies (when the setting allows it),
+    // replacing the organization's kept answers that are near copies of it (the newest answer counts), and the near copies
+    // of its campaign still waiting in Review answered now. { id, answered } or null.
+    async rememberNear(rec, by, answer) {
+        const mode = this.nearSetting();
+        if (mode === 'off' || (answer === 'safe' && mode !== 'all') || !this.nearEligible(rec, !!rec.verified)) return null;
+        const E = spruce.load();
+        const org = nearCopy.senderOrgOf(rec.sender && rec.sender.address, E);
+        if (!org) return null;
+        const now = this.now(), h = rec.nearPrint.h, k = `${h}:${org}`;
+        const entry = { org, h, x: (rec.nearPrint.x || []).slice(0, 24), sg: nearCopy.signKindsOf(rec.signals), ai: rec.ai && typeof rec.ai.probability === 'number' ? rec.ai.probability : null,
+            a: answer, by, at: now, last: now, hits: 0, key: rec.key, sender: String((rec.sender && rec.sender.address) || '').slice(0, 320),
+            label: String(rec.subject || String(rec.campaignLabel || '').replace(/^[^:]*:\s*/, '') || '').slice(0, 160), was: verdictOf(rec) };
+        await this.nearWrite((all) => {
+            for (const [kk, e] of Object.entries(all)) {
+                if (!e || now - (e.at || 0) > remember.KEEP_MS) delete all[kk];
+                else if (e.org === org && nearCopy.agreeingBits(e.h, h) >= nearCopy.NEAR_MIN_BITS) delete all[kk];   // superseded
+            }
+            all[k] = entry;
+            // At most NEAR_PER_ORG for the organization and NEAR_MAX in all: the least recently seen dropped first.
+            const recent = (l) => l.sort((x, y) => (all[y].last || 0) - (all[x].last || 0));
+            for (const kk of recent(Object.keys(all).filter(x => all[x].org === org)).slice(nearCopy.NEAR_PER_ORG)) delete all[kk];
+            for (const kk of recent(Object.keys(all)).slice(nearCopy.NEAR_MAX)) delete all[kk];
+            all[k] = entry;
+        });
+        const id = `near:${k}`;
+        // The near copies of its campaign (the same sender domain and subject once numbers are taken out) waiting in Review:
+        // answered now, as a near-copy answer would answer them on arrival.
+        let answered = 0;
+        const recs = rec.campaign ? await this.store.listCampaignRecords(rec.campaign, now - 35 * DAY).catch(() => []) : [];
+        const waits = (r) => r && r.key !== rec.key && !r.markedBy && !r.userReported && !r.unclear && !r.userPlaced && r.falseAlarm == null && ['move', 'would-move', 'flag'].includes(r.action) && r.trigger !== 'admin'
+            && this.nearEligible(r, !!r.verified) && nearCopy.senderOrgOf(r.sender && r.sender.address, E) === org && nearCopy.agreeingBits(r.nearPrint.h, h) >= nearCopy.NEAR_MIN_BITS
+            && (answer !== 'safe' || !this.nearSafeBlock(entry, r, { trigger: r.trigger }));
+        await pool(recs.filter(waits).slice(0, 2000), 10, async (r) => {
+            const m = await (answer === 'safe' ? this.mark(r.key, true, by, { quiet: true, noRemember: true }) : this.mark(r.key, false, by, { move: true, quiet: true, spam: answer === 'spam', noRemember: true })).catch(() => null);
+            if (m && m.record) {
+                answered++;
+                await this.store.updateRecord(r.key, { autoAnswered: { kind: 'near', at: this.now(), answer, alike: nearCopy.alikePercent(nearCopy.agreeingBits(r.nearPrint.h, h)), answeredAt: now, answeredKey: rec.key, id } }).catch(() => {});
+            }
+        });
+        await this.store.addEvent({ kind: 'mark', text: `${by} answered an email from ${entry.sender} ${ANSWER_WORDS[answer]}: its near copies from ${org} (the same email with other numbers, dates or names, Gmail confirming the sender) are answered the same way for 90 days (Settings → Sender lists → Remembered answers)${answered ? `; ${answered} waiting near cop${answered === 1 ? 'y' : 'ies'} answered now` : ''}.` });
+        return { id, answered };
+    }
+    // The near-copy answers an admin's answer on one email (its record's key) gave.
+    async forgetNearOf(recKey) {
+        let n = 0;
+        await this.nearWrite((all) => {
+            const ks = Object.keys(all).filter(k => all[k] && all[k].key === recKey);
+            for (const k of ks) delete all[k];
+            n = ks.length;
+            return n > 0;
+        });
+        return n;
+    }
+    async forgetNear(id, by, { quiet = false } = {}) {
+        const k = String(id || '').replace(/^near:/, '');
+        let e = null;
+        if (String(id || '').startsWith('near:')) await this.nearWrite((all) => { e = all[k] || null; if (!e) return false; delete all[k]; return true; });
+        if (!e) return { error: 'That answer isn\'t remembered.', status: 404 };
+        // The same answer's identical-copy answer (one row in the list) goes with it.
+        if (e.key) {
+            const rs = Object.assign({}, (await this.store.getState('rememberedSafe')) || {});
+            const fps = Object.keys(rs).filter(f => rs[f] && rs[f].key === e.key);
+            if (fps.length) { for (const f of fps) delete rs[f]; await this.store.setState('rememberedSafe', rs); this._remembered = null; }
+        }
+        if (!quiet) await this.store.addEvent({ kind: 'settings', text: `${by} removed a remembered near-copy answer (an email from ${e.sender}, answered ${ANSWER_WORDS[e.a] || e.a} by ${e.by}): its near copies are judged as usual again.` });
+        return { ok: true, list: await this.rememberedList() };
     }
     async learnBrandSender(rec, by) {
         const b = this.brandSenderOf(rec);
@@ -2814,6 +3028,8 @@ class Service {
         const learned = falseAlarm ? await this.learnBrandSender(rec, by).catch(e => { this.log.error('brand sender:', e); return null; }) : null;
         // (0.6.56) Remembered: identical copies to anyone are answered the same way (autoAnswerOf), and those waiting now too.
         const remembered = falseAlarm && !noRemember ? await this.rememberAnswer(rec, by).catch(e => { this.log.error('remember:', e); return null; }) : null;
+        // (0.6.159) And for its near copies from the same sender organization (Mark safe, Phishing or Spam).
+        const near = !noRemember ? await this.rememberNear(rec, by, falseAlarm ? 'safe' : spam ? 'spam' : 'phishing').catch(e => { this.log.error('near-copy answer:', e); return null; }) : null;
         // (0.6.76) Sender standing: Mark safe gives the sender standing (an email standing could have changed); Phishing ends it.
         const standing = (falseAlarm && !noRemember) || (!falseAlarm && !spam) ? await this.standingAnswer(rec, by, falseAlarm ? 'safe' : 'phish').catch(e => { this.log.error('sender standing:', e); return null; }) : null;
         // (0.6.94) Marked safe, an email signed with another staff member's name: its account sends under staff names (a school
@@ -2845,8 +3061,8 @@ class Service {
         // (0.6.39) Undo takes back what this answer added to a list too. (0.6.129) An entry this answer only widened (verified to
         // both, or unverified to both) goes back to what it matched.
         const newSpamSender = spamSenderAdded && !spamSenderWidened && !(await this.spamSenderWas(spamSenderAdded, rec));
-        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded)
-            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}) });
+        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near)
+            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}) });
         // A false alarm loses the Suspicious label it was given (0.5.33).
         if (falseAlarm && rec.suspiciousLabel) {
             try { const sl = await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName, { create: false }); if (sl) await this.gmail.modify(rec.user, rec.messageId, [], [sl]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
@@ -2907,6 +3123,7 @@ class Service {
         if (u.spamSenderMatch) await this.restoreSpamSenderMatch(u.spamSenderMatch.key, u.spamSenderMatch.match).catch(() => {});   // (0.6.129)
         if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true }).catch(() => {});   // (0.6.94)
         if (u.remembered) await this.forgetAnswer(u.remembered, by, { quiet: true }).catch(() => {});
+        if (u.near) await this.forgetNear(u.near, by, { quiet: true }).catch(() => {});   // (0.6.159)
         if (u.standing) await this.standingUndo(u.standing).catch(() => {});
         if (u.brandSender) {
             const all = Object.assign({}, (await this.store.getState('brandSenders')) || {});
@@ -3686,13 +3903,18 @@ class Service {
         // this copy gets the same answer and is moved as that answer would move it.
         const fingerprint = remember.fingerprintOf(facts, user);
         result.fingerprint = fingerprint;   // (kept on the record, as on arrival)
+        result.nearPrint = nearCopy.nearPrintOf(facts, user, spruce.load());   // (0.6.159)
         const earlier = await this.earlierAnswerOf(fingerprint, campaign.key, { result, verified, sender: facts.senderAddress, receivedAt: Number(msg.internalDate) || facts.date || 0 }).catch(() => null);
-        const auto = earlier && earlier.safe ? null : await this.autoAnswerOf(result, verified, decision, campaign.key).catch(() => null);
+        const auto0 = earlier && earlier.safe ? null : await this.autoAnswerOf(result, verified, decision, campaign.key).catch(() => null);
+        // (0.6.159) A near copy of an email answered Phishing or Spam gets that answer, as another copy's answer does (below); its
+        // reader's own placing in the Inbox stands.
+        const nearHard = auto0 && auto0.answer && auto0.answer !== 'safe' && !(before && before.userPlaced) ? auto0 : null;
+        const auto = auto0 && !(auto0.answer && auto0.answer !== 'safe') ? auto0 : null;
         const strongNow = result.strong || (result.links || []).some(l => l.severity === 'danger');
         if ((earlier && earlier.safe && !strongNow) || auto) return { item, outcome: 'answered', action: decision.action };
-        const answer = earlier && !earlier.safe ? earlier : null;
+        const answer = earlier && !earlier.safe ? earlier : nearHard ? { safe: false, spam: nearHard.answer === 'spam', by: nearHard.by, near: nearHard } : null;
         if (answer && (decision.action === 'flag' || decision.action === 'none')) decision = Object.assign({}, decision, { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move' });
-        if (answer) decision = Object.assign({}, decision, { trigger: answer.spam ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger, why: `${decision.why}; ${answer.by} answered this email ${answer.spam ? 'Spam' : 'Phishing'} on another copy${answer.sameSender ? ' (the same sender and subject, written a little differently for each reader)' : ''}, so this copy is answered the same way` });
+        if (answer) decision = Object.assign({}, decision, { trigger: answer.spam ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger, why: answer.near ? `${decision.why}; ${nearWhy(answer.near)}, so it is answered the same way` : `${decision.why}; ${answer.by} answered this email ${answer.spam ? 'Spam' : 'Phishing'} on another copy${answer.sameSender ? ' (the same sender and subject, written a little differently for each reader)' : ''}, so this copy is answered the same way` });
         let held = decision.braked ? 'brake' : null;
         if ((decision.action === 'move' || decision.action === 'would-move') && where !== 'inbox') {
             decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; it had already left the Inbox (${WHERE_WORDS[where]}), so it wasn't moved` };
@@ -3727,7 +3949,7 @@ class Service {
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, labeled });
         if (adultLabeled) rec.adultLabel = true;
         rec.recheck = recheck;
-        const answeredAs = answer ? { falseAlarm: false, spam: !!answer.spam, markedBy: answer.by, answeredFrom: 'another copy' } : null;
+        const answeredAs = answer ? (answer.near ? Object.assign({ answeredFrom: 'a near copy' }, autoAnswerFields(answer.near, now)) : { falseAlarm: false, spam: !!answer.spam, markedBy: answer.by, answeredFrom: 'another copy' }) : null;
         if (answeredAs) Object.assign(rec, answeredAs);
         if (item.source === 'later') rec.laterChecks = ((before && before.laterChecks) || 0) + 1;
         if (before) {

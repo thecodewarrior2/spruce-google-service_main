@@ -386,6 +386,33 @@ text or a line ("Dear Pat,"; 0.6.66: only after dear, hi, hello, hey, greetings 
 and only a form of address and one to three words) and a subject's leading "Name,"; the reader's own names are taken out
 as whole words only (0.6.66).
 
+(0.6.159, `src/near-copy.js`.) **Near-copy answers.** A recorded email also carries `nearPrint`: `{ h, x }`, a 128-bit
+SimHash of its words (32 hex digits: the subject's words and each pair of neighbouring words of the visible text, each
+counted once, every word with a digit made one placeholder, month and weekday names another, the reader's names and a
+greeting's name taken out) and up to 24 8-digit hashes of where it leads (each link's registrable domain, each Reply-To
+domain, each attachment's extension). The AI model gives only its answers (`logits`, `spam_logits`), no embedding, and the
+model files are never changed here, so the fingerprint is the service's own. An admin's Mark safe, Phishing or Spam
+(`mark`, not `noRemember`) on a verified outside email (not inside, Classroom or a share, not a platform's notification)
+keeps it (`rememberNear`, state `nearCopies`: "h:organization" → { org, h, x, sg, ai, a, by, at, last, hits, key, sender,
+label, was }; `sg` the sign kinds it had, `ai` the AI's score; 90 days; at most 40 per sender organization and 2,000 in
+all, the least recently seen dropped first), replacing the organization's kept answers it is a near copy of (the newest
+answer counts), and answers the near copies of its campaign still waiting for review. The organization is the registrable
+domain of the From address, or the address itself at a free-mail provider. `autoAnswerOf` asks `nearAnswerOf` after the
+identical and campaign answers: the closest kept answer of the email's sender organization agreeing on 96 of the 128 bits
+or more (75%; made-up near copies agreed on 97 or more, other emails of the same sender on 82 or fewer), Gmail confirming
+the sender. A kept Mark safe answers only when `nearSafeBlock` finds nothing: no strong evidence, dangerous link, spam
+trigger, incomplete link list or adult content; no sign kind the answered email didn't have, and none of the kinds a Mark
+safe never carries (look-alikes, lists, blocked senders, `high-risk-request`: new bank details, a wire, a password…); no
+new `x` hash; an AI score at most 15 points above the answered email's. A kept Phishing or Spam answer makes the email
+`move` (enforce mode; the domain-wide brake and spam's own brake count it, the campaign hold doesn't) or `would-move`,
+never one its reader put in the Inbox. The record gets `falseAlarm`, `spam`, `markedBy` (the admin whose answer it
+repeats), `autoAnswered: { kind: 'near', at, answer, alike, answeredAt, answeredKey, id }` and an `undo` (Undo within the
+hour puts it back in Review, and in the Inbox if it was moved); counted as `nearCopyAnswered` (and Health → Statistics'
+"Of those, answered like a near-copy"). A re-check gives the same answers (Phishing and Spam as another copy's answer,
+`answeredFrom: 'a near copy'`). Settings → Policy → Near-copy answers (`nearCopyAnswers`, `NEAR_COPY_ANSWERS`: `all`,
+`not-safe`, `off`). Settings → Sender lists → Remembered answers lists them (a Mark safe kept both ways is one row; Remove
+forgets both); Undo of the admin's answer forgets them.
+
 ## Spam learning
 
 (0.6.59, `learnSpam`; Settings → Sender lists → Spam learning, `GET/POST /api/spam-learning`; starting it needs the

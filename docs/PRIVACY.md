@@ -125,7 +125,12 @@ It also keeps, shared by every instance:
 - **remembered answers** (0.6.56): each recorded email's **fingerprint**, a one-way hash (SHA-256) of its sender, subject,
   text, links and attachments, never the email itself; and, for an email an admin marked safe, that hash with its
   sender's address, its campaign's label (the subject line, when subjects are stored) and who answered, for 90 days
-  (Settings → Sender lists → Remembered answers).
+  (Settings → Sender lists → Remembered answers). (0.6.159) Each recorded email's **near-copy fingerprint** too: 128 bits
+  worked out from its words (a SimHash: no word, number or name can be read back from it) and up to 24 short one-way
+  hashes of its link domains, Reply-To domains and attachment kinds; and, for an email an admin answered (Safe, Phishing or
+  Spam) from an outside sender Gmail confirmed, that fingerprint with its sender's address, its sender organization, the
+  subject line (when subjects are stored), the names of the signs it had (the service's own words), its AI score and who
+  answered, for 90 days.
 
 And:
 - **an update from the dashboard:** who asked for which version and when, and how it went

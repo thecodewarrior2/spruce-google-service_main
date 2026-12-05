@@ -51,7 +51,9 @@ function slimmer() {
         auth: r.auth ? Object.freeze({ dmarc: I(r.auth.dmarc), headerFrom: I(r.auth.headerFrom) }) : r.auth, spam: r.spam, spamSender: I(r.spamSender), promoSpam: I(r.promoSpam),
         platformNote: r.platformNote, undo: r.undo && r.undo.at ? Object.freeze({ at: r.undo.at, ...(r.undo.falseAlarm === true || r.undo.falseAlarm === false ? { falseAlarm: r.undo.falseAlarm } : {}) }) : null,
         // (0.6.137) Health → Statistics' Review: an answer given by a remembered answer or another copy, and when.
-        autoAnswered: r.autoAnswered ? Object.freeze({ at: r.autoAnswered.at || null }) : undefined, answeredFrom: I(r.answeredFrom),
+        // (0.6.159) A near-copy answer's kind, answer and likeness too (Health → Statistics' count, the Mail list's words).
+        autoAnswered: r.autoAnswered ? Object.freeze({ at: r.autoAnswered.at || null, ...(r.autoAnswered.kind ? { kind: I(r.autoAnswered.kind) } : {}),
+            ...(r.autoAnswered.kind === 'near' ? { answer: I(r.autoAnswered.answer), alike: r.autoAnswered.alike, answeredAt: r.autoAnswered.answeredAt || null } : {}) }) : undefined, answeredFrom: I(r.answeredFrom),
         // (0.6.52) Review → Promotional: the company and why, and an admin's Keep.
         promotional: r.promotional ? Object.freeze({ company: I(r.promotional.company), signs: Object.freeze((r.promotional.signs || []).map(I)) }) : undefined,
         promoKept: r.promoKept ? Object.freeze({ by: I(r.promoKept.by), at: r.promoKept.at }) : undefined,

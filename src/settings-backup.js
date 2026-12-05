@@ -31,7 +31,7 @@ const SECTIONS = [
     { id: 'policy', label: 'Policy', what: 'the mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, Skip review, who is checked, where updates come from' },
     { id: 'senders', label: 'Sender lists', what: 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept and sent to Spam, accounts that send under staff names, spam people took back, DMARC exceptions',
         states: ['spamSenders', 'spamSendersRemoved', 'brandSenders', 'confirmedDomains', 'provenDomains', 'promoKept', 'promoSpam', 'staffNameSenders', 'spamRescued', 'dmarcExceptions'] },
-    { id: 'remembered', label: 'Remembered answers', what: 'the answers kept for the same email sent again', states: ['rememberedSafe'] },
+    { id: 'remembered', label: 'Remembered answers', what: 'the answers kept for the same email sent again, and for its near copies', states: ['rememberedSafe', 'nearCopies'] },
     { id: 'phishTraining', label: 'Phishing training', what: 'the rules that recognize your phishing-training emails, and their link domains', states: ['phishTraining'] },
     { id: 'lookalikes', label: 'Look-alike marks', what: 'the look-alikes of your domain an admin marked (yours, harmless, a threat)' },
     { id: 'switches', label: 'Switches', what: 'the weekly summary, Link clicks, User reports, the retraining export' },
@@ -51,6 +51,8 @@ const GATED = {
     strictSpam: (v, cur) => ((Array.isArray(v) ? v : []).some(k => !(cur || []).includes(k)) ? 'Skip review (mail sent to Spam without review) is agreed to on the Policy page' : null),
     // (0.6.76) Sender standing on keeps the AI from moving some mail: turned on on the Policy page, not by a file.
     senderStanding: (v, cur) => (v === 'on' && cur !== 'on' ? 'turning on sender standing is done on the Policy page' : null),
+    // (0.6.159) Near-copy answers carrying a Mark safe: turned on on the Policy page, not by a file.
+    nearCopyAnswers: (v, cur) => (v === 'all' && cur !== 'all' ? 'carrying Mark safe answers to near copies is turned on on the Policy page' : null),
     watchScope: (v, cur) => (v !== cur ? 'who is checked is confirmed with your own address on the Policy page' : null),
     releasesRepo: (v, cur) => (v !== cur ? 'where updates come from is confirmed with your own address on Settings → Update' : null),
     modelRepo: (v, cur) => (v !== cur ? 'where the AI model comes from is confirmed with your own address on Settings → Update' : null)

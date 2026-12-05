@@ -264,7 +264,11 @@ test('dashboard: Review\'s suspicious queue (not moved, still in the Inbox, unre
         const r = await post('/api/mark', { key: sus.keys[0], falseAlarm: false, move: true });
         assert.equal(r.moved, 'monitor'); assert.equal(r.record.state, 'inbox');
         const after = await get('/api/review?days=90&queue=suspicious');
-        assert.equal(after.total, sus.total - 1); assert.equal(after.counts.moved, moved.groups.length); assert.equal(after.emails.moved, moved.total);
+        // (0.6.159) The Phishing answer also answers its near copies waiting from the same sender (Gmail confirming it), whichever
+        // queue they wait in: those leave too; nothing else changes.
+        const near = new Set([...store.records.values()].filter(x => x.autoAnswered && x.autoAnswered.kind === 'near' && x.autoAnswered.answeredKey === sus.keys[0]).map(x => x.key));
+        assert.equal(after.total, sus.total - 1 - sus.keys.filter(k => near.has(k)).length); assert.equal(after.emails.moved, moved.total - moved.keys.filter(k => near.has(k)).length);
+        if (!moved.keys.some(k => near.has(k))) assert.equal(after.counts.moved, moved.groups.length);
         await post('/api/mark', { key: sus.keys[1], falseAlarm: true });
         // (0.6.56) Not phishing also answers the identical copies waiting (a remembered answer): they leave the queue too.
         const fp = (await store.getRecord(sus.keys[1])).fingerprint;

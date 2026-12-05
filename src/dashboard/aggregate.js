@@ -355,6 +355,8 @@
         ['Review', 'answeredAdmin', 'Answered by an admin or moderator', 'count'],
         ['Review', 'answeredReader', 'Answered by their reader (moved back, no admin answer)', 'count'],
         ['Review', 'answeredAuto', 'Answered by a remembered answer or another copy', 'count'],
+        // (0.6.159) Of those, settled by a near-copy answer (src/near-copy.js).
+        ['Review', 'answeredNear', 'Of those, answered like a near-copy', 'count'],
         ['Review', 'setAside', 'Set aside as unclear', 'count'],
         ['Review', 'answerChanged', 'Answer changed later', 'count'],
         ['Review', 'hoursToAnswer', 'Hours from arrival to an answer (median)', 'number'],
@@ -472,7 +474,7 @@
                 confirmed: rs.filter(phish).length, confirmedSpam: rs.filter(r => r.falseAlarm === false && r.spam).length, falseAlarms: rs.filter(wrong).length,
                 toReview: toAnswer.length, unanswered: toAnswer.length - answered.length, reviewShare: ratio(answered.length, toAnswer.length),
                 answeredAdmin: answered.filter(([r]) => !auto(r) && !byReader(r)).length, answeredReader: answered.filter(([r]) => byReader(r)).length,
-                answeredAuto: answered.filter(([r]) => auto(r)).length, setAside: toAnswer.filter(([r]) => r.unclear).length,
+                answeredAuto: answered.filter(([r]) => auto(r)).length, answeredNear: answered.filter(([r]) => !!(r.autoAnswered && r.autoAnswered.kind === 'near')).length, setAside: toAnswer.filter(([r]) => r.unclear).length,
                 answerChanged: answered.filter(([r]) => r.undo && (r.undo.falseAlarm === true || r.undo.falseAlarm === false)).length,
                 hoursToAnswer: median(answered.map(([r]) => { const t = answerAt(r); return t ? (t - (r.receivedAt || r.processedAt)) / 3600000 : null; }).filter(x => x !== null && x >= 0)),
                 userReleased: rs.filter(r => r.state === 'released' && r.releasedByUser).length, adminReleased: rs.filter(r => r.state === 'released' && !r.releasedByUser).length,

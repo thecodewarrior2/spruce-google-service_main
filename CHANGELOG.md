@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.6.159: An admin's answer carries to near copies
+
+- **Near-copy answers** (`src/near-copy.js`). An admin's answer (Mark safe, Phishing or Spam) now also answers the near
+  copies of the email: the same template written again with another invoice or account number, amount, date, name or
+  delivery site (a fuel company's invoices, a vendor's statements), which an identical-copy answer never covered, so each
+  new invoice waited in Review again. Only from the **same sender organization** (the From address's registrable domain, or
+  the address itself at a free-mail provider), with **Gmail's DMARC check passing on both** emails: never a forged sender,
+  another sender, mail from inside (or a Classroom notification or share from one of your people), or a platform's
+  notification (a share). A Phishing answer carries only from the same sender too: an identical copy is from the same
+  address by its fingerprint, so no path carried an answer across senders before.
+- **The fingerprint keeps no text.** The AI model gives only its answers (no embedding of the email), and the model is never
+  changed here, so it is a 128-bit SimHash of the email's words, worked out in memory: the subject's words and each pair of
+  neighbouring words of the text, every word with a digit in it (numbers, amounts, dates, IDs) one placeholder, month and
+  weekday names another, the reader's names and a greeting's name left out. Kept: the 128 bits (32 hex digits) and up to 24
+  8-digit hashes of where the email leads (its link domains, Reply-To domains and attachment kinds); nothing can be read back.
+- **The threshold**: 96 of the 128 bits (75% alike). On made-up mail (3,000 random pairs of each kind), invoices of one
+  template with other numbers, amounts, dates, names, sites and one to three line items agreed on 100 bits or more, a
+  utility's bills on 97 or more; other emails of the same sender (a receipt, a password reset, a newsletter, a statement, a
+  price notice, a delivery or outage notice) on 82 or fewer.
+- **Safeguards, as remembered answers'**: only mail the checks would record (moved, "would move" or suspicious); clean mail
+  is never touched. A carried **Mark safe** never covers strong evidence (a phishing list, a blocked or listed sender, a
+  failed sender check), a dangerous link, a spam answer, adult content, a look-alike, a request for bank details, a wire, a
+  password, a code, gift cards or remote access, any sign the answered email didn't have, a link site, Reply-To domain or
+  attachment kind it didn't have, or an AI score more than 15 points above the answered email's: an invoice written again
+  with "our bank details have changed" reads as a near copy by its words, and these catch it. A carried **Phishing or Spam**
+  answer moves the email to Spam in enforce mode only (monitor mode: "would move"); the domain-wide brake, and spam's own
+  brake, count it (the campaign hold doesn't: it is an admin's answer); never an email its reader put in the Inbox.
+- **Kept with the remembered answers** (state `nearCopies`): 90 days from the answer, at most 40 per sender organization
+  and 2,000 in all (the least recently seen dropped first), indexed by sender organization. The newest answer counts: an
+  answer replaces the organization's kept answers it is a near copy of. Settings → Sender lists → Remembered answers lists
+  them ("Covers": identical copies or near copies, and the answer; a Mark safe kept both ways is one row, and Remove forgets
+  both); Undo of the admin's answer forgets them; Settings → Backup carries them with the remembered answers. The near
+  copies already waiting in Review (the same sender domain and subject, last 35 days) are answered at once.
+- **Visible**: the email's page says "Answered like a near-copy (N% alike) of an email answered Safe/Phishing/Spam on …
+  by …", and its "why" too; the answer can be undone like an admin's (Undo, within the hour: back in Review, back in the
+  Inbox if it was moved). Health → Statistics → Review counts "Of those, answered like a near-copy"; the day's counter
+  `nearCopyAnswered`. A re-check gives the same answers (a near copy of an email answered Phishing or Spam, found later).
+- **Setting**: Settings → Policy → Near-copy answers (`NEAR_COPY_ANSWERS`): `all` (the default), `not-safe` (Phishing and
+  Spam only) or `off`. On by default because it repeats an admin's own answer, only for the same sender organization with
+  DMARC passing, and the carried Mark safe is held to more than an identical copy's (above); none of the safety defaults
+  change (monitor mode, the brakes, the AI never moving inside mail on its score alone, allowlists, no bodies stored).
+  An import (Settings → Backup) never turns `all` on: that is done on the Policy page.
+- `checksLevel` 109: how email is judged changed, so the service checks recent delivered mail again after the update.
+- Tests: `test/near-copy.test.js` (invoice variants, other emails of the same sender, a forged sender, another sender,
+  inside mail, new link, reply address or bank details, Phishing and Spam carried and moved, the waiting copies, the newest
+  answer, Undo, Remove, expiry, the setting, the bounds).
+
 ## 0.6.158: Adult content is its own category
 
 - **Explicit sexual mail and sextortion have their own label, count and filter** (`src/adult.js`), instead of passing as

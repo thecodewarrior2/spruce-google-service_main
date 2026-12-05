@@ -1196,11 +1196,17 @@
     }
     // One email's decision: a record (Messages), or a pasted email's answer (Check an email: m.pasted).
     // opts.inReview: the review queue shows its own buttons and title.
+    // (0.6.159) An email a near-copy answer answered: "Answered like a near-copy (93% alike) of an email answered Safe on … by …".
+    function nearAnswerWords(m) {
+        const a = m.autoAnswered || {}, word = { safe: 'Safe', phishing: 'Phishing', spam: 'Spam' }[a.answer] || 'the same way';
+        return `Answered like a near-copy${typeof a.alike === 'number' ? ` (${a.alike}% alike)` : ''} of an email answered ${word}${a.answeredAt ? ` on ${dayOf(a.answeredAt)}` : ''} by ${m.markedBy || 'an admin'} (Settings → Sender lists → Remembered answers).`;
+    }
     // (0.6.92) Whether and how an email was answered, in one sentence (the email's card, and the pasted check).
     function answerStatus(m) {
         if (m.pasted) return 'Checked from a pasted copy: nothing was stored, moved or counted.';
         if (m.userReported && !m.markedBy) return `Its reader reported it as phishing with Gmail's Report phishing${m.userReported.at ? `, ${when(m.userReported.at)}` : ''}. No admin has answered it yet.`;
         if (m.falseAlarm === true && m.releasedByUser && !m.markedBy) return 'Its reader moved it back to the Inbox, so it counts as safe for now. No admin has looked at it yet.';
+        if (m.autoAnswered && m.autoAnswered.kind === 'near') return nearAnswerWords(m);
         if (m.falseAlarm === true && m.autoAnswered) return m.autoAnswered.kind === 'campaign' ? `Marked safe automatically: ${m.markedBy || 'an admin'} dismissed its campaign as a false alarm.` : `Marked safe automatically: ${m.markedBy || 'an admin'} marked an identical email safe.`;
         if (m.falseAlarm === true) return `Marked safe by ${m.markedBy || 'an admin'}.`;
         if (m.falseAlarm === false) return `${m.spam ? 'Answered Spam' : 'Answered Phishing'} by ${m.markedBy || 'an admin'}${m.answeredFrom === 'another copy' ? ' (on another copy of the same email)' : ''}.`;
@@ -1274,6 +1280,7 @@
         const verdictText = pasted ? 'Checked from a pasted copy: nothing was stored, moved or counted.'
             : m.userReported && !m.markedBy ? `Its reader reported it as phishing with Gmail's Report phishing${m.userReported.at ? `, ${when(m.userReported.at)}` : ''}. No admin has answered it yet: answer it below (Review → Reported lists it).`
             : m.falseAlarm === true && m.releasedByUser && !m.markedBy ? 'Its reader moved it back to the Inbox, so it counts as safe for now. No admin has looked at it yet: answer it below.'
+            : m.autoAnswered && m.autoAnswered.kind === 'near' ? `${nearAnswerWords(m)} Undo, or answer it again, if it isn't.`
             : m.falseAlarm === true && m.autoAnswered ? (m.autoAnswered.kind === 'campaign' ? `Marked safe automatically: ${m.markedBy || 'an admin'} dismissed its campaign as a false alarm.` : `Marked safe automatically: ${m.markedBy || 'an admin'} marked an identical email safe (Settings → Sender lists → Remembered answers).`)
             : m.falseAlarm === true ? `Marked safe by ${m.markedBy || 'an admin'}.` : m.falseAlarm === false ? (m.spam ? `Answered Spam by ${m.markedBy || 'an admin'}.` : m.spam === false ? `Answered Phishing by ${m.markedBy || 'an admin'}.` : `Answered Phishing or spam by ${m.markedBy || 'an admin'} (before Spam was its own answer).`)
             : m.unclear && m.markedBy ? `Answered Not sure by ${m.markedBy}: left as it is, and not used to train the AI.` : 'Not answered yet.';
@@ -1719,18 +1726,19 @@
         let list = [];
         try { list = (await api('/api/remembered')).list || []; } catch (e) { return null; }
         const card = h('section', { class: 'card spaced' }, h('h2', { text: 'Remembered answers' }),
-            h('p', { class: 'sub', text: 'Emails marked safe (not phishing or spam) in Review, an email\'s page or Mail: their identical copies are marked safe too. "Was" shows what the service had taken the email for. Each is kept as a one-way hash of the email, with its sender and subject line for this list.' }));
+            h('p', { class: 'sub', text: 'Emails marked safe (not phishing or spam) in Review, an email\'s page or Mail: their identical copies are marked safe too. And answers for near copies (Settings → Policy → Near-copy answers): an email answered Safe, Phishing or Spam answers the same email written again with other numbers, dates or names, from the same sender organization, Gmail confirming the sender. "Was" shows what the service had taken the email for. Each is kept as a one-way hash of the email, with its sender and subject line for this list.' }));
         const draw = (rows) => {
             card.querySelectorAll('div.table-wrap, table, p.empty').forEach(t => t.remove());
             if (!rows.length) { card.append(h('p', { class: 'empty', text: 'No answer remembered yet.' })); return; }
             // (0.6.64) Inside the card: long addresses and subjects wrap; a narrow card scrolls the table sideways.
             card.append(h('div', { class: 'table-wrap' }, h('table', { class: 'tbl fit remembered' },
-                h('thead', {}, h('tr', {}, ['Sender', 'Subject', 'Was', 'Marked safe by', 'Copies since', 'Until', ''].map(t => h('th', { text: t })))),
-                h('tbody', {}, rows.map(r => h('tr', {}, h('td', { text: r.sender }), h('td', { text: r.label || '–' }), h('td', {}, r.was ? h('span', { class: `kind-tag ${/^Phishing/.test(r.was) ? 'needs' : ''}`, text: r.was }) : h('span', { class: 'muted', title: 'Marked safe before 0.6.59, which began keeping what the service had taken it for', text: '–' })), h('td', { text: r.by || '' }),
+                h('thead', {}, h('tr', {}, ['Sender', 'Subject', 'Covers', 'Was', 'Answered by', 'Copies since', 'Until', ''].map(t => h('th', { text: t })))),
+                h('tbody', {}, rows.map(r => h('tr', {}, h('td', { text: r.sender }), h('td', { text: r.label || '–' }),
+                    h('td', { text: `${r.kind === 'near' ? `Near copies from ${r.org || 'the sender'}` : 'Identical copies'}: ${({ safe: 'Safe', phishing: 'Phishing', spam: 'Spam' })[r.answer] || 'Safe'}` }), h('td', {}, r.was ? h('span', { class: `kind-tag ${/^Phishing/.test(r.was) ? 'needs' : ''}`, text: r.was }) : h('span', { class: 'muted', title: 'Marked safe before 0.6.59, which began keeping what the service had taken it for', text: '–' })), h('td', { text: r.by || '' }),
                     h('td', { 'data-sort': String(r.hits || 0), text: `${num(r.hits || 0)}${r.last && r.hits ? ` (last ${dayOf(r.last)})` : ''}` }), h('td', { 'data-sort': String(r.until || 0), text: dayOf(r.until) }),
                     h('td', {}, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
                         e.target.disabled = true;
-                        try { const out = await api('/api/remembered', { method: 'POST', body: { id: r.id } }); toast('Removed: its later copies are judged as usual again.'); draw(out.list || []); }
+                        try { const out = await api('/api/remembered', { method: 'POST', body: { id: r.id } }); toast(r.kind === 'near' ? 'Removed: its near copies are judged as usual again.' : 'Removed: its later copies are judged as usual again.'); draw(out.list || []); }
                         catch (err) { toast(`Couldn't save that: ${err.message}`, { error: true }); e.target.disabled = false; } } }, 'Remove'))))))));
         };
         draw(list);
@@ -1807,7 +1815,7 @@
         staffNames: ['Sends under staff names', 'kept', 'Its mail signed with another staff member\'s name isn\'t counted as posing as a colleague; every other check still applies.'],
         promoSpam: ['Promotional, to Spam', 'spam', 'An admin answered Spam in Review → Promotional: its promotional mail goes straight to Spam, from any of its addresses (monitor mode: recorded as "would move"). Its other mail, a forged copy, and a person who took its spam back are judged as usual.'],
         promo: ['Promotional, kept', 'promo-kept', 'An admin answered Keep in Review → Promotional: its promotional mail isn\'t listed there again. It is still checked as usual, and moved if it is phishing or spam.'],
-        remembered: ['Marked safe', 'remembered', 'An identical email (the same sender, subject, text, links and attachments) was marked safe (not phishing or spam): its later copies to anyone are answered the same way and left alone, for 90 days, when Gmail confirms the sender (DMARC) and nothing outside the email says otherwise. Only a hash of the email is kept.'],
+        remembered: ['Marked safe', 'remembered', 'An identical email (the same sender, subject, text, links and attachments) was marked safe (not phishing or spam): its later copies to anyone are answered the same way and left alone, for 90 days, when Gmail confirms the sender (DMARC) and nothing outside the email says otherwise. An answer for near copies (Safe, Phishing or Spam) covers the same email written again with other numbers, dates or names, from the same sender organization. Only a hash of the email is kept.'],
         company: ['A company\'s own domain', 'company', 'Its mail under the company\'s name isn\'t counted as an imitation, and links between it and the company\'s other domains aren\'t counted as disguised; every other check still applies.']
     };
     const listHead = (k) => h('div', { class: 'list-head' }, h('span', { class: `list-label ${LIST_LABELS[k][1]}`, text: LIST_LABELS[k][0] }), h('span', { class: 'small muted', text: LIST_LABELS[k][2] }));
@@ -3582,6 +3590,7 @@
             case 'mode': return v === 'enforce' ? { text: 'Enforce', state: 'on' } : { text: 'Monitor', state: 'partial' };
             case 'followLinks': return v === 'all' ? { text: 'All links', state: 'on' } : v === 'short' ? { text: 'Short links', state: 'partial' } : { text: 'Off', state: 'off' };
             case 'senderStanding': return v === 'on' ? { text: 'On', state: 'on' } : v === 'off' ? { text: 'Off', state: 'off' } : { text: 'Show only', state: 'partial' };
+            case 'nearCopyAnswers': return v === 'off' ? { text: 'Off', state: 'off' } : v === 'not-safe' ? { text: 'Phishing and Spam', state: 'partial' } : { text: 'All answers', state: 'on' };
             case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
             case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
             case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'value' };
@@ -3619,6 +3628,13 @@
                 : v === 'off' ? 'Off: the AI\'s score judges every email the same way, and nothing is learned about senders'
                 : `Show only (the default): nothing changes; each email standing would have changed says so on its page. ${what}${week}`;
         } },
+        // (0.6.159) Near-copy answers (src/near-copy.js): all (the default), Phishing and Spam only, or off.
+        { key: 'nearCopyAnswers', label: 'Near-copy answers', show: (v) => {
+            const what = 'A near copy is the same email written again with other numbers, amounts, dates or names (an invoice, a statement), from the same sender organization, Gmail confirming the sender (DMARC) on both: never a forged sender, another sender, mail from inside, or a share. Only a 128-bit fingerprint of its words is kept (no text), for 90 days (Settings → Sender lists → Remembered answers, Remove). An email answered this way says so on its page, and its answer can be undone like any answer.';
+            return v === 'off' ? 'Off: an answer covers only identical copies (and a dismissed campaign)'
+                : v === 'not-safe' ? `Phishing and Spam only: a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); Mark safe covers only identical copies. ${what}`
+                : `All answers (the default): a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); a near copy of an email marked safe is marked safe only when it has no sign the answered one didn't have (never a look-alike, a phishing list, a dangerous link, a request for bank details, a wire or a password), leads to no new site, reply address or kind of attachment, and the AI finds it no more like phishing. ${what}`;
+        } },
         { key: 'recheck', label: 'Re-check delivered mail', show: (v, d) => (v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${d.recheckAfterUpdateHours ? `, and the mail of the last ${num(d.recheckAfterUpdateHours)} hours still in the Inbox after an update that changes how email is checked (not one that only changes the dashboard or wording)` : ''}. Threats → Re-checked lists what was found`
             : 'Off: mail is checked once, when it arrives. Nothing is kept to find it again') },
         // (0.6.95) How far back the re-check after an update goes: each update that changes how email is checked looks at the
@@ -3629,7 +3645,7 @@
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3642,13 +3658,13 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
@@ -3658,6 +3674,7 @@
             if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
+            if (key === 'nearCopyAnswers') return !p.env || p.env === 'all' ? `All answers: the default (${ENV_NAME[key]}).` : `${p.env === 'off' ? 'Off' : 'Phishing and Spam only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'followLinks') return !p.env || p.env === 'off' ? `Off: the default (${ENV_NAME[key]}).` : `${p.env === 'all' ? 'All links' : 'Short links only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'allowLinkDomains') return (p.env || []).length ? `From the services' environment (${ENV_NAME[key]}).` : 'None: the default. Added here.';
             return `From settings.env (${ENV_NAME[key]}).`;
@@ -3780,6 +3797,12 @@
             const choices = h('div', { class: 'choices' }, radio('show', 'Show only: record and show what it would change, change nothing (the default)'), radio('on', 'On: where only the AI objects, a sender with standing isn\'t marked suspicious, and goes to Review instead of being moved'), radio('off', 'Off: don\'t use or learn sender standing'));
             read = () => choices.querySelector('input:checked').value;
             extra = [choices, h('div', { class: 'small muted', text: 'Standing is learned from clean mail whose DMARC check passed, and from Mark safe answers, and kept as one-way hashes only (no addresses, no content). Free-mail domains and your own never get it. A Phishing answer on any of a sender\'s emails ends it; Undo of that answer gives it back.' })];
+        } else if (key === 'nearCopyAnswers') {
+            // (0.6.159) Three choices; all answers is the default.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-near-copy', value: v, checked: (value || 'all') === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio('all', 'All answers: Mark safe, Phishing and Spam carry to near copies (the default)'), radio('not-safe', 'Phishing and Spam only: Mark safe covers only identical copies'), radio('off', 'Off: an answer covers only identical copies'));
+            read = () => choices.querySelector('input:checked').value;
+            extra = [choices, h('div', { class: 'small muted', text: 'Only from the same sender organization, with Gmail\'s DMARC check passing on both emails; never mail from inside, a share, or a forged sender. A carried Mark safe never overrides strong evidence, a dangerous link, a look-alike, a request for bank details, a wire or a password, a new link site, reply address or attachment kind, or a much higher AI score. A carried Phishing or Spam answer moves the email only in enforce mode, and the brake counts it. The answers kept stay listed under Remembered answers either way.' })];
         } else if (key === 'ignoreSuspicious') {
             // (0.6.75) Off by default; moves nothing, only what Review lists.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-ignore-suspicious', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
@@ -4363,7 +4386,7 @@
         ['switches', 'Switches', 'The weekly summary, Link clicks, User reports, the retraining export: on or off.'],
         ['keys', 'API keys', 'Safe Browsing, Spamhaus, abuse.ch and Lumu, encrypted with your passphrase. Only when you tick it.']];
     const BACKUP_PARTS = { spamSenders: 'Spam senders', spamSendersRemoved: 'Taken off Spam senders', brandSenders: 'Brand senders', confirmedDomains: 'Company domains',
-        provenDomains: 'Proven companies', promoKept: 'Promotional senders kept', promoSpam: 'Promotional senders sent to Spam', staffNameSenders: 'Accounts that send under staff names', spamRescued: 'Spam people took back', rememberedSafe: 'Remembered answers', dmarcExceptions: 'DMARC exceptions' };
+        provenDomains: 'Proven companies', nearCopies: 'Near-copy answers', promoKept: 'Promotional senders kept', promoSpam: 'Promotional senders sent to Spam', staffNameSenders: 'Accounts that send under staff names', spamRescued: 'Spam people took back', rememberedSafe: 'Remembered answers', dmarcExceptions: 'DMARC exceptions' };
     async function backupPage() {
         const projectField = () => h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
         const passField = (label) => h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': label, minlength: '12' });

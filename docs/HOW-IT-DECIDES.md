@@ -125,7 +125,11 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
 
 - **Monitor mode** (the default while you evaluate): every "move" is recorded as "would move".
 - **Remembered answers:** when an admin marks an email safe, identical copies to anyone are answered the same way for 90
-  days; a dismissed campaign works the same.
+  days; a dismissed campaign works the same. (0.6.159) **Near copies** (the same email written again with other numbers,
+  amounts, dates or names, from the same sender organization, Gmail confirming it on both) get the same answer too: Safe,
+  Phishing (moved) or Spam (moved). A carried Safe never covers a near copy with something new: a sign, a link site, a
+  reply address or attachment kind the answered email didn't have, a look-alike, a list, a dangerous link, a request for
+  bank details, a wire or a password, or a much higher AI score (Settings → Policy → Near-copy answers).
 - **Sender standing** (Settings → Policy): a sender that has mailed you the same way for a month, or one an admin marked
   safe, isn't flagged or moved on the AI score alone. Any rule sign, a new link site or a new Reply-To cancels it.
   (0.6.133) A Phishing answer on a platform's notification (Google, DocuSign, Dropbox…) is about the person who shared, so
