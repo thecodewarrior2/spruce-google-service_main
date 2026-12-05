@@ -19,6 +19,9 @@
 //   events/{auto}           Activity: alerts, errors, what admins did, the watching of mailboxes (AUDIT_DAYS)
 //   blobs/{name}, ~{i}      the phishing lists (gzip, in chunks), shared by every instance
 //   cache/{kind|key}        remembered answers shared by every instance (registry dates)
+//   answers/{hash}          (0.6.164) the answers log (src/answers-log.js): per answered email, the answer, its date, the sign
+//                           kinds and points, the scores, the sender kind, the campaign as a one-way hash, the version; no
+//                           text, address or domain. Deleted ANSWERS_LOG_DAYS after the answer (purge; no TTL policy)
 // Documents that expire carry expireAt (a Timestamp): Firestore's TTL policies (deploy/install.sh) delete
 // them by themselves, typically within a day after it, at no request's cost. purge() removes what has no
 // expireAt (written before 0.4.0) and what a shorter RETENTION_DAYS has made old. Reads leave it out.
@@ -28,6 +31,7 @@
 const { Firestore, FieldValue, FieldPath, Timestamp } = require('@google-cloud/firestore');
 const { movesForward } = require('./history');
 const Parts = require('./state-parts');
+const AnswersLog = require('../answers-log');
 
 const COPY_PARTS = 64;
 const copyPart = (key) => parseInt(String(key).slice(0, 2), 16) % COPY_PARTS || 0;
@@ -149,7 +153,10 @@ class FirestoreStore {
         return [...out.values()];
     }
     // A record, whole (updatedAt for the dashboard's cache; it expires RETENTION_DAYS after it was processed).
-    async saveRecord(rec) { await this.col('records').doc(safeId(rec.key)).set(Object.assign({}, rec, { updatedAt: Date.now(), expireAt: this.expiry(Number(rec.processedAt) || Date.now()) })); }
+    async saveRecord(rec) {
+        await this.col('records').doc(safeId(rec.key)).set(Object.assign({}, rec, { updatedAt: Date.now(), expireAt: this.expiry(Number(rec.processedAt) || Date.now()) }));
+        if (rec && rec.markedBy) await AnswersLog.sync(this, rec, { onlySave: true });   // (0.6.164)
+    }
     // Records saved or changed after a time, oldest change first (the dashboard's cache).
     // after (0.6.7): { updatedAt, id } of the last record of the page before (its key): the page after it, in
     // (updatedAt, document id) order, so a page boundary inside one millisecond loses nothing.
@@ -171,7 +178,31 @@ class FirestoreStore {
         if (!d.exists) return null;
         const p = Object.assign({}, patch, { updatedAt: Date.now() });
         await ref.set(p, { merge: true });
-        return Object.assign(d.data(), p);
+        const out = Object.assign(d.data(), p);
+        if (AnswersLog.touches(patch)) await AnswersLog.sync(this, out);   // (0.6.164) the answers log follows the answer
+        return out;
+    }
+    // (0.6.164) The answers log (src/answers-log.js): answers/{id}, id a one-way hash of the record's key. onlyNew: create()
+    // only, an entry already there left as it is (the seeding of records answered before 0.6.164).
+    async putAnswer(id, entry, { onlyNew = false } = {}) {
+        const ref = this.col('answers').doc(safeId(id));
+        if (!onlyNew) { await ref.set(entry); return true; }
+        try { await ref.create(entry); return true; } catch (e) { if (e.code === ALREADY_EXISTS) return false; throw e; }
+    }
+    async deleteAnswer(id) { await this.col('answers').doc(safeId(id)).delete(); }
+    // The entries answered at or after sinceMs, each with its id (Firestore's own single-field index on at), PAGE at a time.
+    async listAnswers(sinceMs = 0) {
+        const out = [], PAGE = 5000;
+        let last = null;
+        for (let i = 0; i < 40; i++) {
+            let q = this.col('answers').where('at', '>=', sinceMs).orderBy('at').orderBy(FieldPath.documentId());
+            if (last) q = q.startAfter(last.at, last.id);
+            const page = (await q.limit(PAGE).get()).docs;
+            for (const d of page) out.push(Object.assign({ id: d.id }, d.data()));
+            if (page.length < PAGE) break;
+            last = { at: page[page.length - 1].data().at, id: page[page.length - 1].id };
+        }
+        return out;
     }
     // Records processed from sinceMs to before untilMs, newest first, at most limit.
     async listRecords({ sinceMs = 0, untilMs = Number.MAX_SAFE_INTEGER, limit = 5000 } = {}) {
@@ -411,7 +442,7 @@ class FirestoreStore {
     }
     // What is older than beforeMs, 400 at a time, until budgetMs is spent (the rest at the next run): with
     // TTL policies on, only documents written before 0.4.0, or made old by a shorter RETENTION_DAYS.
-    async purge(beforeMs, { budgetMs = 90 * 1000, eventsBeforeMs = beforeMs } = {}) {
+    async purge(beforeMs, { budgetMs = 90 * 1000, eventsBeforeMs = beforeMs, answersBeforeMs = null } = {}) {
         let n = 0;
         const started = Date.now();
         for (const name of ['records', 'seen', 'events', 'moveCounts', 'campaigns']) {
@@ -431,6 +462,16 @@ class FirestoreStore {
         for (;;) {
             if (Date.now() - started > budgetMs) return n;
             const q = await this.col('copies').where('at', '<', Date.now() - 3 * 24 * 60 * 60 * 1000).limit(400).get();
+            if (q.empty) break;
+            const batch = this.db.batch();
+            q.docs.forEach(d => batch.delete(d.ref));
+            await batch.commit();
+            n += q.size;
+        }
+        // (0.6.164) The answers log past its window (ANSWERS_LOG_DAYS, from the answer's date).
+        while (answersBeforeMs !== null) {
+            if (Date.now() - started > budgetMs) return n;
+            const q = await this.col('answers').where('at', '<', answersBeforeMs).limit(400).get();
             if (q.empty) break;
             const batch = this.db.batch();
             q.docs.forEach(d => batch.delete(d.ref));

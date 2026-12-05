@@ -230,18 +230,23 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): the kept proposal while it is less than a day old and
     // was worked out with today's AI lines; otherwise worked out again from every record kept (one at a time: concurrent
     // asks share it). Reads the records' signs, AI scores and sender checks only, never an email's text.
+    // (0.6.164) And the answers log (src/answers-log.js) of the last ANSWERS_LOG_DAYS (Settings → Policy, 90 by default): the
+    // answers whose records are no longer kept. The records read are those of the last days of both (at most 92).
     let weightsBusy = null;
+    const AL = require('./answers-log');
     const weightsProposal = async (force = false, by = null) => {
         const kept = await store.getState('weightsProposal').catch(() => null);
-        const fresh = kept && kept.at > Date.now() - A.DAY && kept.aiThreshold === cfg.aiThreshold && kept.aiSuspicious === cfg.aiSuspicious && kept.version === VERSION;
+        const logDays = AL.validDays(cfg.answersLogDays) || AL.DEFAULT_DAYS;
+        const fresh = kept && kept.at > Date.now() - A.DAY && kept.aiThreshold === cfg.aiThreshold && kept.aiSuspicious === cfg.aiSuspicious && kept.version === VERSION && kept.days === logDays;
         if (fresh && !force) return { proposal: kept };
         weightsBusy = weightsBusy || (async () => {
-            const days = Math.min(92, cfg.retentionDays || 35);
-            const records = await cache.list(Date.now() - days * A.DAY);
+            const now = Date.now(), recordDays = Math.min(92, cfg.retentionDays || 35, logDays);
+            const records = await cache.list(now - recordDays * A.DAY);
+            const log = typeof store.listAnswers === 'function' ? await store.listAnswers(now - logDays * A.DAY).catch((e) => { console.error('answers log:', e.message || e); return []; }) : [];
             let E = null;
             try { E = spruce.load(); } catch (e) { E = null; }
             const W = require('./dashboard/weights');
-            const out = Object.assign(W.proposal(records, { now: Date.now(), days, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory }), { version: VERSION, by });
+            const out = Object.assign(W.proposal(records, { now, days: logDays, recordDays, log, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory }), { version: VERSION, by });
             await store.setState('weightsProposal', out);
             return out;
         })().finally(() => { weightsBusy = null; });

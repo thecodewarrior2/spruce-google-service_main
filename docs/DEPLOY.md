@@ -234,7 +234,8 @@ for g in seen records events moveCounts campaigns cache; do gcloud firestore fie
 
 The hourly `spruce-sync-feeds` job also deletes what has no `expireAt` (written before 0.4.0), for up
 to 30 seconds a run (since 0.4.1; before, a daily `spruce-purge` job did, which `install.sh` now
-removes, keeping the installation to Cloud Scheduler's 3 free jobs).
+removes, keeping the installation to Cloud Scheduler's 3 free jobs). (0.6.164) It also deletes the answers log's entries
+(`answers/`, no `expireAt`, no TTL policy: nothing to set up) once they are `ANSWERS_LOG_DAYS` old.
 
 ## 6. Notifications and daily jobs
 
@@ -329,7 +330,7 @@ the dashboard offers only versions at that level or lower.
 ## Settings (environment variables)
 
 `MODE`, `AI_MOVE_THRESHOLD`, `AI_SUSPICIOUS_THRESHOLD`, `AI_SCANS_INSIDE`, `AI_MOVES_INSIDE`, `STRICT_SPAM`, `SUSPICIOUS_LABEL`, `IGNORE_SUSPICIOUS`, `SENDER_STANDING`, `NEAR_COPY_ANSWERS`, `LANDING_PAGE`, `CERT_WATCH`,
-`RECHECK`, `BRAKE_PER_HOUR`, `TIME_ZONE` and `RETENTION_DAYS` (Settings → Policy), `ALLOW_DOMAINS`,
+`RECHECK`, `BRAKE_PER_HOUR`, `TIME_ZONE`, `RETENTION_DAYS` and `ANSWERS_LOG_DAYS` (Settings → Policy), `ALLOW_DOMAINS`,
 `ALLOW_ADDRESSES` and `ALLOW_LINK_DOMAINS` (Settings → Sender lists), `SAFE_BROWSING`, `SPAMHAUS` and `ABUSECH` (their
 Settings pages) and `WATCH_SCOPE` (Settings → Mailboxes) can also be changed on the dashboard, with the project ID,
 which the dashboard checks against `GOOGLE_CLOUD_PROJECT`.
@@ -401,6 +402,7 @@ Those changes are kept in Firestore (`state/policy-<key>`) and read by both serv
 | `PHISHING_LISTS` | `true` | the phishing lists (daily `sync-feeds` job) |
 | `SITE_AGE` | `true` | registry dates of link and sender domains |
 | `RETENTION_DAYS` | `35` | days each email's record (and its checked-message marker, and Activity entries) is kept, 14 to 365; also on the dashboard (Settings → Policy). Each document gets its `expireAt` when written, from the value in force then, and Firestore's TTL policies delete it on that date: the oldest go first, never all at once. A lower value also reaches documents already written: the hourly cleanup deletes what is older (within 30 s a run). A higher one applies to documents written from then on |
+| `ANSWERS_LOG_DAYS` | `90` | (0.6.164) days each admin answer (Phishing, Safe or Spam) is kept in the answers log behind Health → Proposed weights, from the answer, 35 to 365; also on the dashboard (Settings → Policy, "Answers kept for Proposed weights"). An entry holds only the answer, its date, the signs' kinds and points, the rule score and status, the AI score, the kind of sender, a one-way campaign code and the version (no text, address or domain: docs/PRIVACY.md), in Firestore `answers/`; the hourly cleanup deletes entries past it. Longer gives steadier proposed weights; older answers may describe tricks no longer used. Changes only the proposal: no email is judged differently. Outside 35 to 365 the services refuse to start |
 | `ATTACHMENT_MEMORY_GROWTH_MB` | `400` | (0.6.106) how much a worker instance's memory may grow while one attachment is decoded, 100 to 4,000 MB; past it the file counts as unread (a small sign from outside). Set it on the worker service with `gcloud run services update`, for a worker given more memory than install.sh's 1.5 GiB |
 | `PUSH_RAMP` | `4,8,16,16,32` | (0.6.154) the worker's startup ramp: how many Gmail notifications a new instance takes at once in its first minute, its second, and so on, the last number from then on (Cloud Run's `--concurrency=32` stays the ceiling). Over it, a notification is answered "later" (503) at once and Pub/Sub delivers it again after the subscription's retry delay. `off`: no ramp. Set it on the worker service with `gcloud run services update spruce-worker --update-env-vars PUSH_RAMP=…` |
 | `WORKER_MAX_INSTANCES` (installer) | `30` | the most worker instances at once (1 to 100); they cost only while they work |

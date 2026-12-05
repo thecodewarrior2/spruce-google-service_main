@@ -30,6 +30,7 @@ const sims = require('./simulations');
 const { promotionalSigns, aiMarketingSign, personAlone } = require('./promotional');
 const remember = require('./remember');
 const nearCopy = require('./near-copy');
+const answersLog = require('./answers-log');
 const StaffNames = require('./staff-names');
 const { MailboxHistory, newSender } = require('./mailbox-history');
 const ST = require('./standing');
@@ -298,7 +299,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -415,6 +416,8 @@ function policyValue(key, v, now = {}) {
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
     if (key === 'retentionDays') { const n = Number(v); return Number.isInteger(n) && n >= MIN_KEEP_DAYS && n <= MAX_KEEP_DAYS ? n : bad(`Records are kept a whole number of days, from ${MIN_KEEP_DAYS} to ${MAX_KEEP_DAYS}.`); }
     if (key === 'recheckAfterUpdateHours') { const n = Number(v); return UPDATE_RECHECK_HOURS.includes(n) ? n : bad('The re-check after an update goes back 0 (off), 6, 12, 24, 48 or 72 hours.'); }
+    // (0.6.164) How long the answers log keeps each answer for Health → Proposed weights (src/answers-log.js).
+    if (key === 'answersLogDays') { const n = answersLog.validDays(v); return n !== null ? n : bad(`Answers are kept for Proposed weights a whole number of days, from ${answersLog.MIN_DAYS} to ${answersLog.MAX_DAYS}.`); }
     return bad('That setting can\'t be changed on the dashboard.');
 }
 function policyWords(key, v) {
@@ -428,7 +431,7 @@ function policyWords(key, v) {
     if (key === 'followLinks') return v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off';
     if (key === 'aiThreshold' || key === 'aiSuspicious') return `${Math.round(Number(v) * 1000) / 10}%`;
     if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
-    if (key === 'retentionDays') return `${Number(v)} days`;
+    if (key === 'retentionDays' || key === 'answersLogDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
     if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') return v ? 'on' : 'off';
     return String(v);
@@ -779,10 +782,12 @@ class Service {
             : key === 'mode'
             ? (value === 'enforce' ? `${by} switched to enforce mode on the dashboard (${how}): from now on, emails the policy flags are moved to Spam.`
                 : `${by} switched to monitor mode on the dashboard (${how}): nothing is moved from now on, and emails already moved stay in Spam.`)
-            : `${by} changed ${({ aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads mail from inside the organization', aiMovesInside: 'whether the AI alone moves mail from inside the organization', brakePerHour: 'the brake', timeZone: 'the time zone', retentionDays: 'how long records are kept', strictSpam: 'Skip review' })[key]} from ${policyWords(key, before)} to ${policyWords(key, value)} on the dashboard (${how}).`
+            : `${by} changed ${({ aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads mail from inside the organization', aiMovesInside: 'whether the AI alone moves mail from inside the organization', brakePerHour: 'the brake', timeZone: 'the time zone', retentionDays: 'how long records are kept', answersLogDays: 'how long answers are kept for Proposed weights', strictSpam: 'Skip review' })[key]} from ${policyWords(key, before)} to ${policyWords(key, value)} on the dashboard (${how}).`
               + (key === 'timeZone' ? ' The weekly summary uses it now; the nightly jobs move to it the next time deploy/install.sh runs.' : '')
               + (key === 'retentionDays' ? (value < before ? ` Records older than ${value} days are deleted over the next hours, the oldest first.`
-                  : ` Records saved from now on are kept ${value} days; the ones already saved keep the date they had (${before} days after they arrived).`) : '');
+                  : ` Records saved from now on are kept ${value} days; the ones already saved keep the date they had (${before} days after they arrived).`) : '')
+              + (key === 'answersLogDays' ? (value < before ? ` Answers older than ${value} days are deleted from the answers log over the next hours; Health → Proposed weights rests on the last ${value} days.`
+                  : ` The answers still in the log are kept until they are ${value} days old; those already deleted (older than ${before} days) don't come back.`) : '');
         await this.adminNotice('settings', text, { policy: key });
         return { key, value, before };
     }
@@ -3409,7 +3414,35 @@ class Service {
 
     // Old documents deleted (the hourly job, last, since 0.4.1; POST /tasks/purge for an older installation's daily
     // job): records after RETENTION_DAYS; Activity (what admins did, alerts) after AUDIT_DAYS (0.5.29, a year by default).
-    purge(opts = {}) { return this.store.purge(this.now() - this.cfg.retentionDays * DAY, Object.assign({ eventsBeforeMs: this.now() - (this.cfg.auditDays || 365) * DAY }, opts)); }
+    // (0.6.164) And the answers log past ANSWERS_LOG_DAYS (src/answers-log.js).
+    purge(opts = {}) {
+        const logDays = answersLog.validDays(this.cfg.answersLogDays) || answersLog.DEFAULT_DAYS;
+        return this.store.purge(this.now() - this.cfg.retentionDays * DAY, Object.assign({ eventsBeforeMs: this.now() - (this.cfg.auditDays || 365) * DAY, answersBeforeMs: this.now() - logDays * DAY }, opts));
+    }
+    // (0.6.164) The answers log's seeding, once: the records answered before it existed that are still kept get their entry
+    // (src/answers-log.js seedEntryOf: an entry already there is left as it is), newest first, SEED_PAGE at a time within
+    // budgetMs; where it stopped is kept in state answersLogSeeded ({ until, count, done, at }) and the next hour goes on.
+    async seedAnswersLog({ budgetMs = 15 * 1000, page = 1000 } = {}) {
+        if (typeof this.store.putAnswer !== 'function') return null;
+        const st = (await this.store.getState('answersLogSeeded')) || {};
+        if (st.done) return null;
+        const started = Date.now(), since = this.now() - (Number(this.cfg.retentionDays) || 35) * DAY;
+        const logSince = this.now() - (answersLog.validDays(this.cfg.answersLogDays) || answersLog.DEFAULT_DAYS) * DAY;
+        let until = Number(st.until) || Number.MAX_SAFE_INTEGER, count = Number(st.count) || 0, done = false;
+        while (Date.now() - started < budgetMs) {
+            const recs = await this.store.listRecords({ sinceMs: since, untilMs: until, limit: page });
+            for (const r of recs) {
+                if (!r || !r.markedBy) continue;
+                const e = answersLog.seedEntryOf(r);
+                if (e && e.at >= logSince && await this.store.putAnswer(answersLog.idOf(r.key), e, { onlyNew: true })) count++;
+            }
+            const last = recs.length ? recs[recs.length - 1].processedAt : null;
+            if (recs.length < page || !(last < until)) { done = true; break; }
+            until = last + 1 < until ? last + 1 : last;   // (the last millisecond read again: an entry already there is left)
+        }
+        await this.store.setState('answersLogSeeded', done ? { done: true, count, at: this.now() } : { until, count, at: this.now() });
+        return { added: count, done };
+    }
 
     // Cloud Scheduler, hourly (the spruce-sync-feeds job), each step within what is left of the worker's
     // 120-second request: the health check and the weekly summary; the phishing lists, downloaded once a day
@@ -3510,6 +3543,11 @@ class Service {
             const budget = 95 * 1000 - (Date.now() - started);
             if (budget >= 10 * 1000) { const r = await this.runRechecks({ budgetMs: budget }); if (r) out.recheckedMore = r; }
         } catch (e) { this.log.error('re-check, second pass:', e); }
+        // (0.6.164) The answers log's seeding from the records answered before it existed (once, over as many hours as it needs).
+        try {
+            const budget = Math.min(10 * 1000, 100 * 1000 - (Date.now() - started));
+            if (budget >= 3 * 1000) { const a = await this.seedAnswersLog({ budgetMs: budget }); if (a) out.answersLogSeeded = a; }
+        } catch (e) { out.answersLogSeeded = { error: String(e.message || e).slice(0, 200) }; this.log.error('answers log seeding:', e); }
         const budgetMs = Math.min(30 * 1000, 108 * 1000 - (Date.now() - started));
         if (budgetMs > 0) { try { out.purged = await this.purge({ budgetMs }); } catch (e) { out.purged = { error: String(e.message || e).slice(0, 200) }; } }
         return out;

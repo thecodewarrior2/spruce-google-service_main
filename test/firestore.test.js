@@ -134,6 +134,30 @@ test('records, events and the shared phishing lists round-trip; purge deletes wh
     assert.equal(await s.purge(Date.now() - 365 * 24 * 3600 * 1000), 5);
 });
 
+test('0.6.164: the answers log follows a record\'s answer, lists by date, keeps a newer entry when seeding, and is pruned', { skip }, async () => {
+    const s = getStore();
+    const AL = require('../src/answers-log');
+    const now = Date.now(), key = `${U}|ans1`;
+    await s.saveRecord({ key, user: U, processedAt: now, action: 'flag', status: 'caution', score: 3, signals: [{ kind: 'young-sender-domain', weight: 3, text: 'Made-up sign.' }],
+        sender: { address: 'notices@northfield-supply.example', domain: 'northfield-supply.example' }, auth: { dmarc: 'pass', headerFrom: 'northfield-supply.example' }, ai: { probability: 0.7 } });
+    assert.equal((await s.listAnswers(0)).length, 0);
+    await s.updateRecord(key, { falseAlarm: false, markedBy: 'it.madeup@maple-schools.example', spam: false });
+    const [e] = await s.listAnswers(now - 1000);
+    assert.equal(e.id, AL.idOf(key)); assert.equal(e.a, 'phishing'); assert.deepEqual(e.s, [{ k: 'young-sender-domain', w: 3 }]);
+    assert.ok(!JSON.stringify(e).includes('northfield'));
+    await s.updateRecord(key, { falseAlarm: true });
+    assert.equal((await s.listAnswers(0)).find(x => x.id === e.id).a, 'safe');
+    assert.equal(await s.putAnswer(e.id, Object.assign({}, e, { a: 'phishing' }), { onlyNew: true }), false, 'an entry already there stays');
+    await s.updateRecord(key, { unclear: true, falseAlarm: null });
+    assert.equal((await s.listAnswers(0)).some(x => x.id === e.id), false, 'Not sure: gone');
+    await s.putAnswer('old-entry', { a: 'safe', at: now - 100 * 864e5, s: [], sc: 0, st: 'clean', ai: null, kd: 'company', c: 'x', v: null });
+    await s.putAnswer('new-entry', { a: 'safe', at: now - 10 * 864e5, s: [], sc: 0, st: 'clean', ai: null, kd: 'company', c: 'x', v: null });
+    assert.deepEqual((await s.listAnswers(now - 50 * 864e5)).map(x => x.id), ['new-entry']);
+    await s.purge(now - 400 * 864e5, { answersBeforeMs: now - 90 * 864e5 });
+    assert.deepEqual((await s.listAnswers(0)).map(x => x.id).sort(), ['new-entry']);
+    await s.deleteAnswer('new-entry');
+});
+
 test('0.4.1: the mailboxes in numbers come from counts and one read, not every mailbox', { skip }, async () => {
     const s = getStore();
     const now = Date.now();

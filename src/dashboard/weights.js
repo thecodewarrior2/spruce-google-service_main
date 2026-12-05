@@ -5,7 +5,9 @@
 // (never an email's text: none is stored) and works out:
 //
 //   1. The data: every email an admin answered (Review, Mark safe, an email's page, a campaign's answer, a reader's report
-//      once an admin answered it). Phishing = 1, Safe = 0. Spam answers are left out of the fit (spam isn't phishing, and
+//      once an admin answered it), in the records kept and (0.6.164) in the answers log (src/answers-log.js: a compact entry
+//      per answer, kept ANSWERS_LOG_DAYS, 90 by default), one entry per answered email (a record still kept is read from
+//      the records, its log entry left out). Phishing = 1, Safe = 0. Spam answers are left out of the fit (spam isn't phishing, and
 //      the move and suspicious lines are about phishing): they are only counted. Answers given by themselves (a remembered
 //      answer, a near copy, a dismissed campaign: autoAnswered), "Not sure", a reader's own move back with no admin answer,
 //      and promotional mail are left out. Copies of one email (a campaign) count once per answer, so that one campaign of 300
@@ -31,6 +33,7 @@
 //   7. The AI's move line per sender kind, by cross-validation: in each fold, the middle of the range of lines that keep false
 //      alarms (answered Safe at or above the line) at or below today's count while catching at least today's answered
 //      Phishing on the training part, measured on the held-out part; the proposal is the folds' median line.
+const AL = require('../answers-log');
 const DAY = 24 * 60 * 60 * 1000;
 const MIN_CLASS = 30, MIN_SIGN = 10, MIN_KIND = 10, MAX_SIGNS = 40, BOOT = 200, FOLDS = 5, LAMBDA = 1;
 const MOVE = 5, SUSPICIOUS = 3;
@@ -60,6 +63,7 @@ const regOf = (d) => String(d || '').toLowerCase().split('.').slice(-2).join('.'
 // The sender kind: inside (the record's own verdict, or a Classroom notification or share from one of your people), a personal
 // free-mail account, a company Gmail confirmed (DMARC passed for the From domain's organization), or unconfirmed.
 function senderKind(r, isPersonal) {
+    if (r.logKind && KINDS.includes(r.logKind)) return r.logKind;   // (0.6.164: an answers-log entry keeps only the kind)
     if (r.inside === true || r.classroomInside || r.shareInside) return 'inside';
     const domain = String((r.sender && r.sender.domain) || '').toLowerCase();
     let personal = false;
@@ -72,10 +76,21 @@ function senderKind(r, isPersonal) {
 const labelOf = (r) => (r.falseAlarm === true ? 0 : r.falseAlarm === false && !r.spam && !r.unclear ? 1 : null);
 
 // The answered emails, one row each (copies of one email once per answer), and what was left out.
-function answeredRows(records, { isPersonal = null, category = null } = {}) {
+// (0.6.164) log: the answers log's entries (src/answers-log.js; { id, a, at, s, sc, st, ai, kd, c, v }) answered since
+// logSince: each one whose record isn't among the records read is added (an email whose record is still kept is read from
+// its record, the one the dashboard shows). Copies of one campaign count once whichever of the two they come from (its key
+// one-way, as the log keeps it). fromLog: how many rows came from the log only; oldest: the earliest answer among them.
+function answeredRows(records, { isPersonal = null, category = null, log = null, logSince = 0 } = {}) {
     const rows = [], seen = new Set();
     const left = { spam: 0, auto: 0, notSure: 0, readerOnly: 0, promotional: 0, copies: 0 };
-    for (const r of records || []) {
+    let all = records || [], fromLog = 0, oldest = null;
+    if (Array.isArray(log) && log.length) {
+        const kept = new Set();
+        for (const r of all) if (r && r.key) kept.add(AL.idOf(r.key));
+        const extra = log.filter(e => e && e.id && !kept.has(e.id) && (Number(e.at) || 0) >= logSince).map(AL.asRecord).filter(Boolean);
+        all = all.concat(extra);
+    }
+    for (const r of all) {
         if (!r) continue;
         if (r.action === 'promo') { if (r.markedBy) left.promotional++; continue; }
         if (!r.markedBy) { if (r.falseAlarm === true && r.releasedByUser) left.readerOnly++; continue; }
@@ -84,15 +99,16 @@ function answeredRows(records, { isPersonal = null, category = null } = {}) {
         if (r.falseAlarm === false && r.spam) { left.spam++; continue; }
         const y = labelOf(r);
         if (y === null) continue;
-        const id = `${r.campaign || r.key}|${y}`;
+        const id = `${r.campaignHash || AL.campaignHashOf(r)}|${y}`;
         if (seen.has(id)) { left.copies++; continue; }
         seen.add(id);
+        if (r.fromLog) { fromLog++; if (oldest === null || r.answeredAt < oldest) oldest = r.answeredAt; }
         const signs = new Map();
         for (const s of signsOf(r, category)) if (!signs.has(s.key) || signs.get(s.key) < s.weight) signs.set(s.key, s.weight);
         const p = r.ai && typeof r.ai.probability === 'number' ? r.ai.probability : null;
         rows.push({ y, signs, ai: p, kind: senderKind(r, isPersonal), score: typeof r.score === 'number' ? r.score : [...signs.values()].reduce((a, b) => a + b, 0), status: r.status || '' });
     }
-    return { rows, left };
+    return { rows, left, fromLog, oldest };
 }
 
 // Solves A x = b (A symmetric positive definite after the penalty) by Gaussian elimination with partial pivoting.
@@ -207,13 +223,14 @@ function fitAll(rows, keys, opts = {}) {
 }
 
 // The proposal. records: the stored records (the dashboard's cache); opts: { now, aiThreshold, aiSuspicious, isPersonal,
-// category, days, boot, folds, seed }.
+// category, days, recordDays, log, boot, folds, seed }. days: the answers log's window (ANSWERS_LOG_DAYS), recordDays: the
+// records' (both for the page); log: the answers log's entries (answered in the last `days`).
 function proposal(records, opts = {}) {
     const now = opts.now || Date.now();
     const cfg = { aiThreshold: typeof opts.aiThreshold === 'number' ? opts.aiThreshold : 0.9, aiSuspicious: typeof opts.aiSuspicious === 'number' ? opts.aiSuspicious : 0.65 };
-    const { rows, left } = answeredRows(records, opts);
+    const { rows, left, fromLog, oldest } = answeredRows(records, Object.assign({}, opts, { logSince: opts.days ? now - opts.days * DAY : 0 }));
     const phishing = rows.filter(r => r.y === 1).length, safe = rows.length - phishing;
-    const base = { at: now, days: opts.days || null, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
+    const base = { at: now, days: opts.days || null, recordDays: opts.recordDays || null, answers: rows.length, fromLog, oldestFromLog: oldest, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
     if (phishing < MIN_CLASS || safe < MIN_CLASS) {
         return Object.assign(base, { enough: false, why: `Not enough answers yet: ${phishing} answered Phishing and ${safe} answered Safe; at least ${MIN_CLASS} of each are needed before anything is proposed.` });
     }
@@ -333,4 +350,4 @@ function aiLines(rows, cfg, opts = {}) {
     });
 }
 
-module.exports = { proposal, answeredRows, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
+module.exports = { proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };

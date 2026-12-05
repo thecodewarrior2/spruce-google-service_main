@@ -1431,8 +1431,10 @@
             h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', { class: 'grow' }, h('b', { text: 'A proposal: nothing changes until the maintainer applies new weights in a later version. ' }),
                     'Every email is still judged with today\'s points; this page only shows what your admins\' answers say the points should be.')),
-            h('p', { class: 'sub', text: 'Each rule sign adds points (suspicious from 3, moved from 5). Here they are learned from the emails your admins answered: Phishing against Safe, with the AI score and the kind of sender taken into account, so a sign that is mostly on false alarms gets fewer points and one that is only on phishing gets more. Worked out again every day when the page is opened, or now with the button.' })];
-        const foot = h('p', { class: 'small muted' }, `Worked out ${when(p.at)}${p.by ? ` by ${p.by}` : ''}, from the emails answered in the records kept (the last ${num(p.days || 0)} days). `, again);
+            h('p', { class: 'sub', text: `Each rule sign adds points (suspicious from 3, moved from 5). Here they are learned from the emails your admins answered (the last ${num(p.days || 0)} days): Phishing against Safe, with the AI score and the kind of sender taken into account, so a sign that is mostly on false alarms gets fewer points and one that is only on phishing gets more. Worked out again every day when the page is opened, or now with the button.` })];
+        // (0.6.164) What it rests on: the answers of the last ANSWERS_LOG_DAYS (the records kept, and the answers log for older ones).
+        const restsOn = `It rests on ${num((p.answers !== undefined ? p.answers : p.phishing + p.safe) || 0)} answered email${(p.answers !== undefined ? p.answers : p.phishing + p.safe) === 1 ? '' : 's'} (Phishing or Safe, each once) of the last ${num(p.days || 0)} days${p.fromLog ? `: ${num(p.fromLog)} of them from the answers log only (their records, kept ${num(p.recordDays || 0)} days, are gone${p.oldestFromLog ? `; the oldest answered ${when(p.oldestFromLog)}` : ''})` : ''}.`;
+        const foot = h('p', { class: 'small muted' }, `Worked out ${when(p.at)}${p.by ? ` by ${p.by}` : ''}. ${restsOn} How many days: `, h('a', { href: '#/settings', text: 'Settings → Policy → Answers kept for Proposed weights' }), '. ', again);
         const left = p.left || {};
         const leftText = `Left out: ${num(left.spam)} Spam answer${left.spam === 1 ? '' : 's'} (spam isn't phishing), ${num(left.auto)} answered by themselves (remembered answers, near copies, a dismissed campaign), ${num(left.notSure)} Not sure, ${num(left.readerOnly)} moved back by their readers with no admin answer, and ${num(left.copies)} other copies of an email already counted.`;
         if (!p.enough) {
@@ -1476,11 +1478,11 @@
                 dataTable([{ name: 'Sender kind', get: r => ctxWords[r.key] || r.key }, { name: 'Points', num: true, get: r => `${pts(r.points)}${r.interval ? ` (${pts(r.interval[0])} to ${pts(r.interval[1])})` : ''}` }, { name: 'Answers', num: true, get: r => num(r.n) }], p.context)),
             h('section', { class: 'card spaced' }, h('h2', { text: 'How it is worked out' }),
                 h('ul', { class: 'plain-list small' },
-                    h('li', { text: `The answers: every email an admin answered Phishing (1) or Safe (0) in the records kept, copies of one email once. ${leftText}` }),
+                    h('li', { text: `The answers: every email an admin answered Phishing (1) or Safe (0) in the last ${num(p.days || 0)} days, copies of one email once. The records are kept ${num(p.recordDays || 0)} days here; for older answers a short entry is kept in the answers log (only the answer, its date, the signs' kinds and points, the scores, the kind of sender and a one-way code for the campaign: no text, address or domain), as long as Settings → Policy → Answers kept for Proposed weights says. Longer gives steadier weights; but older answers may describe tricks no longer used. ${leftText}` }),
                     h('li', { text: 'The fit: a logistic regression on each sign (there or not), the AI\'s phishing score and the kind of sender, with an L2 penalty that pulls weak evidence towards 0, and Phishing and Safe weighted equally however many of each there are.' }),
                     h('li', { text: `The points: a sign's weight is divided by what one of today's points is worth on the same answers (${p.scale.anchor === 'today' ? `${p.scale.todayPointLogOdds} in log-odds, so one point is ${p.scale.pointsPerLogOdds} per unit of log-odds` : 'today\'s points carried almost nothing, so a fixed scale is used: 5 points = odds of 95 to 5'}). One proposed point is the same evidence as one point today, so 3 and 5 keep their meaning. Never below 0; rounded to half a point.` }),
                     h('li', { text: `The minimums: at least ${p.minimums.perAnswer} answered Phishing and ${p.minimums.perAnswer} answered Safe; a sign seen on at least ${p.minimums.perSign}; ${p.minimums.perKind} of each with an AI score for a sender kind's line.` }),
-                    h('li', { text: 'What it can\'t know: only emails the checks recorded get answered, so a sign\'s effect on mail nobody saw isn\'t measured. Read only from the records: the signs, the AI score and the sender check, never an email\'s text.' }))),
+                    h('li', { text: 'What it can\'t know: only emails the checks recorded get answered, so a sign\'s effect on mail nobody saw isn\'t measured. Read only from the records and the answers log: the signs, the AI score and the sender check, never an email\'s text.' }))),
             foot];
     }
     // (0.6.137) Health → Statistics: every recorded number on one page, side by side by what judged the email (the checks
@@ -3690,7 +3692,7 @@
             case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
             case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
             case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'value' };
-            case 'retentionDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
+            case 'retentionDays': case 'answersLogDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
             case 'timeZone': return v ? { text: String(v).replace(/_/g, ' '), state: 'value' } : null;
             // Anything else: a short value only (a chip is a glance, not the setting itself).
             default: return v == null || v === '' || typeof v === 'object' || String(v).length > 24 ? null : { text: String(v), state: 'value' };
@@ -3744,10 +3746,12 @@
         { key: 'recheckAfterUpdateHours', label: 'Re-check after an update', show: (v) => (Number(v) ? `The mail delivered in the last ${(Number(v) === 24 ? 'day' : Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} days`)} that is still in the Inbox is checked again after an update that changes how email is checked (at most 5,000 emails an update; about 500 an hour)` : 'Off: an update that changes how email is checked doesn\'t look at delivered mail again (the phishing lists\' and look-alikes\' re-checks go on)') },
         { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
         { key: 'timeZone', label: 'Time zone', show: (v) => `${v || 'UTC'}: the dashboard's days (the charts and daily counts), the weekly summary, and the nightly jobs` },
-        { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` }
+        { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` },
+        // (0.6.164) The answers log behind Health → Proposed weights (src/answers-log.js).
+        { key: 'answersLogDays', label: 'Answers kept for Proposed weights', show: (v) => `${num(v)} days: for each email an admin answers Phishing, Safe or Spam, a short entry is kept ${num(v)} days after the answer, so Health → Proposed weights can learn from more answers than the records hold. It keeps only the answer, its date, the signs' kinds and points, the scores, the kind of sender and a one-way code for the campaign: no subject, address, domain or words of the email. Longer gives steadier weights; but older answers may describe tricks no longer used` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'], answersLogDays: [90, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3760,13 +3764,13 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' || key === 'answersLogDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
@@ -3779,6 +3783,7 @@
             if (key === 'nearCopyAnswers') return !p.env || p.env === 'all' ? `All answers: the default (${ENV_NAME[key]}).` : `${p.env === 'off' ? 'Off' : 'Phishing and Spam only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'followLinks') return !p.env || p.env === 'off' ? `Off: the default (${ENV_NAME[key]}).` : `${p.env === 'all' ? 'All links' : 'Short links only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'allowLinkDomains') return (p.env || []).length ? `From the services' environment (${ENV_NAME[key]}).` : 'None: the default. Added here.';
+            if (key === 'answersLogDays') return Number(p.env) === 90 || p.env == null ? `90 days: the default (${ENV_NAME[key]}).` : `${num(Number(p.env))} days in the services' environment (${ENV_NAME[key]}).`;
             return `From settings.env (${ENV_NAME[key]}).`;
         };
         const buttons = {};
@@ -3969,6 +3974,21 @@
             read = () => Number(input.value);
             extra = [h('label', { class: 'inline' }, input, h('span', { text: 'days' })), note,
                 h('div', { class: 'small muted', text: 'From 14 to 365. The dashboard shows up to 90 days. Keeping longer costs a little more storage: at 10,000 mailboxes, about $0.50 a month for 35 days and $6–7 for a year (docs/COSTS.md).' })];
+        } else if (key === 'answersLogDays') {
+            // (0.6.164) Health → Proposed weights' answers log (src/answers-log.js).
+            const input = h('input', { type: 'number', min: 35, max: 365, step: 1, value: String(value), 'aria-label': 'Days answers are kept for Proposed weights', class: 'num-input' });
+            const note = h('div', { class: 'small muted' });
+            const say = () => {
+                const n = Math.round(Number(input.value));
+                note.textContent = !(n >= 35 && n <= 365) ? 'From 35 to 365 days.'
+                    : n < value ? `Answers older than ${n} days are deleted from the log over the next hours. They can't be brought back.`
+                    : n > value ? `The answers still in the log are kept until they are ${n} days old. Those already deleted (older than ${value} days) don't come back.`
+                    : 'Each answer is deleted from the log on its own date, that many days after it was given.';
+            };
+            input.addEventListener('input', say); say();
+            read = () => Number(input.value);
+            extra = [h('label', { class: 'inline' }, input, h('span', { text: 'days' })), note,
+                h('div', { class: 'small muted', text: 'From 35 to 365; 90 by default. Longer gives Health → Proposed weights more answers, so steadier weights; but the older answers may describe tricks phishing no longer uses, and they pull the proposal toward them. It changes only the proposal: no email is judged differently. Each entry is a few hundred bytes (no text, address or domain).' })];
         } else if (key === 'timeZone') {
             let zones = [];
             try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { /* an older browser: typed in */ }
@@ -4501,7 +4521,7 @@
     // when ticked, encrypted with a passphrase typed here (never kept); an import is read first, shows what each section
     // would change, and applies the sections ticked, with the project ID typed.
     const BACKUP_SECTIONS = [
-        ['policy', 'Policy', 'The mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, Skip review, who is checked, where updates come from.'],
+        ['policy', 'Policy', 'The mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from.'],
         ['senders', 'Sender lists', 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept, spam people took back.'],
         ['remembered', 'Remembered answers', 'The answers kept for the same email sent again.'],
         ['phishTraining', 'Phishing training', 'The rules that recognize your phishing-training emails, and their link domains.'],
@@ -4612,7 +4632,7 @@
             h('p', { class: 'sub', text: 'Every setting saved on this dashboard in one file, to keep or to move to another installation, and the import that puts it back.' }),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Export' }),
                 h('ul', { class: 'small backup-what' }, BACKUP_SECTIONS.map(([, l, w]) => h('li', {}, h('b', { text: `${l}. ` }), w))),
-                h('div', { class: 'small muted', text: 'Not in it: the emails\' records, Activity and the statistics (what the service found and did), deploy/settings.env (kept by install.sh in Cloud Shell), and the AI model (downloaded with each update).' }),
+                h('div', { class: 'small muted', text: 'Not in it: the emails\' records, Activity and the statistics (what the service found and did), the answers log behind Health → Proposed weights (what the answers were, not a setting: an installation the file is imported into starts its own from its own answers; how long it is kept is in the Policy section), deploy/settings.env (kept by install.sh in Cloud Shell), and the AI model (downloaded with each update).' }),
                 h('label', { class: 'choice backup-keys' }, withKeys, h('span', { text: 'Include the API keys, encrypted with a passphrase' })),
                 keyBox, h('div', { class: 'actions' }, exportBtn), exportErr),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Import' }),

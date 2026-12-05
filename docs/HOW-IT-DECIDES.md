@@ -143,7 +143,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
 answers say each sign's points should be (a sign mostly on false alarms fewer, one only on phishing more, with the AI score
 and the kind of sender taken into account), with an interval, the answers it rests on and the expected effect on held-out
 answers. It is a proposal: nothing about how email is judged changes until the maintainer applies new weights in a later
-version.
+version. (0.6.164) It learns from the answers of the last 90 days by default (Settings → Policy → Answers kept for
+Proposed weights, 35 to 365 days), kept as short entries without any of the email's text.
 
 ## What can still change the outcome
 

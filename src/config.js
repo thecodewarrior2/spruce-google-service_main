@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays'];
 const PUSH_RAMP = [4, 8, 16, 16, 32];
 function pushRamp(v) {
     if (v === undefined || v === '') return PUSH_RAMP.slice();
@@ -202,6 +202,10 @@ function loadConfig(env = process.env) {
         // How long records are kept (days, 14 to 365; also on the dashboard, Settings → Policy). Each one
         // is deleted on its own date, the oldest first: never all at once.
         retentionDays: num(env.RETENTION_DAYS, 35),
+        // (0.6.164) How long the answers log keeps each admin's answer for Health → Proposed weights (src/answers-log.js: the
+        // answer, the sign kinds and points, the scores and the sender kind; no text, address or domain), in days from the
+        // answer: 35 to 365 (also on the dashboard, Settings → Policy).
+        answersLogDays: num(env.ANSWERS_LOG_DAYS, 90),
         firstSeenLearningDays: num(env.FIRST_SEEN_LEARNING_DAYS, 14),
         // Google: the service account that acts for each mailbox (domain-wide delegation), the admin it
         // acts as to read the directory (the pilot group and OU, the whole domain, the admin and moderator
@@ -261,6 +265,7 @@ function configProblems(c) {
         if (c.moderatorGroups.length && !c.directoryAdmin) p.push('MODERATOR_GROUP needs DIRECTORY_ADMIN (an admin the service may act as to check who is in the group), or MODERATOR_GROUP=off.');
     }
     if (!(Number.isInteger(c.retentionDays) && c.retentionDays >= 14 && c.retentionDays <= 365)) p.push('RETENTION_DAYS must be a whole number of days from 14 to 365.');
+    if (!(Number.isInteger(c.answersLogDays) && c.answersLogDays >= 35 && c.answersLogDays <= 365)) p.push('ANSWERS_LOG_DAYS must be a whole number of days from 35 to 365.');
     if (!(c.aiSuspicious >= 0.5 && c.aiSuspicious <= 1)) p.push('AI_SUSPICIOUS_THRESHOLD must be between 0.5 and 1.');
     if (!(c.aiThreshold > 0.5 && c.aiThreshold <= 1 && c.aiThreshold >= c.aiSuspicious)) p.push('AI_MOVE_THRESHOLD must be between AI_SUSPICIOUS_THRESHOLD (where an email counts as suspicious) and 1.');
     return p;

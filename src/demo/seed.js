@@ -192,6 +192,8 @@ async function buildDemo({ now = Date.now(), cfg }) {
     for (const x of (await store.listRecords({ sinceMs: 0 })).filter(x => /storage|micros0ft/.test(x.sender.domain) && !x.releasedByUser).slice(0, 20)) await store.updateRecord(x.key, { falseAlarm: false, markedBy: 'it.helpdesk@maple-schools.example' });
     // (0.6.160) Health → Proposed weights: a month of made-up answered emails (below), enough for a proposal.
     await seedAnswered({ store, staff, now, monitorUntil });
+    // (0.6.164) And the answers log's older answers (36 to 85 days ago), whose records are no longer kept.
+    await seedOlderAnswers({ store, now });
     // Daily counters: about 40 emails a day per person, fewer on weekends; the move counts come from the records.
     store.stats.clear();
     const dayIn = (ms) => require('../dashboard/aggregate').dayIn(ms, cfg.timeZone);   // (the organization's days, 0.5.27)
@@ -397,6 +399,27 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
             ...(landingPage || noMx ? { aiFacts5: { landing: landingPage ? [landingPage] : null, route: null, linkSitesNew: landingPage ? [{ site: landingPage.host.split('.').slice(-2).join('.'), first: true }] : null, senderMx: noMx ? false : null } } : {}),
             ...(bimi ? { mailRecords: { sender: { domain, mail: true, why: 'mx' }, replyTo: [], bimi: { domain, record: true, vmc: true, dmarc: 'reject', enforced: true } } }
                 : noMx ? { mailRecords: { sender: { domain, mail: false, why: 'none' }, replyTo: [], bimi: null } } : {}) });
+    }
+}
+
+// (0.6.164) The answers log (src/answers-log.js) behind Health → Proposed weights keeps an entry for each answer longer than
+// the records (90 days by default): made-up entries answered 36 to 85 days ago, whose records the demo's 35 days no longer
+// hold, drawn like seedAnswered's (the same signs, shares and sender kinds) with a generator of their own. Only what the log
+// keeps: the answer, its date, the signs' kinds and points, the scores, the sender kind, a one-way campaign code, the version.
+async function seedOlderAnswers({ store, now }) {
+    const AL = require('../answers-log');
+    const r = rng(20261206);
+    const kinds = { phishing: [['unconfirmed', 0.45], ['personal', 0.3], ['company', 0.25]], safe: [['company', 0.7], ['personal', 0.12], ['unconfirmed', 0.12], ['inside', 0.06]], spam: [['unconfirmed', 0.6], ['company', 0.4]] };
+    const pickKind = (list) => { let x = r(); for (const [k, p] of list) { if (x < p) return k; x -= p; } return list[0][0]; };
+    const plan = [...Array(34).fill('phishing'), ...Array(46).fill('safe'), ...Array(5).fill('spam')];
+    for (const [i, answer] of plan.entries()) {
+        const phish = answer === 'phishing';
+        const s = ANSWER_SIGNS.filter(([, , pp, ps]) => r() < (phish ? pp : answer === 'safe' ? ps : (pp + ps) / 2)).map(([k, w]) => ({ k, w }));
+        const sc = s.reduce((a, x) => a + x.w, 0);
+        const ai = Math.round((phish ? 0.35 + 0.65 * Math.sqrt(r()) : answer === 'spam' ? 0.2 + 0.5 * r() : 0.75 * r() * r() + (r() < 0.15 ? 0.25 : 0)) * 1000) / 1000;
+        const at = now - r.int(36, 85) * DAY + r.int(7, 17) * 3600 * 1000;
+        await store.putAnswer(AL.idOf(`demo-older-answer-${i}`), { a: answer, at, s, sc, st: sc >= 5 ? 'flagged' : sc >= 3 ? 'caution' : 'clean', ai, kd: pickKind(kinds[answer]),
+            c: AL.campaignHashOf({ campaign: `answered-older-${i}` }), v: { app: '0.6.150', checks: 100, model: 'phish-tiny' } });
     }
 }
 

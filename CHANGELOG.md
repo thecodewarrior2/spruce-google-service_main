@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.164: Proposed weights learn from 90 days of answers (an answers log)
+
+- **Health → Proposed weights** (0.6.160) read only the records, so only the last `RETENTION_DAYS` (35 by default) of
+  answers. The maintainer decided (2026-12-05): keep a compact log of answered emails so it learns from longer, 90 days by
+  default, adjustable.
+  - **The answers log** (`src/answers-log.js`, Firestore `answers/{id}`, the memory store in demo mode and tests): for each
+    email an admin answered Phishing, Safe or Spam, one entry with only what the proposal reads: the answer, its date, the
+    sign kinds and their points, the rule score and status, the AI score, the kind of sender (company, personal,
+    unconfirmed, inside), a one-way hash of the campaign key (one per campaign) and the version that judged it. No subject,
+    address, domain, name, link, sign words or any of the email's text; its id is a one-way hash of the record's key.
+  - **Kept in step by the stores themselves** (`saveRecord`, `updateRecord`): an answer writes the entry, a changed
+    answer rewrites it, Undo or Not sure deletes it (Undo back to an earlier answer writes that one). Answers given by
+    themselves (remembered answers, near copies), promotional mail and a reader's own move back get none. A failure to
+    write it is logged and never fails the answer.
+  - **Pruned** by the hourly cleanup once an entry is `ANSWERS_LOG_DAYS` old (no TTL policy: `install.sh` is unchanged,
+    `installLevel` stays 9).
+  - **Seeded once**: the hourly job copies in the records answered before this version that are still kept
+    (`Service.seedAnswersLog`, `state/answersLogSeeded` keeps where it stopped; an entry already written stays).
+- **New setting `ANSWERS_LOG_DAYS`** (90 by default, 35 to 365), also on **Settings → Policy → Answers kept for Proposed
+  weights**, with what it keeps and the trade-off: longer gives steadier weights, but older answers may describe tricks
+  no longer used. A value outside 35 to 365 stops the services from starting, as `RETENTION_DAYS` does.
+- **The proposal** reads the records of the last days (as before) and the log's entries answered within `ANSWERS_LOG_DAYS`
+  whose records are no longer read, one per answered email (the record wins when both are there) and one per campaign
+  across both. The page says how many answered emails and days it rests on, how many come from the log only, and links
+  the setting; its "how it is worked out" explains the log. A kept proposal is worked out again when the setting changes.
+- **Settings → Backup:** the setting is in the Policy section; the log is not in the file (it is what the answers were,
+  not a setting), and the page says so. `deploy/clear-data.sh` keeps it, as it keeps sender history.
+- **No email is judged differently:** the checks level stays 109. **Demo:** made-up log entries answered 36 to 85 days ago.
+- docs/PRIVACY.md lists exactly what an entry keeps and for how long; docs/DEPLOY.md and docs/ARCHITECTURE.md describe the
+  setting and the log.
+
 ## 0.6.163: Landing page reads sign-in addresses too, read-only, without their query
 
 - **Settings → Policy → Landing page** (`src/intel/landing.js`; still off by default, still needs Follow links). Follow links

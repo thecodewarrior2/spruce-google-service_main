@@ -516,11 +516,27 @@ version, by the maintainer's hand.
   are about phishing), `autoAnswered` (a remembered answer, a near copy, a dismissed campaign), Not sure, a reader's own
   move back with no admin answer (`releasedByUser`), promotional mail, and further copies of an email (the same `campaign`
   and answer count once). An undone answer is gone from the record. Read from the dashboard's cache (`cache.list` over the
-  records kept, at most 92 days), whose slim record keeps, for an answered email only, every sign that counts as kind and
+  records of the last min(92, `RETENTION_DAYS`, `ANSWERS_LOG_DAYS`) days), whose slim record keeps, for an answered email only, every sign that counts as kind and
   points (`answerSigns`: weight above 0, or a measured `route-` sign; a sign without a kind as `other:<group>`), since the
   slim `signals` keep only those of 2 points or more. Read: the signs' kinds and points, `score`, `status`, `ai.probability`,
   `inside`/`classroomInside`/`shareInside`, `auth.dmarc`/`headerFrom`, `sender.domain`; never a subject, an address or a
   sign's words.
+- **The answers log** (0.6.164, `src/answers-log.js`, Firestore `answers/{id}`): so that the proposal rests on the last
+  `ANSWERS_LOG_DAYS` (Settings → Policy, 90 by default, 35 to 365) rather than the records' 35 days. One entry per
+  answered email, id `sha256("spruce-answers-log|key|" + record key)` (32 hex digits), holding only what `answeredRows`
+  reads: `a` (phishing / safe / spam), `at` (the answer's time: `undo.at`, else when written), `s` (`[{ k, w }]`, as
+  `answerSigns`), `sc`, `st`, `ai` (the probability, 4 decimals), `kd` (`senderKind`, worked out when written: no domain
+  kept), `c` (a one-way hash of `campaign || key`) and `v` (`ver`). Both stores keep it in step themselves: `saveRecord` of
+  an answered record writes it; `updateRecord` with a patch touching `falseAlarm`, `spam`, `unclear`, `markedBy`,
+  `autoAnswered`, `action` or `undo` writes it again from the merged record, or deletes it when the record is no longer an
+  admin's answer (`answerOf`: not `markedBy`, `autoAnswered`, `unclear`, promotional). A failure is logged, never fails the
+  answer. `purge(…, { answersBeforeMs })` deletes entries past the window (the hourly job; no TTL policy, so no
+  `install.sh` change). `Service.seedAnswersLog` (the hourly job, once, `state/answersLogSeeded` keeps where it stopped)
+  copies in the records answered before 0.6.164 that are still kept (`putAnswer(…, { onlyNew })`: an entry already
+  written live stays). `answeredRows(records, { log })` adds each entry answered in the window whose record isn't among
+  the records read (`kept`: the records' ids, answered or not, so an undone record's stale entry isn't counted), as a row
+  (`asRecord`: `logKind` for the sender kind); copies count once by the campaign's hash for both. The proposal says what
+  it rests on (`answers`, `days`, `recordDays`, `fromLog`, `oldestFromLog`).
 - **Features:** an intercept; the AI score as log-odds (clipped to 1–99%), or "no AI score"; the sender kind (`senderKind`:
   inside; a personal free-mail domain, `isPersonalMailDomain`; a company, DMARC passing for the From domain's
   organization; otherwise unconfirmed), company the baseline; each sign seen on at least `MIN_SIGN` (10) answered emails
@@ -546,7 +562,7 @@ version, by the maintainer's hand.
   with the held-out catches and false alarms of each fold's own line summed over the folds. A fold with no such line: "no line keeps today's
   catches without more false alarms" for that sender kind.
 - **Kept** in `state/weightsProposal` (counts, sign kinds, points; no email, no address but the admin who asked); worked
-  out again when the page asks and it is a day old, the AI lines or the version changed, or with **Work it out again**.
+  out again when the page asks and it is a day old, the AI lines, the version or `ANSWERS_LOG_DAYS` changed, or with **Work it out again**.
   The seeded resamples and folds give the same answer for the same answers. About a second for a few thousand answers.
 
 ## The same company's two domains

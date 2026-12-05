@@ -6,6 +6,9 @@
 // rules, the admins' marks on look-alikes, and the switches (weekly summary, Link clicks, User reports, the retraining
 // export). Not in it: what the service found and did (the emails' records, Activity, the statistics, the queues, the
 // brakes, mailbox watches), deploy/settings.env (the installation's own file, kept by install.sh) and the AI model.
+// (0.6.164) Nor the answers log behind Health → Proposed weights (src/answers-log.js): it is no setting but what the
+// answers were (worked out from the records as admins answer), like the records it comes from; how long it is kept
+// (answersLogDays) is a policy setting, and is in it.
 //
 // The API keys (Safe Browsing, Spamhaus, abuse.ch, Lumu) are in it only when the admin ticks it, and then only encrypted with
 // a passphrase they type (AES-256-GCM, the key from scrypt): the file never holds a key in the clear, the passphrase is
@@ -28,7 +31,7 @@ const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 // The sections, in the order the page shows them. states: the state documents a section is made of (maps of entries).
 const SECTIONS = [
-    { id: 'policy', label: 'Policy', what: 'the mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, Skip review, who is checked, where updates come from' },
+    { id: 'policy', label: 'Policy', what: 'the mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from' },
     { id: 'senders', label: 'Sender lists', what: 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept and sent to Spam, accounts that send under staff names, spam people took back, DMARC exceptions',
         states: ['spamSenders', 'spamSendersRemoved', 'brandSenders', 'confirmedDomains', 'provenDomains', 'promoKept', 'promoSpam', 'staffNameSenders', 'spamRescued', 'dmarcExceptions'] },
     { id: 'remembered', label: 'Remembered answers', what: 'the answers kept for the same email sent again, and for its near copies', states: ['rememberedSafe', 'nearCopies'] },

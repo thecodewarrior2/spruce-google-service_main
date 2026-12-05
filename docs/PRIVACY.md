@@ -164,6 +164,26 @@ And:
 - (0.6.160) **the proposed weights** (Health → Proposed weights, `state/weightsProposal`): worked out from the answered
   emails' records (their signs' kinds and points, AI scores, sender checks and the answers; never a subject, an address or
   any of an email's text): counts and points only, and the admin who asked for it to be worked out again;
+- (0.6.164) **the answers log** (`answers/{id}`, `src/answers-log.js`), so that Health → Proposed weights can learn from
+  more answers than the records hold: for each email an admin answered Phishing, Safe or Spam (Review, Mark safe, an
+  email's page, a campaign's answer), exactly these fields and nothing else:
+  - `a`, the answer (`phishing`, `safe` or `spam`) and `at`, when it was given;
+  - `s`, the signs that count (and the measured ones) as their kind and points only (`young-sender-domain`, 2), never a
+    sign's words (a sign without a kind as its dashboard group, `other:Failed sender check`);
+  - `sc` and `st`, the rule score and status (`flagged`, `caution`, `clean`); `ai`, the AI's phishing score (a number);
+  - `kd`, the kind of sender: `company` (Gmail confirmed it, DMARC), `personal` (a free-mail account), `unconfirmed` or
+    `inside`, worked out when the entry is written; the domain itself is not kept;
+  - `c`, a one-way hash (SHA-256, 32 hex digits) of the campaign key, only to count copies of one email once;
+  - `v`, the version that judged the email (the app's version, the checks level, the AI model's name and version);
+  - its id, a one-way hash of the record's key (which holds the mailbox address).
+
+  Never a subject, an address (sender's or reader's), a domain, a name, a link, an attachment, the AI's quotes, who
+  answered, or any of an email's text. Answers given by themselves (a remembered answer, a near copy), Not sure, a reader's
+  own move back and promotional mail get no entry; a changed answer rewrites it, an undone one or Not sure deletes it.
+  **Kept `ANSWERS_LOG_DAYS` after the answer** (Settings → Policy → Answers kept for Proposed weights; 90 days by default,
+  35 to 365), then deleted by the hourly cleanup, whatever `RETENTION_DAYS` says. Records answered before 0.6.164 and still
+  kept are copied in once. Only Health → Proposed weights reads it (admins only); nothing that judges email does. Not in
+  Settings → Backup (it is what the answers were, not a setting);
 - **the worker's AI engine:** the model, engine version and self-check of the newest worker instance, and the
   domains it counts as the organization's (0.6.2) (`state/engine-worker`), for Health → Service status. Nothing
   about any email.
@@ -181,8 +201,10 @@ copy of each also goes to Cloud Logging, in the project's own log bucket `spruce
 that many days after its email arrived, by Firestore's TTL policies, so the oldest go first and the
 rest stay; nothing is cleared all at once. Shortening it deletes the older ones within hours (the hourly
 cleanup).
+(0.6.164) The answers log (above) is kept `ANSWERS_LOG_DAYS` after each answer (90 by default, 35 to 365; Settings →
+Policy), each entry deleted on its own date by the hourly cleanup; shortening it deletes the older entries within hours.
 To delete what the dashboard shows sooner, all at once: `bash deploy/clear-data.sh` (docs/INSTALL.md,
-"Clearing the dashboard's data").
+"Clearing the dashboard's data"). It keeps the answers log, as it keeps sender history.
 
 
 (0.6.146) For Health → Resources, each instance of the service keeps its own last hour of figures (CPU, memory, heap,

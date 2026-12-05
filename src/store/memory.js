@@ -1,5 +1,6 @@
 'use strict';
 const { movesForward } = require('./history');
+const AnswersLog = require('../answers-log');
 // Records kept in memory: demo mode and tests. Same interface as the Firestore store.
 //
 // A record (one analyzed email the policy acted on or found suspicious; clean mail is only counted):
@@ -87,7 +88,10 @@ class MemoryStore {
         }
         return out;
     }
-    async saveRecord(rec) { this.records.set(rec.key, JSON.parse(JSON.stringify(Object.assign({}, rec, { updatedAt: Date.now() })))); }
+    async saveRecord(rec) {
+        this.records.set(rec.key, JSON.parse(JSON.stringify(Object.assign({}, rec, { updatedAt: Date.now() }))));
+        if (rec && rec.markedBy) await AnswersLog.sync(this, this.records.get(rec.key), { onlySave: true });   // (0.6.164)
+    }
     // Records saved or changed after a time (the dashboard's cache: src/dashboard/cache.js).
     async listRecordsChangedSince(ms, limit = 5000, after = null) {
         const at = (r) => r.updatedAt || r.processedAt;
@@ -100,8 +104,20 @@ class MemoryStore {
         const r = this.records.get(key);
         if (!r) return null;
         Object.assign(r, patch, { updatedAt: Math.max(Date.now(), (r.updatedAt || 0) + 1) });
+        if (AnswersLog.touches(patch)) await AnswersLog.sync(this, r);   // (0.6.164) the answers log follows the answer
         return JSON.parse(JSON.stringify(r));
     }
+    // (0.6.164) The answers log (src/answers-log.js): entries by id (a one-way hash of the record's key). putAnswer with
+    // onlyNew leaves an entry already there as it is (the seeding of records answered before 0.6.164).
+    async putAnswer(id, entry, { onlyNew = false } = {}) {
+        this.answers = this.answers || new Map();
+        if (onlyNew && this.answers.has(id)) return false;
+        this.answers.set(id, JSON.parse(JSON.stringify(entry)));
+        return true;
+    }
+    async deleteAnswer(id) { if (this.answers) this.answers.delete(id); }
+    // The entries answered at or after sinceMs, each with its id.
+    async listAnswers(sinceMs = 0) { return [...(this.answers || new Map())].filter(([, e]) => (Number(e.at) || 0) >= sinceMs).map(([id, e]) => Object.assign({ id }, JSON.parse(JSON.stringify(e)))); }
     // (no limit here: a demo's and a test's records are few)
     async listCampaignRecords(key, sinceMs = 0) { return (await this.listRecords({ sinceMs, limit: Infinity })).filter(r => r.campaign === key); }
     async listRecords({ sinceMs = 0, untilMs = Infinity, limit = 5000 } = {}) {
@@ -208,10 +224,12 @@ class MemoryStore {
     async getCached(kind, key) { const m = this.cached && this.cached.get(`${kind}|${key}`); return m && m.exp > Date.now() ? m.value : null; }
     async setCached(kind, key, value, ttlMs) { this.cached = this.cached || new Map(); this.cached.set(`${kind}|${key}`, { value, exp: Date.now() + ttlMs }); }
     async countActions(sinceMs, action) { let n = 0; for (const r of this.records.values()) if (r.processedAt >= sinceMs && r.action === action) n++; return n; }
-    async purge(beforeMs, { eventsBeforeMs = beforeMs } = {}) {
+    async purge(beforeMs, { eventsBeforeMs = beforeMs, answersBeforeMs = null } = {}) {
         let n = 0;
         for (const [k, r] of this.records) if (r.processedAt < beforeMs) { this.records.delete(k); n++; }
         this.events = this.events.filter(e => e.at >= eventsBeforeMs);
+        // (0.6.164) The answers log past its window (ANSWERS_LOG_DAYS).
+        if (answersBeforeMs !== null && this.answers) for (const [id, e] of this.answers) if ((Number(e.at) || 0) < answersBeforeMs) { this.answers.delete(id); n++; }
         return n;
     }
 }

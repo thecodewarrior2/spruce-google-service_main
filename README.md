@@ -625,6 +625,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     that keeps false alarms and catches at least as they are, chosen by cross-validation (the median of the folds' lines)
     and shown with its held-out catches and false alarms. Nothing is shown before 30 answered Phishing and 30
     answered Safe. Worked out again each day the page is opened, or with **Work it out again**. Admins only.
+    (0.6.164) It rests on the answers of the last 90 days (`ANSWERS_LOG_DAYS`, Settings → Policy → **Answers kept for
+    Proposed weights**, 35 to 365), not only the records' 35: each admin answer keeps a short entry in an answers log
+    (the answer, its date, the signs' kinds and points, the scores, the kind of sender, a one-way campaign code and the
+    version; no text, address or domain: docs/PRIVACY.md). Longer gives steadier weights, but older answers may describe
+    tricks no longer used. The page says how many days and answers it rests on.
   - **Statistics** (0.6.137): every recorded number on one page, grouped by the version that judged each email on arrival
     (its checks level and AI model), by AI model, by checks level, by week or by day (30 to 365 days), with a Change column
     between the two newest versions and Download CSV / JSON. Beside the counts and answers it shows how much was reviewed
@@ -843,7 +848,7 @@ The last command writes `build/mockup.html`, a single file to share the look and
 Changing a setting is quick: edit `deploy/settings.env` and run `install.sh` again. It reuses the image
 built from the same files, so it only redeploys, in about a minute. The policy settings can also be changed
 on the dashboard: the mode, the AI move threshold and suspicious line, the AI on inside mail and "AI alone moves
-inside mail", the brake, the time zone, how long records are kept, the Suspicious label, Ignore suspicious, sender standing, re-checking delivered
+inside mail", the brake, the time zone, how long records are kept and answers are kept for Proposed weights, the Suspicious label, Ignore suspicious, sender standing, re-checking delivered
 mail (Settings → Policy), the allowlist and allowed link domains (Settings → Sender lists), Safe Browsing, Spamhaus
 and abuse.ch (their Settings pages), and who is checked (Settings → Mailboxes). When the two differ,
 `install.sh` asks which to keep, and writes the answer into settings.env.
