@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.165: a sender on a brand's own top-level domain is the brand's (Microsoft's Teams notices)
+
+- **Microsoft sends Teams notices from `teams.mail.microsoft`**, on its own closed top-level domain `.microsoft`. The sender
+  checks (`vendor/spruce/shared.js`, `senderDomainOwnedBy`) knew `.microsoft` only for look-alikes (0.6.x, `BRAND_TLDS`: nothing
+  there imitates anyone), not as Microsoft's own: a Teams notice's "Microsoft Teams" name counted as a brand on an address
+  that isn't the brand's, and the AI was told "the domain is not Microsoft's", which a model trained on district mail reads
+  as phishing (TinyPhishLLM_Private_Training, candidate "dz"). Now a sender on a brand's closed top-level domain is that
+  brand's (`BRAND_TLD_OWNERS`): `.microsoft`, `.azure`, `.bing`, `.office`, `.windows`, `.xbox`, `.skype`, `.hotmail` (Microsoft),
+  `.google`, `.goog`, `.gmail`, `.youtube`, `.android`, `.chrome` (Google), `.apple` (Apple), `.amazon`, `.aws` (Amazon). Another
+  brand's name there is not that brand's. Changes how email is judged: checks level 110.
+
 ## 0.6.164: Proposed weights learn from 90 days of answers (an answers log)
 
 - **Health → Proposed weights** (0.6.160) read only the records, so only the last `RETENTION_DAYS` (35 by default) of

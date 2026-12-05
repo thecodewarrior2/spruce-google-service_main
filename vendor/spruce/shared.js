@@ -479,6 +479,12 @@ const BRAND_OWN_DOMAINS = ['t-mobile.com'];
 // icloud. (Open ones, even run by a brand, are not here: .live, .cloud, .play, .new.)
 const BRAND_TLDS = new Set(['microsoft', 'azure', 'bing', 'office', 'windows', 'xbox', 'skype', 'hotmail',
     'google', 'goog', 'gmail', 'youtube', 'android', 'chrome', 'apple', 'amazon', 'aws', 'dell', 'ibm']);
+// (0.6.165) Which brand runs each of those top-level domains: a sender there is that brand's own (Microsoft sends Teams
+// notices from teams.mail.microsoft, which the checks told the AI was "not Microsoft's").
+const BRAND_TLD_OWNERS = { microsoft: ['Microsoft', 'Outlook'], azure: ['Microsoft'], bing: ['Microsoft'], office: ['Microsoft'],
+    windows: ['Microsoft'], xbox: ['Microsoft'], skype: ['Microsoft'], hotmail: ['Microsoft', 'Outlook'],
+    google: ['Google', 'Gmail'], goog: ['Google'], gmail: ['Google', 'Gmail'], youtube: ['Google'], android: ['Google'], chrome: ['Google'],
+    apple: ['Apple', 'iCloud'], amazon: ['Amazon'], aws: ['Amazon'] };
 // Ordinary words one letter from a protected brand's name, not counted as that brand's look-alike by the
 // one-letter rule (look-alike characters, "brand.", and brand plus sign-in words still count).
 const NOT_BRAND_TYPOS = { icloud: new Set(['cloud']) };
@@ -759,6 +765,7 @@ function nameOnOtherEnding(brand, domain) {
 function senderDomainOwnedBy(brand, domain) {
     const d = String(domain || '').toLowerCase();
     if (!d || isPersonalMailDomain(d)) return false;
+    if ((BRAND_TLD_OWNERS[d.split('.').pop()] || []).includes(brand.name)) return true;   // (0.6.165) the brand's own top-level domain
     if (brandOfSender(d) === brand.name && companyDomainState(registrableDomain(d) || d) !== 'likely') return true;   // (0.6.48) likely: not proof
     const reg = registrableDomain(d);
     return (brand.domains || []).some(x => reg === x || d === x || d.endsWith('.' + x));

@@ -120,7 +120,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   DMARC (p=quarantine or p=reject on all failing mail) (`bimi-vmc`, evidence toward genuine). Only the DNS records are read:
   the logo and the certificate are never downloaded or checked. Health → Proposed weights shows what your answers say they
   should weigh.
-- **Imitation:** a brand's name on an address that isn't the brand's (unless your reviewers confirmed that sender: Brand
+- **Imitation:** a brand's name on an address that isn't the brand's (an address on the brand's own top-level domain, such
+  as Microsoft's `teams.mail.microsoft`, is the brand's: 0.6.165; so is one your reviewers confirmed: Brand
   senders), look-alikes of your own domain, which a daily watch finds as soon as they are registered (since 0.6.162, with
   Settings → Policy → Certificate logs on, also from the public certificate logs: a look-alike that got a web certificate;
   it counts exactly as one the DNS watch finds), and (since 0.6.87)
