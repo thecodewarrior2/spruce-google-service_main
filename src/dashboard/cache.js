@@ -70,9 +70,15 @@ function slimmer() {
         arrival: r.arrival ? Object.freeze({ at: r.arrival.at, action: I(r.arrival.action), score: r.arrival.score, status: I(r.arrival.status),
             ai: r.arrival.ai && typeof r.arrival.ai.probability === 'number' ? Object.freeze({ probability: r.arrival.ai.probability, model: I(r.arrival.ai.model) }) : null,
             ver: r.arrival.ver ? verOf(r.arrival.ver, I) : undefined }) : undefined,
-        classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined
+        classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined,
+        // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): an email an admin answered keeps every sign that
+        // counts, as its kind and points only (the signals above keep only those of 2 points or more), so the proposal can
+        // weigh the 1-point signs too. A sign without a kind is kept as the dashboard's group for it.
+        answerSigns: r.markedBy && r.action !== 'promo' ? Object.freeze((r.signals || []).filter(x => x && (x.weight > 0 || /^route-/.test(String(x.kind || ''))))
+            .map(x => Object.freeze({ k: I(x.kind || `other:${categoryOf(x)}`), w: Number(x.weight) || 0 }))) : undefined
     });
 }
+const categoryOf = (x) => require('./aggregate').signalCategory(x);
 
 class RecordCache {
     // keepDays: how far back records are kept (a number, or a function for a setting that can change:

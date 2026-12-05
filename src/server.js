@@ -18,8 +18,8 @@
 //     Threats                  GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
 //     Mail                     GET messages, message, users, export.csv; POST check, message/context
-//     Health                   GET status, readiness, health, dmarc, reputation, activity, activity.csv;
-//                              POST training-export
+//     Health                   GET status, readiness, health, weights, dmarc, reputation, activity, activity.csv;
+//                              POST training-export, weights (work the proposed weights out again)
 //     Settings                 GET settings, mailboxes, scope-preview, clicks, user-reports, phish-training, classroom, digest/preview,
 //                              update; POST policy, renew-watches (runs the Cloud Scheduler job: src/scheduler.js),
 //                              lists/recheck, keys/save, keys/remove, safe-browsing/key, safe-browsing/remove,
@@ -227,6 +227,26 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // records are kept (RETENTION_DAYS, or Settings → Policy: the copy forgets them too).
     const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35) });
     const events = new EventCache(store);   // (0.6.7) Activity's events, read once and then only the new ones
+    // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): the kept proposal while it is less than a day old and
+    // was worked out with today's AI lines; otherwise worked out again from every record kept (one at a time: concurrent
+    // asks share it). Reads the records' signs, AI scores and sender checks only, never an email's text.
+    let weightsBusy = null;
+    const weightsProposal = async (force = false, by = null) => {
+        const kept = await store.getState('weightsProposal').catch(() => null);
+        const fresh = kept && kept.at > Date.now() - A.DAY && kept.aiThreshold === cfg.aiThreshold && kept.aiSuspicious === cfg.aiSuspicious && kept.version === VERSION;
+        if (fresh && !force) return { proposal: kept };
+        weightsBusy = weightsBusy || (async () => {
+            const days = Math.min(92, cfg.retentionDays || 35);
+            const records = await cache.list(Date.now() - days * A.DAY);
+            let E = null;
+            try { E = spruce.load(); } catch (e) { E = null; }
+            const W = require('./dashboard/weights');
+            const out = Object.assign(W.proposal(records, { now: Date.now(), days, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory }), { version: VERSION, by });
+            await store.setState('weightsProposal', out);
+            return out;
+        })().finally(() => { weightsBusy = null; });
+        return { proposal: await weightsBusy };
+    };
     const eventsSince = (sinceMs, limit) => events.list(sinceMs, { limit });
     // (0.6.7) Answers shared by every open dashboard for a few seconds (what several pages and the pending badge
     // ask in the same refresh); a change made on the dashboard (any POST) clears them.
@@ -748,6 +768,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const E = spruce.load();
             return Object.assign(A.modelHealth(records, Date.now(), nDays(q), { orgDomains: cfg.orgDomains, aiSuspicious: cfg.aiSuspicious, aiThreshold: cfg.aiThreshold }), { current: `${E.modelInfo.name} ${E.modelInfo.version}`, threshold: cfg.aiThreshold, trainingExport: !!tx.enabled });
         },
+        // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them, a proposal only
+        // (src/dashboard/weights.js): nothing that judges email reads it. Worked out from the dashboard's copy of the records
+        // when a page asks and the kept one is a day old (or the AI lines changed since), or at once with Work it out again;
+        // kept in state weightsProposal. Admins only (moderators never see Health).
+        'GET /api/weights': async () => weightsProposal(false),
+        'POST /api/weights': async (q, body, admin) => weightsProposal(true, admin.email),
         // (0.5.53) Settings → Mailboxes: how many mailboxes the pilot and the whole domain would watch (the directory,
         // read at most every 10 minutes), and the mailboxes watched, a page at a time: by address after `after`, or
         // starting with `q`; 100 a page (10,000 mailboxes aren't sent at once).

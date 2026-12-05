@@ -100,7 +100,7 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   delivered by a server that isn't the signer's (a genuine signed email re-sent to others, "DKIM replay"; a forward looks
   the same); a signature made days before it arrived; and the delivering server on Spamhaus's IP lists (ZEN) or domain list
   (DBL), the phishing lists, or ThreatFox's or Lumu's server addresses. They get weights once reviews show which ones
-  find phishing rather than false alarms.
+  find phishing rather than false alarms: (0.6.160) Health → Proposed weights shows what your answers say they should be.
 - **Imitation:** a brand's name on an address that isn't the brand's (unless your reviewers confirmed that sender: Brand
   senders), look-alikes of your own domain, which a daily watch finds as soon as they are registered, and (since 0.6.87)
   look-alikes of the companies that mail you: a sender, reply address or link one small change away from a vendor with
@@ -117,6 +117,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
 - **History and shares:** the first email from an address to anyone in your organization counts a little. A Drive or
   DocuSign share is judged by the person who shared it, and one outside account sharing with many of your people within
   an hour raises an alert.
+
+(0.6.160) **The points are set by hand**, in the checks themselves. Health → Proposed weights shows what your admins'
+answers say each sign's points should be (a sign mostly on false alarms fewer, one only on phishing more, with the AI score
+and the kind of sender taken into account), with an interval, the answers it rests on and the expected effect on held-out
+answers. It is a proposal: nothing about how email is judged changes until the maintainer applies new weights in a later
+version.
 
 ## What can still change the outcome
 

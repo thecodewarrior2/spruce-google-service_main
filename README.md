@@ -615,6 +615,14 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     AI score from the suspicious line to under the move threshold), so neither moves them, and what admins
     marked them: whether moving such emails would be worth trying. It only measures. It names the model in use,
     and, after an upgrade, which models scored the period's emails (each keeps the score it got on arrival).
+  - **Proposed weights** (0.6.160): what each rule sign's points would be if learned from your admins' answers (Phishing
+    against Safe, the AI score and the kind of sender weighed beside the signs), as a **proposal only**: nothing changes
+    until the maintainer applies new weights in a later version. For each sign seen on at least 10 answered emails: its
+    points today, the proposed points with a 95% interval, and how many answers it rests on; the expected effect on the
+    answered emails, measured on held-out answers (5-fold cross-validation); and, for each kind of sender, an AI move line
+    that keeps false alarms and catches at least as they are, chosen by cross-validation (the median of the folds' lines)
+    and shown with its held-out catches and false alarms. Nothing is shown before 30 answered Phishing and 30
+    answered Safe. Worked out again each day the page is opened, or with **Work it out again**. Admins only.
   - **Statistics** (0.6.137): every recorded number on one page, grouped by the version that judged each email on arrival
     (its checks level and AI model), by AI model, by checks level, by week or by day (30 to 365 days), with a Change column
     between the two newest versions and Download CSV / JSON. Beside the counts and answers it shows how much was reviewed

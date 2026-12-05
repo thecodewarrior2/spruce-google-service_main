@@ -1387,7 +1387,72 @@
                     dataTable([{ name: 'What moved it', get: r => r.label }, { name: 'Moved', num: true, get: r => num(r.moved) }, { name: 'Moved back', num: true, get: r => num(r.released) }, { name: 'By users', num: true, get: r => num(r.byUser || 0) }, { name: 'Rate', num: true, get: r => pct(r.rate, 1) }], d.byTrigger),
                     h('p', { class: 'small muted', text: modelLine(d) }))),
             togetherCard(d), signsCard(d.signs),
-            h('p', { class: 'small muted' }, 'Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
+            h('p', { class: 'small muted' }, 'The signs\' points as your answers would set them (a proposal): ', h('a', { href: '#/weights', text: 'Health → Proposed weights' }), '. Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
+    }
+    // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them (src/dashboard/weights.js).
+    // A proposal only: nothing that judges email reads it; a later version, made by the maintainer, may apply new weights.
+    const weightLabel = (k) => (/^other:/.test(k) ? `${k.slice(6)} (signs without a name)` : String(k).replace(/-/g, ' '));
+    const pts = (x) => (x === null || x === undefined ? '–' : String(Math.round(x * 10) / 10));
+    const CHANGE_WORDS = { keep: 'Keep (today\'s points are inside the interval)', raise: 'Raise', lower: 'Lower', unknown: '–' };
+    const faWords = (n) => `${num(n)} false alarm${n === 1 ? '' : 's'}`;
+    async function weightsPage() {
+        const { proposal: p } = await api('/api/weights');
+        const again = h('button', { class: 'btn', type: 'button', onclick: postButton('/api/weights', () => ({}), () => 'Worked out again from the answers.') }, 'Work it out again');
+        const head = [h('h1', { text: 'Proposed weights' }),
+            h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
+                h('div', { class: 'grow' }, h('b', { text: 'A proposal: nothing changes until the maintainer applies new weights in a later version. ' }),
+                    'Every email is still judged with today\'s points; this page only shows what your admins\' answers say the points should be.')),
+            h('p', { class: 'sub', text: 'Each rule sign adds points (suspicious from 3, moved from 5). Here they are learned from the emails your admins answered: Phishing against Safe, with the AI score and the kind of sender taken into account, so a sign that is mostly on false alarms gets fewer points and one that is only on phishing gets more. Worked out again every day when the page is opened, or now with the button.' })];
+        const foot = h('p', { class: 'small muted' }, `Worked out ${when(p.at)}${p.by ? ` by ${p.by}` : ''}, from the emails answered in the records kept (the last ${num(p.days || 0)} days). `, again);
+        const left = p.left || {};
+        const leftText = `Left out: ${num(left.spam)} Spam answer${left.spam === 1 ? '' : 's'} (spam isn't phishing), ${num(left.auto)} answered by themselves (remembered answers, near copies, a dismissed campaign), ${num(left.notSure)} Not sure, ${num(left.readerOnly)} moved back by their readers with no admin answer, and ${num(left.copies)} other copies of an email already counted.`;
+        if (!p.enough) {
+            return [head, h('div', { class: 'grid kpis' }, kpi('Answered Phishing', num(p.phishing), `at least ${p.minimums.perAnswer} needed`), kpi('Answered Safe', num(p.safe), `at least ${p.minimums.perAnswer} needed`)),
+                h('section', { class: 'card' }, h('h2', { text: 'Not enough answers yet' }), h('p', { text: p.why }), h('p', { class: 'small muted', text: `Answer emails in Review (Phishing, Spam or Mark safe): each one helps. ${leftText}` })), foot];
+        }
+        const e = p.effect, change = (a, b) => (b === a ? '0' : `${b > a ? '+' : '−'}${num(Math.abs(b - a))}`);
+        const effectRows = [
+            { name: 'Answered Phishing moved', now: e.phishing.movedNow, after: e.phishing.movedAfter, detail: `${num(e.phishing.newlyMoved)} more moved, ${num(e.phishing.noLongerMoved)} no longer moved` },
+            { name: 'Answered Phishing at least suspicious', now: e.phishing.flaggedNow, after: e.phishing.flaggedAfter, detail: `${num(e.phishing.newlyFlagged)} more caught, ${num(e.phishing.noLongerFlagged)} missed` },
+            { name: 'Answered Safe moved (false alarms)', now: e.safe.movedNow, after: e.safe.movedAfter, detail: `${num(e.safe.noLongerMoved)} fewer, ${num(e.safe.newlyMoved)} new` },
+            { name: 'Answered Safe at least suspicious', now: e.safe.flaggedNow, after: e.safe.flaggedAfter, detail: `${num(e.safe.noLongerFlagged)} fewer, ${num(e.safe.newlyFlagged)} new` }];
+        const ctxWords = { personal: 'A personal free-mail account', unconfirmed: 'A sender Gmail couldn\'t confirm', inside: 'Inside the organization', rarer: 'Signs with too few answers, per point' };
+        return [head,
+            h('div', { class: 'grid kpis' }, kpi('Answered Phishing', num(p.phishing), 'each email once'), kpi('Answered Safe', num(p.safe), 'each email once'),
+                kpi('Signs with a proposal', num(p.signs.length), `seen on ${p.minimums.perSign}+ answered emails`), kpi('Spam answers', num(left.spam), 'left out of the fit')),
+            h('section', { class: 'card' }, h('h2', { text: 'Signs: today\'s points and the proposal' }),
+                h('div', { class: 'sub', text: `The interval is where the proposed points fall in 95% of ${num(p.boot)} resamples of the answers: a narrow one rests on many answers that agree. "Answers" counts the answered emails with the sign.` }),
+                dataTable([
+                    { name: 'Sign', get: r => `${weightLabel(r.key)}${r.measured ? ' (measured, not counted yet)' : ''}`, sort: r => weightLabel(r.key) },
+                    { name: 'Points today', num: true, get: r => (r.currentRange ? `${pts(r.current)} (${pts(r.currentRange[0])}–${pts(r.currentRange[1])})` : pts(r.current)), sort: r => r.current },
+                    { name: 'Proposed', num: true, get: r => `${pts(r.proposed)}${r.interval ? ` (${pts(r.interval[0])}–${pts(r.interval[1])})` : ''}`, sort: r => r.proposed },
+                    { name: 'Change', get: r => CHANGE_WORDS[r.change] || r.change },
+                    { name: 'Answers', num: true, get: r => num(r.n), sort: r => r.n }, { name: 'Phishing', num: true, get: r => num(r.phishing), sort: r => r.phishing }, { name: 'Safe', num: true, get: r => num(r.safe), sort: r => r.safe }], p.signs)),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'Expected effect' }),
+                h('div', { class: 'sub', text: `How the answered emails would be judged with the proposed points, compared with today's. Measured on held-out answers: each email judged with points worked out without it (${e.folds}-fold cross-validation), not on the answers the points were fitted to. Only the rule points change here; the AI lines stay as they are (${pct(p.aiSuspicious)} suspicious, ${pct(p.aiThreshold)} moved).` }),
+                dataTable([{ name: 'Answered emails', get: r => r.name }, { name: 'Today', num: true, get: r => num(r.now) }, { name: 'With the proposal', num: true, get: r => num(r.after) },
+                    { name: 'Change', num: true, get: r => change(r.now, r.after) }, { name: 'Which', get: r => r.detail }], effectRows)),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'The AI\'s move line, by sender' }),
+                h('div', { class: 'sub', text: `For each kind of sender, a line that keeps false alarms (answered Safe at or above it) at today's count or fewer while catching at least as many answered Phishing as today's ${pct(p.aiThreshold)}. Chosen by ${p.folds}-fold cross-validation: in each fold, the middle of the range of such lines on the other answers, then measured on the held-out answers; the proposal is the folds' median line. The counts are the held-out ones (each fold's own line), summed over the folds. One line for everyone is all Settings → Policy has today.` }),
+                dataTable([{ name: 'Sender', get: r => r.label }, { name: 'Answers with an AI score', num: true, get: r => (r.phishing !== undefined ? `${num(r.phishing)} phishing, ${num(r.safe)} safe` : '–') },
+                    { name: 'Today, held out', num: true, get: r => (r.proposed ? `${pct(r.today.line)}: ${num(r.today.caught)} caught, ${faWords(r.today.falseAlarms)}` : '–') },
+                    { name: 'Proposed line', num: true, get: r => (r.proposed ? pct(r.proposed.line) : r.why) },
+                    { name: 'With it, held out', num: true, get: r => (r.proposed ? `${num(r.proposed.caught)} caught, ${faWords(r.proposed.falseAlarms)}` : '–') }], p.aiLines)),
+            p.few && p.few.length ? h('section', { class: 'card spaced' }, h('h2', { text: 'Not enough answers yet' }),
+                h('div', { class: 'sub', text: `Signs seen on fewer than ${p.minimums.perSign} answered emails get no proposal of their own: they keep today's points. In the fit they share one feature (per point), shown below.` }),
+                dataTable([{ name: 'Sign', get: r => `${weightLabel(r.key)}${r.measured ? ' (measured, not counted yet)' : ''}` }, { name: 'Points today', num: true, get: r => pts(r.current) },
+                    { name: 'Answers', num: true, get: r => num(r.n) }, { name: 'Phishing', num: true, get: r => num(r.phishing) }, { name: 'Safe', num: true, get: r => num(r.safe) }], p.few)) : null,
+            h('section', { class: 'card spaced' }, h('h2', { text: 'What else the fit weighed' }),
+                h('div', { class: 'sub', text: 'Not signs, and not proposed as points: what the kind of sender is worth beside a company Gmail confirmed, in the same points, so that the signs\' points aren\'t blamed for it.' }),
+                dataTable([{ name: 'Sender kind', get: r => ctxWords[r.key] || r.key }, { name: 'Points', num: true, get: r => `${pts(r.points)}${r.interval ? ` (${pts(r.interval[0])} to ${pts(r.interval[1])})` : ''}` }, { name: 'Answers', num: true, get: r => num(r.n) }], p.context)),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'How it is worked out' }),
+                h('ul', { class: 'plain-list small' },
+                    h('li', { text: `The answers: every email an admin answered Phishing (1) or Safe (0) in the records kept, copies of one email once. ${leftText}` }),
+                    h('li', { text: 'The fit: a logistic regression on each sign (there or not), the AI\'s phishing score and the kind of sender, with an L2 penalty that pulls weak evidence towards 0, and Phishing and Safe weighted equally however many of each there are.' }),
+                    h('li', { text: `The points: a sign's weight is divided by what one of today's points is worth on the same answers (${p.scale.anchor === 'today' ? `${p.scale.todayPointLogOdds} in log-odds, so one point is ${p.scale.pointsPerLogOdds} per unit of log-odds` : 'today\'s points carried almost nothing, so a fixed scale is used: 5 points = odds of 95 to 5'}). One proposed point is the same evidence as one point today, so 3 and 5 keep their meaning. Never below 0; rounded to half a point.` }),
+                    h('li', { text: `The minimums: at least ${p.minimums.perAnswer} answered Phishing and ${p.minimums.perAnswer} answered Safe; a sign seen on at least ${p.minimums.perSign}; ${p.minimums.perKind} of each with an AI score for a sender kind's line.` }),
+                    h('li', { text: 'What it can\'t know: only emails the checks recorded get answered, so a sign\'s effect on mail nobody saw isn\'t measured. Read only from the records: the signs, the AI score and the sender check, never an email\'s text.' }))),
+            foot];
     }
     // (0.6.137) Health → Statistics: every recorded number on one page, side by side by what judged the email (the checks
     // level and the AI model when it arrived), by model, checks level, week or day, to compare one change with the one before
@@ -4645,7 +4710,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { resources: resourcesPage, statistics: statisticsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { resources: resourcesPage, statistics: statisticsPage, weights: weightsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4657,7 +4722,7 @@
     const SECTIONS = {
         threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],

@@ -471,6 +471,51 @@ automatic answer; on arrival and on a re-check); `mark` takes it off a false ala
 `filterRecords` action `adult` or `sextortion` (`CATEGORY`), `verdictKind` returns the kind first, and `statistics`'
 Volume metrics `adult` and `sextortion`.
 
+## Proposed weights
+
+(0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
+again; admins only.) A **proposal** of each rule sign's points learned from the organization's own answers; nothing that
+judges email reads it (no fingerprinted file changed, the checks level stays), and new points reach mail only in a later
+version, by the maintainer's hand.
+
+- **Data** (`answeredRows`): the records an admin answered (`markedBy`): Phishing (`falseAlarm === false`, not `spam`,
+  not `unclear`) = 1, Safe (`falseAlarm === true`) = 0. Left out and counted: Spam answers (spam isn't phishing; the lines
+  are about phishing), `autoAnswered` (a remembered answer, a near copy, a dismissed campaign), Not sure, a reader's own
+  move back with no admin answer (`releasedByUser`), promotional mail, and further copies of an email (the same `campaign`
+  and answer count once). An undone answer is gone from the record. Read from the dashboard's cache (`cache.list` over the
+  records kept, at most 92 days), whose slim record keeps, for an answered email only, every sign that counts as kind and
+  points (`answerSigns`: weight above 0, or a measured `route-` sign; a sign without a kind as `other:<group>`), since the
+  slim `signals` keep only those of 2 points or more. Read: the signs' kinds and points, `score`, `status`, `ai.probability`,
+  `inside`/`classroomInside`/`shareInside`, `auth.dmarc`/`headerFrom`, `sender.domain`; never a subject, an address or a
+  sign's words.
+- **Features:** an intercept; the AI score as log-odds (clipped to 1–99%), or "no AI score"; the sender kind (`senderKind`:
+  inside; a personal free-mail domain, `isPersonalMailDomain`; a company, DMARC passing for the From domain's
+  organization; otherwise unconfirmed), company the baseline; each sign seen on at least `MIN_SIGN` (10) answered emails
+  (at most 40), present or not; the other signs' points summed into one feature.
+- **Fit** (`fitLogistic`): logistic regression, L2 penalty `LAMBDA` = 1 (not on the intercept), classes weighted
+  n / (2 × class count), Newton's method on sparse rows. Nothing at all below `MIN_CLASS` (30) answered Phishing and 30
+  Safe.
+- **Points:** coefficient ÷ b, where b is one of today's points in log-odds, from the same fit with today's `score` as
+  one feature beside the AI and the sender kind (`scaleOf`). One proposed point is then the evidence one point carries
+  today, so 3 and 5 keep their meaning. With b under 0.05, a fixed scale (5 points = log 19). Never below 0, rounded to
+  half a point. Intervals: `BOOT` (200) bootstrap resamples, refitted from the fit's coefficients with the same scale,
+  2.5th to 97.5th percentiles; "keep" when today's points are inside, else "raise" or "lower".
+- **Expected effect** (`crossValidate`): 5 stratified folds; each held-out answered email judged with points fitted on
+  the others (its signs with a proposal take the proposed points, the rest their own), by a simplification of
+  `policy.decide` (`judgeRow`: moved from 5 points, a flag not from the points, or the AI at the move line from outside;
+  suspicious from 3, not for a company Gmail confirmed with the AI under the suspicious line). Counts moved and at least
+  suspicious, today and with the proposal, for Phishing and Safe.
+- **The AI's line per sender kind** (`aiLines`, outside senders only; at least `MIN_KIND` (10) Phishing and 10 Safe with
+  an AI score), by 5-fold cross-validation (stratified, seeded): in each fold, on its training part, the range of lines
+  from the suspicious line to 99% with no more false alarms (Safe at or above it) and at least as many catches as today's
+  line; the fold's line is the middle of that range (not its lowest edge, which sits right above a Safe answer), measured
+  on the held-out part beside today's line. The proposal is the median of the folds' lines, rounded to a whole percent,
+  with the held-out catches and false alarms of each fold's own line summed over the folds. A fold with no such line: "no line keeps today's
+  catches without more false alarms" for that sender kind.
+- **Kept** in `state/weightsProposal` (counts, sign kinds, points; no email, no address but the admin who asked); worked
+  out again when the page asks and it is a day old, the AI lines or the version changed, or with **Work it out again**.
+  The seeded resamples and folds give the same answer for the same answers. About a second for a few thousand answers.
+
 ## The same company's two domains
 
 (0.6.56.) `ownership.js sameOwner(a, b)` proves two registrable domains the same company's, whichever company it is:

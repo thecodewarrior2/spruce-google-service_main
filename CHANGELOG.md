@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.6.160: Rule weights learned from the admins' answers, as a proposal
+
+- **Health → Proposed weights** (`src/dashboard/weights.js`, `GET /api/weights`, `POST /api/weights`; admins only). What
+  each rule sign's points would be if they were learned from the organization's own answers, shown plainly as **a proposal:
+  nothing changes until the maintainer applies new weights in a later version.** Nothing that judges email reads it: no
+  judging file changed and `checksLevel` stays 109.
+- **The answers:** every email an admin answered Phishing (1) or Safe (0) in the records kept, copies of one email once.
+  Spam answers are left out of the fit (spam isn't phishing, and the move and suspicious lines are about phishing) and
+  counted; so are answers given by themselves (remembered answers, near copies, a dismissed campaign), Not sure, a reader's
+  own move back with no admin answer (a reader's report counts once an admin answered it), and promotional mail. An undone
+  answer is gone from the record. Read from the dashboard's copy of the records: the signs' kinds and points, the AI score,
+  the sender check and the answer; never an email's text (none is stored). The copy now keeps, for an answered email only,
+  every sign that counts as its kind and points (`answerSigns`), so the 1-point signs and the measured route signs (0.6.145)
+  are weighed too.
+- **The fit:** a logistic regression in plain JavaScript (no new dependency) on each sign (there or not), the AI's
+  phishing score (log-odds) and the sender kind (a company Gmail confirmed, a personal free-mail account, unconfirmed,
+  inside), with an L2 penalty and Phishing and Safe weighted equally. **Minimums:** nothing is shown before 30 answered
+  Phishing and 30 answered Safe ("Not enough answers yet"); a sign needs 10 answered emails for its own proposal (the
+  others keep today's points and share one feature in the fit).
+- **Points:** a sign's weight divided by what one of today's points is worth on the same answers (the same fit with
+  today's points as one feature), so one proposed point is the evidence one point carries today and 3 (suspicious) and 5
+  (moved) keep their meaning; only how the points are shared between the signs moves. Never below 0, rounded to half a
+  point, with a 95% interval from 200 bootstrap resamples and the number of answered emails it rests on; "keep" when
+  today's points are inside the interval.
+- **Expected effect:** how many answered Phishing and Safe emails would be moved, or at least suspicious, with the
+  proposal compared with today, measured on held-out answers (5-fold cross-validation), not the answers it was fitted to.
+- **The AI's move line by sender kind:** for outside senders with at least 10 answered Phishing and 10 answered Safe with
+  an AI score, chosen by 5-fold cross-validation: in each fold, the middle of the range of lines that keep false alarms at
+  or below today's count while catching at least as many answered Phishing on the other answers, measured on the held-out
+  ones. The proposal is the median of the folds' lines (a whole percent), shown with its held-out catches and false alarms
+  beside today's line's; "no line keeps today's catches without more false alarms" when a fold has none. Settings →
+  Policy still has one line for everyone.
+- Kept in `state/weightsProposal`, worked out again when the page is opened and the kept one is a day old (or the AI lines
+  or the version changed), or now with **Work it out again**. Model health links to it.
+- Demo: a month of made-up answered emails (`maple-schools.example`), so the page shows a proposal; the clickable mockup
+  shows it too.
+- Tests: `test/weights.test.js` (made-up records: the fit recovers known weights, a sign only on phishing gets many
+  points and one split evenly next to none; the minimums; cross-validation counts; the AI lines (each fold's middle, the median, held-out counts); sender kinds; no email
+  text read; the cache's answered signs; the checks as recorded; the API kept, worked out again, refused to moderators and
+  without Identity-Aware Proxy).
+
 ## 0.6.159: An admin's answer carries to near copies
 
 - **Near-copy answers** (`src/near-copy.js`). An admin's answer (Mark safe, Phishing or Spam) now also answers the near

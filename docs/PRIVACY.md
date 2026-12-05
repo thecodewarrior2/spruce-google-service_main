@@ -150,6 +150,9 @@ And:
   scores, the AI's opinion and model, the rule findings' descriptions), with when and by whom, and keeps its
   scores from arrival beside them. The email is read again from Gmail for it, like on arrival, and its
   body isn't kept;
+- (0.6.160) **the proposed weights** (Health → Proposed weights, `state/weightsProposal`): worked out from the answered
+  emails' records (their signs' kinds and points, AI scores, sender checks and the answers; never a subject, an address or
+  any of an email's text): counts and points only, and the admin who asked for it to be worked out again;
 - **the worker's AI engine:** the model, engine version and self-check of the newest worker instance, and the
   domains it counts as the organization's (0.6.2) (`state/engine-worker`), for Health → Service status. Nothing
   about any email.

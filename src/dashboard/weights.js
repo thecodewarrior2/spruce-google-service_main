@@ -1,0 +1,336 @@
+'use strict';
+// (0.6.160) Health → Proposed weights: what each rule sign's points would be if they were learned from the organization's
+// own answers, as a PROPOSAL. Nothing here judges email: the points used to judge stay in the engine (vendor/spruce/,
+// src/engine/), and only a later version, made by the maintainer, can change them. This file reads stored records only
+// (never an email's text: none is stored) and works out:
+//
+//   1. The data: every email an admin answered (Review, Mark safe, an email's page, a campaign's answer, a reader's report
+//      once an admin answered it). Phishing = 1, Safe = 0. Spam answers are left out of the fit (spam isn't phishing, and
+//      the move and suspicious lines are about phishing): they are only counted. Answers given by themselves (a remembered
+//      answer, a near copy, a dismissed campaign: autoAnswered), "Not sure", a reader's own move back with no admin answer,
+//      and promotional mail are left out. Copies of one email (a campaign) count once per answer, so that one campaign of 300
+//      copies doesn't outweigh 300 different emails. An undone answer is gone from the record, so it isn't counted.
+//   2. The features of each answered email: each sign kind present (yes or no), the AI's phishing score (its log-odds; and
+//      whether it had none), and the sender kind (a company Gmail confirmed with DMARC, a personal free-mail account, a
+//      sender Gmail couldn't confirm, or inside the organization). Signs seen on fewer than MIN_SIGN answered emails don't
+//      get their own weight ("not enough answers"); their points go into one shared feature (per point), so they don't
+//      lean on the others.
+//   3. The fit: a logistic regression with an L2 penalty (LAMBDA, not on the intercept), each class weighted so that Safe
+//      and Phishing count equally however many of each there are, by Newton's method. Only with at least MIN_CLASS answered
+//      Phishing and MIN_CLASS answered Safe; otherwise "not enough answers" and nothing else.
+//   4. Points: a sign's coefficient is in log-odds; its proposed points are coefficient ÷ b, where b is what one of TODAY's
+//      points is worth in log-odds on the same answered emails: the same fit with today's points as one feature (beside the
+//      AI score and the sender kind). So one proposed point is the same amount of evidence as one point today, on average,
+//      and the lines keep their meaning (3 suspicious, 5 moved); only how the points are shared between the signs moves.
+//      When today's points carry almost nothing (b under 0.05), a fixed scale is used instead: 5 points = log(19), the odds
+//      of 95 to 5. Proposed points are never below 0 (the rules don't subtract) and are rounded to half a point.
+//   5. Intervals: BOOT bootstrap resamples (the answered emails drawn again with replacement, fitted again with the same s),
+//      the 2.5th and 97.5th percentiles. A sign whose current points are inside its interval: "keep".
+//   6. The expected effect: FOLDS-fold cross-validation (each email judged with weights fitted without it): how many answered
+//      emails would be moved, or at least suspicious, with the proposal compared with today's points.
+//   7. The AI's move line per sender kind, by cross-validation: in each fold, the middle of the range of lines that keep false
+//      alarms (answered Safe at or above the line) at or below today's count while catching at least today's answered
+//      Phishing on the training part, measured on the held-out part; the proposal is the folds' median line.
+const DAY = 24 * 60 * 60 * 1000;
+const MIN_CLASS = 30, MIN_SIGN = 10, MIN_KIND = 10, MAX_SIGNS = 40, BOOT = 200, FOLDS = 5, LAMBDA = 1;
+const MOVE = 5, SUSPICIOUS = 3;
+const FIXED_SCALE = 5 / Math.log(19);
+const KINDS = ['company', 'personal', 'unconfirmed', 'inside'];
+const KIND_WORDS = { company: 'A company Gmail confirmed (DMARC passed)', personal: 'A personal free-mail account', unconfirmed: 'A sender Gmail couldn\'t confirm', inside: 'Inside the organization' };
+
+// A small seeded random generator (the same answers give the same intervals each time).
+function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// The sign keys and points on a record: the dashboard's cache keeps them for answered records (answerSigns, src/dashboard/
+// cache.js); a whole record from the store has its signals. Only signs that count (points above 0) and the measured route
+// signs (0 for now). A sign without a kind is grouped as the dashboard groups it ("other: …").
+function signsOf(r, category) {
+    if (Array.isArray(r.answerSigns)) return r.answerSigns.map(s => ({ key: s.k, weight: Number(s.w) || 0 }));
+    const out = [];
+    for (const s of r.signals || []) {
+        if (!s || !(s.weight > 0 || /^route-/.test(String(s.kind || '')))) continue;
+        out.push({ key: s.kind || `other:${category ? category(s) : 'Other signs'}`, weight: Number(s.weight) || 0 });
+    }
+    return out;
+}
+const regOf = (d) => String(d || '').toLowerCase().split('.').slice(-2).join('.');
+// The sender kind: inside (the record's own verdict, or a Classroom notification or share from one of your people), a personal
+// free-mail account, a company Gmail confirmed (DMARC passed for the From domain's organization), or unconfirmed.
+function senderKind(r, isPersonal) {
+    if (r.inside === true || r.classroomInside || r.shareInside) return 'inside';
+    const domain = String((r.sender && r.sender.domain) || '').toLowerCase();
+    let personal = false;
+    try { personal = !!(isPersonal && domain && isPersonal(domain)); } catch (e) { personal = false; }
+    if (personal) return 'personal';
+    const a = r.auth || {};
+    if (a.dmarc === 'pass' && domain && (!a.headerFrom || regOf(a.headerFrom) === regOf(domain))) return 'company';
+    return 'unconfirmed';
+}
+const labelOf = (r) => (r.falseAlarm === true ? 0 : r.falseAlarm === false && !r.spam && !r.unclear ? 1 : null);
+
+// The answered emails, one row each (copies of one email once per answer), and what was left out.
+function answeredRows(records, { isPersonal = null, category = null } = {}) {
+    const rows = [], seen = new Set();
+    const left = { spam: 0, auto: 0, notSure: 0, readerOnly: 0, promotional: 0, copies: 0 };
+    for (const r of records || []) {
+        if (!r) continue;
+        if (r.action === 'promo') { if (r.markedBy) left.promotional++; continue; }
+        if (!r.markedBy) { if (r.falseAlarm === true && r.releasedByUser) left.readerOnly++; continue; }
+        if (r.autoAnswered) { left.auto++; continue; }
+        if (r.unclear) { left.notSure++; continue; }
+        if (r.falseAlarm === false && r.spam) { left.spam++; continue; }
+        const y = labelOf(r);
+        if (y === null) continue;
+        const id = `${r.campaign || r.key}|${y}`;
+        if (seen.has(id)) { left.copies++; continue; }
+        seen.add(id);
+        const signs = new Map();
+        for (const s of signsOf(r, category)) if (!signs.has(s.key) || signs.get(s.key) < s.weight) signs.set(s.key, s.weight);
+        const p = r.ai && typeof r.ai.probability === 'number' ? r.ai.probability : null;
+        rows.push({ y, signs, ai: p, kind: senderKind(r, isPersonal), score: typeof r.score === 'number' ? r.score : [...signs.values()].reduce((a, b) => a + b, 0), status: r.status || '' });
+    }
+    return { rows, left };
+}
+
+// Solves A x = b (A symmetric positive definite after the penalty) by Gaussian elimination with partial pivoting.
+function solve(A, b) {
+    const n = b.length, M = A.map((row, i) => row.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+        let p = c;
+        for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+        if (Math.abs(M[p][c]) < 1e-12) return null;
+        if (p !== c) { const t = M[p]; M[p] = M[c]; M[c] = t; }
+        for (let r = c + 1; r < n; r++) {
+            const f = M[r][c] / M[c][c];
+            if (!f) continue;
+            for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+        }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+    return x;
+}
+const sigmoid = (z) => (z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)));
+
+// L2-penalized, weighted logistic regression by Newton's method. X: sparse rows ([[index, value], …]; index 0, the intercept,
+// is on every row and isn't penalized), y: 0/1, w: each row's weight, d: the number of coefficients.
+function fitLogistic(X, y, w, d, { lambda = LAMBDA, start = null, iters = 30 } = {}) {
+    let beta = start ? start.slice() : new Array(d).fill(0);
+    for (let it = 0; it < iters; it++) {
+        const g = new Array(d).fill(0), H = Array.from({ length: d }, () => new Array(d).fill(0));
+        for (let i = 0; i < X.length; i++) {
+            const row = X[i];
+            let z = 0;
+            for (const [j, v] of row) z += beta[j] * v;
+            const p = sigmoid(z), wi = w[i], r = wi * (p - y[i]), q = wi * p * (1 - p);
+            for (const [j, v] of row) { g[j] += r * v; const Hj = H[j]; for (const [k, u] of row) Hj[k] += q * v * u; }
+        }
+        for (let j = 0; j < d; j++) { const l = j === 0 ? 1e-6 : lambda; g[j] += (j === 0 ? 0 : lambda * beta[j]); H[j][j] += l; }
+        const step = solve(H, g);
+        if (!step) break;
+        let big = 0;
+        for (let j = 0; j < d; j++) { beta[j] -= step[j]; big = Math.max(big, Math.abs(step[j])); }
+        if (big < 1e-7) break;
+    }
+    return beta;
+}
+
+const logit = (p) => { const q = Math.min(0.99, Math.max(0.01, p)); return Math.log(q / (1 - q)); };
+// The design: [intercept, AI log-odds, no AI score, personal, unconfirmed, inside, rarer signs (per point), each sign…].
+function designOf(rows, keys) {
+    const at = new Map(keys.map((k, i) => [k, 7 + i]));
+    return rows.map(r => {
+        const x = [[0, 1]];
+        if (r.ai === null) x.push([2, 1]); else x.push([1, logit(r.ai)]);
+        if (r.kind === 'personal') x.push([3, 1]); else if (r.kind === 'unconfirmed') x.push([4, 1]); else if (r.kind === 'inside') x.push([5, 1]);
+        let rare = 0;
+        for (const [k, wt] of r.signs) { const j = at.get(k); if (j !== undefined) x.push([j, 1]); else rare += wt; }
+        if (rare) x.push([6, rare]);
+        return x;
+    });
+}
+const D_FIXED = 7;
+function classWeights(y) {
+    const n1 = y.filter(v => v === 1).length, n0 = y.length - n1;
+    return y.map(v => (v === 1 ? y.length / (2 * Math.max(1, n1)) : y.length / (2 * Math.max(1, n0))));
+}
+// Points per unit of log-odds (see the top): 1 ÷ what one of today's points is worth, fitted on the same rows.
+const MIN_POINT_LOGODDS = 0.05;
+function scaleOf(rows) {
+    const X = rows.map(r => {
+        const x = [[0, 1]];
+        if (r.ai === null) x.push([2, 1]); else x.push([1, logit(r.ai)]);
+        if (r.kind === 'personal') x.push([3, 1]); else if (r.kind === 'unconfirmed') x.push([4, 1]); else if (r.kind === 'inside') x.push([5, 1]);
+        if (r.score) x.push([6, r.score]);
+        return x;
+    });
+    const y = rows.map(r => r.y);
+    const b = fitLogistic(X, y, classWeights(y), 7)[6];
+    if (b >= MIN_POINT_LOGODDS) return { s: 1 / b, anchor: 'today', perPoint: b };
+    return { s: FIXED_SCALE, anchor: 'fixed', perPoint: b };
+}
+const half = (x) => Math.round(x * 2) / 2;
+const pointsOf = (b, s) => Math.max(0, b * s);
+function quantile(sorted, q) {
+    if (!sorted.length) return null;
+    const pos = (sorted.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+const mode = (list) => { const c = new Map(); for (const v of list) c.set(v, (c.get(v) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0]; };
+
+// How an answered email would be judged with these points (a simplification of policy.js decide, for counting only): moved
+// on 5 points, a flag that wasn't from the points (a phishing list, a dangerous link), or the AI at the move line for a sender
+// outside; suspicious on 3 points (not from a company Gmail confirmed with the AI under the suspicious line), a caution that
+// wasn't from the points, or the AI at the suspicious line.
+function judgeRow(r, points, cfg) {
+    const ai = r.ai, outside = r.kind !== 'inside';
+    const baseFlag = r.status === 'flagged' && r.score < MOVE, baseCaution = r.status === 'caution' && r.score < SUSPICIOUS;
+    const moved = points >= MOVE || baseFlag || (ai !== null && outside && ai >= cfg.aiThreshold);
+    const aiSusp = ai !== null && ai >= cfg.aiSuspicious;
+    const rulesSusp = points >= SUSPICIOUS && !(r.kind === 'company' && !aiSusp);
+    return { moved, flagged: moved || rulesSusp || baseCaution || aiSusp };
+}
+// The email's points with proposed points for the signs that have them (the others keep their own).
+function proposedPoints(r, proposed) {
+    let p = r.score;
+    for (const [k, wt] of r.signs) if (proposed.has(k)) p += proposed.get(k) - wt;
+    return p;
+}
+
+function fitAll(rows, keys, opts = {}) {
+    const X = designOf(rows, keys), y = rows.map(r => r.y), w = classWeights(y);
+    const beta = fitLogistic(X, y, w, D_FIXED + keys.length, opts);
+    return { beta, X, y, w };
+}
+
+// The proposal. records: the stored records (the dashboard's cache); opts: { now, aiThreshold, aiSuspicious, isPersonal,
+// category, days, boot, folds, seed }.
+function proposal(records, opts = {}) {
+    const now = opts.now || Date.now();
+    const cfg = { aiThreshold: typeof opts.aiThreshold === 'number' ? opts.aiThreshold : 0.9, aiSuspicious: typeof opts.aiSuspicious === 'number' ? opts.aiSuspicious : 0.65 };
+    const { rows, left } = answeredRows(records, opts);
+    const phishing = rows.filter(r => r.y === 1).length, safe = rows.length - phishing;
+    const base = { at: now, days: opts.days || null, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
+    if (phishing < MIN_CLASS || safe < MIN_CLASS) {
+        return Object.assign(base, { enough: false, why: `Not enough answers yet: ${phishing} answered Phishing and ${safe} answered Safe; at least ${MIN_CLASS} of each are needed before anything is proposed.` });
+    }
+    // Each sign: how many answered emails carry it, and its points today (the most common; the range when it varies).
+    const stats = new Map();
+    for (const r of rows) for (const [k, wt] of r.signs) {
+        const s = stats.get(k) || { key: k, phishing: 0, safe: 0, weights: [] };
+        if (r.y === 1) s.phishing++; else s.safe++;
+        s.weights.push(wt);
+        stats.set(k, s);
+    }
+    const all = [...stats.values()].map(s => Object.assign(s, { n: s.phishing + s.safe }));
+    const keys = all.filter(s => s.n >= MIN_SIGN).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).slice(0, MAX_SIGNS).map(s => s.key);
+    const current = new Map(all.map(s => [s.key, mode(s.weights)]));
+    const { beta, X, y } = fitAll(rows, keys);
+    const { s, anchor, perPoint } = scaleOf(rows);
+    const proposed = new Map(keys.map((k, i) => [k, half(pointsOf(beta[D_FIXED + i], s))]));
+    // The intervals: BOOT resamples, each fitted again (from the fit's own coefficients, so a few steps each).
+    const boot = Math.max(0, opts.boot === undefined ? BOOT : opts.boot), rand = rng(opts.seed || 20261205);
+    const draws = keys.map(() => []), ctx = [[], [], [], []];
+    for (let b = 0; b < boot; b++) {
+        const Xb = [], yb = [];
+        for (let i = 0; i < X.length; i++) { const k = Math.floor(rand() * X.length); Xb.push(X[k]); yb.push(y[k]); }
+        if (!yb.some(v => v === 1) || !yb.some(v => v === 0)) continue;
+        const bb = fitLogistic(Xb, yb, classWeights(yb), beta.length, { start: beta });
+        keys.forEach((k, i) => draws[i].push(pointsOf(bb[D_FIXED + i], s)));
+        [3, 4, 5, 6].forEach((j, i) => ctx[i].push(bb[j] * s));
+    }
+    const interval = (list) => { const so = list.slice().sort((a, b) => a - b); return so.length ? [half(quantile(so, 0.025)), half(quantile(so, 0.975))] : null; };
+    const signs = keys.map((k, i) => {
+        const st = stats.get(k), ci = interval(draws[i]), cur = current.get(k), lo = Math.min(...st.weights), hi = Math.max(...st.weights);
+        const change = !ci ? 'unknown' : cur < ci[0] ? 'raise' : cur > ci[1] ? 'lower' : 'keep';
+        return { key: k, current: cur, currentRange: lo === hi ? null : [lo, hi], proposed: proposed.get(k), interval: ci, change, n: st.n, phishing: st.phishing, safe: st.safe, measured: /^route-/.test(k) && cur === 0 };
+    });
+    const few = all.filter(x => !keys.includes(x.key)).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).slice(0, 60)
+        .map(x => ({ key: x.key, current: current.get(x.key), n: x.n, phishing: x.phishing, safe: x.safe, measured: /^route-/.test(x.key) && current.get(x.key) === 0 }));
+    // The context the fit controls for (not signs: shown for reading only), in the same points.
+    const ctxRows = [['personal', 3], ['unconfirmed', 4], ['inside', 5], ['rarer', 6]].map(([key, j], i) => ({ key, points: Math.round(beta[j] * s * 10) / 10, interval: ctx[i].length ? (() => { const so = ctx[i].slice().sort((a, b) => a - b); return [Math.round(quantile(so, 0.025) * 10) / 10, Math.round(quantile(so, 0.975) * 10) / 10]; })() : null,
+        n: key === 'rarer' ? rows.filter(r => [...r.signs.keys()].some(k => !keys.includes(k))).length : rows.filter(r => r.kind === key).length }));
+    return Object.assign(base, {
+        enough: true, signs, few, context: ctxRows,
+        scale: { pointsPerLogOdds: Math.round(s * 1000) / 1000, anchor, todayPointLogOdds: Math.round(perPoint * 1000) / 1000, aiPerLogOdds: Math.round(beta[1] * 1000) / 1000 },
+        effect: crossValidate(rows, keys, cfg, opts),
+        aiLines: aiLines(rows, cfg, opts),
+        boot, folds: opts.folds || FOLDS
+    });
+}
+
+// The expected effect, on held-out folds: each answered email judged with the points fitted on the other folds.
+function crossValidate(rows, keys, cfg, opts = {}) {
+    const k = Math.max(2, opts.folds || FOLDS), rand = rng((opts.seed || 20261205) + 1);
+    // Stratified folds: each class shuffled, then dealt out in turn.
+    const fold = new Array(rows.length);
+    for (const cls of [0, 1]) {
+        const idx = rows.map((r, i) => (r.y === cls ? i : -1)).filter(i => i >= 0);
+        for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+        idx.forEach((i, n) => { fold[i] = n % k; });
+    }
+    const out = { phishing: { movedNow: 0, movedAfter: 0, newlyMoved: 0, noLongerMoved: 0, flaggedNow: 0, flaggedAfter: 0, newlyFlagged: 0, noLongerFlagged: 0 },
+                  safe: { movedNow: 0, movedAfter: 0, newlyMoved: 0, noLongerMoved: 0, flaggedNow: 0, flaggedAfter: 0, newlyFlagged: 0, noLongerFlagged: 0 }, folds: k, emails: rows.length };
+    for (let f = 0; f < k; f++) {
+        const train = rows.filter((r, i) => fold[i] !== f), test = rows.filter((r, i) => fold[i] === f);
+        if (!test.length || !train.some(r => r.y === 1) || !train.some(r => r.y === 0)) continue;
+        const { beta } = fitAll(train, keys);
+        const { s } = scaleOf(train);
+        const proposed = new Map(keys.map((kk, i) => [kk, half(pointsOf(beta[D_FIXED + i], s))]));
+        for (const r of test) {
+            const a = judgeRow(r, r.score, cfg), b = judgeRow(r, proposedPoints(r, proposed), cfg), o = r.y === 1 ? out.phishing : out.safe;
+            o.movedNow += a.moved; o.movedAfter += b.moved; o.newlyMoved += !a.moved && b.moved; o.noLongerMoved += a.moved && !b.moved;
+            o.flaggedNow += a.flagged; o.flaggedAfter += b.flagged; o.newlyFlagged += !a.flagged && b.flagged; o.noLongerFlagged += a.flagged && !b.flagged;
+        }
+    }
+    return out;
+}
+
+// The AI's move line per sender kind (outside the organization: the AI alone never moves inside mail), chosen by FOLDS-fold
+// cross-validation on the answered emails with an AI score (each class shuffled and dealt out in turn). In each fold, on its
+// training part: today's false alarms (Safe at or above the move line) and catches (Phishing at or above it), and the range of
+// lines, from the suspicious line to 99%, with no more false alarms and at least as many catches; the fold's line is the
+// middle of that range (not its lowest edge, which sits right above a Safe answer). On the held-out part: what the fold's
+// line catches and flags, beside today's line. The proposal is the median of the folds' lines, rounded to a whole percent,
+// with the held-out catches and false alarms summed over the folds. A fold with no such line (or without both answers in
+// its training part): "no line keeps today's catches without more false alarms" for that sender kind.
+const NO_LINE = 'No line keeps today\'s catches without more false alarms.';
+function aiLines(rows, cfg, opts = {}) {
+    const T = cfg.aiThreshold, L = Math.min(cfg.aiSuspicious, T), k = Math.max(2, opts.folds || FOLDS);
+    const lines = [];
+    for (let c = Math.round(L * 100); c <= 99; c++) lines.push(c / 100);
+    if (!lines.some(t => Math.abs(t - T) < 1e-9)) lines.push(T);
+    const at = (list, t) => list.filter(p => p >= t - 1e-9).length;
+    return KINDS.map((kind, ki) => {
+        if (kind === 'inside') return { kind, label: KIND_WORDS[kind], enough: false, why: 'The AI\'s score alone never moves mail from inside the organization.' };
+        const rs = rows.filter(r => r.kind === kind && r.ai !== null);
+        const nPh = rs.filter(r => r.y === 1).length, nSf = rs.length - nPh;
+        if (nPh < MIN_KIND || nSf < MIN_KIND) return { kind, label: KIND_WORDS[kind], enough: false, phishing: nPh, safe: nSf, why: `Not enough answers: ${nPh} Phishing and ${nSf} Safe with an AI score (at least ${MIN_KIND} of each).` };
+        const rand = rng((opts.seed || 20261205) + 2 + ki), fold = new Array(rs.length);
+        for (const cls of [0, 1]) {
+            const idx = rs.map((r, i) => (r.y === cls ? i : -1)).filter(i => i >= 0);
+            for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+            idx.forEach((i, n) => { fold[i] = n % k; });
+        }
+        const folds = [], today = { caught: 0, falseAlarms: 0 }, heldOut = { caught: 0, falseAlarms: 0 };
+        for (let f = 0; f < k; f++) {
+            const tr = rs.filter((r, i) => fold[i] !== f), te = rs.filter((r, i) => fold[i] === f);
+            const ph = tr.filter(r => r.y === 1).map(r => r.ai), sf = tr.filter(r => r.y === 0).map(r => r.ai);
+            const ok = ph.length && sf.length ? lines.filter(t => at(sf, t) <= at(sf, T) && at(ph, t) >= at(ph, T)).sort((a, b) => a - b) : [];
+            if (!ok.length) return { kind, label: KIND_WORDS[kind], enough: true, noLine: true, phishing: nPh, safe: nSf, why: NO_LINE };
+            const line = Math.round(((ok[0] + ok[ok.length - 1]) / 2) * 100) / 100;
+            const tph = te.filter(r => r.y === 1).map(r => r.ai), tsf = te.filter(r => r.y === 0).map(r => r.ai);
+            const row = { range: [ok[0], ok[ok.length - 1]], line, today: { caught: at(tph, T), falseAlarms: at(tsf, T) }, heldOut: { caught: at(tph, line), falseAlarms: at(tsf, line) } };
+            today.caught += row.today.caught; today.falseAlarms += row.today.falseAlarms; heldOut.caught += row.heldOut.caught; heldOut.falseAlarms += row.heldOut.falseAlarms;
+            folds.push(row);
+        }
+        const so = folds.map(x => x.line).sort((a, b) => a - b), mid = so.length % 2 ? so[(so.length - 1) / 2] : (so[so.length / 2 - 1] + so[so.length / 2]) / 2;
+        return { kind, label: KIND_WORDS[kind], enough: true, phishing: nPh, safe: nSf, folds,
+                 today: Object.assign({ line: T }, today), proposed: Object.assign({ line: Math.round(mid * 100) / 100 }, heldOut) };
+    });
+}
+
+module.exports = { proposal, answeredRows, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };

@@ -190,6 +190,8 @@ async function buildDemo({ now = Date.now(), cfg }) {
     }
     // Some confirmed right by an admin (phishing indeed).
     for (const x of (await store.listRecords({ sinceMs: 0 })).filter(x => /storage|micros0ft/.test(x.sender.domain) && !x.releasedByUser).slice(0, 20)) await store.updateRecord(x.key, { falseAlarm: false, markedBy: 'it.helpdesk@maple-schools.example' });
+    // (0.6.160) Health → Proposed weights: a month of made-up answered emails (below), enough for a proposal.
+    await seedAnswered({ store, staff, now, monitorUntil });
     // Daily counters: about 40 emails a day per person, fewer on weekends; the move counts come from the records.
     store.stats.clear();
     const dayIn = (ms) => require('../dashboard/aggregate').dayIn(ms, cfg.timeZone);   // (the organization's days, 0.5.27)
@@ -319,6 +321,60 @@ async function buildDemo({ now = Date.now(), cfg }) {
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };
     intel.threats.enabled = { cloudflare: true, get safeBrowsing() { return !!cfg.safeBrowsing; } };
     return { store, staff, intel, raws };
+}
+
+// (0.6.160) Made-up emails the IT helpdesk answered over the last month, for Health → Proposed weights (src/dashboard/weights.js):
+// each its own email (no campaign), with signs drawn so that the proposal has something to show: some signs mostly on
+// phishing (a request for a password or payment, a brand-new sender domain), one mostly on false alarms (a link through the
+// sending mail service's click tracker), one about even, a measured route sign, and one too rare for a proposal. Typed in by
+// hand, not judged by the engine (no email text: the proposal reads only the signs, the AI score and the sender check), with
+// a random generator of their own so the rest of the demo stays the same.
+const ANSWER_SIGNS = [
+    // kind, points, share on phishing, share on safe, the sign's words
+    ['high-risk-request', 1, 0.55, 0.06, 'It asks for a password, a sign-in code or a payment.'],
+    ['young-sender-domain', 2, 0.5, 0.08, 'The sender\'s domain was registered in the last month.'],
+    ['forged-message-id', 2, 0.25, 0.05, 'Its message ID claims a mail program nothing else in its headers shows it came through.'],
+    ['fake-reply', 2, 0.3, 0.2, 'Its subject starts with "RE:" but it answers no email in this mailbox.'],
+    ['mailer-link', 1, 0.15, 0.45, 'Its links go through the sending mail service\'s click tracker.'],
+    ['colleague-named-outside', 2, 0.25, 0.1, 'An outside address uses a staff member\'s name.'],
+    ['route-unrelated-server', 0, 0.35, 0.1, 'The server that delivered it isn\'t the sender\'s own, nor on its list of mail servers (SPF). Not counted yet: being measured.'],
+    ['route-resent-copy', 0, 0.1, 0.12, 'It is signed for other addresses and was re-sent by another server. Not counted yet: being measured.'],
+    ['qr-code', 1, 0.06, 0.01, 'A picture holds a QR code.']
+];
+const ANSWER_SUBJECTS = { phishing: ['Your mailbox is almost full', 'Action needed: confirm your payroll details', 'Invoice overdue: pay today', 'Shared document: Staff bonus list', 'Your password expires today', 'Voicemail received'],
+    safe: ['Order confirmation', 'Field trip permission forms', 'Your monthly statement is ready', 'Webinar reminder: classroom tools', 'Delivery update', 'Conference registration receipt', 'Book fair schedule'],
+    spam: ['Huge savings this weekend only', 'Last chance: deals inside'] };
+async function seedAnswered({ store, staff, now, monitorUntil }) {
+    const r = rng(20261205), by = `it.helpdesk@${ORG}`;
+    const kinds = { phishing: [['unconfirmed', 0.45], ['personal', 0.3], ['company', 0.25]], safe: [['company', 0.7], ['personal', 0.12], ['unconfirmed', 0.12], ['inside', 0.06]], spam: [['unconfirmed', 0.6], ['company', 0.4]] };
+    const pickKind = (list) => { let x = r(); for (const [k, p] of list) { if (x < p) return k; x -= p; } return list[0][0]; };
+    const plan = [...Array(52).fill('phishing'), ...Array(74).fill('safe'), ...Array(8).fill('spam')];
+    for (const [i, answer] of plan.entries()) {
+        const kind = pickKind(kinds[answer]);
+        const phish = answer === 'phishing';
+        const signals = ANSWER_SIGNS.filter(([, , pp, ps]) => r() < (phish ? pp : answer === 'safe' ? ps : (pp + ps) / 2)).map(([k, w, , , text]) => ({ weight: w, kind: k, text }));
+        const score = signals.reduce((a, x) => a + x.weight, 0);
+        const ai = Math.round((phish ? 0.35 + 0.65 * Math.sqrt(r()) : answer === 'spam' ? 0.2 + 0.5 * r() : 0.75 * r() * r() + (r() < 0.15 ? 0.25 : 0)) * 1000) / 1000;
+        const at = now - r.int(1, 30) * DAY + r.int(7, 17) * 3600 * 1000 - DAY / 2;
+        const domain = kind === 'inside' ? ORG : kind === 'personal' ? 'gmail.com' : `${['northfield-supply', 'brightpath-learning', 'madeup-billing', 'sample-notices', 'example-deliveries'][r.int(0, 4)]}.example`;
+        const address = kind === 'inside' ? `office.desk@${ORG}` : kind === 'personal' ? 'someone@gmail.com' : `notices@${domain}`;
+        const status = score >= 5 ? 'flagged' : score >= 3 ? 'caution' : 'clean';
+        const outside = kind !== 'inside';
+        const moves = score >= 5 || (outside && ai >= 0.9);
+        const enforce = at >= monitorUntil;
+        const action = moves ? (enforce ? 'move' : 'would-move') : 'flag';
+        const user = staff[r.int(0, staff.length - 1)];
+        const subject = r.pick(ANSWER_SUBJECTS[answer]);
+        await store.saveRecord({ key: `${user}|demo-answered-${i}`, user, messageId: `demo-answered-${i}`, threadId: `t-answered-${i}`, receivedAt: at, processedAt: at,
+            sender: { name: kind === 'inside' ? 'Front Office' : kind === 'personal' ? 'Accounts Desk' : 'Notices', address, domain }, subject, campaign: `answered-${i}`, campaignLabel: `${address} · ${subject}`,
+            status, score, signals, links: [], ai: { probability: ai, model: 'phish-tiny' },
+            auth: { dmarc: kind === 'unconfirmed' ? (r() < 0.5 ? 'fail' : 'none') : 'pass', headerFrom: domain },
+            action, trigger: moves ? (score >= 5 && ai >= 0.9 ? 'rules+ai' : score >= 5 ? 'rules' : 'ai') : null,
+            why: moves ? (score >= 5 ? `the rule checks scored it ${score} (moved from 5)` : `the AI was ${Math.round(ai * 100)}% sure it is phishing (moved from 90%)`) : score >= 3 ? `the rule checks scored it ${score} (suspicious from 3, moved from 5)` : `the AI scored it ${Math.round(ai * 100)}% (suspicious from 65%, moved from 90%)`,
+            mode: enforce ? 'enforce' : 'monitor', evidence: 'weak', inside: !outside,
+            state: action === 'move' ? (phish || answer === 'spam' ? 'moved' : 'released') : 'inbox', ...(action === 'move' && answer === 'safe' ? { releasedBy: by, releasedAt: at + 2 * 3600 * 1000 } : {}),
+            falseAlarm: answer === 'safe', spam: answer === 'spam', markedBy: by });
+    }
 }
 
 async function seedRechecked({ store, staff, intel, raws, cfg, now, r }) {

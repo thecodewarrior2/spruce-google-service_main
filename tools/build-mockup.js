@@ -48,6 +48,9 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
                               retentionDays: { value: cfg.retentionDays, env: cfg.retentionDays, changed: null, replaced: null } }, version: require('../package.json').version,
                     checks: { cloudflare: true, safeBrowsing: false, phishingLists: true, siteAge: true }, lists: await intel.feeds.status() }
     };
+    // (0.6.160) Health → Proposed weights, worked out here once (src/dashboard/weights.js) from the same made-up records.
+    data.weights = Object.assign(require('../src/dashboard/weights').proposal(data.records, { now, days: cfg.retentionDays, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious,
+        isPersonal: E.isPersonalMailDomain, category: require('../src/dashboard/aggregate').signalCategory }), { by: null });
     // The API stand-in: the routes the mockup's pages call, answered in src/server.js's shape over the data
     // above (a subset: Re-scan, Show the email and the like are "not found" here, as is any other route).
     const fakeApi = `
@@ -72,6 +75,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
         return Object.assign(base, { total: l.length, messages: l.slice(0, 500).map(brief) }); }
       case '/api/message': { const r = recs.find(x => x.key === q.get('key')); if (!r) throw new Error('not found'); return Object.assign(base, { message: r, mode: D.settings.mode }); }
       case '/api/health': return Object.assign(base, A.modelHealth(recs, now, n, { orgDomains: D.settings.orgDomains, aiSuspicious: D.settings.aiSuspicious, aiThreshold: D.settings.aiThreshold }), { current: D.settings.model.name + ' ' + D.settings.model.version, threshold: D.settings.aiThreshold, trainingExport: !!D.settings.trainingExport.enabled });
+      case '/api/weights': return Object.assign(base, { proposal: D.weights });
       case '/api/settings': return Object.assign(base, D.settings);
       case '/api/dmarc': return Object.assign(base, { domains: D.dmarc });
       case '/api/reputation': return Object.assign(base, { domains: D.reputation });
