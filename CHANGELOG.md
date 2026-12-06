@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.6.169: six signs' points changed by the admins' answers (fewer false alarms, more phishing moved)
+
+The first change made from Health → Proposed weights' download (0.6.167): one organization's 1,232 answered emails (90
+Phishing, 1,142 Safe), replayed with the AI's part unchanged. Only the points change; what each sign finds, its text on the
+email and what the AI model reads are the same (the model reads which header checks were found, never their points).
+
+| Sign | Before | Now | Answered Phishing / Safe |
+|---|---|---|---|
+| A colleague's name on an outside address, a personal account the only reason | 1–2 | 0 (shown) | 0 / 54 |
+| A colleague's name on an outside address, any other reason (a request, a title, a failed check…) | 3 | 2 | 1 / 26 |
+| A hidden, empty link to another site than the sender's | 5 | 1 | 1 / 55 |
+| Hidden filler (text far below a blank gap), with another sign | 3 | 0 (shown) | 0 / 20 |
+| A link to a look-alike of a company that mails the organization | 2 | 0 (shown) | 0 / 16 |
+| A Subject or Reply-To the sender's DKIM signature doesn't cover | 2–3 | 0 (shown) | 0 / 11 |
+| Repeated headers (From or Subject written twice) | 2 | 4 | 12 / 3 |
+
+- **On those answers**, by the rules: answered Safe moved 145 → 81, at least suspicious 399 → 266; answered Phishing moved
+  33 → 45, at least suspicious 62 → 62. One answered Phishing goes from moved to suspicious. With the AI's scores of the time
+  (phish-tiny 0.31.0): answered Safe moved 591 → 533, answered Phishing moved 53 → 65, every answered Phishing still flagged.
+- **Kept on purpose:** hidden filler alone in list or marketing mail is still spam (moved as spam), and an unsigned Subject
+  or Reply-To still means the sender isn't counted as confirmed. The hidden link to the sender's own site from an unconfirmed
+  sender stays 2 (2 Phishing in 5 answered). A colleague's name with a request stays a sign (2): with "from outside" (1) it is
+  suspicious, and with any other sign it is moved.
+- **What the answers can't show:** emails nobody answered. Repeated headers at 4 may flag some mail no admin saw (15 answered
+  emails carried it); a hidden link to another site alone no longer flags an email (the AI and the other signs judge it).
+- The zeroed signs stay measured in Health → Model health and Proposed weights, so their answers keep being counted.
+- Changes how email is judged: checks level 112 (delivered mail is checked again after the update). README,
+  docs/HOW-IT-DECIDES.md.
+
 ## 0.6.168: Proposed weights no longer loads points on "from outside the organization"
 
 - **Health → Proposed weights proposed far too many points for `outside-org`** (one organization's answers: 1 → 9), which

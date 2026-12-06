@@ -28,7 +28,7 @@ test('hidden filler, from outside, the first time, nothing else: shown, not coun
     const r = await judge({ html: `<p>Our spring plant sale is this Saturday from nine to noon.</p>${FILLER}` });
     const s = sign(r, 'hidden-filler');
     assert.equal(s.weight, 0);
-    assert.match(s.text, /Alone it isn't counted: nothing else in the email is suspicious\.$/);
+    assert.match(s.text, /Shown, not counted \(0\.6\.169\)/);
     assert.equal(r.status, 'clean', JSON.stringify(r.signals));
     assert.equal(r.spam, undefined, 'not list mail: nothing to move');
     assert.equal(decide(ruleCheck(r), enforce, {}).action, 'none');
@@ -64,12 +64,13 @@ test('0.6.27: padded list mail from an established sender (DMARC passing, domain
         assert.ok(r.spam && /spam trick/.test(r.spam.why), `still spam with ${why}`);
     }
     const failing = await judge(Object.assign(opts(), { dmarc: 'fail' }), { intel: intel(4000) });
-    assert.equal(sign(failing, 'hidden-filler').weight, 3, 'the sender check failing: another sign, so the filler counts (judged as phishing, as before)');
+    assert.equal(sign(failing, 'hidden-filler').weight, 0, 'never counted since 0.6.169 (3 with another sign before)');
+    assert.equal(failing.spam, undefined, 'the sender check failing: another sign, so judged as phishing, not as spam');
 });
 
-test('hidden filler with another warning sign counts as before (3), and is judged as phishing, not spam', async () => {
+test('hidden filler with another warning sign: not counted since 0.6.169 (3 before), and judged as phishing, not spam', async () => {
     const r = await judge({ subject: 'Your mailbox is full: verify your account now', html: `<p>Your mailbox storage is full. Verify your password within 24 hours or lose your email.</p>${FILLER}`, dmarc: 'fail', extra: ['List-Unsubscribe: <https://x.example/u>'] });
-    assert.equal(sign(r, 'hidden-filler').weight, 3);
+    assert.equal(sign(r, 'hidden-filler').weight, 0);
     assert.equal(r.spam, undefined);
     assert.ok(r.score >= 5, JSON.stringify(r.signals));
 });
@@ -80,9 +81,9 @@ test('a colleague\'s name on a domain that only resembles the organization\'s: n
     assert.equal(alone.weight, 0);
     assert.match(alone.text, /imitating your organization's domain\. Alone it isn't counted/);
     const asks = sign(await judge({ from, subject: 'Quick favor', html: '<p>Are you available? I need a quick favor. Text me your cell number.</p>' }), 'sender-colleague-name');
-    assert.equal(asks.weight, 3, 'with what impersonators ask: counted');
+    assert.equal(asks.weight, 2, 'with what impersonators ask: counted (2 since 0.6.169)');
     const another = await judge({ from, subject: 'Coalition meeting notes', html: '<p>Hi all, notes below. Misty</p>', dmarc: 'fail' });
-    assert.equal(sign(another, 'sender-colleague-name').weight, 3, 'with Gmail\'s sender check failing: counted');
+    assert.equal(sign(another, 'sender-colleague-name').weight, 2, 'with Gmail\'s sender check failing: counted (2 since 0.6.169)');
 });
 
 test('a colleague copied in at a resembling address: needs another sign', async () => {

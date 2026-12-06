@@ -172,7 +172,7 @@ function readRoute(facts, ctx = {}) {
         if (unsigned.length) {
             out.tamper = true;
             const what = unsigned.map(n => (n === 'subject' ? 'subject' : 'Reply-To address')).join(' and ');
-            signs.push({ weight: unsigned.includes('reply-to') ? 3 : 2, kind: 'dkim-unsigned-header', text: `Its ${what} ${unsigned.length > 1 ? 'aren\'t' : 'isn\'t'} covered by ${signer}'s signature, and nothing else confirms the sender: anyone along the way could have written ${unsigned.length > 1 ? 'them' : 'it'}. The sender isn't counted as confirmed.` });
+            signs.push({ weight: 0, kind: 'dkim-unsigned-header', text: `Its ${what} ${unsigned.length > 1 ? 'aren\'t' : 'isn\'t'} covered by ${signer}'s signature, and nothing else confirms the sender: anyone along the way could have written ${unsigned.length > 1 ? 'them' : 'it'}. The sender isn't counted as confirmed.` });
         }
     }
     return out;

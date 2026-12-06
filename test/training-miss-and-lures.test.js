@@ -57,10 +57,12 @@ test('the organization\'s domain written inside another domain: 5, in the reply 
     assert.equal(sign(await judge({ replyTo: 'Signing <dse@maple-k12-example.docusign.net>' }), 'org-domain-inside'), undefined, 'a well-known company\'s own domain');
 });
 
-test('a hidden, empty link beside a visible one to the same site: 5 (0.6.33); a newsletter\'s hidden mobile block: nothing', async () => {
+test('a hidden, empty link beside a visible one to the same site: 1 since 0.6.169 (5 since 0.6.33); a newsletter\'s hidden mobile block: nothing', async () => {
     const decoy = await judge({ html: '<p>Reconnect your account.</p><a href="https://reconnect.lure-site.example/a1" style="height:0;opacity:0;width:0;"> </a><a href="https://reconnect.lure-site.example/a2">Reconnect Now</a>' });
-    assert.equal(sign(decoy, 'hidden-decoy-link').weight, 5);
-    assert.ok(decoy.score >= 5 && decoy.status === 'flagged', 'flagged on its own');
+    assert.equal(sign(decoy, 'hidden-decoy-link').weight, 1);   // (0.6.169: 5 before)
+    // (0.6.169) No longer flagged on its own (5 before): on the emails one organization's admins answered, the hidden link to
+    // another site was on genuine mail 55 times in 56. It is shown and counts a little; the AI and the other signs judge the rest.
+    assert.ok(decoy.score < 5 && decoy.status !== 'flagged', JSON.stringify(decoy.signals.map(x => [x.kind, x.weight])));
     const responsive = await judge({ html: '<div style="display:none"><a href="https://news.shop-example.example/m">Shop the sale</a></div><div><a href="https://news.shop-example.example/d">Shop the sale</a></div>' });
     assert.equal(sign(responsive, 'hidden-decoy-link'), undefined);
 });
@@ -90,7 +92,7 @@ test('0.6.34: a newsletter\'s hidden, empty link to its own site, the sender ver
     assert.equal(sign(own, 'hidden-decoy-link').weight, 0);
     assert.notEqual(own.status, 'flagged');
     assert.equal(sign(await analyze(await news('fail'), { mailbox: PAT, orgDomains: [ORG], firstTime: true }), 'hidden-decoy-link').weight, 2, 'the sender not verified: a little (0.6.41)');
-    assert.equal(sign(await analyze(await news('pass', 'go.lure-site.example'), { mailbox: PAT, orgDomains: [ORG], firstTime: true }), 'hidden-decoy-link').weight, 5, 'to another site');
+    assert.equal(sign(await analyze(await news('pass', 'go.lure-site.example'), { mailbox: PAT, orgDomains: [ORG], firstTime: true }), 'hidden-decoy-link').weight, 1, 'to another site (0.6.169: 5 before)');
 });
 
 // 0.6.82: a verified newsletter sent with a mailing service (Brevo) whose every link, the hidden empty one too, goes through

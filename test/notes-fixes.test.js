@@ -197,9 +197,9 @@ test('0.6.110: the reader\'s own name on a personal account whose sender checks 
     // DKIM passing alone (a forward that broke SPF and DMARC's alignment kept the provider's signature): not forged.
     const fwd = await analyze(await selfMail({ auth: 'dkim=pass; spf=fail; dmarc=none' }), ctx());
     assert.ok(!fwd.signals.some(x => x.kind === 'self-personal-forged'));
-    // Someone else's name with a failed check: as before (a colleague's name, 3).
+    // Someone else's name with a failed check: as before (a colleague's name, 3; 2 since 0.6.169).
     const other = await analyze(await selfMail({ dmarc: 'fail', from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>' }), ctx());
-    assert.ok(other.signals.some(x => x.kind === 'sender-colleague-name' && x.weight === 3));
+    assert.ok(other.signals.some(x => x.kind === 'sender-colleague-name' && x.weight === 2));
 });
 
 test('0.6.111: a re-checked copy written a little differently for each reader gets the Phishing or Spam answer given in Review', async () => {

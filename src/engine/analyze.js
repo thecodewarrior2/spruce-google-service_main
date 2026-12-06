@@ -748,7 +748,7 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
         return;
     }
     signals[i] = why.length
-        ? Object.assign({}, signals[i], { kind: 'sender-colleague-name', weight: personalOnly ? (conversing ? 1 : 2) : 3, needsCompany: lookalikeOnly || undefined, text: `The sender uses the name of someone in your organization, but writes from an outside address (${address.slice(0, 120)}), ${why.slice(0, 3).join('; ')}.` })
+        ? Object.assign({}, signals[i], { kind: 'sender-colleague-name', weight: personalOnly ? 0 : 2, needsCompany: lookalikeOnly || undefined, text: `The sender uses the name of someone in your organization, but writes from an outside address (${address.slice(0, 120)}), ${why.slice(0, 3).join('; ')}.${personalOnly ? ' Shown, not counted (0.6.169): on the emails admins answered it was almost always on genuine mail.' : ''}` })
         : Object.assign({}, signals[i], { kind: 'sender-name-shared', weight: 0, text: `The sender has the same name as someone in your organization, writing from ${domain}'s own address. Nothing in the email claims to be from inside your organization, so it doesn't count (people share names).` });
     if (why.length && personalOnly && conversing) signals[i] = Object.assign({}, signals[i], { text: `${signals[i].text} The reader has written back in this conversation (or your organization has written to this address before), so it counts 1.` });
 }
@@ -849,7 +849,7 @@ function hiddenDecoyLinkSigns(E, judged, facts = {}, verified = false) {
         return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (a sending platform's click tracking: registered ${years} ago, not blocked or listed); Gmail verified the sender, so it isn't counted.` }]
             : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (registered ${years} ago, not blocked or listed); Gmail couldn't confirm the sender, so it counts a little.` }];
     }
-    return [{ weight: 5, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one: a trick to fool link scanners. It goes to another site than the sender's.` }];
+    return [{ weight: 1, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one, to another site than the sender's: a trick to fool link scanners, but mailing services do it too, so it counts a little (0.6.169: on the emails admins answered it was almost always on genuine mail).` }];
 }
 
 // (0.6.19) Signs that count only together with another warning sign. Each alone, with only "it comes from outside"
@@ -877,10 +877,11 @@ function bulkMail(facts) {
 }
 function signsNeedingCompany(signals, facts, inside, sender = {}) {
     const needs = (s) => !!s && (NEEDS_COMPANY.has(s.kind) || !!s.needsCompany);
-    const held = signals.map((s, i) => [s, i]).filter(([s]) => needs(s) && (s.weight || 0) > 0);
+    // (0.6.169) Hidden filler counts no points any more, but alone in list or marketing mail it is still spam (below).
+    const held = signals.map((s, i) => [s, i]).filter(([s]) => needs(s) && ((s.weight || 0) > 0 || s.kind === 'hidden-filler'));
     if (!held.length) return null;
     if (signals.some(s => s && !needs(s) && !CONTEXT_ONLY.has(s.kind) && (s.weight || 0) > 0)) return null;
-    for (const [s, i] of held) signals[i] = Object.assign({}, s, { weight: 0, text: `${s.text}${ALONE_NOTE}` });
+    for (const [s, i] of held) signals[i] = Object.assign({}, s, { weight: 0, text: (s.weight || 0) > 0 ? `${s.text}${ALONE_NOTE}` : s.text });
     if (!inside && held.some(([s]) => s.kind === 'hidden-filler') && bulkMail(facts)) {
         if (sender.verified && typeof sender.senderAge === 'number' && sender.senderAge >= ESTABLISHED_SENDER_DAYS) {
             const k = signals.findIndex(s => s && s.kind === 'hidden-filler');

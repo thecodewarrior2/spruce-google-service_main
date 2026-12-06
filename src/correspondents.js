@@ -111,7 +111,7 @@ function lookalikeSigns(E, facts, judgedLinks, { keys, orgDomains = [], senderAg
         if (!r || seen.has(r) || ++linkDomains > MAX_LINK_DOMAINS) continue;
         seen.add(r);
         const v = look(r);
-        if (v) { out.push({ weight: 2, kind: 'correspondent-lookalike-link', text: `A link goes to ${r}, which looks like ${v.domain}, a company that mails your organization (${v.how}).` }); break; }
+        if (v) { out.push({ weight: 0, kind: 'correspondent-lookalike-link', text: `A link goes to ${r}, which looks like ${v.domain}, a company that mails your organization (${v.how}). Shown, not counted (0.6.169): on the emails admins answered it was almost always on genuine mail.` }); break; }
     }
     return out;
 }

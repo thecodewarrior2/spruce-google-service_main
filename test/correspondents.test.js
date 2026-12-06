@@ -47,7 +47,7 @@ test('the signs: the sender by its age and Gmail\'s check, a Reply-To, a link; n
     const rt = await signs('madeup-elsewhere.example', {}, 'pass', ['Reply-To: ap@tallpinefurnlture.example']);
     assert.deepEqual(rt.map(x => [x.kind, x.weight]), [['correspondent-lookalike-reply-to', 3]]);
     const ln = await signs('madeup-elsewhere.example', { links: [{ url: 'https://pay.fernwoodsupp1y.com/invoice' }] });
-    assert.deepEqual(ln.map(x => [x.kind, x.weight]), [['correspondent-lookalike-link', 2]]);
+    assert.deepEqual(ln.map(x => [x.kind, x.weight]), [['correspondent-lookalike-link', 0]]);   // (0.6.169) shown, not counted
     // Free mail and your own domain are never a company's look-alike here.
     assert.deepEqual(C.lookalikeSigns(E, { senderAddress: '@gmail.com' }, [], { keys: new Set([ST.keyOf('gmail.co')]), orgDomains: [ORG] }), []);
     assert.deepEqual(C.lookalikeSigns(E, { senderAddress: `x@${ORG}` }, [], { keys: new Set([ST.keyOf('maple-school.example')]), orgDomains: [ORG] }), []);

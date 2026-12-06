@@ -1498,7 +1498,7 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
     // Headers that must appear once.
     const dup = ['from', 'subject', 'date', 'message-id', 'mime-version'].filter(n => get(n).length > 1);
     if (new Set(get('content-length').map(v => v.trim())).size > 1) dup.push('content-length');   // two different sizes
-    if (dup.length) out.push({ weight: 2, kind: 'duplicate-headers', text: `Its headers repeat ${dup.map(d => d.replace(/(^|-)([a-z])/g, (m, a, b) => a + b.toUpperCase())).join(', ')}, which a mail program writes only once.` });
+    if (dup.length) out.push({ weight: 4, kind: 'duplicate-headers', text: `Its headers repeat ${dup.map(d => d.replace(/(^|-)([a-z])/g, (m, a, b) => a + b.toUpperCase())).join(', ')}, which a mail program writes only once.` });
     return out;
 }
 
@@ -1638,7 +1638,7 @@ function linkAgeSigns(ages, ctx = {}) {
 // poisoning"). Genuine mail has no reason to. EXPERIMENT (llm_testing).
 function layoutSigns(layout) {
     return (layout || []).includes('text after a large blank gap')
-        ? [{ weight: 3, kind: 'hidden-filler', text: 'It hides a block of unrelated text far below the message, after a large blank space: a trick to make spam filters judge that text instead of the message.' }]
+        ? [{ weight: 0, kind: 'hidden-filler', text: 'It hides a block of unrelated text far below the message, after a large blank space: a trick to make spam filters judge that text instead of the message, but newsletters do it too. Shown, not counted (0.6.169): on the emails admins answered it was almost always on genuine mail.' }]
         : [];
 }
 

@@ -22,17 +22,17 @@ test('a long conversation\'s "[EXTERNAL] Re:" prefixes aren\'t padding; a padded
     assert.equal(padded(raw(`${'Re: '.repeat(3)}${'A'.repeat(310)}`)).length, 1, 'a long subject under the prefixes');
 });
 
-test('a colleague\'s or student\'s name on a personal account counts 1 when the reader writes back and forth with it; 3 with a request', async () => {
+test('a colleague\'s or student\'s name on a personal account counts 1 when the reader writes back and forth with it; 3 with a request (0.6.169: 0 without a request, 2 with one)', async () => {
     const colleagues = new Set([E.colleagueNameHash('Jordan Exampleton')]);
     const ctx = (thread, extra = {}) => Object.assign({ mailbox: READER, orgDomains: [ORG], colleagues, threadSize: 12,
         extraFacts: { category: 'primary', thread, recipients: 1 } }, extra);
     const sign = async (r, c) => (await analyze(await readMessage(r), c)).signals.find(s => s.kind === 'sender-colleague-name');
     const subject = `${'[EXTERNAL] Re: '.repeat(20)}project`;
     const talking = await sign(raw(subject), ctx({ reply: true, size: 12, readerWrote: true }));
-    assert.equal(talking.weight, 1);
+    assert.equal(talking.weight, 0);
     assert.match(talking.text, /written back in this conversation/);
-    assert.equal((await sign(raw(subject), ctx({ reply: true, size: 1, readerWrote: false }))).weight, 2, 'a first approach: 2, as before');
-    assert.equal((await sign(raw(subject), ctx(null, { gmailHistory: { received: 5, ageDays: 30, wrote: true } }))).weight, 1, 'your organization wrote to this address before');
+    assert.equal((await sign(raw(subject), ctx({ reply: true, size: 1, readerWrote: false }))).weight, 0, 'a first approach, nothing asked: shown, not counted (0.6.169)');
+    assert.equal((await sign(raw(subject), ctx(null, { gmailHistory: { received: 5, ageDays: 30, wrote: true } }))).weight, 0, 'your organization wrote to this address before');
     const asking = raw(subject).replace('lol ok see you at practice tomorrow', 'Are you at your desk? I need a quick favor, can you buy gift cards for me today');
-    assert.equal((await sign(asking, ctx({ reply: true, size: 12, readerWrote: true }))).weight, 3, 'asking what impersonators ask: 3, conversation or not');
+    assert.equal((await sign(asking, ctx({ reply: true, size: 12, readerWrote: true }))).weight, 2, 'asking what impersonators ask: 2 (0.6.169), conversation or not');
 });

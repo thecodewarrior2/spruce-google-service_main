@@ -26,7 +26,7 @@ test('a vendor\'s employee sharing a colleague\'s name, writing a greeting from 
     assert.equal(await sign({}, { colleagues: null }), null, 'without the directory\'s names: nothing');
 });
 
-test('it counts (3) when the email claims to be from inside, and says how', async () => {
+test('it counts (2 since 0.6.169; 3 before) when the email claims to be from inside, and says how', async () => {
     const cases = [
         // (0.6.23) A personal account alone is 2 (below); with what impersonators ask, 3.
         [{ from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>', subject: 'Quick favor', body: 'Are you free? I need a quick favor. Text me your cell number.' }, /from a personal email account; asking for what impersonators ask/],
@@ -41,16 +41,16 @@ test('it counts (3) when the email claims to be from inside, and says how', asyn
     ];
     for (const [opts, re] of cases) {
         const s = await sign(opts);
-        assert.deepEqual([s.kind, s.weight], ['sender-colleague-name', 3], JSON.stringify(opts));
+        assert.deepEqual([s.kind, s.weight], ['sender-colleague-name', 2], JSON.stringify(opts));
         assert.match(s.text, /^The sender uses the name of someone in your organization, but writes from an outside address \(/);
         assert.match(s.text, re, JSON.stringify(opts));
     }
 });
 
-test('a personal email account is the only reason: 2, not 3 (0.6.23)', async () => {
+test('a personal email account is the only reason: shown, not counted (0.6.169; 2 since 0.6.23)', async () => {
     const s = await sign({ from: 'Misty Samplefield <misty.samplefield.1975@gmail.com>' });
-    assert.deepEqual([s.kind, s.weight], ['sender-colleague-name', 2]);
-    assert.match(s.text, /writes from an outside address \(misty\.samplefield\.1975@gmail\.com\), from a personal email account\.$/);
+    assert.deepEqual([s.kind, s.weight], ['sender-colleague-name', 0]);
+    assert.match(s.text, /writes from an outside address \(misty\.samplefield\.1975@gmail\.com\), from a personal email account\. Shown, not counted \(0\.6\.169\)/);
 });
 
 test('the rest of the checks are unchanged: the vendor\'s greeting is clean; the impersonation is still caught', async () => {

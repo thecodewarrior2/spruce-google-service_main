@@ -31,7 +31,7 @@ test('without the lookups, one letter from target.com is still a look-alike (5) 
     const r = await judge({}, null);
     assert.equal(sign(r, 'dangerous-links').weight, 5, JSON.stringify(r.signals));
     assert.match(sign(r, 'dangerous-links').text, /one letter away from target\.com/);
-    assert.equal(sign(r, 'hidden-decoy-link').weight, 5);
+    assert.equal(sign(r, 'hidden-decoy-link').weight, 1);   // (0.6.169: 5 before)
 });
 
 test('an established site one letter from a brand, every link through it, the sender verified: not a look-alike, not moved', async () => {
@@ -59,12 +59,12 @@ test('the same links stay dangerous when a lookup speaks against them or the sen
     const signIn = `<p>Your account is locked.</p><p><a href="https://login.${CRM}/signin">Sign in to verify your account</a></p>`;
     assert.ok(dangerous(await judge({ html: signIn })), 'a link about signing in');
     // A new site: the hidden empty link counts 5 again.
-    assert.equal(sign(await judge({}, intelOf({ days: 40 })), 'hidden-decoy-link').weight, 5);
+    assert.equal(sign(await judge({}, intelOf({ days: 40 })), 'hidden-decoy-link').weight, 1);   // (0.6.169: 5 before)
 });
 
 test('a hidden empty link to an established site that not every visible link goes to is still a decoy', async () => {
     const html = `<p>News.</p><p><a href="https://api.${CRM}/t/1">Story</a></p><p><a href="https://www.cedarhill-college.example/">Our site</a></p><a href="https://api.${CRM}/t/0" style="display:none"></a>`;
-    assert.equal(sign(await judge({ html }), 'hidden-decoy-link').weight, 5);
+    assert.equal(sign(await judge({ html }), 'hidden-decoy-link').weight, 1);   // (0.6.169: 5 before)
 });
 
 test('0.6.126: one footer link with "update" or "account", or such words in the tracking query, keeps no other link flagged', async () => {

@@ -81,7 +81,7 @@ test('the colleague-name check: the directory\'s names as one-way hashes; an out
 
     const facts = await readMessage(Buffer.from(ts.colleague.make(`sam.testwood@${ORG}`)));
     const out = await analyze(facts, { mailbox: `sam.testwood@${ORG}`, orgDomains: [ORG], colleagues: hashes });
-    assert.ok(out.signals.some(s => /name of someone in your organization/.test(s.text) && s.weight === 3), JSON.stringify(out.signals));
+    assert.ok(out.signals.some(s => /name of someone in your organization/.test(s.text) && s.weight === 2), JSON.stringify(out.signals));   // (0.6.169: 3 before)
     const without = await analyze(facts, { mailbox: `sam.testwood@${ORG}`, orgDomains: [ORG], colleagues: null });
     assert.ok(!without.signals.some(s => /name of someone in your organization/.test(s.text)));
     // "Testwood, Sam" is the same name; from inside the organization it is no sign.

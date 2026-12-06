@@ -92,7 +92,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
 - **Route** (0.6.145): only Gmail's own record of the server that handed the email over is read (every earlier "Received"
   line was written by servers the sender chose). Counted: when the sender check passed only through the sender's DKIM
   signature, text after the signature's length limit (`l=`), or a Subject or Reply-To the signature doesn't cover: anyone
-  on the way could have written those, so the sender isn't counted as confirmed (3 points; 2 for the subject alone). An
+  on the way could have written those, so the sender isn't counted as confirmed (3 points; 2 for the subject alone; (0.6.169)
+  the unsigned Subject or Reply-To is shown but no longer counted: on answered mail it was always genuine. The sender is still
+  not counted as confirmed). An
   unsigned Reply-To counts only when it points outside the sender's organization (0.6.147): one at the sender's own domain
   sends replies to the sender whoever wrote it.
   Measured, not counted yet (weight 0, shown on the email and in Health → Model health, Signs on false alarms): a

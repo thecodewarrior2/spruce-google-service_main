@@ -302,7 +302,7 @@
             const seen = new Set();
             for (const sg of r.signals || []) {
                 // (0.6.145) and the signs being measured before they count (weight 0 for now: src/engine/route.js)
-                if (!(sg && (sg.weight > 0 || /^(route-|landing-|bimi-vmc$|sender-no-mx$)/.test(String(sg.kind || ''))))) continue;
+                if (!(sg && (sg.weight > 0 || /^(route-|landing-|bimi-vmc$|sender-no-mx$|sender-colleague-name$|hidden-filler$|correspondent-lookalike-link$|dkim-unsigned-header$)/.test(String(sg.kind || ''))))) continue;
                 const k = sg.kind || `other:${signalCategory(sg)}`;
                 if (seen.has(k)) continue;
                 seen.add(k);
