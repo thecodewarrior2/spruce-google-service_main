@@ -296,3 +296,35 @@ test('the export\'s API: admins download it (a file with the demo\'s answers), m
     const m = await serve(createApp({ cfg: mcfg, store, service: new Service({ cfg: mcfg, store, gmail: {} }) }));
     try { assert.equal((await fetch(`${m.base}/api/weights.json`)).status, 403); } finally { await m.close(); }
 });
+
+// 0.6.168: a sign on every outside email (outside-org) isn't given points: it stood in for the intercept and was proposed at
+// many points, which would move nearly all outside mail. Made-up answers where every Phishing and most Safe are from outside.
+test('outside-org is left out of the fit and listed apart; the verdict follows the held-out effect', () => {
+    const r = rng(23), records = [];
+    for (let i = 0; i < 600; i++) {
+        const phish = i < 60, inside = !phish && r() < 0.1;
+        const signs = inside ? [] : [['outside-org', 1]];
+        if (r() < (phish ? 0.5 : 0.05)) signs.push(['lure-word', 2]);
+        if (r() < (phish ? 0.05 : 0.15)) signs.push(['noisy-sign', 3]);
+        records.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: phish ? 0.3 + r() * 0.7 : r() * 0.98, extra: inside ? { inside: true } : {} }));
+    }
+    const p = W.proposal(records, { boot: 30, aiThreshold: 0.95, aiSuspicious: 0.7 });
+    assert.equal(p.enough, true, p.why);
+    assert.ok(!p.signs.some(s => s.key === 'outside-org'), 'not among the proposed signs');
+    assert.ok(!p.few.some(s => s.key === 'outside-org'));
+    const ex = p.excluded.find(s => s.key === 'outside-org');
+    assert.ok(ex && ex.current === 1 && ex.phishing === 60, JSON.stringify(p.excluded));
+    // The verdict follows the held-out effect: more Safe moved or flagged is "worse", whatever else it catches.
+    const more = p.effect.safe.movedAfter > p.effect.safe.movedNow || p.effect.safe.flaggedAfter > p.effect.safe.flaggedNow;
+    assert.equal(p.verdict.kind === 'worse', more || p.effect.phishing.flaggedAfter < p.effect.phishing.flaggedNow || p.effect.phishing.movedAfter < p.effect.phishing.movedNow);
+    assert.equal(p.verdict.moreFalse, more);
+    assert.equal(p.signs.find(s => s.key === 'noisy-sign').change, 'lower');
+});
+
+test('the verdict: worse when more Safe would be judged unwanted or fewer Phishing caught', () => {
+    const e = (sm, sm2, sf, sf2, pm, pm2, pf, pf2) => ({ safe: { movedNow: sm, movedAfter: sm2, flaggedNow: sf, flaggedAfter: sf2 }, phishing: { movedNow: pm, movedAfter: pm2, flaggedNow: pf, flaggedAfter: pf2 } });
+    assert.equal(W.verdictOf(e(10, 20, 30, 30, 5, 9, 9, 9)).kind, 'worse');
+    assert.equal(W.verdictOf(e(10, 8, 30, 25, 5, 5, 9, 8)).kind, 'worse');
+    assert.equal(W.verdictOf(e(10, 8, 30, 25, 5, 6, 9, 9)).kind, 'better');
+    assert.equal(W.verdictOf(e(10, 10, 30, 30, 5, 5, 9, 9)).kind, 'same');
+});

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.168: Proposed weights no longer loads points on "from outside the organization"
+
+- **Health → Proposed weights proposed far too many points for `outside-org`** (one organization's answers: 1 → 9), which
+  would have moved nearly every email from outside: the sign is on every outside email, so in the fit it stood in for the
+  starting point (the intercept) rather than being evidence. Its held-out effect showed it: answered Safe moved 591 → 1,063.
+  Now it is left out of the fit and shown apart ("Not proposed: where the sender is"), keeping today's points; the kind of
+  sender already counts it. On the same answers the proposal now moves fewer answered Safe than today (591 → 570) and more
+  answered Phishing (53 → 69).
+- **A verdict on the proposal as a whole**: when, on held-out answers, its points would judge more answered Safe unwanted or
+  catch fewer answered Phishing than today's, the page says it isn't worth taking as a whole (single signs whose interval is
+  clearly away from today's points can still be worth changing). In the download too (`proposal.verdict`, `excluded`).
+- A proposal only: judges nothing differently; the checks level stays 111.
+
 ## 0.6.167: Proposed weights can be downloaded (JSON)
 
 - **Health → Proposed weights → Download JSON** (`GET /api/weights.json`, admins only): the proposal and the answered

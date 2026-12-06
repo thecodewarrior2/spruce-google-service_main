@@ -1461,6 +1461,9 @@
                     { name: 'Proposed', num: true, get: r => `${pts(r.proposed)}${r.interval ? ` (${pts(r.interval[0])}–${pts(r.interval[1])})` : ''}`, sort: r => r.proposed },
                     { name: 'Change', get: r => CHANGE_WORDS[r.change] || r.change },
                     { name: 'Answers', num: true, get: r => num(r.n), sort: r => r.n }, { name: 'Phishing', num: true, get: r => num(r.phishing), sort: r => r.phishing }, { name: 'Safe', num: true, get: r => num(r.safe), sort: r => r.safe }], p.signs)),
+            // (0.6.168) The proposal as a whole, by its held-out effect: a warning when it would move more Safe or catch fewer Phishing.
+            p.verdict && p.verdict.kind === 'worse' ? h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
+                h('div', { class: 'grow' }, h('b', { text: 'Not worth taking as a whole. ' }), `On held-out answers these points would ${[p.verdict.moreFalse ? 'judge more answered Safe emails unwanted' : '', p.verdict.fewerCaught ? 'catch fewer answered Phishing' : ''].filter(Boolean).join(' and ')} than today's (Expected effect below). Single signs whose interval is clearly away from today's points can still be worth changing.`)) : null,
             h('section', { class: 'card spaced' }, h('h2', { text: 'Expected effect' }),
                 h('div', { class: 'sub', text: `How the answered emails would be judged with the proposed points, compared with today's. Measured on held-out answers: each email judged with points worked out without it (${e.folds}-fold cross-validation), not on the answers the points were fitted to. Only the rule points change here; the AI lines stay as they are (${pct(p.aiSuspicious)} suspicious, ${pct(p.aiThreshold)} moved).` }),
                 dataTable([{ name: 'Answered emails', get: r => r.name }, { name: 'Today', num: true, get: r => num(r.now) }, { name: 'With the proposal', num: true, get: r => num(r.after) },
@@ -1471,6 +1474,11 @@
                     { name: 'Today, held out', num: true, get: r => (r.proposed ? `${pct(r.today.line)}: ${num(r.today.caught)} caught, ${faWords(r.today.falseAlarms)}` : '–') },
                     { name: 'Proposed line', num: true, get: r => (r.proposed ? pct(r.proposed.line) : r.why) },
                     { name: 'With it, held out', num: true, get: r => (r.proposed ? `${num(r.proposed.caught)} caught, ${faWords(r.proposed.falseAlarms)}` : '–') }], p.aiLines)),
+            // (0.6.168) Signs that only say where the sender is (outside-org): not given points of their own (src/dashboard/weights.js).
+            p.excluded && p.excluded.length ? h('section', { class: 'card spaced' }, h('h2', { text: 'Not proposed: where the sender is' }),
+                h('div', { class: 'sub', text: 'These signs only say that the sender is outside the organization. The kind of sender already counts that, so the fit gives them no points of their own (it would otherwise load the weight of all outside mail on them). They keep today\'s points.' }),
+                dataTable([{ name: 'Sign', get: r => weightLabel(r.key) }, { name: 'Points today', num: true, get: r => pts(r.current) },
+                    { name: 'Answers', num: true, get: r => num(r.n) }, { name: 'Phishing', num: true, get: r => num(r.phishing) }, { name: 'Safe', num: true, get: r => num(r.safe) }], p.excluded)) : null,
             p.few && p.few.length ? h('section', { class: 'card spaced' }, h('h2', { text: 'Not enough answers yet' }),
                 h('div', { class: 'sub', text: `Signs seen on fewer than ${p.minimums.perSign} answered emails get no proposal of their own: they keep today's points. In the fit they share one feature (per point), shown below.` }),
                 dataTable([{ name: 'Sign', get: r => `${weightLabel(r.key)}${r.measured ? ' (measured, not counted yet)' : ''}` }, { name: 'Points today', num: true, get: r => pts(r.current) },

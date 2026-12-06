@@ -508,7 +508,12 @@ Volume metrics `adult` and `sextortion`.
 
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
 again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row
-per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`; sorted, so not in answer order); admins only.) A **proposal** of each rule sign's points learned from the organization's own answers; nothing that
+per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`; sorted, so not in answer order); admins only.) (0.6.168) Signs that only say
+where the sender is (`BASELINE_SIGNS`: `outside-org`, on every outside email) are left out of the fit and listed apart
+(`excluded`): beside the intercept and the "inside" sender kind they carry nothing of their own, and the fit had loaded the
+weight of all outside mail on them (one organization's answers proposed 9 points, which would have moved nearly all outside
+mail). `verdict` (`verdictOf`): "worse" when the held-out effect moves or flags more answered Safe, or moves or flags fewer
+answered Phishing, than today; the page then warns that the proposal isn't worth taking as a whole. A **proposal** of each rule sign's points learned from the organization's own answers; nothing that
 judges email reads it (no fingerprinted file changed, the checks level stays), and new points reach mail only in a later
 version, by the maintainer's hand.
 

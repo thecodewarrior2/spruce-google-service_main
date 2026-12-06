@@ -39,6 +39,11 @@ const MIN_CLASS = 30, MIN_SIGN = 10, MIN_KIND = 10, MAX_SIGNS = 40, BOOT = 200, 
 const MOVE = 5, SUSPICIOUS = 3;
 const FIXED_SCALE = 5 / Math.log(19);
 const KINDS = ['company', 'personal', 'unconfirmed', 'inside'];
+// (0.6.168) Signs that say only where the sender is: outside-org is on every email from outside the organization, so beside
+// the intercept and the "inside" sender kind it carries no evidence of its own, and the fit loaded points on it instead of the
+// intercept (one organization's answers proposed 9 points for it, which would move nearly all outside mail). Left out of the
+// fit and the proposal; their points stay as they are, and the page says so.
+const BASELINE_SIGNS = new Set(['outside-org']);
 const KIND_WORDS = { company: 'A company Gmail confirmed (DMARC passed)', personal: 'A personal free-mail account', unconfirmed: 'A sender Gmail couldn\'t confirm', inside: 'Inside the organization' };
 
 // A small seeded random generator (the same answers give the same intervals each time).
@@ -163,7 +168,7 @@ function designOf(rows, keys) {
         if (r.ai === null) x.push([2, 1]); else x.push([1, logit(r.ai)]);
         if (r.kind === 'personal') x.push([3, 1]); else if (r.kind === 'unconfirmed') x.push([4, 1]); else if (r.kind === 'inside') x.push([5, 1]);
         let rare = 0;
-        for (const [k, wt] of r.signs) { const j = at.get(k); if (j !== undefined) x.push([j, 1]); else rare += wt; }
+        for (const [k, wt] of r.signs) { if (BASELINE_SIGNS.has(k)) continue; const j = at.get(k); if (j !== undefined) x.push([j, 1]); else rare += wt; }
         if (rare) x.push([6, rare]);
         return x;
     });
@@ -236,7 +241,9 @@ function proposal(records, opts = {}) {
     }
     // Each sign: how many answered emails carry it, and its points today (the most common; the range when it varies).
     const stats = new Map();
+    const baseline = new Map();
     for (const r of rows) for (const [k, wt] of r.signs) {
+        if (BASELINE_SIGNS.has(k)) { const b = baseline.get(k) || { key: k, phishing: 0, safe: 0, weights: [] }; if (r.y === 1) b.phishing++; else b.safe++; b.weights.push(wt); baseline.set(k, b); continue; }
         const s = stats.get(k) || { key: k, phishing: 0, safe: 0, weights: [] };
         if (r.y === 1) s.phishing++; else s.safe++;
         s.weights.push(wt);
@@ -270,13 +277,27 @@ function proposal(records, opts = {}) {
     // The context the fit controls for (not signs: shown for reading only), in the same points.
     const ctxRows = [['personal', 3], ['unconfirmed', 4], ['inside', 5], ['rarer', 6]].map(([key, j], i) => ({ key, points: Math.round(beta[j] * s * 10) / 10, interval: ctx[i].length ? (() => { const so = ctx[i].slice().sort((a, b) => a - b); return [Math.round(quantile(so, 0.025) * 10) / 10, Math.round(quantile(so, 0.975) * 10) / 10]; })() : null,
         n: key === 'rarer' ? rows.filter(r => [...r.signs.keys()].some(k => !keys.includes(k))).length : rows.filter(r => r.kind === key).length }));
+    const excluded = [...baseline.values()].map(b => ({ key: b.key, current: mode(b.weights), n: b.phishing + b.safe, phishing: b.phishing, safe: b.safe,
+        why: 'Only says the sender is outside the organization: the kind of sender already counts that, so it isn\'t given points of its own.' }));
+    const effect = crossValidate(rows, keys, cfg, opts);
     return Object.assign(base, {
-        enough: true, signs, few, context: ctxRows,
+        enough: true, signs, few, excluded, context: ctxRows, verdict: verdictOf(effect),
         scale: { pointsPerLogOdds: Math.round(s * 1000) / 1000, anchor, todayPointLogOdds: Math.round(perPoint * 1000) / 1000, aiPerLogOdds: Math.round(beta[1] * 1000) / 1000 },
-        effect: crossValidate(rows, keys, cfg, opts),
+        effect,
         aiLines: aiLines(rows, cfg, opts),
         boot, folds: opts.folds || FOLDS
     });
+}
+
+// (0.6.168) Whether the proposal as a whole is worth taking, by its held-out effect: worse when it moves more answered Safe or
+// catches fewer answered Phishing than today; better when it moves fewer Safe and catches at least as many; otherwise mixed.
+function verdictOf(e) {
+    if (!e || !e.safe || !e.phishing) return null;
+    const moreFalse = e.safe.movedAfter > e.safe.movedNow || e.safe.flaggedAfter > e.safe.flaggedNow;
+    const fewerCaught = e.phishing.flaggedAfter < e.phishing.flaggedNow || e.phishing.movedAfter < e.phishing.movedNow;
+    if (moreFalse || fewerCaught) return { kind: 'worse', moreFalse, fewerCaught };
+    if (e.safe.movedAfter < e.safe.movedNow || e.safe.flaggedAfter < e.safe.flaggedNow) return { kind: 'better', moreFalse: false, fewerCaught: false };
+    return { kind: 'same', moreFalse: false, fewerCaught: false };
 }
 
 // The expected effect, on held-out folds: each answered email judged with the points fitted on the other folds.
@@ -368,4 +389,4 @@ function exportFile(proposal, rows, about = {}) {
              proposal: p, answers: exportRows(rows) };
 }
 
-module.exports = { exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
+module.exports = { BASELINE_SIGNS, verdictOf, exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
