@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.166: phish-tiny 0.32.0
+
+- **The AI model is phish-tiny 0.32.0** (TinyPhishLLM `bc1e774`, `vendor/spruce/VENDOR.json` `modelSource`; was 0.31.0),
+  the same input format 4 and spam answer (the sync checked all 102 reference cases): no new training, the weights of six
+  runs trained from 0.31.0 averaged into one model; the runs also learned from a district's de-identified examples (never
+  published) and more made-up payment-redirect fraud. It passes every one of the model's release checks.
+- **What changes**, against 0.31.0 at the 65% line (held-out sets, never trained on; TinyPhishLLM's changelog): a district's
+  held-out inbox sample, genuine called unwanted 438 of 1,946 → 124 (no phishing missed by either), spam missed 129 → 73; its
+  other held-out emails missed 10 of 126 → 7, genuine called unwanted 31 → 20; published phishing missed 18 of 954 → 13,
+  published genuine called phishing 7 of 834 → 7; research collections' phishing missed 24 of 3,035 → 27, their genuine
+  called unwanted 77 of 4,072 → 77, their spam missed 218 of 4,917 → 246. At the 90% (move) line more of the research
+  collections' phishing stays under it (29 → 41): those emails are still marked suspicious, not moved.
+- **On this project's made-up demo emails** every action is the same as with 0.31.0; the padded spam is 95% spam (was 69%).
+- Raises the checks level: after the update the service checks recent delivered mail again with the new model.
+
 ## 0.6.165: a sender on a brand's own top-level domain is the brand's (Microsoft's Teams notices)
 
 - **Microsoft sends Teams notices from `teams.mail.microsoft`**, on its own closed top-level domain `.microsoft`. The sender
