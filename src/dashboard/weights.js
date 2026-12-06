@@ -350,4 +350,22 @@ function aiLines(rows, cfg, opts = {}) {
     });
 }
 
-module.exports = { proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
+// (0.6.167) Health → Proposed weights → Download JSON: the proposal and its answered emails, for the maintainer to review it
+// and try other weights on the same answers. Each row: y (1 Phishing, 0 Safe), the signs' kinds and points, the AI's
+// phishing score (or null), the kind of sender and the rule score. Nothing else: no text, subject, address, domain, date,
+// campaign code or who answered; the proposal's "by" (who worked it out) is left out too. Rows are sorted, not in answer order.
+const EXPORT_FORMAT = 1;
+function exportRows(rows) {
+    const out = (rows || []).map(r => ({ y: r.y, signs: Object.fromEntries([...r.signs].sort((a, b) => a[0].localeCompare(b[0]))), ai: typeof r.ai === 'number' ? Math.round(r.ai * 10000) / 10000 : null, kind: r.kind, score: typeof r.score === 'number' ? Math.round(r.score * 100) / 100 : null }));
+    return out.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+function exportFile(proposal, rows, about = {}) {
+    const p = Object.assign({}, proposal || {});
+    delete p.by;
+    return { format: EXPORT_FORMAT, kind: 'spruce-proposed-weights', exported: new Date(about.at || Date.now()).toISOString(), app: about.app || null, checksLevel: about.checksLevel || null,
+             model: about.model || null, mode: about.mode || null, lines: { aiSuspicious: p.aiSuspicious, aiThreshold: p.aiThreshold, rulesSuspicious: SUSPICIOUS, rulesMove: MOVE },
+             about: 'The proposal (Health → Proposed weights) and the answered emails it rests on: y 1 = answered Phishing, 0 = Safe; signs: each sign kind and its points today; ai: the AI phishing score; kind: the sender kind. No text, subject, address, domain, date or who answered.',
+             proposal: p, answers: exportRows(rows) };
+}
+
+module.exports = { exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };

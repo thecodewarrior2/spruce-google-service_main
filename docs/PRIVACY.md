@@ -164,6 +164,11 @@ And:
 - (0.6.160) **the proposed weights** (Health → Proposed weights, `state/weightsProposal`): worked out from the answered
   emails' records (their signs' kinds and points, AI scores, sender checks and the answers; never a subject, an address or
   any of an email's text): counts and points only, and the admin who asked for it to be worked out again;
+- (0.6.167) **the proposed weights' download** (Health → Proposed weights → Download JSON, admins only): made when an admin
+  asks, never stored by the service: the proposal (without who worked it out) and one row per answered email with only the
+  answer (Phishing or Safe), the signs' kinds and points, the rule score, the AI score and the kind of sender. No text,
+  subject, address, domain, date, campaign code or who answered. It is a file on the admin's computer once downloaded:
+  share it only as your organization allows.
 - (0.6.164) **the answers log** (`answers/{id}`, `src/answers-log.js`), so that Health → Proposed weights can learn from
   more answers than the records hold: for each email an admin answered Phishing, Safe or Spam (Review, Mark safe, an
   email's page, a campaign's answer), exactly these fields and nothing else:

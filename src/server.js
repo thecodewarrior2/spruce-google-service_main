@@ -18,7 +18,7 @@
 //     Threats                  GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
 //     Mail                     GET messages, message, users, export.csv; POST check, message/context
-//     Health                   GET status, readiness, health, weights, dmarc, reputation, activity, activity.csv;
+//     Health                   GET status, readiness, health, weights, weights.json, dmarc, reputation, activity, activity.csv;
 //                              POST training-export, weights (work the proposed weights out again)
 //     Settings                 GET settings, mailboxes, scope-preview, clicks, user-reports, phish-training, classroom, digest/preview,
 //                              update; POST policy, renew-watches (runs the Cloud Scheduler job: src/scheduler.js),
@@ -234,19 +234,25 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // answers whose records are no longer kept. The records read are those of the last days of both (at most 92).
     let weightsBusy = null;
     const AL = require('./answers-log');
+    // What the proposal is worked out from: the records of the last days and the answers log, with today's lines.
+    const weightsInputs = async () => {
+        const logDays = AL.validDays(cfg.answersLogDays) || AL.DEFAULT_DAYS;
+        const now = Date.now(), recordDays = Math.min(92, cfg.retentionDays || 35, logDays);
+        const records = await cache.list(now - recordDays * A.DAY);
+        const log = typeof store.listAnswers === 'function' ? await store.listAnswers(now - logDays * A.DAY).catch((e) => { console.error('answers log:', e.message || e); return []; }) : [];
+        let E = null;
+        try { E = spruce.load(); } catch (e) { E = null; }
+        return { records, E, opts: { now, days: logDays, recordDays, log, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory } };
+    };
     const weightsProposal = async (force = false, by = null) => {
         const kept = await store.getState('weightsProposal').catch(() => null);
         const logDays = AL.validDays(cfg.answersLogDays) || AL.DEFAULT_DAYS;
         const fresh = kept && kept.at > Date.now() - A.DAY && kept.aiThreshold === cfg.aiThreshold && kept.aiSuspicious === cfg.aiSuspicious && kept.version === VERSION && kept.days === logDays;
         if (fresh && !force) return { proposal: kept };
         weightsBusy = weightsBusy || (async () => {
-            const now = Date.now(), recordDays = Math.min(92, cfg.retentionDays || 35, logDays);
-            const records = await cache.list(now - recordDays * A.DAY);
-            const log = typeof store.listAnswers === 'function' ? await store.listAnswers(now - logDays * A.DAY).catch((e) => { console.error('answers log:', e.message || e); return []; }) : [];
-            let E = null;
-            try { E = spruce.load(); } catch (e) { E = null; }
+            const { records, opts } = await weightsInputs();
             const W = require('./dashboard/weights');
-            const out = Object.assign(W.proposal(records, { now, days: logDays, recordDays, log, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory }), { version: VERSION, by });
+            const out = Object.assign(W.proposal(records, opts), { version: VERSION, by });
             await store.setState('weightsProposal', out);
             return out;
         })().finally(() => { weightsBusy = null; });
@@ -789,6 +795,17 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // kept in state weightsProposal. Admins only (moderators never see Health).
         'GET /api/weights': async () => weightsProposal(false),
         'POST /api/weights': async (q, body, admin) => weightsProposal(true, admin.email),
+        // (0.6.167) Health → Proposed weights → Download JSON: the proposal and the answered emails it rests on, one row each
+        // (the answer, the signs' kinds and points, the AI score, the kind of sender): no text, subject, address, domain, date
+        // or who answered (src/dashboard/weights.js, exportFile). For the maintainer to review the proposal and test changes.
+        'GET /api/weights.json': async () => {
+            const { proposal: p } = await weightsProposal(false);
+            const { records, E, opts } = await weightsInputs();
+            const W = require('./dashboard/weights');
+            const file = W.exportFile(p, W.answeredRows(records, Object.assign({}, opts, { logSince: opts.now - opts.days * A.DAY })).rows,
+                { app: VERSION, checksLevel: require('./checks-level').checksLevel(), model: E ? `${E.modelInfo.name} ${E.modelInfo.version}` : null, mode: cfg.mode, at: opts.now });
+            return { download: { body: JSON.stringify(file, null, 1) + '\n', type: 'application/json; charset=utf-8', filename: `spruce-weights-${A.dayOf(opts.now)}.json` } };
+        },
         // (0.5.53) Settings → Mailboxes: how many mailboxes the pilot and the whole domain would watch (the directory,
         // read at most every 10 minutes), and the mailboxes watched, a page at a time: by address after `after`, or
         // starting with `q`; 100 a page (10,000 mailboxes aren't sent at once).

@@ -507,7 +507,8 @@ Volume metrics `adult` and `sextortion`.
 ## Proposed weights
 
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
-again; admins only.) A **proposal** of each rule sign's points learned from the organization's own answers; nothing that
+again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row
+per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`; sorted, so not in answer order); admins only.) A **proposal** of each rule sign's points learned from the organization's own answers; nothing that
 judges email reads it (no fingerprinted file changed, the checks level stays), and new points reach mail only in a later
 version, by the maintainer's hand.
 

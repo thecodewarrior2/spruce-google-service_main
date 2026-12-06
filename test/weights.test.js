@@ -248,3 +248,51 @@ test('the API: the demo shows a proposal, kept in state for a day, worked out ag
         assert.ok(res.status === 401 || res.status === 403, `status ${res.status}`);
     } finally { await o.close(); }
 });
+
+// 0.6.167: Health → Proposed weights → Download JSON.
+test('the export: the proposal without who worked it out, and one row per answered email with nothing but signs, score, AI and kind', () => {
+    const records = synthetic(300, 11);
+    const p = Object.assign(W.proposal(records, { boot: 20, days: 90 }), { by: ADMIN, version: '0.6.167' });
+    const { rows } = W.answeredRows(records);
+    const file = W.exportFile(p, rows, { app: '0.6.167', checksLevel: 111, model: 'phish-tiny 0.32.0', mode: 'monitor', at: Date.UTC(2026, 11, 6) });
+    assert.equal(file.format, W.EXPORT_FORMAT);
+    assert.equal(file.exported, '2026-12-06T00:00:00.000Z');
+    assert.equal(file.proposal.by, undefined, 'who worked it out is left out');
+    assert.equal(p.by, ADMIN, 'the proposal itself is unchanged');
+    assert.deepEqual(file.proposal.signs, p.signs);
+    assert.equal(file.answers.length, rows.length);
+    assert.equal(file.answers.filter(a => a.y === 1).length, p.phishing);
+    for (const a of file.answers) {
+        assert.deepEqual(Object.keys(a).sort(), ['ai', 'kind', 'score', 'signs', 'y']);
+        assert.ok(a.y === 0 || a.y === 1);
+        for (const [k, w] of Object.entries(a.signs)) { assert.match(k, /^[a-z0-9:-]+( [A-Za-z ]+)?$/); assert.equal(typeof w, 'number'); }
+    }
+    // Nothing from the email or the people: no subject, address, domain, sign words, campaign or who answered.
+    const text = JSON.stringify(file);
+    for (const bad of ['Made-up subject', 'northfield-supply', ORG, 'Made-up sign', 'notices@', 'staff1', 'campaign']) assert.ok(!text.includes(bad), bad);
+    // The rows don't follow the answers' order.
+    assert.deepEqual(W.exportRows(rows), W.exportRows(rows.slice().reverse()));
+});
+
+test('the export\'s API: admins download it (a file with the demo\'s answers), moderators are refused', async () => {
+    const cfg = loadConfig({ DEMO: '1', ORG_DOMAINS: ORG });
+    const { store } = await buildDemo({ cfg, now: Date.now() });
+    const service = new Service({ cfg, store, gmail: { labelId: async (u, n) => `L_${n}`, modify: async () => ({}) } });
+    const { base, close } = await serve(createApp({ cfg, store, service }));
+    try {
+        const res = await fetch(`${base}/api/weights.json`);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('content-type'), /application\/json/);
+        assert.match(res.headers.get('content-disposition'), /attachment; filename="spruce-weights-\d{4}-\d{2}-\d{2}\.json"/);
+        const file = await res.json();
+        assert.equal(file.kind, 'spruce-proposed-weights');
+        assert.equal(file.proposal.enough, true);
+        assert.equal(file.answers.length, file.proposal.answers);
+        assert.ok(file.model && /^phish-tiny /.test(file.model));
+        assert.equal(file.lines.aiThreshold, cfg.aiThreshold);
+        assert.ok(!JSON.stringify(file).includes(ORG), 'no domain of the organization');
+    } finally { await close(); }
+    const mcfg = loadConfig({ DEMO: '1', DEMO_ROLE: 'moderator', ORG_DOMAINS: ORG });
+    const m = await serve(createApp({ cfg: mcfg, store, service: new Service({ cfg: mcfg, store, gmail: {} }) }));
+    try { assert.equal((await fetch(`${m.base}/api/weights.json`)).status, 403); } finally { await m.close(); }
+});

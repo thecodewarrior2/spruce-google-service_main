@@ -630,6 +630,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (the answer, its date, the signs' kinds and points, the scores, the kind of sender, a one-way campaign code and the
     version; no text, address or domain: docs/PRIVACY.md). Longer gives steadier weights, but older answers may describe
     tricks no longer used. The page says how many days and answers it rests on.
+    (0.6.167) **Download JSON** saves the proposal and the answered emails it rests on, one row each (Phishing or Safe,
+    the signs' kinds and points, the rule score, the AI score and the kind of sender; no text, subject, address, domain,
+    date or who answered), so the maintainer can review the proposal and try other weights on the same answers.
   - **Statistics** (0.6.137): every recorded number on one page, grouped by the version that judged each email on arrival
     (its checks level and AI model), by AI model, by checks level, by week or by day (30 to 365 days), with a Change column
     between the two newest versions and Download CSV / JSON. Beside the counts and answers it shows how much was reviewed

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.167: Proposed weights can be downloaded (JSON)
+
+- **Health → Proposed weights → Download JSON** (`GET /api/weights.json`, admins only): the proposal and the answered
+  emails it rests on, one row each: the answer (Phishing 1, Safe 0), each sign's kind and points, the rule score, the AI's
+  phishing score and the kind of sender, plus the version, checks level, model, mode and lines it was worked out with. No
+  text, subject, address, domain, date, campaign code or who answered (the proposal's "worked out by" is left out too), and
+  the rows are sorted, not in answer order. For the maintainer to review the proposal and try other weights on the same
+  answers before a later version changes any. The service doesn't keep the file. README, docs/ARCHITECTURE.md,
+  docs/PRIVACY.md.
+- Judges nothing differently: the checks level stays 111.
+
 ## 0.6.166: phish-tiny 0.32.0
 
 - **The AI model is phish-tiny 0.32.0** (TinyPhishLLM `bc1e774`, `vendor/spruce/VENDOR.json` `modelSource`; was 0.31.0),
