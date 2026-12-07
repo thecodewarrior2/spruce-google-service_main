@@ -1300,7 +1300,9 @@ class Service {
         const decision = decide(result, this.cfg, {});
         const ai = aiRecord(result.ai, this.cfg);
         // What it was on arrival: kept from the first re-scan on (a record re-scanned by 0.5.3 still has it in ai).
-        const arrival = rec.arrival || { at: rec.processedAt, score: rec.score, status: rec.status, firstTime,
+        // (0.6.181) With what was done then (action) and the version that did it: Health → Statistics counted a re-scanned email
+        // as nothing done on arrival.
+        const arrival = rec.arrival || { at: rec.processedAt, score: rec.score, status: rec.status, firstTime, action: rec.action || 'none', ...(rec.ver ? { ver: rec.ver } : {}),
             ai: rec.ai && typeof rec.ai.probability === 'number' ? { probability: rec.ai.probability, model: rec.ai.model || null } : null };
         const rescan = {
             at: this.now(), by, mode: this.cfg.mode,
@@ -1603,6 +1605,7 @@ class Service {
             campaign: campaign.key, campaignLabel,
             status: result.status, score: result.score, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), checks: result.checks || null, ...(result.route ? { route: result.route } : {}),
             ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}),
+            ...(Array.isArray(result.linkPages) && result.linkPages.length ? { linkPages: result.linkPages.slice(0, 100) } : {}),   // (0.6.181)
             ai: aiRecord(result.ai, this.cfg), ...(result.allowSuspended ? { allowSuspended: result.allowSuspended } : {}), ...(result.spamSender ? { spamSender: result.spamSender } : {}), ...(result.promoSpam ? { promoSpam: result.promoSpam } : {}), ...(result.platformNote ? { platformNote: true } : {}), ...(result.gmailPromotions ? { gmailPromotions: true } : {}),
             auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, facts.auth.gmailDmarc ? { gmailDmarc: facts.auth.gmailDmarc, tamper: facts.auth.tamper || [] } : {}, authProofOf(facts.auth)) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
@@ -2464,7 +2467,12 @@ class Service {
         // (0.6.106) Every link's domain (result.linkDomains), not only the flagged links' (result.links): a copy with a new,
         // not-yet-flagged phishing link was covered.
         const domains = result && Array.isArray(result.linkDomains) ? result.linkDomains : ((result && result.links) || []).map(l => linkDomainOf(E, l.finalUrl || l.url));
-        return domains.every(d => !d || allowed.has(d));
+        if (!domains.every(d => !d || allowed.has(d))) return false;
+        // (0.6.181) A page on a site where anyone can make one is covered only when the dismissed copies linked that very page
+        // (a dismissal from before 0.6.181 knows none of them).
+        const pages = result && Array.isArray(result.linkPages) ? result.linkPages : [];
+        const knownPages = new Set(Array.isArray(cs.linkPages) ? cs.linkPages : []);
+        return pages.every(p => knownPages.has(p));
     }
     // (0.6.159) Then a near-copy answer (nearAnswerOf): { kind: 'near', answer, by, alike, … }.
     async autoAnswerOf(result, verified, decision, campaignKey) {
@@ -2942,7 +2950,8 @@ class Service {
         const linkDomains = [...new Set(recs.flatMap(r => (Array.isArray(r.linkDomains) ? r.linkDomains : (r.links || []).map(l => linkDomainOf(E0, l.finalUrl || l.url)))).filter(Boolean))].slice(0, 200);
         // (0.6.108) And the addresses its copies came from (for a personal mail provider's, releasedCovers).
         const senderAddresses = [...new Set(recs.map(r => String((r.sender && r.sender.address) || '').toLowerCase()).filter(Boolean))].slice(0, 200);
-        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains, senderAddresses });
+        const linkPages = [...new Set(recs.flatMap(r => (Array.isArray(r.linkPages) ? r.linkPages : [])))].slice(0, 200);   // (0.6.181)
+        await this.store.setCampaign(key, { decision: 'released', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel, linkDomains, senderAddresses, linkPages });
         // (0.6.39) Each copy answered Not phishing, as one email is (mark): moved back from Spam, its Suspicious label taken
         // off, an earlier phishing/spam/not-sure answer replaced, counted, and a confirmed brand sender learned.
         let released = 0, failed = 0;

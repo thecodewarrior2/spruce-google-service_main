@@ -394,7 +394,7 @@ async function seedAnswered({ store, staff, now, monitorUntil }) {
         const ai = Math.round((phish ? 0.35 + 0.65 * Math.sqrt(r()) : answer === 'spam' ? 0.2 + 0.5 * r() : 0.75 * r() * r() + (r() < 0.15 ? 0.25 : 0)) * 1000) / 1000;
         const at = now - r.int(1, 30) * DAY + r.int(7, 17) * 3600 * 1000 - DAY / 2;
         const domain = kind === 'inside' ? ORG : kind === 'personal' ? 'gmail.com' : `${['northfield-supply', 'brightpath-learning', 'madeup-billing', 'sample-notices', 'example-deliveries'][r.int(0, 4)]}.example`;
-        if (bimi) signals.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${domain} publishes a BIMI brand logo with a Verified Mark Certificate, and enforces DMARC (p=reject): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
+        if (bimi) signals.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${domain} publishes a BIMI brand logo naming a mark certificate (not checked here), and enforces DMARC (p=reject): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
         if (noMx) signals.push({ weight: 0, kind: 'sender-no-mx', text: `The sender's domain ${domain} can't receive mail (it has no mail servers (MX) and no address): an answer would bounce. Not counted yet: being measured.` });
         const address = kind === 'inside' ? `office.desk@${ORG}` : kind === 'personal' ? 'someone@gmail.com' : `notices@${domain}`;
         const status = score >= 5 ? 'flagged' : score >= 3 ? 'caution' : 'clean';

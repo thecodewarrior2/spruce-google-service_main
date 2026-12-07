@@ -156,7 +156,7 @@ function mailRecordSigns(r) {
     if (!r) return out;
     const b = r.bimi;
     if (b && b.vmc && b.enforced) {
-        out.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${b.domain} publishes a BIMI brand logo with a Verified Mark Certificate, and enforces DMARC (p=${b.dmarc}): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
+        out.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${b.domain} publishes a BIMI brand logo naming a mark certificate (not checked here), and enforces DMARC (p=${b.dmarc}): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
     }
     const why = (m) => (m.why === 'null-mx' ? 'it publishes a "null MX": it accepts no mail' : 'it has no mail servers (MX) and no address');
     const s = r.sender && r.sender.mail === false && r.sender.why !== 'nxdomain' ? r.sender : null;

@@ -268,7 +268,7 @@ function proposal(records, opts = {}) {
     }
     const interval = (list) => { const so = list.slice().sort((a, b) => a - b); return so.length ? [half(quantile(so, 0.025)), half(quantile(so, 0.975))] : null; };
     const signs = keys.map((k, i) => {
-        const st = stats.get(k), ci = interval(draws[i]), cur = current.get(k), lo = Math.min(...st.weights), hi = Math.max(...st.weights);
+        const st = stats.get(k), ci = interval(draws[i]), cur = current.get(k), lo = st.weights.reduce((m, w) => Math.min(m, w), Infinity), hi = st.weights.reduce((m, w) => Math.max(m, w), -Infinity);   // (0.6.181: no spread)
         const change = !ci ? 'unknown' : cur < ci[0] ? 'raise' : cur > ci[1] ? 'lower' : 'keep';
         return { key: k, current: cur, currentRange: lo === hi ? null : [lo, hi], proposed: proposed.get(k), interval: ci, change, n: st.n, phishing: st.phishing, safe: st.safe, measured: /^(route-|landing-|bimi-vmc$|sender-no-mx$|sender-colleague-name$|hidden-filler$|correspondent-lookalike-link$|dkim-unsigned-header$)/.test(k) && cur === 0 };
     });

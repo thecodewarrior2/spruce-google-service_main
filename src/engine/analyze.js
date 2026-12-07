@@ -34,6 +34,21 @@ function linkDomain(E, u) { const h = hostOf(String(u || '')); return h ? (E.reg
 // Each link (at most MAX_LINKS) as the extension judges it offline: code-running schemes (javascript:, data:…)
 // are dangerous at once; web links are unwrapped (gateways, trackers) and checked for a problem, and a page on a
 // cloud-storage site is a caution. Other schemes (mailto:, tel:) are skipped. network.js may flag them further.
+// (0.6.181) A one-way key for a link's page on a site where anyone can make pages (the well-known platforms, cloud storage, a
+// file share): its host and path (a last "edit", "view"… taken off), or null for any other site.
+const PAGE_ENDINGS = new Set(['edit', 'view', 'viewform', 'preview', 'htmlview', 'pub', 'copy', 'present']);
+function openPageKey(E, url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase().replace(/\.+$/, ''), reg = E.registrableDomain(host) || host;
+    let open = E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg);
+    if (!open) { try { open = !!E.cloudStoragePage(url); } catch (e) { open = false; } }
+    if (!open) return null;
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts.length && PAGE_ENDINGS.has(parts[parts.length - 1].toLowerCase())) parts.pop();
+    return require('crypto').createHash('sha256').update(`spruce-page|${host}/${parts.join('/')}`).digest('hex').slice(0, 16);
+}
 // (0.6.177) Link schemes that open a program instead of a web page (judgeLinks).
 const OS_DANGER_SCHEMES = /^(search-ms|search|ms-msdt|ms-officecmd|ms-appinstaller|ms-cxh|ms-cxh-full|ms-word|ms-excel|ms-powerpoint|ms-access|ms-visio|ms-project|ms-publisher|ms-infopath|ms-spd|ms-officeapp|jar|smb|nfs|ldap|res|its|mk|mhtml|ms-its|hcp|vnd\.ms-[a-z0-9.-]*)$/i;
 const OS_EVERYDAY_SCHEMES = /^(mailto|tel|sms|callto|webcal|cid|mid|about|geo|maps|facetime|facetime-audio|skype|zoommtg|zoomus|msteams|whatsapp|tg|sip|sips|x-apple-data-detectors|itms-apps|market)$/i;
@@ -587,6 +602,9 @@ async function analyze(facts, ctx = {}) {
         // (0.6.106) The registrable domains of every link (not only the flagged ones): a campaign dismissal keeps those
         // of its copies and covers a later copy only when all of its links go to them (pipeline.js releasedCovers).
         linkDomains: [...new Set(judged.flatMap(j => [linkDomain(E, j.url), linkDomain(E, j.finalUrl || j.url)]).filter(Boolean))].slice(0, 100),
+        // (0.6.181) And the pages on sites where anyone can make one (docs.google.com, a file share): a dismissal of a campaign
+        // that linked one Google document covered a later copy linking any other page on google.com. One-way keys only.
+        linkPages: [...new Set(judged.flatMap(j => [j.url, j.finalUrl || j.url]).map(u => openPageKey(E, u)).filter(Boolean))].slice(0, 100),
         // (0.6.108) Whether linkDomains holds every link's domain: not when links were left out (the reader's room, the
         // judging cap, more than 100 domains) or a file couldn't be read; inline pictures past the reading limit don't count, as for the training match). A dismissal never covers a copy whose list isn't whole.
         linkDomainsComplete: !facts.linksTruncated && (facts.links || []).length <= MAX_LINKS && att.links.length <= MAX_LINKS && !((att.skipped || 0) - (att.skippedPictures || 0))
@@ -1072,4 +1090,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

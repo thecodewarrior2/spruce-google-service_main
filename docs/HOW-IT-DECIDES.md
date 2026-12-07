@@ -120,7 +120,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   lookups about the sender's domain, kept a day. Measured, not counted yet (weight 0): the sender's domain, or the Reply-To
   domain when it differs, can't receive mail: no mail servers (MX) and no address, or a "null MX" saying it accepts none
   (`sender-no-mx`; a domain that doesn't exist at all has its own counted sign already); and, for a sender Gmail confirmed
-  (DMARC passed), a verified brand: its domain publishes a BIMI logo with a Verified Mark Certificate (`a=`) and enforces
+  (DMARC passed), a brand's logo record: its domain publishes a BIMI logo naming a mark certificate (`a=`; 0.6.181: not checked, so
+  shown as named, not verified) and enforces
   DMARC (p=quarantine or p=reject on all failing mail) (`bimi-vmc`, evidence toward genuine). Only the DNS records are read:
   the logo and the certificate are never downloaded or checked. Health → Proposed weights shows what your answers say they
   should weigh.
@@ -162,7 +163,8 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
 
 - **Monitor mode** (the default while you evaluate): every "move" is recorded as "would move".
 - **Remembered answers:** when an admin marks an email safe, identical copies to anyone are answered the same way for 90
-  days; a dismissed campaign works the same. (0.6.159) **Near copies** (the same email written again with other numbers,
+  days; a dismissed campaign works the same (0.6.181: a link to a page on a site where anyone can make one, such as
+  docs.google.com, is covered only when the dismissed copies linked that very page, not any page on that site). (0.6.159) **Near copies** (the same email written again with other numbers,
   amounts, dates or names, from the same sender organization, Gmail confirming it on both) get the same answer too: Safe,
   Phishing (moved) or Spam (moved). A carried Safe never covers a near copy with something new: a sign, a link site, a
   reply address or attachment kind the answered email didn't have, a look-alike, a list, a dangerous link, a request for

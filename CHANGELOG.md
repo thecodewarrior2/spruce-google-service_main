@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.181: Statistics counts, dismissals of hosted pages (review of the files not reviewed before)
+
+Checks level 123: delivered mail is checked again after the update.
+
+- **A dismissed campaign and pages anyone can make** (`src/engine/analyze.js`, `src/pipeline.js`): a dismissal covered a
+  later copy whose links went to the same sites, by site only, so a campaign that linked one Google document covered a
+  copy linking any other page on google.com (from the same sender Gmail confirmed: a vendor's account taken over). A link
+  to a page on a site where anyone can make one (the well-known platforms, cloud storage) is now covered only when the
+  dismissed copies linked that page (`linkPages`, one-way keys). A dismissal made before this version knows no page: its
+  later copies with such a link go to Review.
+- **Health → Statistics** (`src/dashboard/aggregate.js`): Re-scan wrote what an email was on arrival without what was done
+  (moved, flagged), so a re-scanned email dropped out of the counts; an email answered Safe after a re-check or a report
+  was also counted as missed phishing.
+- **Many re-checked emails**: the Today and Review pages' alert read the latest re-check with a spread of every record,
+  which throws past about 125,000 (the proposed weights' range likewise).
+- **The logo record (BIMI)** (`src/intel/mailrecords.js`): "a Verified Mark Certificate" now reads "naming a mark
+  certificate (not checked)": only the DNS record is read, and any domain can name one. Counted for nothing, as before.
+
 ## 0.6.180: sender signatures, Safe Browsing's lists and the adult check (review of the files not reviewed before)
 
 Checks level 122: delivered mail is checked again after the update.

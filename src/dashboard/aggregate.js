@@ -239,7 +239,7 @@
         if (!rs.length) return null;
         return { emails: rs.length, campaigns: new Set(rs.map(r => r.campaign)).size, people: new Set(rs.map(r => r.user)).size,
             moved: rs.filter(r => r.recheck.outcome === 'moved').length, opened: rs.filter(r => r.recheck.opened || (r.recheck.clicks && r.recheck.clicks.opened)).length,
-            clicked: rs.filter(r => r.recheck.clicks && r.recheck.clicks.clicked).length, latest: Math.max(...rs.map(r => r.recheck.at)) };
+            clicked: rs.filter(r => r.recheck.clicks && r.recheck.clicks.clicked).length, latest: rs.reduce((m, r) => Math.max(m, r.recheck.at), 0) };   // (0.6.181: not a spread of every record)
     }
 
     // How the AI and the rules are doing: scores of recorded emails, and how often each kind of move
@@ -461,8 +461,9 @@
             const auto = (r) => !!(r.autoAnswered || r.answeredFrom);
             const byReader = (r) => r.releasedByUser && !r.markedBy;
             const answerAt = (r) => (r.undo && r.undo.at) || (r.autoAnswered && r.autoAnswered.at) || r.releasedAt || null;
-            const later = rs.filter(r => r.recheck && ['moved', 'would-move', 'held'].includes(r.recheck.outcome) && r.arrival && (r.arrival.action === 'none' || r.arrival.action === 'flag'));
-            const reported = rs.filter(r => r.userReported && arrivalOf(r).action !== 'move');
+            // (0.6.181) Not an email an admin answered Safe: it was counted as missed phishing and as a false alarm at once.
+            const later = rs.filter(r => r.falseAlarm !== true && r.recheck && ['moved', 'would-move', 'held'].includes(r.recheck.outcome) && r.arrival && (r.arrival.action === 'none' || r.arrival.action === 'flag'));
+            const reported = rs.filter(r => r.falseAlarm !== true && r.userReported && arrivalOf(r).action !== 'move');
             const knownPhish = new Set([...rs.filter(phish), ...later, ...reported]);
             const caughtOnArrival = [...knownPhish].filter(r => { const a = arrivalOf(r).action; return a === 'move' || a === 'would-move'; }).length;
             const phishAi = rs.filter(phish).map(r => arrivalOf(r).ai).filter(Boolean);

@@ -1233,7 +1233,7 @@
         const mx = (r) => `${r.domain}: ${r.mail === true ? (r.why === 'address' ? 'receives mail (no MX, an address)' : 'receives mail (MX)') : r.mail === false ? (r.why === 'null-mx' ? 'accepts no mail (a null MX)' : r.why === 'nxdomain' ? 'doesn\'t exist' : 'can\'t receive mail (no MX, no address)') : 'not known'}`;
         const b = x.bimi;
         return [h('dt', { text: 'Mail records' }), h('dd', {}, h('div', { text: [x.sender, ...(x.replyTo || [])].map(mx).join('; ') }),
-            b ? h('div', { text: `BIMI: ${b.vmc ? 'a logo with a Verified Mark Certificate' : b.record ? 'a logo, no Verified Mark Certificate' : 'none'}${b.domain !== x.sender.domain ? ` (on ${b.domain})` : ''}; DMARC ${b.dmarc ? `p=${b.dmarc}${b.enforced ? '' : b.dmarc === 'none' ? '' : ' (not on all failing mail)'}` : 'none'}` }) : null,
+            b ? h('div', { text: `BIMI: ${b.vmc ? 'a logo naming a mark certificate (not checked)' : b.record ? 'a logo, no mark certificate' : 'none'}${b.domain !== x.sender.domain ? ` (on ${b.domain})` : ''}; DMARC ${b.dmarc ? `p=${b.dmarc}${b.enforced ? '' : b.dmarc === 'none' ? '' : ' (not on all failing mail)'}` : 'none'}` }) : null,
             h('div', { class: 'small muted', text: 'Looked up in public DNS by the service (nothing downloaded). Measured, not counted.' }))];
     };
     // (0.6.158) Adult content or sextortion (src/adult.js): its category and the names of the rules that matched.
