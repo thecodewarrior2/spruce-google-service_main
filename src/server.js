@@ -707,6 +707,19 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                      // (0.6.162) Settings → Policy → Certificate logs: on or off, and how its daily query went.
                      certWatch: await (async () => { const c = (await store.getState('certWatch')) || {}; return { on: !!cfg.certWatch, labels: c.labels || [], lastAt: c.lastAt || null, lastRoundAt: c.lastRoundAt || null, lastTryAt: c.lastTryAt || null, error: c.error || null, found: c.found || 0 }; })() };
         },
+        // (0.6.170) Settings → Lumu → History: every domain and server address Lumu's incidents named (kept until removed here).
+        'GET /api/lumu/history': async () => {
+            const h = service.intel && service.intel.lumuHistory;
+            if (!h) return { entries: [], backfill: null, available: false };
+            return Object.assign({ available: true }, await h.entries());
+        },
+        'POST /api/lumu/history': async (q, body, admin) => {
+            const action = String(body.action || '');
+            if (!['remove', 'restore'].includes(action)) return { error: 'Remove or put back.', status: 400 };
+            const bad = await projectCheck(admin, body, `${action === 'remove' ? 'removing' : 'putting back'} ${String(body.value || '').slice(0, 80)} (Lumu's history)`);
+            if (bad) return bad;
+            return service.lumuHistoryChange(action, body.value, admin.email);
+        },
         'POST /api/lookalikes/mark': async (q, body, admin) => {
             const bad = await projectCheck(admin, body, `the look-alike ${String(body.domain || '').slice(0, 80)}`);
             if (bad) return bad;

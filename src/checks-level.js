@@ -28,7 +28,7 @@ const FILES = [
     'src/engine/analyze.js', 'src/engine/attachments.js', 'src/engine/html.js', 'src/engine/language.js', 'src/engine/mailers.js',
     'src/engine/mime.js', 'src/engine/model.js', 'src/engine/network.js', 'src/engine/notifications.js', 'src/engine/replychain.js',
     'src/engine/spruce.js',
-    'src/intel/feeds.js', 'src/intel/abusech.js', 'src/intel/lumu.js', 'src/intel/threats.js', 'src/intel/sbupdate.js', 'src/intel/spamhaus.js', 'src/intel/rdap.js', 'src/intel/index.js',
+    'src/intel/feeds.js', 'src/intel/abusech.js', 'src/intel/lumu.js', 'src/intel/lumu-history.js', 'src/engine/header-intel.js', 'src/engine/route.js', 'src/intel/threats.js', 'src/intel/sbupdate.js', 'src/intel/spamhaus.js', 'src/intel/rdap.js', 'src/intel/index.js',
     'src/policy.js', 'src/lookalike.js', 'src/simulations.js', 'src/promotional.js', 'src/adult.js'
 ];
 

@@ -13,6 +13,7 @@ const { createDnsCheck } = require('../lookalike');
 const { createApiKey } = require('./apikey');
 const { abusechFeeds, testAbusechKey, KEY_RE: ABUSECH_KEY_RE } = require('./abusech');
 const { lumuFeeds, testLumuKey, KEY_RE: LUMU_KEY_RE } = require('./lumu');
+const { createLumuHistory } = require('./lumu-history');
 const { createSpamhaus, KEY_RE: SPAMHAUS_KEY_RE } = require('./spamhaus');
 
 // secrets: Secret Manager for the Safe Browsing key (src/secrets.js), when install.sh set it up
@@ -42,6 +43,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
     if (!offline) companies.start();
     // (0.6.140) Google's Safe Browsing lists, kept here (src/intel/sbupdate.js): downloaded while Safe Browsing is on.
     const sbLists = createSbLists({ http, store, key: () => sbKey.get(), on: () => !!cfg.safeBrowsing, sbKey, version, log });
+    // (0.6.170) Lumu's history: every domain and server address its incidents named, kept until an admin removes it.
+    const lumuHistory = createLumuHistory({ store, log });
     return {
         // (always made: Safe Browsing can be turned on from the dashboard at any time)
         threats: createThreats({ http, cfg, engine, version, sbKey, store, sbLists }),
@@ -51,7 +54,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         // Spamhaus's DBL and ZRD (0.5.37; off by default): looked up per email when on, with a key.
         spamhaus,
         // the phishing lists, and abuse.ch's when it is on with a key (0.5.37), and Lumu's incidents (0.6.132)
-        feeds: cfg.phishingLists ? createFeeds({ http, store, engine, log, extra: () => [...abusechFeeds({ cfg, key: keys.abusech, http }), ...lumuFeeds({ cfg, key: keys.lumu, http })] }) : null,
+        feeds: cfg.phishingLists ? createFeeds({ http, store, engine, log, extra: () => [...abusechFeeds({ cfg, key: keys.abusech, http }), ...lumuFeeds({ cfg, key: keys.lumu, http, history: lumuHistory })] }) : null,
+        lumuHistory,
         rdap: cfg.siteAge ? rdap : null,
         // (0.5.64) Whether a sender's domain is the brand its name claims, from public records (DNS, RDAP); always on.
         // (0.6.47) With WHOIS for a registrant RDAP leaves blank (port 43; the domain name only).

@@ -18,7 +18,8 @@
 // entry), not turned back into it.
 const crypto = require('crypto');
 
-const INDEX_MAX = 24;          // hashes kept per email
+const INDEX_MAX = 40;          // hashes kept per email (0.6.170: 24 before the headers' domains and server addresses)
+const HEADER_HOSTS_MAX = 8, HEADER_IPS_MAX = 6;
 const QUERY_CHUNK = 30;        // Firestore's array-contains-any takes at most 30 values
 const ADDED_MAX = 50000;       // new entries looked for per list and download (more: a list changed its format)
 
@@ -39,7 +40,10 @@ function hostAndParents(host) {
 // it (as link sites are: a listed or look-alike domain finds mail from it as well as mail linking to it).
 // Never the organization's own sites (a list never flags them whole: feeds.js exactOnly) nor the protected
 // brands' (never on a list: feeds.js sanitize).
-function indexOf(E, { urls = [], sender = '', replyTo = [], orgDomains = [] } = {}) {
+// (0.6.170) And the domains and server addresses in its headers (src/engine/header-intel.js headerIndicators: headerDomains,
+// ips), for the lists matched against headers (Lumu's): a domain Lumu names later finds the email whose Return-Path or Received
+// line has it, and a server address the email that passed through it.
+function indexOf(E, { urls = [], sender = '', replyTo = [], orgDomains = [], headerDomains = [], ips = [] } = {}) {
     const out = new Set();
     const add = (k) => { if (out.size < INDEX_MAX) out.add(k); };
     if (sender && sender.includes('@')) add(`s${hashOf(E.normalizeSenderEntry(sender))}`);
@@ -74,6 +78,8 @@ function indexOf(E, { urls = [], sender = '', replyTo = [], orgDomains = [] } = 
         seenHosts.add(host);
         for (const h of hostAndParents(host)) add(`d${hashOf(h)}`);
     }
+    for (const ip of (ips || []).slice(0, HEADER_IPS_MAX)) add(`i${hashOf(String(ip).toLowerCase())}`);
+    for (const host of (headerDomains || []).slice(0, HEADER_HOSTS_MAX)) addDomain(host);
     return [...out];
 }
 
@@ -84,6 +90,7 @@ function indexOf(E, { urls = [], sender = '', replyTo = [], orgDomains = [] } = 
 function entryHashes(E, kind, entry) {
     if (kind === 'domain') return [`d${hashOf(String(entry).toLowerCase())}`];
     if (kind === 'address') return [`s${hashOf(E.normalizeSenderEntry(entry))}`];
+    if (kind === 'ip') return [`i${hashOf(String(entry).toLowerCase())}`];   // (0.6.170)
     if (kind === 'url') {
         const host = hostOf(entry);
         if (!host) return [];

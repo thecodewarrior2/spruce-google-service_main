@@ -4283,11 +4283,13 @@
         // (0.6.132) Lumu Defender: the district's own incidents (src/intel/lumu.js)
         lumu: {
             title: 'Lumu', label: 'Lumu',
-            sub: 'The domains of your district\'s own open Lumu Defender incidents (phishing, malware, command and control, DGA, mining: malicious infrastructure Lumu saw your network contact), fetched with your Lumu Defender API key and matched like the phishing lists. Off by default.',
+            sub: 'The domains and server addresses of your district\'s own Lumu Defender incidents (phishing, malware, command and control, DGA, mining: malicious infrastructure Lumu saw your network contact), fetched with your Lumu Defender API key, kept until an admin removes them, and matched against every email\'s links, sender and headers. Off by default.',
             benefits: [
                 ['Your own network\'s threats. ', 'A domain Lumu caught a device of yours contacting is dangerous in every email: a link to it, a sender from it, replies asked to it.'],
                 ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Threats → Re-checked), within minutes.'],
-                ['Within minutes. ', 'Fetched every 10 minutes while mail arrives, and at least hourly; only open incidents count (one an admin muted or closed in Lumu stops counting at the next fetch). Spam incidents aren\'t used.']],
+                ['Within minutes. ', 'Fetched every 10 minutes while mail arrives, and at least hourly. Spam incidents and muted ones aren\'t used.'],
+                ['Kept for good. ', 'What an incident named keeps counting after the incident is closed in Lumu, until an admin removes it here (History, below). The incidents of the last 175 days, closed ones too, are looked through once.'],
+                ['In the headers too. ', 'Domains and server addresses are matched against the whole header: Reply-To, Return-Path, signatures, Message-ID and every server the email passed through.']],
             costs: () => 'Costs: none here (it uses your Lumu Defender subscription; the Defender API comes with Lumu Defender). The service asks Lumu for your open incidents at most every 10 minutes for the whole district, with the key (Lumu allows 50 requests a minute and 10,000 a day); nothing about any email is sent to Lumu. Lumu\'s data is never used to train the AI model.',
             steps: [['Sign in to the ', ['Lumu Portal', 'https://portal.lumu.io/'], ' as a company administrator.'],
                 ['Open the Defender menu (or Integrations) and copy the company\'s Defender API key. Revoking it there makes a new one: then save the new one here.'],
@@ -4326,7 +4328,7 @@
         });
         const quota = id === 'spamhaus' && o.quota ? kvRow('Lookups today', `${num(o.quota.today)} of ${num(o.quota.max)} (${o.quota.stopped ? 'stopped for the day: the rest of today\'s mail isn\'t looked up with Spamhaus' : 'the day\'s limit'}).`)
             : (id === 'abusech' || id === 'lumu') && (o.lists || []).length ? kvRow(id === 'lumu' ? 'Incidents' : 'Lists', h('ul', { class: 'plain-list' }, o.lists.map(l => h('li', {}, l.missed ? alertIcon('Missed its download') : null,
-                `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} ${l.kind === 'ip' ? 'server address' : 'domain'}${l.count === 1 ? '' : (l.kind === 'ip' ? 'es' : 's')} in open incidents, checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
+                `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} ${l.kind === 'ip' ? 'server address' : 'domain'}${l.count === 1 ? '' : (l.kind === 'ip' ? 'es' : 's')} counting (History, below), checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
             : null;
         // (abuse.ch: also one of its lists that missed its download)
         const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
@@ -4353,8 +4355,58 @@
                 o.saved ? h('div', { class: 'spaced-top' }, h('h3', { text: 'Remove the key' }),
                     h('div', { class: 'small muted', text: `Turns ${def.label} off and destroys every copy of the key in Secret Manager.` }),
                     confirmForm('Remove the key', '/api/keys/remove', () => ({ id }), () => `The key was removed, and ${def.label} is off.`)) : null) : null,
+            id === 'lumu' ? await lumuHistorySection() : null,
             h('section', { class: 'card spaced' }, h('h2', { text: 'Getting a key' }),
                 h('ol', { class: 'steps' }, def.steps.map(parts => h('li', {}, parts.map(x => (Array.isArray(x) ? link(x[0], x[1]) : x))))))];
+    }
+    // (0.6.170) Settings → Lumu → History: every domain and server address Lumu's incidents have named, kept until an admin
+    // removes it here (src/intel/lumu-history.js); a removed one can be put back.
+    async function lumuHistorySection() {
+        let d;
+        try { d = await api('/api/lumu/history'); } catch (e) { return null; }
+        if (!d.available) return null;
+        const all = d.entries || [];
+        const counting = all.filter(e => !e.removed), removed = all.filter(e => e.removed);
+        const bf = d.backfill;
+        const filter = h('input', { type: 'search', placeholder: 'Find a domain or address', 'aria-label': 'Find in Lumu\'s history' });
+        const value = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'bad-site.example or 198.51.100.7', 'aria-label': 'Domain or server address' });
+        const action = h('select', { 'aria-label': 'Remove or put back' }, h('option', { value: 'remove', text: 'Remove (stops counting)' }), h('option', { value: 'restore', text: 'Put back (counts again)' }));
+        const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+        const err = h('div', { class: 'policy-error', role: 'alert' });
+        const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Apply');
+        const ready = () => { go.disabled = !value.value.trim() || !project.value.trim(); };
+        value.addEventListener('input', ready); project.addEventListener('input', ready);
+        go.addEventListener('click', async () => {
+            err.textContent = ''; go.disabled = true; acting++; const bt = busyStart();
+            try {
+                const out = await api('/api/lumu/history', { method: 'POST', body: { action: action.value, value: value.value, projectId: project.value } });
+                toast(!out.changed ? 'Nothing to change: it already was.' : action.value === 'remove' ? `${value.value.trim()} no longer counts.` : `${value.value.trim()} counts again; delivered mail is looked through for it.`);
+                render();
+            } catch (e) { err.textContent = e.message; ready(); }
+            finally { acting--; busyEnd(bt); }
+        });
+        const state = (e) => (e.removed ? `Removed by ${e.removed.by}, ${when(e.removed.at)}` : e.open ? 'Open incident' : 'Incident closed (still counts)');
+        const cols = [{ name: 'Domain or address', get: e => e.value }, { name: 'Kind', get: e => (e.kind === 'ip' ? 'Server address' : 'Domain') },
+            { name: 'Types', get: e => (e.types || []).join(', ') || '—' }, { name: 'First named', get: e => when(e.first) }, { name: 'Last named', get: e => when(e.last) },
+            { name: 'Incidents', num: true, get: e => num(e.incidents) }, { name: 'State', get: state }];
+        const MAX_SHOWN = 500;
+        const holder = h('div', {});
+        const draw = () => {
+            const q = filter.value.trim().toLowerCase();
+            const rows = all.filter(e => !q || e.value.includes(q));
+            holder.replaceChildren(...[rows.length ? dataTable(cols, rows.slice(0, MAX_SHOWN), e => (e.removed ? 'muted' : '')) : h('div', { class: 'small muted', text: all.length ? 'None match.' : 'Nothing yet: Lumu\'s incidents are added here as they are fetched.' }),
+                rows.length > MAX_SHOWN ? h('div', { class: 'small muted', text: `The first ${MAX_SHOWN} of ${num(rows.length)} shown; find one above.` }) : null].filter(Boolean));
+        };
+        filter.addEventListener('input', draw);
+        draw();
+        return h('section', { class: 'card spaced' }, h('h2', { text: 'History' }),
+            h('div', { class: 'sub', text: `Every domain and server address your Lumu incidents have named, kept for good: an incident closed in Lumu doesn't remove it. Each counts in every email: its links, its sender, and every domain and server in its headers (Reply-To, Return-Path, signatures, the servers it passed through). ${num(counting.length)} count${counting.length === 1 ? 's' : ''}${removed.length ? `; ${num(removed.length)} removed` : ''}.` }),
+            bf ? h('div', { class: 'small muted', text: bf.done ? `Incidents of the last ${175} days, closed ones too, were looked through once (${when(bf.at)}): ${num(bf.found || 0)} found.` : `The look back at closed incidents failed (${bf.error || 'an error'}, ${when(bf.at)}); it is tried again after a day.` }) : null,
+            filter, holder,
+            h('h3', { class: 'spaced-top', text: 'Remove or put back' }),
+            h('div', { class: 'small muted', text: 'Only an admin removes an entry; nothing is removed on its own. A removed entry stops counting within 30 minutes everywhere; a new Lumu incident naming it brings it back (noted in Activity). Each change needs the project ID and is noted in Health → Activity → What admins did.' }),
+            h('div', { class: 'policy-form sb-form' }, h('label', { class: 'project' }, h('span', { text: 'Domain or server address' }), value), action,
+                h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project), h('div', { class: 'actions' }, go), err));
     }
     const spamhausPage = () => optionalPage('spamhaus');
     const abusechPage = () => optionalPage('abusech');

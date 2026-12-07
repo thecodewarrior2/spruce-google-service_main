@@ -266,7 +266,9 @@ const alertsProblem = (e, admin) => googleProblem(e, admin, ALERTS_PROBLEM);
 function takeAdded(out) {
     const added = [];
     for (const f of (out && out.feeds) || []) {
-        if (Array.isArray(f.added)) { if (f.added.length) added.push({ name: f.name, kind: f.kind, entries: f.added }); f.added = f.added.length; }
+        // (0.6.170) Server addresses are looked for in delivered mail only for Lumu's (they count in the headers, header-intel.js;
+        // ThreatFox's only show on the delivering server, at weight 0: re-checking for them would change nothing)
+        if (Array.isArray(f.added)) { if (f.added.length && (f.kind !== 'ip' || f.id === 'lumuips')) added.push({ name: f.name, kind: f.kind, entries: f.added }); f.added = f.added.length; }
     }
     return added;
 }
@@ -1574,7 +1576,10 @@ class Service {
     withIndex(out, msg, facts, result) {
         if (!this.cfg.recheck) return out;
         try {
-            const ix = recheckIndex(spruce.load(), { urls: [...(result.linkUrls || []), ...(result.followedVia || []).map(h => `https://${h}/`)], sender: facts.senderAddress, replyTo: facts.replyTo || [], orgDomains: this.cfg.orgDomains });
+            // (0.6.170) with the headers' domains and server addresses (src/engine/header-intel.js), for Lumu's
+            const hx = (() => { try { return require('./engine/header-intel').headerIndicators(facts, { orgDomains: this.cfg.orgDomains }); } catch (e) { return { domains: [], ips: [] }; } })();
+            const ix = recheckIndex(spruce.load(), { urls: [...(result.linkUrls || []), ...(result.followedVia || []).map(h => `https://${h}/`)], sender: facts.senderAddress, replyTo: facts.replyTo || [], orgDomains: this.cfg.orgDomains,
+                headerDomains: hx.domains.map(d => d.value), ips: hx.ips.map(i => i.value) });
             if (ix.length) Object.defineProperty(out, 'recheckIndex', { value: { ix, rx: Number(msg.internalDate) || this.now() }, enumerable: false });
         } catch (e) { this.log.error('re-check index:', e); }
         return out;
@@ -3592,6 +3597,22 @@ class Service {
             try { const r = await this.runRechecks({ budgetMs: 20 * 1000 }); if (r) out.rechecked = r; } catch (e) { this.log.error('Lumu, re-check now:', e); }
         }
         return out;
+    }
+    // (0.6.170) Settings → Lumu → History: an admin removes an entry (it stops counting everywhere within 30 minutes, at the
+    // lists' next reload; this instance at once), or puts a removed one back (it counts again, and delivered mail is looked
+    // through for it). The lists are written again from the history, without asking Lumu. Noted in Activity.
+    async lumuHistoryChange(action, value, by) {
+        const h = this.intel && this.intel.lumuHistory;
+        if (!h || !this.intel.feeds) return { error: 'Lumu isn\'t available here.', status: 409 };
+        const v = String(value || '').trim().toLowerCase().slice(0, 260);
+        const r = action === 'restore' ? await h.restore(v) : await h.remove(v, by);
+        if (!r) return { error: 'That entry isn\'t in Lumu\'s history.', status: 404 };
+        if (r.already) return { changed: false };
+        const out = await this.intel.feeds.sync({ only: ['lumu', 'lumuips'], force: true, storedOnly: true });
+        await this.adminNotice('settings', action === 'restore' ? `${by} put ${v} back on Lumu's history: it counts again.` : `${by} removed ${v} from Lumu's history: it no longer counts (a new Lumu incident naming it brings it back).`);
+        const added = takeAdded(out);
+        if (added.length) { try { await this.recheckFromLists(added); } catch (e) { this.log.error('Lumu history, re-check:', e); } }
+        return { changed: true, kind: r.kind };
     }
     async listsAlert(results) {
         const failed = (results || []).filter(r => r.error);

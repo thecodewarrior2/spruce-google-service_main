@@ -90,7 +90,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     //   failure says since when and how often, and the next success clears it.
     //   { feeds: [{ id, name, count, kind?, added? } | { id, name, skipped } | { id, name, error, newly }], recovered: [names] }
     //   added: the entries that weren't in the previous copy (none on a list's first download).
-    async function sync({ force = false, retryFailed = false, only = null } = {}) {
+    async function sync({ force = false, retryFailed = false, only = null, storedOnly = false } = {}) {
         const results = [], recovered = [];
         const health = Object.assign({}, (await store.getState(HEALTH).catch(() => null)) || {});
         for (const feed of allFeeds()) {
@@ -105,7 +105,8 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             if (!force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < interval) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
             try {
                 // (a keyed list makes its own request: fetchWith, src/intel/abusech.js)
-                const res = feed.fetchWith ? await feed.fetchWith() : await http.request(feed.url, {}, 60000);
+                // (0.6.170) storedOnly: a list that keeps its own history (Lumu's) answers from it, without asking its service
+                const res = feed.fetchWith ? await feed.fetchWith(storedOnly ? { storedOnly } : undefined) : await http.request(feed.url, {}, 60000);
                 if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `HTTP ${res.status}: the key was refused` : `HTTP ${res.status}`);
                 const text = feed.unpack ? await feed.unpack(res) : await res.text();
                 if (text.length > E.PHISH_FEED_MAX_BYTES) throw new Error(`too large (${text.length} bytes)`);
@@ -157,15 +158,19 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
 
     async function load() {
         const parts = { url: [], domain: [], address: [], ip: [] }, vers = {};
+        const inHeaders = { domain: [], ip: [] };
         for (const feed of allFeeds()) {
             if (!(await isOn(feed))) { vers[feed.id] = 'off'; continue; }
             const b = await store.getBlob(`feed_${feed.id}`);
             if (!b) continue;
             vers[feed.id] = b.info.updated;
-            parts[feed.kind].push({ name: feed.name, list: new Set(zlib.gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean)) });
+            const part = { name: feed.name, list: new Set(zlib.gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean)) };
+            parts[feed.kind].push(part);
+            if (feed.headers && inHeaders[feed.kind]) inHeaders[feed.kind].push(part);
         }
         const lookup = (ps) => ({ size: ps.reduce((n, p) => n + p.list.size, 0), get: (k) => { const p = ps.find(x => x.list.has(k)); return p ? p.name : null; } });
-        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address), ip: lookup(parts.ip) };
+        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address), ip: lookup(parts.ip),
+            headerDomain: lookup(inHeaders.domain), headerIp: lookup(inHeaders.ip) };
         versions = vers;
     }
     // Loads the shared copy the first time, and again when the daily task has made a newer one.
@@ -207,6 +212,16 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     async function domainHit(host) { const s = await ready(); return s ? domainHitIn(s, String(host || '').toLowerCase()) : null; }
     // (0.6.145) The list that has this server address (src/engine/route.js), or null.
     async function ipHit(ip) { const s = await ready(); return s && s.ip ? s.ip.get(String(ip || '').toLowerCase()) : null; }
+    // (0.6.170) The lists matched against every domain and server address in an email's headers (a feed's headers: true, so
+    // far Lumu's: src/engine/header-intel.js): [{ value, where, list }] for the ones listed.
+    async function headerHits({ domains = [], ips = [] } = {}) {
+        const s = await ready();
+        if (!s || !s.headerDomain) return [];
+        const out = [];
+        for (const d of domains) { const hit = domainHitIn({ domain: s.headerDomain }, String(d.value || '').toLowerCase()); if (hit) out.push({ value: d.value, where: d.where, list: hit }); }
+        for (const i of ips) { const hit = s.headerIp.get(String(i.value || '').toLowerCase()); if (hit) out.push({ value: i.value, where: i.where, list: hit }); }
+        return out;
+    }
     async function addressHit(address) { const s = await ready(); return s ? s.address.get(E.normalizeSenderEntry(address)) : null; }
     // Each list's state, for the dashboard: its copy (updated, count), its last download (lastAttempt, and
     // error, failedSince, failures when it failed), and missed: 'failed' (its last download failed), 'stale'
@@ -225,7 +240,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         }
         return out;
     }
-    return { sync, ready, urlHit, domainHit, addressHit, ipHit, status, sanitize, confidenceOf };
+    return { sync, ready, urlHit, domainHit, addressHit, ipHit, headerHits, status, sanitize, confidenceOf };
 }
 
 module.exports = { createFeeds, SYNC_MIN_INTERVAL_MS, STALE_MS };

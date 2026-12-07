@@ -130,7 +130,7 @@ const NEUTRAL_SIGNS = new Set(['outside-org', 'first-time', 'first-time-sender',
 // blocked or listed sender (they move an email on their own).
 // And a request to act (high-risk-request: new bank details, a wire, a password, a code, gift cards, remote access): an
 // invoice written again with "our bank details have changed" is a near copy by its words (above).
-const NEVER_SAFE_SIGNS = /lookalike|look-alike|phish|scam-sender|sender-domain-blocked|sender-domain-listed|blocked|malware|high-risk-request/;
+const NEVER_SAFE_SIGNS = /lookalike|look-alike|phish|scam-sender|sender-domain-blocked|sender-domain-listed|blocked|malware|high-risk-request|lumu-header/;
 // An email's sign kinds (with a request's own kinds: high-risk-request:bank), the neutral ones left out: what a Mark safe
 // answered, kept with the answer (the service's own words for its checks, never the email's).
 function signKindsOf(signals) {

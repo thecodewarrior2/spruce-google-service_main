@@ -734,6 +734,17 @@ All off by default, each turned on on its own Settings page with a key kept in S
   every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
   Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch
   adds (the first fetch too) is looked for in delivered mail, and the first re-checks run at once.
+  (0.6.170) **History** (`src/intel/lumu-history.js`, state `lumuHistory`): every domain and server address an incident named
+  (its `adversary` and `network-location` offenders; never a `network-endpoint`, the district's own device) is kept after
+  the incident closes, until an admin removes it (Settings → Lumu → History; `POST /api/lumu/history`, with the project ID);
+  the lists are the history less what was removed. A removed entry comes back only with an incident it wasn't removed with
+  (noted in Activity). Once, the last 175 days' incidents, open and closed, are asked for too (`POST
+  /api/secops/incidents/all`, 30-day windows: Lumu answers at most 31 days per question and 180 days back), so what closed
+  before the history existed is kept. **Headers** (`src/engine/header-intel.js`): Lumu's lists are matched against every
+  domain and server address in an email's headers (Reply-To, Sender, Return-Path, envelope-from, DKIM d=, Message-ID,
+  every Received hop's names and addresses, X-Originating-IP and the like, List-Unsubscribe): the sign `lumu-header`
+  (5). The re-check index (`src/recheck.js`) keeps the headers' domains and server addresses too, so a domain or address
+  Lumu names later finds delivered mail that has it there.
 - **Link clicks**: Gmail's log events, as an admin with the Reports privilege.
 
 Their data is never exported for retraining: their terms don't allow it to train an AI model.

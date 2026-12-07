@@ -116,8 +116,10 @@ test('the lists of server addresses: ThreatFox\'s and Lumu\'s, public addresses 
     const feeds = createFeeds({ http: createHttp({ fetch: async () => { throw new Error('offline'); } }), store: new MemoryStore(), engine: E, log: { error() {}, warn() {} } });
     assert.deepEqual([...feeds.sanitize({ kind: 'ip' }, '198.51.100.7:443\n10.0.0.1:80\nnot-an-ip\n[2001:db8::5]:8080\n')], ['198.51.100.7', '2001:db8::5']);
     assert.ok(abusechFeeds({ cfg: {}, key: {}, http: {} }).some(f => f.id === 'threatfoxips' && f.kind === 'ip'));
-    assert.deepEqual(lumuIps({ items: [{ status: 'open', adversaryTypes: ['Malware'], incidentGroupingFields: { adversary: '198.51.100.20' }, offendersSamples: [{ type: 'network-endpoint', value: '198.51.100.21:443' }, { type: 'network-location', value: 'bad.example' }] },
-        { status: 'open', adversaryTypes: ['Spam'], incidentGroupingFields: { adversary: '198.51.100.22' } }] }), ['198.51.100.20', '198.51.100.21']);
+    // (0.6.170) A "network-endpoint" offender is the district's own device that made the contact (Lumu's endpoint_ip), never
+    // the adversary: not taken. A "network-location" one that is a server's address (with its port) is.
+    assert.deepEqual(lumuIps({ items: [{ status: 'open', adversaryTypes: ['Malware'], incidentGroupingFields: { adversary: '198.51.100.20' }, offendersSamples: [{ type: 'network-endpoint', name: 'HOST1', endpoint_ip: '198.51.100.21', value: '198.51.100.21:443' }, { type: 'network-location', value: 'bad.example' }, { type: 'network-location', value: '198.51.100.24:8443' }] },
+        { status: 'open', adversaryTypes: ['Spam'], incidentGroupingFields: { adversary: '198.51.100.22' } }] }), ['198.51.100.20', '198.51.100.24']);
 });
 
 test('a listed delivering server is shown and measured (weight 0)', async () => {

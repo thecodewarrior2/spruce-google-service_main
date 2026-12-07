@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.170: Lumu's domains and server addresses kept after their incident closes, and matched in every email's headers
+
+- **Kept for good** (Settings → Lumu → History, `src/intel/lumu-history.js`): Lumu's API answers with the incidents open
+  now, so before this version a domain stopped counting ten minutes after its incident was closed in Lumu. Now every domain
+  and server address an incident names is kept, with when it was first and last named, until an admin removes it on the
+  History list (with the project ID; noted in Activity). Nothing is removed on its own. A removed entry comes back only
+  when a new Lumu incident names it (noted in Activity); an admin can also put it back (delivered mail is then looked
+  through for it).
+- **The incidents already closed**: once, the service asks Lumu for the last 175 days' incidents, open and closed (Lumu
+  answers at most 180 days back, 31 days per question: six questions), so what closed before this version is kept too. A
+  failure is tried again a day later; it changes nothing else. Muted incidents are never taken (an admin decided they
+  aren't a threat), and neither are spam ones.
+- **Matched in the headers** (`src/engine/header-intel.js`): until now Lumu's domains were matched against links and the
+  sender's domain, and its server addresses only against the server that delivered the email to Gmail (shown, not
+  counted). Now both are matched against every domain and server address in the headers: Reply-To, Sender, Return-Path,
+  the envelope sender, each DKIM signature's domain, the Message-ID, every server in the Received lines (names and
+  addresses), X-Originating-IP and the like, and List-Unsubscribe. A match is the new sign `lumu-header`, 5 points (as a
+  sender domain on a phishing list: enough to move an email on its own), naming where it was found. The other lists aren't
+  matched in the headers (only lists marked for it: Lumu's). The district's own domains and private addresses are never
+  looked up; Trusted senders aren't either.
+- **Delivered mail**: the re-check index keeps an email's header domains and server addresses too (at most 8 and 6), so a
+  domain or address Lumu names later finds the delivered email that has it in its headers. Server addresses are looked for
+  only for Lumu's list (ThreatFox's still only show on the delivering server).
+- **Made sure:** a Lumu offender of type `network-endpoint` is the district's own device that made the contact (Lumu's
+  `endpoint_ip`), not the adversary. 0.6.145 would have taken an address written in such an offender's `value`; only the
+  adversary and `network-location` offenders are read now.
+- Changes how email is judged: checks level 113 (delivered mail is checked again after the update). The judging files now
+  include `src/engine/route.js` too. README, docs/ARCHITECTURE.md, docs/HOW-IT-DECIDES.md, docs/INSTALL.md,
+  docs/PRIVACY.md.
+
 ## 0.6.169: six signs' points changed by the admins' answers (fewer false alarms, more phishing moved)
 
 The first change made from Health → Proposed weights' download (0.6.167): one organization's 1,232 answered emails (90

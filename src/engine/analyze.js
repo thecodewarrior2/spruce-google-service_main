@@ -19,6 +19,7 @@ const { fakeReplySigns } = require('./replychain');
 const { readAttachments } = require('./attachments');
 const { networkChecks } = require('./network');
 const Route = require('./route');
+const HeaderIntel = require('./header-intel');
 
 // (0.6.108) As many as the HTML reader keeps (500 seen, 300 hidden or quoted), the ones a reader sees first: before, the
 // first 300 in the email's order were judged, so hidden padding put the real link past the checks.
@@ -304,9 +305,13 @@ async function analyze(facts, ctx = {}) {
     // and that server looked up in Spamhaus and the lists (beside the network checks; never for Trusted senders or inside mail).
     const route = (() => { try { return Route.readRoute(facts, { mailbox, orgDomains: ctx.orgDomains || [], maxRaw: require('./mime').MAX_RAW }); } catch (e) { return { server: null, signs: [], tamper: false }; } })();
     const routeLookP = ctx.trusted || inside || !route.server ? Promise.resolve({ signs: [], found: [] }) : Route.routeLookups(ctx.intel || null, route.server).catch(() => ({ signs: [], found: [] }));
+    // (0.6.170) The district's own Lumu incidents, matched against every domain and server address in the headers
+    // (src/engine/header-intel.js; inside mail too: a staff account's Reply-To sent to one is as dangerous; never Trusted senders).
+    const headerLookP = ctx.trusted ? Promise.resolve({ signs: [], hits: [] }) : HeaderIntel.headerLookups(ctx.intel || null, facts, { orgDomains: ctx.orgDomains || [] }).catch(() => ({ signs: [], hits: [] }));
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
         .catch(() => ({ signals: [], checks: { failed: true } }));
     const routeLook = await routeLookP;
+    const headerLook = await headerLookP;
     const landing = await landingP;
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${facts.visibleText}\n${facts.hiddenText}`;
@@ -363,7 +368,7 @@ async function analyze(facts, ctx = {}) {
         ...linkSignals(judged),
         ...att.signals,
         ...net.signals,
-        ...(inside ? [] : route.signs), ...routeLook.signs,
+        ...(inside ? [] : route.signs), ...routeLook.signs, ...headerLook.signs,
         // A look-alike of the organization's domain that the look-alike watch found registered (0.5.36):
         // ctx.lookalikes, domain → 'strong' (new, or marked a threat) or 'weak' (there before the watch).
         ...safe(() => watchedLookalikeSigns(E, facts, judged, ctx.lookalikes)),

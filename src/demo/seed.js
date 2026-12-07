@@ -326,6 +326,23 @@ async function buildDemo({ now = Date.now(), cfg }) {
         lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: memorySecrets(), keyRe: require('../intel/lumu').KEY_RE, test: async () => ({ ok: true }), offline: true })
     };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };
+    // (0.6.170) Settings → Lumu → History in the demo: made-up incidents' domains and server addresses (documentation ranges),
+    // one still open, others closed in Lumu (still counting), one an admin removed.
+    {
+        const { createLumuHistory } = require('../intel/lumu-history');
+        let t = now - 40 * DAY;
+        const seedHistory = createLumuHistory({ store, now: () => t });
+        const inc = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+        await seedHistory.merge([{ value: 'invoice-portal-login.example', kind: 'domain', id: inc(1), types: ['phishing'] }, { value: '203.0.113.45', kind: 'ip', id: inc(2), types: ['c2c', 'malware'] }]);
+        t = now - 12 * DAY;
+        await seedHistory.merge([{ value: 'cdn-update-check.example', kind: 'domain', id: inc(3), types: ['malware'] }, { value: 'qxv7r2lmk.example', kind: 'domain', id: inc(4), types: ['dga'] }]);
+        t = now - 9 * DAY;
+        await seedHistory.remove('qxv7r2lmk.example', `it-admin@${(cfg.orgDomains || ['maple-schools.example'])[0]}`);
+        t = now - 4 * 60 * 1000;
+        await seedHistory.merge([{ value: 'staff-benefits-signin.example', kind: 'domain', id: inc(5), types: ['phishing'] }, { value: '198.51.100.23', kind: 'ip', id: inc(5), types: ['phishing'] }]);
+        await seedHistory.setBackfill({ at: now - 40 * DAY, done: true, found: 2 });
+        intel.lumuHistory = createLumuHistory({ store });
+    }
     intel.threats.enabled = { cloudflare: true, get safeBrowsing() { return !!cfg.safeBrowsing; } };
     return { store, staff, intel, raws };
 }
