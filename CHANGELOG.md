@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.173: Settings → Backup's import checks every list entry as its page does
+
+Checks level 115: delivered mail is checked again after the update.
+
+- **The import** (`src/settings-backup.js`): the Sender lists and remembered answers were written exactly as the file held
+  them. A file could give one of your own staff addresses a DMARC exception tied to another domain (forged mail from that
+  address then counted as inside mail, which the AI alone never moves), make your own or a personal mail provider's domain
+  a company's or a trusted sender, or date a remembered answer years ahead so it never expired. Now each entry the file
+  adds or changes is checked as its list's page checks it, and left out otherwise; entries already here, unchanged, stay.
+  A DMARC exception's "shared sending service" is worked out again, never taken from the file. Dates are never later than
+  now, and each list keeps its cap.
+- **The preview and the alert name what changes**: the preview lists the entries each list would gain and the ones left
+  out, with why; the import's alert names the first 10 each list gained and how many were left out (before, only counts:
+  a change could hide which sender became trusted).
+- **Never used for your own domains** (`src/pipeline.js` `withDmarcException`): a DMARC exception for an address of your
+  own domains, however it got on the list, is ignored.
+- A file whose API key names aren't a list is refused (it made the preview fail with a server error).
+
 ## 0.6.172: Follow links faster; dependencies updated
 
 The checks level stays 114: every email gets the same answers as in 0.6.171, sooner.

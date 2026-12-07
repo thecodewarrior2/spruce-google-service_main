@@ -299,6 +299,9 @@ Mail is still checked; one source of evidence is missing until it comes back.
 
 - **When:** an admin imported a settings file (Settings → Backup, 0.6.72), with the project ID typed. The alert names
   the file's date and who made it, and the sections imported; each ticked section became what the file holds.
+  (0.6.173) For each list, the entries it gained (the first 10 by name) and how many the lists' checks left out: an entry a
+  list's own page would refuse (a DMARC exception for one of your own addresses, your own or a personal mail provider's
+  domain as a company's or a trusted sender) is never imported.
 - **What it means:** the Sender lists, the remembered answers, the policy and the other sections imported decide what
   is moved and what is trusted. An import never switches to enforce mode, lets the AI alone move staff email, turns on
   Skip review, changes who is checked or where updates come from: those are made on their own pages.

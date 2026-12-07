@@ -4640,7 +4640,10 @@
                 if (sec.id === 'policy') detail = [sec.changes.length ? h('ul', { class: 'small' }, sec.changes.map(c => h('li', {}, `${c.key}: ${word(c.from)} → ${word(c.to)}`))) : h('div', { class: 'small muted', text: 'Nothing would change.' }),
                     sec.waits.length ? h('div', { class: 'small' }, h('b', { text: 'Not imported (make these on their page): ' }), sec.waits.map(w => `${w.key} → ${word(w.to)} (${w.why})`).join('; '), '.') : null];
                 else if (sec.id === 'phishTraining') detail = h('div', { class: 'small', text: sec.parts.length ? `${num(sec.parts[0].rules || 0)} rule${sec.parts[0].rules === 1 ? '' : 's'} and ${num(sec.parts[0].domains || 0)} link domain${sec.parts[0].domains === 1 ? '' : 's'} in the file; ${sec.changed ? 'different from the ones saved here' : 'the same as the ones saved here'}.` : 'Nothing in the file.' });
-                else if (sec.parts) detail = h('ul', { class: 'small' }, sec.parts.map(x => h('li', {}, `${BACKUP_PARTS[x.name] || x.name}: ${num(x.entries)} in the file; ${num(x.added)} added, ${num(x.changed)} changed, ${num(x.removed)} removed`)));
+                else if (sec.parts) detail = h('ul', { class: 'small' }, sec.parts.map(x => h('li', {}, `${BACKUP_PARTS[x.name] || x.name}: ${num(x.entries)} in the file; ${num(x.added)} added, ${num(x.changed)} changed, ${num(x.removed)} removed`,
+                    // (0.6.173) Which entries would be added, and which the lists' checks leave out (and why).
+                    x.addedKeys && x.addedKeys.length ? h('div', { class: 'muted', text: `Added: ${x.addedKeys.join(', ')}${x.added > x.addedKeys.length ? ', …' : ''}` }) : null,
+                    x.refusedCount ? h('div', { text: `Left out (${num(x.refusedCount)}): ${(x.refused || []).map(r => `${r.key} (${r.why})`).join('; ')}${x.refusedCount > (x.refused || []).length ? '; …' : ''}` }) : null)));
                 else if (sec.id === 'lookalikes') detail = h('div', { class: 'small', text: sec.marks.length ? sec.marks.map(m => `${m.domain} → ${m.status}`).join('; ') : 'Nothing would change.' });
                 else if (sec.id === 'switches') detail = h('div', { class: 'small', text: sec.changes.length ? sec.changes.map(c => `${c.label} ${c.to ? 'on' : 'off'}`).join('; ') : 'Nothing would change.' });
                 else if (sec.id === 'keys') detail = h('div', { class: 'small', text: `${sec.names.length ? sec.names.join(', ') : 'No keys'}, encrypted: type the passphrase the file was made with. Each key is tested before it is saved.` });
@@ -4668,7 +4671,7 @@
                             : d.id === 'keys' ? `${d.saved.length ? `saved ${d.saved.join(', ')}` : 'none saved'}${d.failed.length ? `; failed: ${d.failed.join('; ')}` : ''}`
                             : d.id === 'lookalikes' ? `${num(d.marked)} marked`
                             : d.id === 'switches' ? `${d.turned.length ? d.turned.join(', ') : 'nothing changed'}${d.failed.length ? `; failed: ${d.failed.join('; ')}` : ''}`
-                            : 'replaced with the file\'s'))));
+                            : `replaced with the file's${Object.values(d.refused || {}).length ? `; left out by the lists' checks: ${Object.values(d.refused).flat().map(r => `${r.key} (${r.why})`).join('; ')}` : ''}`))));
                     toast('Imported. Activity → What admins did records it, and the admins were alerted.');
                 } catch (e) { err.textContent = e.message; go.disabled = false; }
                 finally { acting--; busyEnd(bt); }

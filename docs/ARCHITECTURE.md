@@ -867,7 +867,10 @@ Their data is never exported for retraining: their terms don't allow it to train
   shape, at most 50,000 entries and 900 KB a document), previews each section's changes, and applies the ticked ones:
   the keys through each key's own save (tested with its service), the policy through `setPolicy` (the Policy page's
   checks; a change that page asks to be agreed to is never made: `GATED`), the lists by replacing their documents,
-  the switches through their own setters. Then the instance's caches of saved settings are forgotten; the others read
+  (0.6.173) each entry the file adds or changes checked as its list's page checks it (`checkedState`: a DMARC exception
+  only for an outside address with a readable proof, its `shared` worked out again; no company, proven or trusted domain
+  of your own or of a personal mail provider; dates never later than now; each list's cap) and left out otherwise, the
+  switches through their own setters. Then the instance's caches of saved settings are forgotten; the others read
   them again within a minute. Each import and each export with keys is an alert.
 - **The retraining export** (`src/training.js`; off until an admin allows it in Settings → Retraining). The emails an
   admin marked are read from Gmail when an admin downloads them: one per campaign, the newest copy still

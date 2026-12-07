@@ -1335,7 +1335,16 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             } finally {
                 cache.stale();
                 const label = Object.fromEntries(Backup.SECTIONS.map(x => [x.id, x.label]));
-                const said = out ? out.done.map(d => `${label[d.id]}${d.error ? ` (failed: ${d.error})` : ''}`).join(', ') : `the import stopped with an error (sections ticked: ${sections.map(s => label[s] || s).join(', ')})`;
+                // (0.6.173) With what each list gained (the first 10 names) and what was left out: the other admins see which
+                // sender became trusted, not only how many.
+                const lists = (d) => {
+                    const bits = [];
+                    for (const [n, keys] of Object.entries(d.added || {})) bits.push(`${n} +${keys.length}: ${keys.slice(0, 10).join(', ')}${keys.length > 10 ? ', …' : ''}`);
+                    const left = Object.values(d.refused || {}).reduce((t, l) => t + l.length, 0);
+                    if (left) bits.push(`${left} entr${left === 1 ? 'y' : 'ies'} left out by the lists' checks`);
+                    return bits.length ? ` [${bits.join('; ')}]` : '';
+                };
+                const said = out ? out.done.map(d => `${label[d.id]}${d.error ? ` (failed: ${d.error})` : ''}${lists(d)}`).join(', ') : `the import stopped with an error (sections ticked: ${sections.map(s => label[s] || s).join(', ')})`;
                 const made = typeof f.exportedAt === 'string' && f.exportedAt ? f.exportedAt.slice(0, 10) : 'on an unknown day';
                 const byWho = typeof f.exportedBy === 'string' && f.exportedBy ? ` by ${f.exportedBy.slice(0, 200)}` : '';
                 await service.alert('settings-import', `${admin.email} imported settings from a file made ${made}${byWho}: ${said || 'nothing'} (confirmed with the project ID).`).catch(() => {});

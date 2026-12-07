@@ -2167,6 +2167,9 @@ class Service {
         const a = facts && facts.auth, addr = String((facts && facts.senderAddress) || '').toLowerCase(), d = addr.split('@')[1] || '';
         if (!a || a.dmarc === 'pass' || !d) return facts;
         if (a.headerFrom && !sameOrgDomain(a.headerFrom, d)) return facts;
+        // (0.6.173) Never for an address of your own domains, however it got on the list (an imported file): the page refuses
+        // them, and an exception there made forged staff mail count as inside.
+        if (this.cfg.orgDomains.some(o => d === o || d.endsWith('.' + o))) return facts;
         const all = await this.dmarcExceptionsMap().catch(() => ({}));
         const e = Object.prototype.hasOwnProperty.call(all, addr) ? all[addr] : null;
         if (!e || !pinHolds(a, e.pin)) return facts;
@@ -4786,4 +4789,4 @@ class Service {
 
 require('./allowwatch').install(Service, { isAllowed });
 
-module.exports = { Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX };
+module.exports = { Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX, DMARC_EXCEPTIONS_MAX, DOMAIN_RE, sharedSending };

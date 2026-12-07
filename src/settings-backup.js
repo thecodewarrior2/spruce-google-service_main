@@ -138,6 +138,86 @@ async function exportSettings({ service, store, cfg, keys = {}, by, includeKeys 
 
 // --- Reading a file -----------------------------------------------------------------------------------------------
 // The file's text → its contents, checked: the format, every section's shape and size. Throws { status: 400 } with why.
+// --- (0.6.173) The Sender lists and remembered answers, checked entry by entry ------------------------------------------
+// An import wrote these lists exactly as the file held them, without the checks each list's own page makes: a file could
+// give one of your own staff addresses a DMARC exception tied to another domain (forged mail then counted as inside), make
+// your own or a personal mail provider's domain a company's, or date a remembered answer in the future (never expiring).
+// Each entry the file adds or changes is now checked as its page checks it; one that fails is left out (the preview and
+// the import say which, and why). Entries already here, unchanged, stay as they are. Dates are never later than now.
+const DATE_FIELDS = ['at', 'last', 'first', 'since'];
+const LIST_MAX = { dmarcExceptions: 500, confirmedDomains: 500, brandSenders: 500, staffNameSenders: 500, spamRescued: 300, promoKept: 3000 };
+const ADDRESS_RE = /^[^\s@"<>]+@[a-z0-9.-]+\.[a-z]{2,63}$/;
+function entryRefusal(name, key, v, ctx) {
+    const { E, P, cfg, service } = ctx;
+    const own = (d) => (cfg.orgDomains || []).some(o => d === o || d.endsWith(`.${o}`));
+    const personal = (d) => { try { return !!E.isPersonalMailDomain(d); } catch (e) { return false; } };
+    const reg = (d) => { try { return E.registrableDomain(d) || ''; } catch (e) { return ''; } };
+    const domainOk = (d) => P.DOMAIN_RE.test(d);
+    const k = String(key).toLowerCase();
+    // A trusted bare domain: never your own, never a personal mail provider's.
+    const trustedDomain = (d) => (!domainOk(d) ? `"${d.slice(0, 80)}" isn't a domain` : own(d) ? 'your own domains can\'t be on this list'
+        : personal(d) ? 'a personal mail provider\'s domain is everyone\'s' : null);
+    const addressOrDomain = (x) => (x.includes('@') ? (ADDRESS_RE.test(x) ? null : `"${x.slice(0, 80)}" isn't an email address`) : trustedDomain(x));
+    switch (name) {
+        case 'dmarcExceptions': {
+            const r = service && service.dmarcAddressRefusal ? service.dmarcAddressRefusal(k) : (ADDRESS_RE.test(k) ? null : 'not an email address');
+            if (r) return r;
+            const pin = v.pin;
+            if (!isMap(pin) || !['dkim', 'spf'].includes(pin.kind) || !domainOk(String(pin.domain || ''))) return 'its proof (a DKIM or SPF domain) isn\'t readable';
+            return null;
+        }
+        case 'confirmedDomains': {
+            if (reg(k) !== k) return `"${k.slice(0, 80)}" isn't a domain itself`;
+            const t = trustedDomain(k);
+            if (t) return t;
+            const brand = (E.SENDER_NAME_BRANDS || []).find(b => b.name === v.name);
+            if (!brand) return 'the company it belongs to isn\'t one this service knows';
+            if (!String(v.note || '').trim()) return 'it has no note saying where it was checked';
+            return null;
+        }
+        case 'brandSenders': {
+            const d = String(v.domain || '').toLowerCase();
+            const t = trustedDomain(d);
+            if (t) return t;
+            if (!String(v.brand || '').trim()) return 'it names no brand';
+            return null;
+        }
+        case 'provenDomains': return trustedDomain(k);
+        case 'staffNameSenders': case 'spamRescued': case 'promoKept': case 'spamSendersRemoved': {
+            if (k.includes('@') && own(k.split('@').pop())) return 'your own addresses can\'t be on this list';
+            return addressOrDomain(k);
+        }
+        case 'spamSenders': case 'promoSpam':
+            return k.includes('@') ? (ADDRESS_RE.test(k) ? null : `"${k.slice(0, 80)}" isn't an email address`) : (domainOk(k) ? null : `"${k.slice(0, 80)}" isn't a domain`);
+        case 'nearCopies': {
+            if (!['safe', 'phishing', 'spam'].includes(v.a)) return 'its answer isn\'t safe, phishing or spam';
+            const org = String(v.org || '').toLowerCase(), d = org.includes('@') ? org.split('@').pop() : org;
+            if (!d || own(d)) return 'a near-copy answer is for outside senders only';
+            return null;
+        }
+        default: return null;
+    }
+}
+// { map: what is written, added: [keys new to this installation], refused: [{ key, why }] }.
+function checkedState(name, next, cur, ctx) {
+    const map = {}, added = [], refused = [];
+    if (name === 'phishTraining' || !isMap(next)) return { map: next, added, refused };
+    const max = LIST_MAX[name] || MAX_ENTRIES;
+    for (const [key, v0] of Object.entries(next)) {
+        if (cur && Object.prototype.hasOwnProperty.call(cur, key) && same(cur[key], v0)) { map[key] = v0; continue; }
+        const v = Object.assign({}, v0);
+        for (const f of DATE_FIELDS) if (typeof v[f] === 'number' && v[f] > ctx.now) v[f] = ctx.now;
+        let why = entryRefusal(name, key, v, ctx);
+        if (!why && Object.keys(map).length >= max) why = `the list holds at most ${max} entries`;
+        if (why) { refused.push({ key: String(key).slice(0, 120), why }); continue; }
+        if (name === 'dmarcExceptions') v.shared = ctx.P.sharedSending(v.pin.domain);   // (never what the file says)
+        map[key] = v;
+        if (!cur || !Object.prototype.hasOwnProperty.call(cur, key)) added.push(String(key).slice(0, 120));
+    }
+    return { map, added, refused };
+}
+const checksContext = ({ service, cfg, now = Date.now() }) => ({ service, cfg, now, E: require('./engine/spruce').load(), P: require('./pipeline') });
+
 function parseFile(text) {
     const bad = (why) => Object.assign(new Error(why), { status: 400 });
     if (typeof text !== 'string' || !text.trim()) throw bad('Choose a settings file (Settings → Backup → Export makes one).');
@@ -168,13 +248,14 @@ function parseFile(text) {
     }
     if (s.lookalikes !== undefined && (!isMap(s.lookalikes) || Object.values(s.lookalikes).some(e => !isMap(e) || !['ours', 'harmless', 'threat'].includes(e.status)))) throw bad('The file\'s look-alike marks aren\'t readable.');
     if (s.switches !== undefined && (!isMap(s.switches) || Object.keys(s.switches).some(k => !SWITCHES.includes(k)))) throw bad('The file\'s switches aren\'t readable.');
-    if (f.keys !== null && f.keys !== undefined && (!isMap(f.keys) || typeof f.keys.data !== 'string')) throw bad('The file\'s keys aren\'t readable.');
+    if (f.keys !== null && f.keys !== undefined && (!isMap(f.keys) || typeof f.keys.data !== 'string' || (f.keys.names !== undefined && !Array.isArray(f.keys.names)))) throw bad('The file\'s keys aren\'t readable.');
     return f;
 }
 
 // --- Preview: what each section would change -----------------------------------------------------------------------
 async function previewImport(f, { service, store, cfg, now = Date.now() }) {
     const s = f.sections, out = [];
+    const ctx = checksContext({ service, cfg, now });
     if (service.refreshPolicy) await service.refreshPolicy({ force: true });
     if (s.policy) {
         const changes = [], waits = [], unknown = [];
@@ -192,13 +273,16 @@ async function previewImport(f, { service, store, cfg, now = Date.now() }) {
         const parts = [];
         for (const name of sec.states) {
             if (!(name in s[sec.id])) continue;
-            const cur = (await store.getState(name)) || {}, next = s[sec.id][name];
+            const cur = (await store.getState(name)) || {};
+            // (0.6.173) What would be written: each added or changed entry checked as its page checks it.
+            const ck = checkedState(name, s[sec.id][name], cur, ctx), next = ck.map;
             const added = Object.keys(next).filter(k => !(k in cur)).length, removed = Object.keys(cur).filter(k => !(k in next)).length;
             const changed = Object.keys(next).filter(k => k in cur && !same(cur[k], next[k])).length;
-            parts.push(Object.assign({ name, entries: Object.keys(next).length, added, removed, changed },
+            parts.push(Object.assign({ name, entries: isMap(s[sec.id][name]) ? Object.keys(s[sec.id][name]).length : 0, added, removed, changed, addedKeys: ck.added.slice(0, 50),
+                refused: ck.refused.slice(0, 50), refusedCount: ck.refused.length },
                 name === 'phishTraining' ? { rules: (next.rules || []).length, domains: (next.domains || []).length, added: 0, removed: 0, changed: same(cur.rules || [], next.rules || []) && same(cur.domains || [], next.domains || []) ? 0 : 1 } : {}));
         }
-        out.push({ id: sec.id, label: sec.label, parts, changed: parts.some(p => p.added || p.removed || p.changed) });
+        out.push({ id: sec.id, label: sec.label, parts, changed: parts.some(p => p.added || p.removed || p.changed || p.refusedCount) });
     }
     if (s.lookalikes) {
         const found = (((await store.getState('lookalikeWatch')) || {}).found) || {};
@@ -253,10 +337,17 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
         }
         return { changed, waits, failed };
     });
+    const ctx = checksContext({ service, cfg, now });
     for (const sec of SECTIONS) if (sec.states && want(sec.id) && s[sec.id]) await step(sec.id, async () => {
-        const written = [];
-        for (const name of sec.states) if (name in s[sec.id]) { await store.setState(name, s[sec.id][name]); written.push(name); }
-        return { written };
+        const written = [], added = {}, refused = {};
+        for (const name of sec.states) if (name in s[sec.id]) {
+            const ck = checkedState(name, s[sec.id][name], (await store.getState(name)) || {}, ctx);
+            await store.setState(name, ck.map);
+            written.push(name);
+            if (ck.added.length) added[name] = ck.added;
+            if (ck.refused.length) refused[name] = ck.refused;
+        }
+        return { written, added, refused };
     });
     if (want('lookalikes') && s.lookalikes) await step('lookalikes', async () => {
         const w = (await store.getState('lookalikeWatch')) || {};
@@ -290,4 +381,4 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
     return { done };
 }
 
-module.exports = { FORMAT, FORMAT_VERSION, SECTIONS, SECTION_IDS, KEY_IDS, PASSPHRASE_MIN, MAX_FILE_BYTES, GATED, encryptKeys, decryptKeys, exportSettings, parseFile, previewImport, applyImport };
+module.exports = { checkedState, FORMAT, FORMAT_VERSION, SECTIONS, SECTION_IDS, KEY_IDS, PASSPHRASE_MIN, MAX_FILE_BYTES, GATED, encryptKeys, decryptKeys, exportSettings, parseFile, previewImport, applyImport };
