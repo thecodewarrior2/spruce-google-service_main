@@ -350,6 +350,8 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
         return { written, added, refused };
     });
     if (want('lookalikes') && s.lookalikes) await step('lookalikes', async () => {
+        const made = typeof f.exportedAt === 'string' ? Date.parse(f.exportedAt) : NaN;
+        const fileMadeAt = Number.isFinite(made) && made <= now ? made : now;
         const w = (await store.getState('lookalikeWatch')) || {};
         w.found = w.found || {};
         let marked = 0;
@@ -358,8 +360,10 @@ async function applyImport(f, { service, store, cfg, keys = {}, by, sections = [
             if (!d || d.length > 253) continue;
             const cur = w.found[d];
             if (cur && cur.status === e.status) continue;
-            // (a domain this installation's watch hasn't found: kept with the mark, as the watch would keep it)
-            w.found[d] = Object.assign({}, cur || { domain: d, first: now, firstStatus: 'baseline' }, { status: e.status, by: who, at: now });
+            // (a domain this installation's watch hasn't found: kept with the mark, as the watch would keep it; 0.6.173: with
+            // when the file was made, so the watch's first find of it treats one registered since as new: pipeline.js)
+            const fromFile = !cur && e.status !== 'threat' ? { madeAt: fileMadeAt, by: who } : null;
+            w.found[d] = Object.assign({}, cur || { domain: d, first: now, firstStatus: 'baseline' }, { status: e.status, by: who, at: now }, fromFile ? { fromFile } : {});
             marked++;
         }
         if (marked) { await store.setState('lookalikeWatch', w); service.lookalikeCache = null; }

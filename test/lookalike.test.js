@@ -135,3 +135,23 @@ test('off (LOOKALIKE_WATCH=off): nothing asked', async () => {
     assert.equal(await t.svc.lookalikeStep(), null);
     assert.equal(t.asked.length, 0);
 });
+
+test('(0.6.173) a mark from an imported file stands only for a domain registered before the file was made', async () => {
+    const B = require('../src/settings-backup');
+    const t = setup();
+    const now = t.clock.get();
+    t.ages['mapleschools.example'] = 100;   // registered 100 days ago: after the file below (made 400 days ago)
+    const file = B.parseFile(JSON.stringify({ format: B.FORMAT, formatVersion: B.FORMAT_VERSION, version: '0.6.173', exportedAt: new Date(now - 400 * 86400000).toISOString(),
+        exportedBy: `it.madeup@${ORG}`, orgDomains: [ORG], sections: { lookalikes: {
+            'maple-schools.com': { domain: 'maple-schools.com', status: 'harmless' },            // 4000 days old: reviewed then, it stands
+            'mapleschools.example': { domain: 'mapleschools.example', status: 'harmless' },      // registered since the file: new
+            'maple-schools-k12.org': { domain: 'maple-schools-k12.org', status: 'ours' }         // 5 days old: new
+        } } }));
+    await B.applyImport(file, { service: t.svc, store: t.store, cfg: t.svc.cfg, by: `it.madeup@${ORG}`, sections: ['lookalikes'], now });
+    await runPass(t);
+    const found = (await t.store.getState('lookalikeWatch')).found;
+    assert.strictEqual(found['maple-schools.com'].status, 'harmless');
+    assert.strictEqual(found['mapleschools.example'].status, 'new');
+    assert.strictEqual(found['maple-schools-k12.org'].status, 'new');
+    assert.ok(!found['maple-schools.com'].fromFile && !found['mapleschools.example'].fromFile, 'decided once');
+});

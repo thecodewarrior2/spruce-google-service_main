@@ -4378,7 +4378,20 @@ class Service {
                     const back = !!e.gone;
                     Object.assign(e, { last: now, mx: r.mx, web: r.web, gone: null });
                     // Gone and registered again: someone else may have it now.
-                    if (back && !['ours'].includes(e.status)) { e.status = 'new'; e.first = now; newly.push(e); }
+                    if (back && !['ours'].includes(e.status)) { e.status = 'new'; e.first = now; newly.push(e); delete e.fromFile; continue; }
+                    // (0.6.173) A mark from an imported settings file, for a domain this watch hadn't found then: it stands only
+                    // for a domain registered before the file was made (one its admins could have reviewed). Registered since,
+                    // or within LOOKALIKE_NEW_DAYS, it is new, as any: a file can't mark a look-alike harmless before it exists.
+                    // Without RDAP's answer, it is asked again on the next pass (the mark meanwhile gives no sign either way).
+                    if (e.fromFile) {
+                        const age = this.intel.rdap ? await this.intel.rdap.ageDays(d).catch(() => null) : null;
+                        if (typeof age === 'number') {
+                            const madeAt = Number(e.fromFile.madeAt) || 0;
+                            if ((age < LOOKALIKE_NEW_DAYS || now - age * DAY > madeAt) && e.status !== 'threat') { e.status = 'new'; e.first = now; newly.push(e); }
+                            e.ageDays = age;
+                            delete e.fromFile;
+                        }
+                    }
                     continue;
                 }
                 const ageDays = this.intel.rdap ? await this.intel.rdap.ageDays(d).catch(() => null) : null;
@@ -4487,6 +4500,7 @@ class Service {
         const weightBefore = lookalikeWeight(e);
         e.status = status === 'watch' ? e.firstStatus : status;
         Object.assign(e, { by, at: this.now() });
+        delete e.fromFile;   // (0.6.173) an admin's own mark here: no longer only a file's
         await this.store.setState('lookalikeWatch', w);
         this.lookalikeCache = null;
         const words = { ours: 'the district\'s own (no sign in mail)', harmless: 'someone else\'s, harmless (no sign in mail)', threat: 'a threat (a strong sign in mail)', watch: 'watched as found' }[status];

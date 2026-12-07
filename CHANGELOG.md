@@ -16,6 +16,12 @@ Checks level 115: delivered mail is checked again after the update.
   a change could hide which sender became trusted).
 - **Never used for your own domains** (`src/pipeline.js` `withDmarcException`): a DMARC exception for an address of your
   own domains, however it got on the list, is ignored.
+- **Look-alike marks from a file** (`src/settings-backup.js`, `src/pipeline.js` `lookalikeStep`): a mark imported for a
+  domain this installation's watch hadn't found was kept as it was, so a file could mark a look-alike harmless before it
+  was even registered, and the watch then never warned about it. Such a mark is kept with when the file was made: when the
+  watch first finds the domain, the mark stands only if RDAP says it was registered before then (one your admins could have
+  reviewed); registered since, or within the last 30 days, it is new, with its alert and its sign. Moving settings to a
+  new installation keeps working for the domains you reviewed. Marked threats are kept as they are.
 - A file whose API key names aren't a list is refused (it made the preview fail with a server error).
 
 ## 0.6.172: Follow links faster; dependencies updated

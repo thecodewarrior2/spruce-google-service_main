@@ -314,7 +314,10 @@ swapped or replaced by look-alikes, other endings, a district's usual forms (`na
 `nameschools.com`), a role added. Each hour the next 80 are asked of Cloudflare's public resolver (does the
 name exist, with mail servers, with a website); a pass a day. The first pass takes stock; a name that
 appears later, or one registered in the last 30 days, is an alert and a strong sign in mail from it, replies
-to it and links to it. Admins mark each one: the district's own, harmless, or a threat.
+to it and links to it. Admins mark each one: the district's own, harmless, or a threat. (0.6.173) A mark imported from a
+settings file for a domain the watch hadn't found yet stands only if the watch's first find shows it registered before the file
+was made; registered since (or in the last 30 days), it is new, with its alert: a file can't silence a look-alike before it
+exists.
 
 ### Certificate logs, a second source (0.6.162)
 
