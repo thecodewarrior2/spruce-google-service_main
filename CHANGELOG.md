@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.176: quoted lures, and copies the service answered by itself (scan 4)
+
+Checks level 118: delivered mail is checked again after the update.
+
+- **A lure set apart as "an earlier message"** (`src/engine/analyze.js`, F3): an email with a made-up In-Reply-To and its
+  lure in quote markup was read by neither the text checks nor the AI (only its links counted). The quoted part is now
+  read like the rest of the email unless the conversation is real.
+- **A real conversation** (F16): Gmail's thread holds an earlier message *and* the reader wrote in it (Gmail's SENT
+  label). A sender's own earlier email made a thread of two, which counted before. When Gmail doesn't say whether the
+  reader wrote, the thread's size alone, as before. The same rule now decides whether quoted links count as the email's own.
+- **Copies answered by the service itself** (`src/pipeline.js`, F17): a remembered answer, a released campaign or a near
+  copy's answer made a copy count as reviewed, so no re-check (an update, a list, the later looks) ever judged it again.
+  The re-checks now look at them: an automatic Safe answer stands unless strong evidence is found (a phishing list, a
+  dangerous link); then the copy is judged afresh (`autoAnswerOverridden` on its record). An admin's own answer replaces
+  the automatic one (Undo brings it back), and is never judged again, as before.
+
 ## 0.6.175: the lookups' limits no longer follow the email's order (scan 4)
 
 Checks level 117: delivered mail is checked again after the update.

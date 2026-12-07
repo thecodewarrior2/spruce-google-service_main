@@ -201,6 +201,11 @@ async function pool(items, n, fn, stop = () => false) {
 // waiting for an admin, an admin's Keep in Review → Promotional, or its reader's report with Gmail's Report phishing. The
 // re-checks (after an update, a list, an hour, a day) never judge it again.
 const settled = (r) => !!r && (r.falseAlarm != null || !!r.markedBy || !!r.unclear || !!r.userPlaced || !!r.held || !!r.promoKept || !!r.userReported);
+// (0.6.176) Answered only by the service itself (a remembered answer, a released campaign, a near copy's answer: autoAnswered),
+// with no person's decision since: the re-checks still look at it, and strong evidence found later (a phishing list, a
+// dangerous link) outweighs the answer it repeated. An admin's own answer clears autoAnswered (mark).
+const autoOnly = (r) => !!r && !!r.autoAnswered && !r.unclear && !r.userPlaced && !r.held && !r.promoKept && !r.userReported;
+const reviewed = (r) => settled(r) && !autoOnly(r);
 // (0.6.59) What the service took a record for, in a few words (Remembered answers' "Was" column).
 function verdictOf(rec) {
     if (!rec) return 'unknown';
@@ -1288,7 +1293,7 @@ class Service {
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
-            threadSize: await this.threadSizeOf(rec.user, rec.threadId, facts) });
+            ...(ti => ({ threadSize: ti ? ti.size : null, readerWrote: ti ? ti.readerWrote : null }))(await this.threadInfoOf(rec.user, rec.threadId, facts)) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
         await this.selfProof(rec.user, facts, result);
@@ -1430,7 +1435,7 @@ class Service {
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
         const result = await analyze(facts, { staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
-            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+            colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, readerWrote: threadInfo ? threadInfo.readerWrote : null, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
         // (0.6.55) In Gmail's Promotions tab: never moved on the AI's spam answer alone (policy.js aiSpamOf).
@@ -3091,8 +3096,9 @@ class Service {
         if (!rec) return { error: 'not found' };
         this.forgetAnsweredCopies(rec.campaign);   // (0.6.92) the re-checks' lookup reads the answer again
         // (0.6.39) What it was before, for Undo (one step back: the answer, and the move it made).
-        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state };
-        let out = await this.store.updateRecord(key, Object.assign({ falseAlarm: !!falseAlarm, markedBy: by, spam: !falseAlarm && !!spam, undo: Object.assign({ at: this.now(), by }, prev) }, rec.unclear ? { unclear: false } : {}));
+        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state, autoAnswered: rec.autoAnswered || null };
+        // (0.6.176) A person's answer replaces the service's own (autoAnswered): the re-checks then leave it alone.
+        let out = await this.store.updateRecord(key, Object.assign({ falseAlarm: !!falseAlarm, markedBy: by, spam: !falseAlarm && !!spam, autoAnswered: null, undo: Object.assign({ at: this.now(), by }, prev) }, rec.unclear ? { unclear: false } : {}));
         if (falseAlarm && rec.falseAlarm !== true) await this.store.incStat(this.dayOf(this.now()), 'falseAlarms');
         const learned = falseAlarm ? await this.learnBrandSender(rec, by).catch(e => { this.log.error('brand sender:', e); return null; }) : null;
         // (0.6.56) Remembered: identical copies to anyone are answered the same way (autoAnswerOf), and those waiting now too.
@@ -3198,7 +3204,7 @@ class Service {
             const all = Object.assign({}, (await this.store.getState('brandSenders')) || {});
             if (all[u.brandSender]) { delete all[u.brandSender]; await this.store.setState('brandSenders', all); this._brandSenders = null; }
         }
-        const out = await this.store.updateRecord(key, { falseAlarm: u.falseAlarm === undefined ? null : u.falseAlarm, spam: !!u.spam, unclear: !!u.unclear, markedBy: u.markedBy || null, undo: null });
+        const out = await this.store.updateRecord(key, { falseAlarm: u.falseAlarm === undefined ? null : u.falseAlarm, spam: !!u.spam, unclear: !!u.unclear, markedBy: u.markedBy || null, ...(u.autoAnswered !== undefined ? { autoAnswered: u.autoAnswered || null } : {}), undo: null });
         if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} undid the answer on an email from ${rec.sender.address} to ${rec.user}.` });
         return { record: out };
     }
@@ -3723,7 +3729,7 @@ class Service {
         // (0.6.128) And mail that would be moved (monitor mode, or held) only because a link one letter from a brand's couldn't be
         // vouched for: a lookup (the domain's age, Cloudflare Security) didn't answer (network.js checks.typoUnvouched). The
         // second look can settle it. Moved mail isn't: an admin releases it.
-        const open = (r) => (r.action === 'flag' || (r.action === 'would-move' && !!(r.checks && r.checks.typoUnvouched))) && r.state === 'inbox' && !settled(r) && !r.recheck;
+        const open = (r) => (r.action === 'flag' || (r.action === 'would-move' && !!(r.checks && r.checks.typoUnvouched))) && r.state === 'inbox' && !reviewed(r) && !r.recheck;
         const due = [...hourOld.filter(r => open(r) && (r.laterChecks || 0) === 0), ...dayOld.filter(r => open(r) && (r.laterChecks || 0) <= 1)];
         return this.queueRechecks(due.slice(0, 1000).map(r => ({ user: r.user, id: r.messageId, receivedAt: r.receivedAt || null, source: 'later', round: (r.laterChecks || 0) + 1 })));
     }
@@ -3982,7 +3988,7 @@ class Service {
         // re-check that already moved it or would; (0.6.59) promotional mail an admin kept in Review → Promotional.
         // (A copy held by a brake waits for the admins: the brake's resume on Today, or the campaign's decision
         // on Threats → Campaigns.) Reviewed mail is never judged again, by an update's re-check or any other.
-        if (before && (before.state !== 'inbox' || settled(before) || (before.recheck && before.recheck.outcome !== 'flag'))) return { item, outcome: 'skipped' };
+        if (before && (before.state !== 'inbox' || reviewed(before) || (before.recheck && before.recheck.outcome !== 'flag'))) return { item, outcome: 'skipped' };
         let msg;
         try { msg = await timing.timed('Gmail fetch', () => this.gmail.raw(user, id)); }
         catch (e) { if (e instanceof GoogleApiError && e.status === 404) return { item, outcome: 'gone' }; throw e; }
@@ -4034,7 +4040,10 @@ class Service {
         const nearHard = auto0 && auto0.answer && auto0.answer !== 'safe' && !(before && before.userPlaced) ? auto0 : null;
         const auto = auto0 && !(auto0.answer && auto0.answer !== 'safe') ? auto0 : null;
         const strongNow = result.strong || (result.links || []).some(l => l.severity === 'danger');
-        if ((earlier && earlier.safe && !strongNow) || auto) return { item, outcome: 'answered', action: decision.action };
+        if (((earlier && earlier.safe) || auto) && !strongNow) return { item, outcome: 'answered', action: decision.action };
+        const answer0 = earlier && !earlier.safe ? earlier : nearHard;
+        // (0.6.176) Answered Safe by the service itself, and nothing strong found now: the answer stands.
+        if (autoOnly(before) && before.falseAlarm === true && !strongNow && !answer0) return { item, outcome: 'answered', action: decision.action };
         const answer = earlier && !earlier.safe ? earlier : nearHard ? { safe: false, spam: nearHard.answer === 'spam', by: nearHard.by, near: nearHard } : null;
         if (answer && (decision.action === 'flag' || decision.action === 'none')) decision = Object.assign({}, decision, { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move' });
         if (answer) decision = Object.assign({}, decision, { trigger: answer.spam ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger, why: answer.near ? `${decision.why}; ${nearWhy(answer.near)}, so it is answered the same way` : `${decision.why}; ${answer.by} answered this email ${answer.spam ? 'Spam' : 'Phishing'} on another copy${answer.sameSender ? ' (the same sender and subject, written a little differently for each reader)' : ''}, so this copy is answered the same way` });
@@ -4080,6 +4089,8 @@ class Service {
             const keep = new Set(['key', 'user', 'messageId', 'threadId', 'readHistoryId', 'processedAt', 'releasedBy', 'releasedAt', 'falseAlarm', 'markedBy', 'unclear', 'userPlaced']);
             const patch = Object.fromEntries(Object.entries(rec).filter(([k, v]) => !keep.has(k) && v !== undefined));
             if (answeredAs) Object.assign(patch, answeredAs);
+            // (0.6.176) The service's own Safe answer outweighed by strong evidence found now: it is judged afresh.
+            if (!answeredAs && autoOnly(before) && before.falseAlarm === true) Object.assign(patch, { falseAlarm: null, markedBy: null, spam: false, autoAnswered: null, undo: null, autoAnswerOverridden: { at: now, was: before.autoAnswered.kind || 'remembered', by: before.markedBy || null } });
             if (unlabeled) patch.suspiciousLabel = null;
             patch.arrival = before.arrival || { at: before.processedAt, score: before.score, status: before.status, action: before.action, firstTime,
                 ai: before.ai && typeof before.ai.probability === 'number' ? { probability: before.ai.probability, model: before.ai.model || null } : null,

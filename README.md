@@ -89,7 +89,7 @@ For each new Inbox message:
      that is only pictures;
      (0.6.103) Hiding is judged as a browser shows it: a font size or visibility a parent sets can be set back by
      its children; quote markup sets text apart only in a reply (0.6.106: one whose earlier message Gmail's thread really
-     holds), and links in a quote or in hidden text are still
+     holds; 0.6.176: and the reader wrote in that conversation, else the quote is read like the rest), and links in a quote or in hidden text are still
      looked up (security services, phishing lists, site age). HTML over 2 MB is read to 2 MB, and nesting past 400
      levels is flattened;
    - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files, links in PDFs and

@@ -295,7 +295,14 @@ async function analyze(facts, ctx = {}) {
     const relay = N.platformNotification(facts, ctx.orgDomains || []);
     const share = N.shareSource(facts, ctx.orgDomains || []);
     // A notification's note (the sharer's own message) can be set apart as a quotation: the text checks read it.
-    const bodyText = relay ? `${facts.visibleText}\n${facts.quotedText || ''}` : facts.visibleText;
+    // (0.6.176) A conversation is real only when Gmail's thread holds an earlier message and the reader wrote in it (Gmail's SENT
+    // label; unknown: the thread's size alone, as before): a sender's own earlier email made a thread of two, and In-Reply-To
+    // is the sender's to write. Otherwise the quoted part ("an earlier message") is read like the rest of the email, by the
+    // text checks and the AI: a lure set apart as a quotation was read by neither.
+    const readerWrote = typeof ctx.readerWrote === 'boolean' ? ctx.readerWrote
+        : (ctx.extraFacts && ctx.extraFacts.thread && typeof ctx.extraFacts.thread.readerWrote === 'boolean' ? ctx.extraFacts.thread.readerWrote : null);
+    const realThread = Number(ctx.threadSize) >= 2 && readerWrote !== false;
+    const bodyText = (relay || !realThread) && facts.quotedText ? `${facts.visibleText}\n${facts.quotedText}` : facts.visibleText;
     // Attachments and pictures (0.5.34): QR codes and links in them are checked like the email's own links.
     // (0.5.64) A sender's name claiming a brand whose domain list doesn't have the sender's domain ("Xoom, a PayPal
     // Service" from service.xoom.com): whose the domain is comes from public records (src/intel/ownership.js), as in
@@ -318,7 +325,6 @@ async function analyze(facts, ctx = {}) {
     // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
-    const realThread = Number(ctx.threadSize) >= 2;
     const ownLinks = (facts.links || []).map(l => (l && l.quoted && !realThread ? Object.assign({}, l, { quoted: undefined }) : l))
         .map((l, i) => [l, i]).sort((a, b) => ((a[0] && (a[0].hidden || a[0].quoted)) ? 1 : 0) - ((b[0] && (b[0].hidden || b[0].quoted)) ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
@@ -348,7 +354,7 @@ async function analyze(facts, ctx = {}) {
     const headerLook = await headerLookP;
     const landing = await landingP;
     const mailRecords = await mailRecordsP;
-    const allText = `${facts.subject}\n${facts.visibleText}\n${facts.hiddenText}`;
+    const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
     const ownership = await ownershipP;
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
     const safeOne = (f) => { try { return f(); } catch (e) { return null; } };
@@ -485,7 +491,7 @@ async function analyze(facts, ctx = {}) {
         links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: j.text, host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
         // (0.5.55) At most 8,000 characters: a longer text keeps its first 6,000 and its last 2,000, since the model
         // (since phish-tiny 0.20.0) reads a long email's start and its end.
-        bodyText: (t => t.length > 8000 ? `${t.slice(0, 6000)}\n${t.slice(-2000)}` : t)(String(facts.visibleText || '')),
+        bodyText: (t => t.length > 8000 ? `${t.slice(0, 6000)}\n${t.slice(-2000)}` : t)(String(bodyText || '')),
         recipient: mailbox.split('@')[0] || '',
         layout: facts.layout || [],
         mailChecks: headerSigns.map(s => s.kind).filter(Boolean)
