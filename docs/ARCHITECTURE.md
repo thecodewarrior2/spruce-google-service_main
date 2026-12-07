@@ -674,7 +674,10 @@ unknown after that):
 - **BIMI** (`bimiOf`), only when Gmail's DMARC passed for the sender: `default._bimi.<domain>` TXT, else its organizational
   domain's; `v=BIMI1` with an https `l=` (a logo) or `a=` (a Verified Mark Certificate; `l=` and `a=` both empty is a
   declination); and `_dmarc.<domain>` (else the organizational domain's `sp=`, then `p=`): `enforced` when p=quarantine or
-  p=reject with no `pct` below 100, as BIMI requires. The logo and the certificate are never fetched or validated.
+  p=reject with no `pct` below 100 and not DMARCbis's testing mode (`t=y`, 0.6.183), as BIMI requires. (0.6.183) For a
+  subdomain sender, `_dmarc.<organizational domain>` is always read too: its own `p=` must be at enforcement the same way
+  and its `sp=` not `none`, whether or not the subdomain has a record of its own (`org` names that domain). The logo and
+  the certificate are never fetched or validated.
 - **Kept:** each answer a day per domain (memory, and the shared store: `cache/mx|…`, `cache/bimi|…`, keyed by a hash), a
   failure 30 minutes; one lookup at a time per domain; at most 3,000 domains an hour per instance. Through
   `src/intel/http.js` (3 s per request at most, 8 at a time to cloudflare-dns.com, backing off when it is busy).

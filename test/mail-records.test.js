@@ -35,6 +35,23 @@ const ZONE = {
     'half-madeup.example': { MX: ['10 mail.half-madeup.example.'] },
     'default._bimi.half-madeup.example': { TXT: ['"v=BIMI1; l=https://half-madeup.example/l.svg; a=https://half-madeup.example/a.pem"'] },
     '_dmarc.half-madeup.example': { TXT: ['"v=DMARC1; p=quarantine; pct=50"'] },
+    // (0.6.183) Subdomains whose own policy is at enforcement but whose organizational domain's isn't (p=none; sp=none), and
+    // a brand in DMARC's testing mode (t=y).
+    'mail.loose-madeup.example': { MX: ['10 mx.loose-madeup.example.'] },
+    'default._bimi.mail.loose-madeup.example': { TXT: ['"v=BIMI1; l=https://loose-madeup.example/l.svg; a=https://loose-madeup.example/a.pem"'] },
+    '_dmarc.mail.loose-madeup.example': { TXT: ['"v=DMARC1; p=reject"'] },
+    '_dmarc.loose-madeup.example': { TXT: ['"v=DMARC1; p=none"'] },
+    'news.subnone-madeup.example': { MX: ['10 mx.subnone-madeup.example.'] },
+    'default._bimi.subnone-madeup.example': { TXT: ['"v=BIMI1; l=https://subnone-madeup.example/l.svg; a=https://subnone-madeup.example/a.pem"'] },
+    '_dmarc.news.subnone-madeup.example': { TXT: ['"v=DMARC1; p=reject"'] },
+    '_dmarc.subnone-madeup.example': { TXT: ['"v=DMARC1; p=reject; sp=none"'] },
+    'news.strict-madeup.example': { MX: ['10 mx.strict-madeup.example.'] },
+    'default._bimi.strict-madeup.example': { TXT: ['"v=BIMI1; l=https://strict-madeup.example/l.svg; a=https://strict-madeup.example/a.pem"'] },
+    '_dmarc.news.strict-madeup.example': { TXT: ['"v=DMARC1; p=quarantine"'] },
+    '_dmarc.strict-madeup.example': { TXT: ['"v=DMARC1; p=reject"'] },
+    'trial-madeup.example': { MX: ['10 mx.trial-madeup.example.'] },
+    'default._bimi.trial-madeup.example': { TXT: ['"v=BIMI1; l=https://trial-madeup.example/l.svg; a=https://trial-madeup.example/a.pem"'] },
+    '_dmarc.trial-madeup.example': { TXT: ['"v=DMARC1; p=reject; t=y"'] },
     // No MX but an address (the implicit MX); a null MX; nothing at all.
     'aonly-madeup.example': { A: ['192.0.2.20'] },
     'nullmx-madeup.example': { MX: ['0 .'], A: ['192.0.2.21'] },
@@ -67,19 +84,29 @@ test('the record readers: BIMI with and without a certificate, a declination; DM
     assert.deepEqual(M.dmarcPolicy(['v=DMARC1; p=quarantine; pct=50']), { policy: 'quarantine', pct: 50, enforced: false });
     assert.deepEqual(M.dmarcPolicy(['v=DMARC1; p=reject; sp=none'], { inherited: true }), { policy: 'none', pct: 100, enforced: false }, 'a subdomain reads sp=');
     assert.deepEqual(M.dmarcPolicy([]), { policy: '', pct: null, enforced: false });
+    assert.equal(M.dmarcPolicy(['v=DMARC1; p=reject; t=y']).enforced, false, 'DMARCbis testing mode');
+    assert.equal(M.dmarcPolicy(['v=DMARC1; p=reject; t=n']).enforced, true);
 });
 
 test('BIMI: a verified brand (a=, p=reject), a logo without a certificate, p=none, pct below 100, a subdomain under its organizational domain', async () => {
     const { r } = reader();
-    assert.deepEqual(await r.bimiOf('brand-madeup.example'), { domain: 'brand-madeup.example', record: true, vmc: true, dmarc: 'reject', pct: 100, enforced: true });
-    assert.deepEqual(await r.bimiOf('shop-madeup.example'), { domain: 'shop-madeup.example', record: true, vmc: false, dmarc: 'none', pct: 100, enforced: false });
-    assert.deepEqual(await r.bimiOf('half-madeup.example'), { domain: 'half-madeup.example', record: true, vmc: true, dmarc: 'quarantine', pct: 50, enforced: false });
-    assert.deepEqual(await r.bimiOf('news.brand-madeup.example'), { domain: 'brand-madeup.example', record: true, vmc: true, dmarc: 'quarantine', pct: 100, enforced: true }, 'the organizational domain\'s record and sp=');
-    assert.deepEqual(await r.bimiOf('nomail-madeup.example'), { domain: 'nomail-madeup.example', record: false, vmc: false, dmarc: '', pct: null, enforced: false });
+    assert.deepEqual(await r.bimiOf('brand-madeup.example'), { domain: 'brand-madeup.example', record: true, vmc: true, dmarc: 'reject', pct: 100, enforced: true, org: '' });
+    assert.deepEqual(await r.bimiOf('shop-madeup.example'), { domain: 'shop-madeup.example', record: true, vmc: false, dmarc: 'none', pct: 100, enforced: false, org: '' });
+    assert.deepEqual(await r.bimiOf('half-madeup.example'), { domain: 'half-madeup.example', record: true, vmc: true, dmarc: 'quarantine', pct: 50, enforced: false, org: '' });
+    assert.deepEqual(await r.bimiOf('news.brand-madeup.example'), { domain: 'brand-madeup.example', record: true, vmc: true, dmarc: 'quarantine', pct: 100, enforced: true, org: 'brand-madeup.example' }, 'the organizational domain\'s record and sp=');
+    assert.deepEqual(await r.bimiOf('nomail-madeup.example'), { domain: 'nomail-madeup.example', record: false, vmc: false, dmarc: '', pct: null, enforced: false, org: '' });
     const signs = (b) => M.mailRecordSigns({ sender: null, replyTo: [], bimi: b }).map(s => [s.kind, s.weight]);
     assert.deepEqual(signs(await r.bimiOf('brand-madeup.example')), [['bimi-vmc', 0]]);
     assert.deepEqual(signs(await r.bimiOf('shop-madeup.example')), [], 'no certificate: no sign');
     assert.deepEqual(signs(await r.bimiOf('half-madeup.example')), [], 'DMARC not at enforcement: no sign');
+    // (0.6.183) A subdomain needs its organizational domain's own policy at enforcement too; testing mode isn't enforcement.
+    assert.deepEqual(await r.bimiOf('mail.loose-madeup.example'), { domain: 'mail.loose-madeup.example', record: true, vmc: true, dmarc: 'reject', pct: 100, enforced: false, org: 'loose-madeup.example' }, 'parent at p=none');
+    assert.equal((await r.bimiOf('news.subnone-madeup.example')).enforced, false, 'parent with sp=none');
+    assert.deepEqual(await r.bimiOf('news.strict-madeup.example'), { domain: 'strict-madeup.example', record: true, vmc: true, dmarc: 'quarantine', pct: 100, enforced: true, org: 'strict-madeup.example' }, 'both at enforcement');
+    assert.equal((await r.bimiOf('trial-madeup.example')).enforced, false, 't=y');
+    assert.deepEqual(signs(await r.bimiOf('mail.loose-madeup.example')), [], 'parent not at enforcement: no sign');
+    assert.match(M.mailRecordSigns({ bimi: await r.bimiOf('news.strict-madeup.example') })[0].text, /p=quarantine, and strict-madeup\.example enforces it for itself and its subdomains/);
+    assert.equal(M.cleanMailRecords({ bimi: await r.bimiOf('news.strict-madeup.example') }).bimi.org, 'strict-madeup.example');
     assert.match(M.mailRecordSigns({ bimi: await r.bimiOf('brand-madeup.example') })[0].text, /naming a mark certificate \(not checked here\).*p=reject.*weren't downloaded or checked.*Not counted yet: being measured\./);
 });
 

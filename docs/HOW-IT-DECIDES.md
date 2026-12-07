@@ -125,7 +125,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   (`sender-no-mx`; a domain that doesn't exist at all has its own counted sign already); and, for a sender Gmail confirmed
   (DMARC passed), a brand's logo record: its domain publishes a BIMI logo naming a mark certificate (`a=`; 0.6.181: not checked, so
   shown as named, not verified) and enforces
-  DMARC (p=quarantine or p=reject on all failing mail) (`bimi-vmc`, evidence toward genuine). Only the DNS records are read:
+  DMARC (p=quarantine or p=reject on all failing mail, not in testing mode; 0.6.183: for a subdomain, its organizational
+  domain enforces it too, as BIMI requires) (`bimi-vmc`, evidence toward genuine). Only the DNS records are read:
   the logo and the certificate are never downloaded or checked. Health → Proposed weights shows what your answers say they
   should weigh.
 - **Imitation:** a brand's name on an address that isn't the brand's (an address on the brand's own top-level domain, such

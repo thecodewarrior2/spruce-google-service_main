@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.183: The brand-logo record checks a subdomain's organizational domain
+
+The checks level is unchanged: the sign below counts for nothing (weight 0, measured), so no email is judged differently.
+
+- **BIMI for a subdomain sender** (`src/intel/mailrecords.js`): the brand-logo sign (`bimi-vmc`) read the sender's own
+  DMARC policy, and its organizational domain's only when the subdomain had none. BIMI also requires the organizational
+  domain's own policy at enforcement (p=quarantine or p=reject on all failing mail) with sp= not none, so a brand that
+  enforces DMARC on one subdomain while its main domain stays at p=none doesn't qualify. Now a subdomain sender's
+  organizational domain is always read and must meet that; the sign names it ("and <domain> enforces it for itself and its
+  subdomains"), and the record keeps it (`org`).
+- **DMARC's testing mode** (`t=y`, from the DMARC revision, asks receivers to apply one step less) is no longer counted as
+  enforcement.
+- Answers kept from before the update (a day per domain) are used until they expire.
+- Tests: `test/mail-records.test.js` (made-up domains).
+
 ## 0.6.182: Payment receipts are not the "call this number" scam
 
 Checks level 124: delivered mail is checked again after the update.

@@ -9,7 +9,10 @@
 //   BIMI  Only when Gmail confirmed the sender (DMARC passed): does its domain (or its organizational domain) publish a BIMI
 //         record (default._bimi.<domain>, TXT "v=BIMI1; l=…; a=…"), does that record name a Verified Mark Certificate (a=,
 //         an https address), and is the domain's DMARC policy at enforcement (p=quarantine or p=reject, applied to all of its
-//         failing mail: no pct below 100), as BIMI requires? A verified brand is evidence toward genuine (sign `bimi-vmc`).
+//         failing mail: no pct below 100, not in testing mode t=y), as BIMI requires? (0.6.183) For a subdomain sender its
+//         organizational domain's own policy must be at enforcement too (its p=, and its sp= not none), as BIMI requires: a
+//         brand that enforces DMARC only on one subdomain hasn't protected its name. A verified brand is evidence toward
+//         genuine (sign `bimi-vmc`).
 //         Neither the logo (l=) nor the certificate (a=) is ever downloaded or checked: only the TXT records are read.
 //
 // What is sent: domain names only (the sender's and Reply-To domains, with _dmarc. and default._bimi. in front), to
@@ -41,7 +44,8 @@ function parseBimi(records) {
     return { record: https(t.l) || https(t.a), vmc: https(t.a) };
 }
 // A DMARC record's policy for a domain: p= on its own record, sp= (else p=) when it is its organizational domain's record.
-// { policy: 'reject' | 'quarantine' | 'none' | '', pct, enforced }.
+// { policy: 'reject' | 'quarantine' | 'none' | '', pct, enforced }. (0.6.183) t=y (DMARCbis's testing mode, which asks
+// receivers to apply one step less) is not enforcement.
 function dmarcPolicy(records, { inherited = false } = {}) {
     const r = (records || []).map(txtData).filter(t => /^\s*v\s*=\s*dmarc1\s*(;|$)/i.test(t));
     if (r.length !== 1) return { policy: '', pct: null, enforced: false };
@@ -49,7 +53,8 @@ function dmarcPolicy(records, { inherited = false } = {}) {
     const p = String((inherited && t.sp) || t.p || '').toLowerCase();
     const policy = ['reject', 'quarantine', 'none'].includes(p) ? p : '';
     const pct = t.pct === undefined || t.pct === '' ? 100 : Number(t.pct);
-    return { policy, pct: Number.isFinite(pct) ? pct : null, enforced: (policy === 'reject' || policy === 'quarantine') && pct === 100 };
+    const testing = String(t.t || '').toLowerCase() === 'y';
+    return { policy, pct: Number.isFinite(pct) ? pct : null, enforced: (policy === 'reject' || policy === 'quarantine') && pct === 100 && !testing };
 }
 
 // resolve(name, type): { status (0 found, 3 no such name, else a failure), answers: [{ type, data }] }; throws on no answer.
@@ -121,15 +126,24 @@ function createMailRecords({ http = null, resolve = null, store = null, engine: 
         });
     }
     // The domain's BIMI record and DMARC policy, its organizational domain's when it has none of its own:
-    // { domain: where the BIMI record is (or the domain), record, vmc, dmarc: policy, pct, enforced }, or null (failed).
+    // { domain: where the BIMI record is (or the domain), record, vmc, dmarc: policy, pct, enforced, org: the organizational
+    // domain when the sender is a subdomain ('' otherwise) }, or null (failed). (0.6.183) enforced also needs, for a
+    // subdomain, the organizational domain's own record at enforcement (p= quarantine or reject, pct 100, not t=y) with sp=
+    // not none, whether or not the subdomain has a record of its own.
     function bimiOf(domain) {
         return cached('bimi', domain, async () => {
             const org = regOf(domain);
             let at = domain, b = parseBimi(await txt(`default._bimi.${domain}`));
             if (!b.record && org && org !== domain) { const o = parseBimi(await txt(`default._bimi.${org}`)); if (o.record) { b = o; at = org; } }
-            let d = dmarcPolicy(await txt(`_dmarc.${domain}`));
-            if (!d.policy && org && org !== domain) d = dmarcPolicy(await txt(`_dmarc.${org}`), { inherited: true });
-            return { domain: at, record: b.record, vmc: b.vmc, dmarc: d.policy, pct: d.pct, enforced: d.enforced };
+            let d = dmarcPolicy(await txt(`_dmarc.${domain}`)), orgOk = true;
+            const sub = !!(org && org !== domain);
+            if (sub) {
+                const orgRec = await txt(`_dmarc.${org}`);
+                const own = dmarcPolicy(orgRec), inherited = dmarcPolicy(orgRec, { inherited: true });
+                if (!d.policy) d = inherited;
+                orgOk = own.enforced && inherited.policy !== 'none';
+            }
+            return { domain: at, record: b.record, vmc: b.vmc, dmarc: d.policy, pct: d.pct, enforced: d.enforced && orgOk, org: sub ? org : '' };
         });
     }
 
@@ -156,7 +170,7 @@ function mailRecordSigns(r) {
     if (!r) return out;
     const b = r.bimi;
     if (b && b.vmc && b.enforced) {
-        out.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${b.domain} publishes a BIMI brand logo naming a mark certificate (not checked here), and enforces DMARC (p=${b.dmarc}): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
+        out.push({ weight: 0, kind: 'bimi-vmc', text: `The sender's domain ${b.domain} publishes a BIMI brand logo naming a mark certificate (not checked here), and enforces DMARC (p=${b.dmarc}${b.org ? `, and ${b.org} enforces it for itself and its subdomains` : ''}): evidence toward a genuine brand (only its DNS records were read; the logo and the certificate weren't downloaded or checked). Not counted yet: being measured.` });
     }
     const why = (m) => (m.why === 'null-mx' ? 'it publishes a "null MX": it accepts no mail' : 'it has no mail servers (MX) and no address');
     const s = r.sender && r.sender.mail === false && r.sender.why !== 'nxdomain' ? r.sender : null;
@@ -174,7 +188,7 @@ function cleanMailRecords(x) {
     const dom = (v) => (typeof v === 'string' && NAME_RE.test(v) ? v : '');
     const mailOne = (m) => (m && dom(m.domain) ? { domain: dom(m.domain), mail: typeof m.mail === 'boolean' ? m.mail : null, why: ['mx', 'address', 'null-mx', 'none', 'nxdomain'].includes(m.why) ? m.why : '' } : null);
     const b = x.bimi && typeof x.bimi === 'object' && dom(x.bimi.domain) ? { domain: dom(x.bimi.domain), record: x.bimi.record === true, vmc: x.bimi.vmc === true,
-        dmarc: ['reject', 'quarantine', 'none'].includes(x.bimi.dmarc) ? x.bimi.dmarc : '', enforced: x.bimi.enforced === true } : null;
+        dmarc: ['reject', 'quarantine', 'none'].includes(x.bimi.dmarc) ? x.bimi.dmarc : '', enforced: x.bimi.enforced === true, org: dom(x.bimi.org) } : null;
     return { sender: mailOne(x.sender), replyTo: (Array.isArray(x.replyTo) ? x.replyTo : []).map(mailOne).filter(Boolean).slice(0, 2), bimi: b };
 }
 
