@@ -41,7 +41,8 @@ const kinds = (r) => r.signals.filter(s => /^(route|dkim)-/.test(s.kind || '')).
 const read = (raw) => readMessage(raw, { ownDomains: [ORG] });
 
 test('the delivering server is read from Gmail\'s own Received line only', () => {
-    const h = E.parseRawHeaders('Received: from evil.example (evil.example [198.51.100.9]) by relay.example; Thu, 03 Dec 2026 01:00:00 +0000\nReceived: from mail-out.bank.example (mail-out.bank.example. [203.0.113.10]) by mx.google.com with ESMTPS id x; Thu, 03 Dec 2026 01:44:10 +0000\n\n');
+    // (0.6.180) In a real email's order: Gmail's line on top, the sender's own below it.
+    const h = E.parseRawHeaders('Received: from mail-out.bank.example (mail-out.bank.example. [203.0.113.10]) by mx.google.com with ESMTPS id x; Thu, 03 Dec 2026 01:44:10 +0000\nReceived: from evil.example (evil.example [198.51.100.9]) by relay.example; Thu, 03 Dec 2026 01:00:00 +0000\n\n');
     assert.deepEqual(R.deliveringServer(h), { ip: '203.0.113.10', name: 'mail-out.bank.example', rdns: true, helo: 'mail-out.bank.example' });
     assert.equal(R.deliveringServer(E.parseRawHeaders('Received: by 2002:a05::1 with SMTP id x; Thu, 03 Dec 2026 01:44:10 +0000\n\n')), null);
     assert.equal(R.deliveringServer(E.parseRawHeaders('Received: from lan (lan [10.0.0.5]) by mx.google.com; Thu, 03 Dec 2026 01:44:10 +0000\n\n')), null, 'never a private address');

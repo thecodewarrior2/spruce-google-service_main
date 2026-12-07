@@ -91,7 +91,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   and a "RE:" that answers nothing in the mailbox (a fake reply chain).
 - **Route** (0.6.145): only Gmail's own record of the server that handed the email over is read (every earlier "Received"
   line was written by servers the sender chose). Counted: when the sender check passed only through the sender's DKIM
-  signature, text after the signature's length limit (`l=`), or a Subject or Reply-To the signature doesn't cover: anyone
+  signature, text after the signature's length limit (`l=`; 0.6.180: or a picture, link or form there), two copies of one
+  signature (0.6.180: `dkim-copied`, 3), or a Subject or Reply-To the signature doesn't cover: anyone
   on the way could have written those, so the sender isn't counted as confirmed (3 points; 2 for the subject alone; (0.6.169)
   the unsigned Subject or Reply-To is shown but no longer counted: on answered mail it was always genuine. The sender is still
   not counted as confirmed). An

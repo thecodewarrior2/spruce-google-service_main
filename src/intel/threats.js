@@ -290,12 +290,14 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
         // (0.6.140) Google's lists, kept here: every link answered from them, when they can be used (null: not downloaded
         // yet, or not updated for hours: the Lookup API, as before).
         if (sbLists) {
-            const urls = [...new Set([].concat(...sent.values()))];
+            // (0.6.180) Asked by the address as a browser reads it (forLookup: WHATWG URL), as the Lookup API is: the email's own
+            // spelling went to the lists, and "https://phish.example\@good.example/" was looked up as good.example.
+            const forms = [...sent.keys()];
             let local = null;
-            try { local = await sbLists.check(urls); } catch (e) { local = null; }
+            try { local = await sbLists.check(forms); } catch (e) { local = null; }
             if (local) {
                 source('list');
-                for (const u of urls) { const { from, ...r } = local.get(u) || { verdict: 'unknown', by: 'Google Safe Browsing', reason: 'not checked (lookup failed)' }; out.set(u, r); }
+                for (const [s, origs] of sent) { const { from, ...r } = local.get(s) || { verdict: 'unknown', by: 'Google Safe Browsing', reason: 'not checked (lookup failed)' }; for (const u of origs) out.set(u, r); }
                 return out;
             }
         }

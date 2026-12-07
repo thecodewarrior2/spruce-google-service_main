@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.180: sender signatures, Safe Browsing's lists and the adult check (review of the files not reviewed before)
+
+Checks level 122: delivered mail is checked again after the update.
+
+- **A copied sender signature** (`src/engine/route.js`): a second copy of a genuine DKIM signature (no length limit,
+  signing the subject) matched Gmail's pass for the genuine one, and what that one leaves out (text added after its
+  length limit, an unsigned subject) was no longer found. Two signatures with one start are now a sign of their own
+  (`dkim-copied`, 3), and the sender isn't counted as confirmed; a passing signature must match Gmail's domain as well.
+- **Markup added after a signature's length limit**: only text counted, so an added linked picture kept the sender
+  confirmed. A picture, a link or a form counts now; closing tags alone don't.
+- **Measuring a signed body** took 7 s on a line of 100,000 spaces: 44 ms.
+- **The delivering server** is read only from Gmail's own line at the top: when Gmail wrote none, a line the sender wrote
+  further down was used (only signs of no weight and the server lookups depended on it).
+- **Google's Safe Browsing lists** (`src/intel/threats.js`, `src/intel/sbupdate.js`): a link was looked up as the email
+  spelled it, so "https://phish.example\\@good.example/" was looked up as good.example (a browser opens phish.example).
+  Now as a browser reads it, as the Lookup API already was.
+- **The adult check** (`src/adult.js`): amounts of at most 15 digits and at most 200,000 characters read (200 links of
+  long digit paths held an instance for 14 s: 18 ms); a wallet address to pay keeps sextortion found when the email adds a
+  support or warning phrase (one such phrase turned the check off).
+- **Phishing lists** (`src/intel/feeds.js`): a stored copy is always dated after the one it replaces (two writes in one
+  millisecond kept the earlier copy in use; seen only in a test).
+
 ## 0.6.179: pictures decoded only at the size they say (review of the files not reviewed before)
 
 Checks level 121: delivered mail is checked again after the update.

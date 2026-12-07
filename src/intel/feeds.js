@@ -134,7 +134,10 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 const same = !!(info && added && added.length === 0 && info.count === entries.size);
                 if (!same) {
                     const gz = zlib.gzipSync([...entries].sort().join('\n'));
-                    await store.putBlob(name, gz, { updated: now(), count: entries.size, name: feed.name, kind: feed.kind });
+                    // (0.6.180) Always later than the copy it replaces: two writes in one millisecond (an entry removed and put
+                    // back) left the same date, and the copy loaded before was kept.
+                    const prior = await store.blobInfo(name).catch(() => null);
+                    await store.putBlob(name, gz, { updated: Math.max(now(), (Number(prior && prior.updated) || 0) + 1), count: entries.size, name: feed.name, kind: feed.kind });
                 }
                 results.push(Object.assign({ id: feed.id, name: feed.name, count: entries.size }, added ? { kind: feed.kind, added } : {}));
                 if (prev.error) {

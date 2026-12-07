@@ -105,6 +105,8 @@ function canonicalize(input) {
     if (m) { scheme = m[1].toLowerCase(); s = s.slice(m[0].length); }
     else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d*(?:[/?]|$))/.test(s)) return null;   // (mailto:, tel:…; not "host:8080/")
     if (scheme !== 'http' && scheme !== 'https') return null;
+    // (0.6.180) A browser reads "\" as "/" in a web address: "phish.example\@good.example" opens phish.example.
+    s = s.replace(/\\/g, '/');
     const end = s.search(/[/?]/);
     let auth = end < 0 ? s : s.slice(0, end), rest = end < 0 ? '' : s.slice(end);
     auth = auth.slice(auth.lastIndexOf('@') + 1).replace(/:\d*$/, '');

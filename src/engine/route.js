@@ -53,7 +53,14 @@ function reversedIp(ip) {
 // null when Gmail wrote none (mail between two accounts of one Google Workspace, or an inserted message).
 function deliveringServer(headers, receiverHost = 'mx.google.com') {
     const by = new RegExp(`\\bby ${receiverHost.replace(/\./g, '\\.')}\\b`, 'i');
-    const line = headers.filter(([h]) => h === 'received').map(([, v]) => v).find(v => by.test(v) && /^\s*from\s/i.test(v));
+    // (0.6.180) Only Gmail's own: the first such line, with nothing but Gmail's own lines above it. When Gmail wrote none, one
+    // further down is the sender's to write.
+    let line = null;
+    for (const [h, v] of headers) {
+        if (h !== 'received') continue;
+        if (by.test(v) && /^\s*from\s/i.test(v)) { line = v; break; }
+        if (!/\bby\s+(?:[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}|[a-z0-9.-]+\.google\.com)\b/i.test(v)) break;
+    }
     if (!line) return null;
     const m = /^\s*from\s+(\S+)\s*\(([^)]*)\)/i.exec(line);
     if (!m) return null;
@@ -84,7 +91,8 @@ function canonicalBody(raw, mode) {
     const sep = /\r?\n\r?\n/.exec(text);
     if (!sep) return '';
     let lines = text.slice(sep.index + sep[0].length).replace(/\r\n/g, '\n').split('\n');
-    if (mode === 'relaxed') lines = lines.map(l => l.replace(/[ \t]+$/, '').replace(/[ \t]+/g, ' '));
+    // (0.6.180) Spaces at a line's end taken off in a loop: /[ \t]+$/ took 7 s on a line of 100,000 spaces.
+    if (mode === 'relaxed') lines = lines.map(l => { let e = l.length; while (e > 0 && (l.charCodeAt(e - 1) === 32 || l.charCodeAt(e - 1) === 9)) e--; return l.slice(0, e).replace(/[ \t]+/g, ' '); });
     while (lines.length && lines[lines.length - 1] === '') lines.pop();
     if (!lines.length) return mode === 'relaxed' ? '' : '\r\n';
     return lines.join('\r\n') + '\r\n';
@@ -118,7 +126,13 @@ function readRoute(facts, ctx = {}) {
     const arLine = headers.find(([h, v]) => h === 'authentication-results' && v.split(';')[0].trim().toLowerCase() === receiver);
     const parts = arLine ? (E.authResultsParts(arLine[1]).parts || []) : [];
     const passed = parts.filter(p => p.method === 'dkim' && p.result === 'pass');
-    const verifiedSig = (s) => passed.some(p => (p.props['header.b'] ? s.b.startsWith(p.props['header.b']) : sameOrg(E, String(p.props['header.i'] || p.props['header.d'] || '').replace(/^.*@/, ''), s.d)));
+    // (0.6.180) Gmail names a passing signature by its start (header.b) and its domain: both must match, and a signature whose
+    // start another one shares isn't taken as the one that passed (a copy of a genuine signature without its length limit,
+    // signing the subject, matched Gmail's pass and hid what the genuine one leaves out: dkimCopies below).
+    const signerOf = (p) => String(p.props['header.i'] || p.props['header.d'] || '').replace(/^.*@/, '');
+    const shared = (s) => sigs.filter(x => x !== s && s.b.length >= 8 && x.b.length >= 8 && (x.b.startsWith(s.b.slice(0, 8)) || s.b.startsWith(x.b.slice(0, 8)))).length > 0;
+    const verifiedSig = (s) => !shared(s) && passed.some(p => (p.props['header.b'] ? s.b.startsWith(p.props['header.b']) && (!signerOf(p) || sameOrg(E, signerOf(p), s.d)) : sameOrg(E, signerOf(p), s.d)));
+    const dkimCopies = sigs.some(shared);
     const goodSigs = sigs.filter(verifiedSig);
     const aligned = goodSigs.filter(s => sameOrg(E, s.d, fromDomain));
     const signer = (aligned[0] || goodSigs[0] || {}).d || '';
@@ -148,6 +162,12 @@ function readRoute(facts, ctx = {}) {
         signs.push({ weight: 0, kind: 'route-old-signature', text: `${signer}'s signature was made ${days} days before the email reached Gmail: genuine mail is signed as it is sent. Not counted yet: being measured.` });
     }
 
+    // (0.6.180) Two signatures with one start: one is a copy of the other, which no sender writes (a genuine signature replayed
+    // with changes Gmail failed, while its pass still read as theirs).
+    if (dmarcPass && dkimCopies) {
+        out.tamper = true;
+        signs.push({ weight: 3, kind: 'dkim-copied', text: 'It carries two copies of one sender signature (DKIM), one changed: a genuine email\'s signature reused, the way a forged copy keeps passing the sender check. The sender isn\'t counted as confirmed.' });
+    }
     // What the signature leaves out, when the sender check rests on it alone.
     if (dmarcPass && aligned.length && !spfAligned) {
         // The best signature (any aligned one without the weakness clears it).
@@ -157,7 +177,11 @@ function readRoute(facts, ctx = {}) {
             if (ctx.maxRaw && Buffer.byteLength(raw) >= ctx.maxRaw) return true;   // (too long to measure: more than the signed part, as l= is small)
             const body = canonicalBody(raw, s.c.split('/')[1] === 'relaxed' ? 'relaxed' : 'simple');
             const bytes = Buffer.from(body, 'utf8');
-            return bytes.length > s.l + 2 && /\S/.test(bytes.subarray(s.l).toString('utf8').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|=\r?\n|=20/gi, ' '));
+            // (0.6.180) Text, or markup that shows or links something (a picture, a link, a form): an appended linked picture is
+            // only tags, and kept the sender confirmed.
+            const after = bytes.subarray(s.l).toString('utf8');
+            return bytes.length > s.l + 2 && (/\S/.test(after.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|=\r?\n|=20/gi, ' '))
+                || /<\s*(?:img|a|form|input|button|iframe|object|embed|svg|image|video|area|base|meta|link|style)\b|\b(?:href|src|srcset|action|formaction|background)\s*(?:=|3D)/i.test(after));
         });
         if (appended) {
             out.tamper = true;

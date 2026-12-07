@@ -107,7 +107,8 @@ const SX_CLAIM = [
 const SX_PAY = [
     ['bitcoin', /\b(?:bitcoin|btc|crypto ?currency|cryptocurrency|monero|xmr|usdt|litecoin)\b/],
     ['wallet', /\b(?:bc1[a-z0-9]{25,60}|[13][a-km-z1-9]{25,34})\b|\b(?:btc|bitcoin|crypto) (?:wallet|address)\b/],
-    ['payment demand', /\b(?:pay|send|transfer)\b[^.]{0,40}(?:\$\s?\d[\d,]{2,}|\d[\d,]{2,} ?(?:usd|dollars|eur|euros)\b)|(?:\$\s?\d[\d,]{2,}|\d[\d,]{2,} ?(?:usd|dollars)\b)[^.]{0,40}\b(?:to my|to this|to the following)\b/]
+    // (0.6.180) Amounts of at most 15 digits: an unbounded run was tried at every position (200 links of 8,000-digit paths: 14 s).
+    ['payment demand', /\b(?:pay|send|transfer)\b[^.]{0,40}(?:\$\s?\d[\d,]{2,15}|\d[\d,]{2,15} ?(?:usd|dollars|eur|euros)\b)|(?:\$\s?\d[\d,]{2,15}|\d[\d,]{2,15} ?(?:usd|dollars)\b)[^.]{0,40}\b(?:to my|to this|to the following)\b/]
 ];
 const SX_THREAT = [
     ['deadline', /\b(?:\d{1,3}|twenty[- ]four|forty[- ]eight|seventy[- ]two|one|two|three) (?:hours?|days?)\b[^.]{0,60}\b(?:pay|payment|send|transfer|receive|deadline|otherwise|or else)\b|\b(?:within|you have) (?:\d{1,3}|twenty[- ]four|forty[- ]eight|seventy[- ]two) hours?\b|\bdeadline\b/],
@@ -119,14 +120,17 @@ const firstNames = (list, t) => list.filter(([, re]) => re.test(t)).map(([n]) =>
 function adultOf(o = {}) {
     const links = Array.isArray(o.links) ? o.links.slice(0, 200) : [];
     const linkText = links.map(l => `${l && l.text ? l.text : ''} ${pathWords(l && l.href)}`).join(' \n ');
-    const raw = plain([o.subject, o.text, o.pictureText, linkText].filter(Boolean).join(' \n '));
+    // (0.6.180) At most 200,000 characters of text, 50,000 of the links' words.
+    const raw = plain([o.subject, String(o.text || '').slice(0, 200000), String(o.pictureText || '').slice(0, 50000), linkText.slice(0, 50000)].filter(Boolean).join(' \n '));
     if (!raw.trim()) return null;
     const t = neutralized(raw);
     const scamWarning = /\bsextortion\b/.test(t) || (SCAM_WORD.test(t) && WARNING.test(t));
     const support = SUPPORT.test(t), protective = support || FILTER.test(t), school = SCHOOL.test(t);
 
     // Sextortion: all three parts, and not a warning about the scam.
-    if (!scamWarning && !support) {
+    // (0.6.180) A wallet address to pay is no warning or support message: one added "privacy" or "scam" word turned the check off.
+    const wallet = /\b(?:bc1[a-z0-9]{25,60}|[13][a-km-z1-9]{25,34})\b/.test(t);
+    if ((!scamWarning && !support) || wallet) {
         const claim = firstNames(SX_CLAIM, t), pay = firstNames(SX_PAY, t), threat = firstNames(SX_THREAT, t);
         // A compromising video alone is too common a phrase: it counts with a recording of the reader, their webcam, the adult
         // sites they visited, or a threat to send it to their contacts.
