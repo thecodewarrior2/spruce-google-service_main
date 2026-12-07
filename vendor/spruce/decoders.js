@@ -42,7 +42,10 @@ function decodeIfEncoded(value) {
 }
 
 function base64UrlDecode(value) {
-    let b64 = String(value || '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    let b64 = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    let end = b64.length;
+    while (end > 0 && b64.charCodeAt(end - 1) === 61) end--;   // (service 0.6.178, F13) "=" trimmed in a loop: /=+$/ is quadratic
+    b64 = b64.slice(0, end);
     if (b64.length % 4 === 1) return null;
     b64 += '='.repeat((4 - (b64.length % 4)) % 4);
     try { return atob(b64); } catch (e) { return null; }

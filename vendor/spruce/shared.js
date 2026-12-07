@@ -100,7 +100,7 @@ function registrableDomain(hostname) {
 // and never logged in full. They are only unwrapped by strict offline decoders.
 // ---------------------------------------------------------------------------
 const SINGLE_USE_PATH_RE = /\/(reset|forgot|password|passwd|verify|verification|validate|activate|activation|confirm|confirmation|login|log-in|signin|sign-in|signup|sign-up|auth|oauth|magic|otp|invitation|invite|accept|approve|redeem|claim|rsvp|unsubscribe|unsub|optout|opt-out|optin|opt-in|subscribe|preferences|manage|remove)(?=[\/_.?#&=-]|$)/i;
-const SINGLE_USE_PARAM_RE = /(token|code|auth|key|nonce|ticket|sig|signature|magic|otp|hash|session|jwt|reset|verify|confirm|unsub\w*|optout)=/i;
+const SINGLE_USE_PARAM_RE = /(token|code|auth|key|nonce|ticket|sig|signature|magic|otp|hash|session|jwt|reset|verify|confirm|unsub\w{0,30}|optout)=/i;   // (service 0.6.178, F32: bounded)
 const SINGLE_USE_TEXT_RE = /\b(reset|forgot|password|verify|verification|confirm|activate|log ?in|sign ?in|unsubscribe|unsub|opt[- ]?out|manage (?:your )?(?:email )?(?:preferences|subscription)|update (?:your )?preferences|accept (?:the )?invitation|approve|redeem|claim|magic link|one[- ]time)\b/i;
 
 function isSingleUseToken(urlString, linkText = '') {
@@ -798,7 +798,8 @@ function senderDomainOwnedBy(brand, domain) {
 // as "(via Google Docs)" in brackets isn't.
 const VIA_PLATFORM_RE = /\s+via\s+(docusign|dropbox(\s+sign)?|adobe(\s+acrobat)?(\s+sign)?|acrobat\s+sign|google(\s+(docs|drive|sheets|slides|forms|classroom|calendar))?|sharepoint(\s+online)?|onedrive|box|zoom|canva|smartsheet|jotform|pandadoc|hellosign)\s*$/i;
 function colleagueNameKey(name) {
-    const words = String(name || '').normalize('NFKC').replace(VIA_PLATFORM_RE, '').toLowerCase().replace(/[([{].*?[)\]}]/g, ' ')
+    // (service 0.6.178, F33) The first 300 characters: a name of 30 KB of "[" held the bracket pattern for half a second.
+    const words = String(name || '').slice(0, 300).normalize('NFKC').replace(VIA_PLATFORM_RE, '').toLowerCase().replace(/[([{].*?[)\]}]/g, ' ')
         .replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(Boolean);
     return words.length >= 2 ? words.sort().join(' ') : '';
 }
@@ -1380,7 +1381,7 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
             // other people (not this account), written more than 12 hours apart, were copied from
             // different emails: no genuine email has that.
             const own = new Set([...get('delivered-to'), accountAddress].map(a => String(a || '').trim().toLowerCase()).filter(Boolean));
-            const others = forged.map(v => ({ to: (/\bfor\s+<?([^\s<>;]+@[^\s<>;]+?)>?[\s;]/i.exec(v + ' ') || [])[1], t: receivedTime(v) }))
+            const others = forged.map(v => ({ to: (/\bfor\s+<?([^\s<>;]+@[^\s<>;]+?)>?[\s;]/i.exec(String(v).slice(0, 4096) + ' ') || [])[1], t: receivedTime(v) }))   // (service 0.6.178, F19: the first 4 KB)
                 .filter(x => x.to && !own.has(x.to.toLowerCase()));
             const people = new Set(others.map(x => x.to.toLowerCase())).size;
             const spread = others.length ? Math.max(...others.map(x => x.t)) - Math.min(...others.map(x => x.t)) : 0;
@@ -1429,7 +1430,10 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
     // +tag (ann+news@x.org is ann@x.org's). Another address in the same domain, or the same name in another
     // domain, is what an alias, a group or a domain change shows too: a weak sign. Another address in
     // another domain is the trick (the reader's own address shown on a mass mailing): a sign.
-    for (const to of get('to').flatMap(addressList).slice(0, 20)) {
+    // (service 0.6.178) An entry over 1 KB is read by its first and last 512 characters: a name of 64 KB of quotes or spaces
+    // held these patterns for seconds (scan 4, F2, F15, F31). A real entry is far shorter.
+    for (const to0 of get('to').flatMap(addressList).slice(0, 20)) {
+        const to = to0.length > 1024 ? `${to0.slice(0, 512)}${to0.slice(-512)}` : to0;
         const tm = /^\s*"?([^"<]*?)"?\s*<([^>]*)>/.exec(to);
         const name = tm ? decodeEncodedWords(tm[1]).trim().replace(/^['"\s]+|['"\s]+$/g, '').replace(/^mailto:/i, '') : '';
         const shown = ((name.match(EMAIL_IN_TEXT_RE) || [])[0] || '').toLowerCase().replace(/^'+|'+$/g, '');

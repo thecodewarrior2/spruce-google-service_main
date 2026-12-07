@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.178: slow patterns (scan 4)
+
+Checks level 120: delivered mail is checked again after the update (an over-long header is now read in part, which could
+change a verdict on such an email).
+
+Timed end to end (reading and judging one email with a 64 KB header), before → after:
+
+- **The To line** (`vendor/spruce/shared.js`, F2, F15, F31): a name of quotes or spaces about 4 s → 20 ms. An entry over
+  1 KB is read by its first and last 512 characters.
+- **Names in To, Cc and Reply-To** (F33): brackets in a name 0.6 s → 20 ms; a name is compared by its first 300
+  characters (a real name keeps its fingerprint).
+- **Delivery records** (F19): the "for" address is read from a record's first 4 KB.
+- **Link parameters and decoders** (F12, F13, F32): "=" trimmed in a loop; an unsubscribe parameter's name is read to 35
+  characters.
+- **DKIM signatures** (`src/promotional.js`, F18): a tag's value read in one pass (its spaces were trimmed by a quadratic
+  pattern).
+
 ## 0.6.177: smaller trust gaps (scan 4)
 
 Checks level 119: delivered mail is checked again after the update.

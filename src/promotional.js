@@ -30,7 +30,7 @@ function headerValues(raw) {
 function dkimTags(value) {
     const tags = {};
     for (const part of String(value || '').split(';')) {
-        const m = /^\s*([a-z]+)\s*=\s*([\s\S]*?)\s*$/i.exec(part);
+        const m = /^\s*([a-z]+)\s*=([\s\S]*)$/i.exec(part);   // (0.6.178, F18: the spaces go below; a lazy value and \s*$ were quadratic)
         if (m) tags[m[1].toLowerCase()] = m[2].replace(/\s+/g, '');
     }
     return tags;
