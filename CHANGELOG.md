@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.171: a review of the changes since 0.6.108: time limits, shared domains and shared-service proof
+
+Checks level 114: delivered mail is checked again after the update.
+
+- **Landing pages** (`src/intel/landing.js`, Settings → Policy → Landing page, off by default): a page nested thousands of
+  tags deep took up to a minute to read, and nothing else ran meanwhile. The open tags are now tracked in constant time,
+  and a page is read 8 KB at a time for at most 0.3 s; what was read by then is judged.
+- **Follow links** (`src/intel/follow.js`, `src/engine/analyze.js`): the time limit of each request was the time without
+  any data, so a server sending a byte every two seconds held the email as long as it liked. Now each request has 5 s in
+  all, each link's chain 12 s, and an email's links 20 s; past it, a chain ends where it got to.
+- **Near-copy answers** (`src/near-copy.js`): on domains whose every customer gets a subdomain (onmicrosoft.com,
+  myshopify.com, zendesk.com, sendgrid.net, github.io and others), every customer was one sender organization, so an
+  answer on one tenant's email covered another tenant's near copy. Each customer is now its own organization (answers kept
+  under the old grouping no longer match: they are made again by the next answers).
+- **DMARC exceptions on a shared sending service**: they never made an address a Trusted sender, but its mail still counted
+  as verified for remembered answers, a dismissed campaign and near-copy answers, though anyone with an account on that
+  service can make the same proof. Such mail (`sharedProof` on its record) now gets none of them, and a Mark safe on it
+  isn't remembered.
+- **Outside services' answers** (`src/intel/http.js`): the time limit ended when an answer began, and its size was checked
+  only once read. Now the limit lasts until the answer is read, and an answer over 64 MB (crt.sh: 30 MB) is refused while
+  it arrives.
+
 ## 0.6.170: Lumu's domains and server addresses kept after their incident closes, and matched in every email's headers
 
 - **Kept for good** (Settings → Lumu → History, `src/intel/lumu-history.js`): Lumu's API answers with the incidents open

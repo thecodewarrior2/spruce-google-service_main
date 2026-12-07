@@ -104,7 +104,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   (DBL), the phishing lists, or ThreatFox's or Lumu's server addresses. They get weights once reviews show which ones
   find phishing rather than false alarms: (0.6.160) Health → Proposed weights shows what your answers say they should be.
 - **Landing pages** (0.6.161, Settings → Policy → Landing page, off by default, with Follow links on): the page a
-  followed link ends on is read once as text (never run) for a password field, a sign-in form sending what is typed to
+  followed link ends on is read once as text (never run; 0.6.171: for at most 0.3 s, so a page nested thousands of tags deep
+  is judged on what was read by then) for a password field, a sign-in form sending what is typed to
   another site, and the brand it names. Measured, not counted yet (weight 0, shown on the email and in Health → Model
   health, Signs on false alarms): a password field under a brand's name on a site that isn't the brand's
   (`landing-password-not-brand`), and a sign-in page whose form sends to another site (`landing-signin-form-elsewhere`).
@@ -164,7 +165,10 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
   amounts, dates or names, from the same sender organization, Gmail confirming it on both) get the same answer too: Safe,
   Phishing (moved) or Spam (moved). A carried Safe never covers a near copy with something new: a sign, a link site, a
   reply address or attachment kind the answered email didn't have, a look-alike, a list, a dangerous link, a request for
-  bank details, a wire or a password, or a much higher AI score (Settings → Policy → Near-copy answers).
+  bank details, a wire or a password, or a much higher AI score (Settings → Policy → Near-copy answers). (0.6.171) On a
+  domain whose every customer gets a subdomain of its own (a Microsoft 365 tenant at onmicrosoft.com, a shop, a help desk, a
+  hosted site), each customer is its own sender organization. Mail verified only through a DMARC exception on a shared
+  sending service gets no remembered, campaign or near-copy answer (anyone with an account there can make that proof).
 - **Sender standing** (Settings → Policy): a sender that has mailed you the same way for a month, or one an admin marked
   safe, isn't flagged or moved on the AI score alone. Any rule sign, a new link site or a new Reply-To cancels it.
   (0.6.133) A Phishing answer on a platform's notification (Google, DocuSign, Dropbox…) is about the person who shared, so

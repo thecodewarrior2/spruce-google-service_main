@@ -117,10 +117,28 @@ const alikePercent = (bits) => Math.round((bits / BITS) * 100);
 
 // The sender organization an answer belongs to: the registrable domain of the address, or the address itself at a personal
 // mail provider (gmail.com: one person, not everyone there), as Spam senders count a sender.
+// (0.6.171) Domains whose every customer gets a subdomain of their own (a Microsoft 365 tenant, a shop, a help desk, a hosted
+// site): each customer is its own sender organization, never the service's whole domain (DMARC passes for any tenant, so an
+// answer on one tenant's mail carried to another's near copy).
+const SHARED_TENANT_DOMAINS = ['onmicrosoft.com', 'sharepoint.com', 'myshopify.com', 'zendesk.com', 'freshdesk.com', 'freshservice.com',
+    'helpscoutapp.com', 'intercom-mail.com', 'sendgrid.net', 'amazonses.com', 'mailgun.org', 'mailchimpapp.com', 'mandrillapp.com',
+    'hubspotemail.net', 'herokuapp.com', 'github.io', 'gitlab.io', 'blogspot.com', 'wixsite.com', 'weebly.com', 'square.site',
+    'squarespace.com', 'wordpress.com', 'appspot.com', 'web.app', 'firebaseapp.com', 'netlify.app', 'vercel.app', 'pages.dev',
+    'workers.dev', 'azurewebsites.net', 'cloudfront.net', 'glitch.me', 'repl.co', 'onrender.com', 'fly.dev', 'ngrok.io',
+    'myftpupload.com', 'webflow.io', 'carrd.co', 'notion.site', 'typeform.com', 'jotform.com', 'zohodesk.com', 'my.salesforce.com'];
+function sharedTenantOf(d) {
+    for (const s of SHARED_TENANT_DOMAINS) {
+        if (d === s) return d;
+        if (d.endsWith(`.${s}`)) { const rest = d.slice(0, -s.length - 1); return `${rest.slice(rest.lastIndexOf('.') + 1)}.${s}`; }
+    }
+    return null;
+}
 function senderOrgOf(address, E) {
-    const a = String(address || '').toLowerCase(), d = a.split('@')[1] || '';
+    const a = String(address || '').toLowerCase(), d = (a.split('@')[1] || '').replace(/\.+$/, '');
     if (!d) return '';
     if (E && E.isPersonalMailDomain(d)) return a;
+    const tenant = sharedTenantOf(d);
+    if (tenant) return tenant === d && SHARED_TENANT_DOMAINS.includes(d) ? a : tenant;
     try { return (E && E.registrableDomain(d)) || d; } catch (e) { return d; }
 }
 
@@ -147,4 +165,4 @@ function signKindsOf(signals) {
     return [...out].sort().slice(0, 30);
 }
 
-module.exports = { nearPrintOf, agreeingBits, alikePercent, senderOrgOf, signKindsOf, tokens, NEAR_MIN_BITS, NEAR_PER_ORG, NEAR_MAX, BITS, NEVER_SAFE_SIGNS };
+module.exports = { nearPrintOf, agreeingBits, alikePercent, senderOrgOf, SHARED_TENANT_DOMAINS, signKindsOf, tokens, NEAR_MIN_BITS, NEAR_PER_ORG, NEAR_MAX, BITS, NEVER_SAFE_SIGNS };

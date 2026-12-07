@@ -74,11 +74,16 @@ async function judgeLinks(E, links) {
 // (0.6.111) Each link not decoded offline (short links only, or all links, as the setting says), at most follower.PER_EMAIL asked about an email: its destination becomes the
 // link's finalUrl (looked up by the network checks as any link's), and the link is judged again with it (a well-known site's
 // name on a short link to another site). [{ from, to }] for the record's information line.
+// (0.6.171) All within FOLLOW_EMAIL_MS (each link's chain stops at it, and no link is started after it): a slow server held
+// an email's processing as long as it liked.
+const FOLLOW_EMAIL_MS = 20000;
 async function followLinks(E, judged, follower, who = {}) {
     const out = [];
     let tried = 0;
+    const until = Date.now() + FOLLOW_EMAIL_MS;
+    who = Object.assign({}, who, { until });
     for (const j of judged) {
-        if (tried >= follower.PER_EMAIL) break;
+        if (tried >= follower.PER_EMAIL || Date.now() >= until) break;
         if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', who)) continue;
         tried++;
         j.followTried = true;   // (0.6.161) only such a link's landing page may be read (readLandings)
@@ -560,6 +565,9 @@ async function analyze(facts, ctx = {}) {
         classroomInside: classroomInside || undefined,
         // (0.6.136) A Google share or notification sent by one of your people: inside mail for the policy, as classroomInside.
         shareInside: shareInside || undefined,
+        // (0.6.171) Verified only by a DMARC exception whose proof is a shared sending service's (anyone with an account there
+        // can make it): no remembered, campaign or near-copy answer carries to it (pipeline.js), as no allowlist does.
+        sharedProof: !!(facts.auth && facts.auth.dmarcException && facts.auth.dmarcException.shared) || undefined,
         // (0.6.109) From the reader's own name on a verified personal account (colleagueInContext): policy.js never moves it on
         // the checks alone.
         selfPersonal: signals.some(x => x && x.kind === 'self-personal') || undefined,

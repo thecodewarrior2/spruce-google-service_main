@@ -7,7 +7,11 @@
 //     while (its Retry-After, at most 15 minutes, or 2 s doubling to 5 minutes, with jitter), and
 //     requests to it fail at once (ServiceBusyError) so the caller moves on. A failed lookup is never
 //     taken for "safe": the link or domain is only "not checked". A success (or a 404) clears the count.
+//   - (0.6.171) the time limit lasts until the answer is read (text() or json()), not only until it starts, and an answer
+//     over options.maxBytes (MAX_BYTES unless the caller gives less) is refused while it arrives (a service that sent
+//     slowly, or without end, held the service's memory and time).
 const PARALLEL_DEFAULT = 8;
+const MAX_BYTES = 64 * 1024 * 1024;
 const PARALLEL = { 'safebrowsing.googleapis.com': 4 };
 const BACKOFF = { firstMs: 2000, maxMs: 5 * 60 * 1000, retryAfterMaxMs: 15 * 60 * 1000 };
 
@@ -44,15 +48,48 @@ function createHttp({ fetch: fetchImpl = fetch, now = () => Date.now(), parallel
         } else st.running++;
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), Math.max(1, ms - (Date.now() - t0)));
+        if (timer.unref) timer.unref();
+        let kept = false;
+        const { maxBytes: maxOpt, ...fetchOptions } = options;
+        const maxBytes = Number.isFinite(maxOpt) && maxOpt > 0 ? Math.min(maxOpt, MAX_BYTES) : MAX_BYTES;
         try {
-            const res = await fetchImpl(url, Object.assign({}, options, { signal: ctl.signal }));
+            const res = await fetchImpl(url, Object.assign({}, fetchOptions, { signal: ctl.signal }));
             const status = res && typeof res.status === 'number' ? res.status : 200;
             if (status === 429 || (status >= 500 && status <= 599)) {
                 st.failures++;
                 if (status === 429 || st.failures >= 3) st.until = now() + backoffMs(st, res);
             } else if (status < 400 || status === 404) { st.failures = 0; st.until = 0; }
-            return res;
-        } finally { clearTimeout(timer); release(st); }
+            if (!res || !res.body || typeof res.body.getReader !== 'function') return res;
+            kept = true;
+            return bounded(res, host, ctl, timer, maxBytes);
+        } finally { if (!kept) clearTimeout(timer); release(st); }
+    }
+    // The answer, read within the request's time limit and at most maxBytes (text() and json() read it once).
+    function bounded(res, host, ctl, timer, maxBytes) {
+        let once = null;
+        const read = async () => {
+            try {
+                const reader = res.body.getReader(), chunks = [];
+                let n = 0;
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    n += value.byteLength;
+                    if (n > maxBytes) { ctl.abort(); throw new Error(`${host}: the answer is larger than ${maxBytes} bytes`); }
+                    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+                }
+                return Buffer.concat(chunks).toString('utf8');
+            } finally { clearTimeout(timer); }
+        };
+        const text = () => once || (once = read());
+        return new Proxy(res, {
+            get(t, p) {
+                if (p === 'text') return text;
+                if (p === 'json') return async () => JSON.parse(await text());
+                const v = Reflect.get(t, p, t);
+                return typeof v === 'function' ? v.bind(t) : v;
+            }
+        });
     }
     return { request, states };
 }
@@ -65,4 +102,4 @@ class TtlCache {
     set(k, v, ttlMs) { if (this.map.size >= this.max) this.map.delete(this.map.keys().next().value); this.map.set(k, { v, exp: Date.now() + ttlMs }); }
 }
 
-module.exports = { createHttp, ServiceBusyError, TtlCache };
+module.exports = { createHttp, ServiceBusyError, TtlCache, MAX_BYTES };

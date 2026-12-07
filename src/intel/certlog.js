@@ -43,7 +43,7 @@ const searchUrl = (label) => `${CRT}?q=${encodeURIComponent(`%${label}%`)}&outpu
 
 // The certificates crt.sh lists for a label: [{ names: [..], issued: ms }] (throws on a failure: no answer, a refusal, not JSON).
 async function search(http, label) {
-    const res = await http.request(searchUrl(label), { headers: { accept: 'application/json', 'user-agent': UA } }, WAIT_MS);
+    const res = await http.request(searchUrl(label), { headers: { accept: 'application/json', 'user-agent': UA }, maxBytes: MAX_BYTES }, WAIT_MS);
     if (!res.ok) throw new Error(`crt.sh: HTTP ${res.status}`);
     const text = await res.text();
     if (text.length > MAX_BYTES) throw new Error('crt.sh: the answer is too large');

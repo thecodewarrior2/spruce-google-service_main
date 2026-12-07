@@ -44,6 +44,10 @@ const crypto = require('crypto');
 // (0.6.135) 'all' mode: a page's own redirect (a meta refresh, or a plain script line setting the location) is read from at most
 // PAGE_MAX bytes of a web page's text (never run), at most PAGE_STEPS times a link.
 const PAGE_MAX = 64 * 1024, PAGE_STEPS = 2;
+// (0.6.171) HOP_MS is the socket's idle limit; REQUEST_MS a request's whole time (a server sending a byte every 2 s never
+// went idle), LINK_MS a link's whole chain (o.until: the email's own deadline, analyze.js FOLLOW_EMAIL_MS, when sooner): past
+// it, the chain stops where it got to.
+const REQUEST_MS = 5000, LINK_MS = 12000;
 const MAX_HOPS = 5, HOP_MS = 3000, PER_EMAIL = 5, PER_HOUR = 300, PER_HOUR_ALL = 1500, CACHE_MS = 24 * 3600 * 1000, MEMORY_MAX = 2000;
 const PER_HOST_HOUR = 100, PAUSE_MIN_MS = 10 * 60 * 1000, PAUSE_DEFAULT_MS = 3600 * 1000, PAUSE_MAX_MS = 6 * 3600 * 1000;
 // (0.6.111) A link that couldn't be followed (no answer, an error, a site that said it was busy, a private address) isn't
@@ -192,17 +196,21 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const u = new URL(url);
         const lib = u.protocol === 'https:' ? https : http;
         const page = method === 'PAGE';
+        let onLate = () => req.destroy(new Error('no answer in time'));
+        const late = setTimeout(() => onLate(), REQUEST_MS);
+        if (late.unref) late.unref();
         const req = lib.request(u, { method: page ? 'GET' : method, lookup, timeout: HOP_MS, headers: { 'user-agent': UA, accept: page ? 'text/html' : '*/*' }, agent: false }, (res) => {
             const out = { status: res.statusCode, location: res.headers.location || null, retryAfter: res.headers['retry-after'] || null };
-            if (!page || !/^text\/html\b/i.test(String(res.headers['content-type'] || ''))) { res.destroy(); resolveP(out); return; }   // the body is never read
-            const chunks = []; let size = 0;
-            const done = () => { res.destroy(); out.html = Buffer.concat(chunks).toString('utf8'); resolveP(out); };
+            if (!page || !/^text\/html\b/i.test(String(res.headers['content-type'] || ''))) { clearTimeout(late); res.destroy(); resolveP(out); return; }   // the body is never read
+            const chunks = []; let size = 0, over = false;
+            const done = () => { if (over) return; over = true; clearTimeout(late); res.destroy(); out.html = Buffer.concat(chunks).toString('utf8'); resolveP(out); };
+            onLate = done;   // (0.6.171) out of time while reading the page: what came so far
             res.on('data', (c) => { chunks.push(c); size += c.length; if (size >= PAGE_MAX) done(); });
             res.on('end', done);
             res.on('error', () => done());
         });
         req.on('timeout', () => req.destroy(new Error('no answer in time')));
-        req.on('error', reject);
+        req.on('error', (e) => { clearTimeout(late); reject(e); });
         req.end();
     }));
 
@@ -253,8 +261,9 @@ function createFollower({ engine, store = null, log = console, request = null, r
             if (c && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
         }
         let cur = start, pageSteps = 0;
-        const hops = [];
+        const hops = [], until = Math.min(Date.now() + LINK_MS, Number.isFinite(o.until) ? o.until : Infinity);
         for (let i = 0; i < MAX_HOPS; i++) {
+            if (i > 0 && Date.now() >= until) { stats.late = (stats.late || 0) + 1; break; }   // (0.6.171) where it got to
             if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
             if (hour.n >= (all ? PER_HOUR_ALL : PER_HOUR)) { stats.refused++; return null; }   // (this instance's own limit: not kept)
             const host = new URL(cur).hostname.toLowerCase();
@@ -308,4 +317,4 @@ function createFollower({ engine, store = null, log = console, request = null, r
     return { follow, eligible, refusal, stats, PER_EMAIL, _ask: ask, pausedUntil: (host) => paused.get(String(host || '').toLowerCase()) || 0 };
 }
 
-module.exports = { createFollower, signInWordsOnly, privateAddress, checkedLookup, withoutTracking, pageRedirect, PAGE_MAX, PAGE_STEPS, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };
+module.exports = { createFollower, signInWordsOnly, privateAddress, checkedLookup, withoutTracking, pageRedirect, REQUEST_MS, LINK_MS, PAGE_MAX, PAGE_STEPS, MAX_HOPS, PER_EMAIL, PER_HOUR, PER_HOUR_ALL, PER_HOST_HOUR, CACHE_MS, FAIL_MS };

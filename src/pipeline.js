@@ -1623,6 +1623,7 @@ class Service {
             // (0.6.56) The fingerprint (a hash: src/remember.js) and whether Gmail confirmed the sender, for remembered answers;
             // an email answered by a remembered answer or a dismissed campaign carries that answer.
             ...(result.fingerprint ? { fingerprint: result.fingerprint } : {}), verified: !!result.verified,
+            ...(result.sharedProof ? { sharedProof: true } : {}),
             // (0.6.85) What the AI's next input format reads beyond the email (src/context-facts.js): labels and counts, never
             // content; the retraining export gives them to the training computer as they were on arrival.
             ...(result.extraFacts ? { aiContext: result.extraFacts } : {}),
@@ -2332,7 +2333,7 @@ class Service {
     // campaign's label and who answered; never the email), and the identical copies waiting for review answered too.
     // { added, answered } or null.
     async rememberAnswer(rec, by) {
-        if (!rec || !rec.fingerprint || !rec.verified || rec.inside) return null;
+        if (!rec || !rec.fingerprint || !rec.verified || rec.sharedProof || rec.inside) return null;
         const all = Object.assign({}, (await this.store.getState('rememberedSafe')) || {});
         const had = all[rec.fingerprint];
         // (0.6.59) was: what the service had taken the email for before the admin marked it safe (shown in the list).
@@ -2348,7 +2349,7 @@ class Service {
         // (0.6.108) Only copies a remembered answer would cover on arrival (autoAnswerOf): Gmail confirmed the sender, not from
         // inside, no strong evidence, no dangerous link. Before, a forged copy (DMARC failing) with the same fingerprint, or
         // one with strong evidence, was marked safe and moved back from Spam.
-        const covered = (r) => !!r.verified && !r.inside && r.evidence !== 'strong' && !(r.links || []).some(l => l && l.severity === 'danger');
+        const covered = (r) => !!r.verified && !r.sharedProof && !r.inside && r.evidence !== 'strong' && !(r.links || []).some(l => l && l.severity === 'danger');
         const waits = (r) => r && r.key !== rec.key && r.fingerprint === rec.fingerprint && !r.markedBy && ['move', 'would-move', 'flag'].includes(r.action) && covered(r);
         let answered = 0;
         await pool(list.filter(waits).slice(0, 2000), 10, async (r) => {
@@ -2418,7 +2419,7 @@ class Service {
         const hit = c.list.filter(x => x.fp && x.fp === fingerprint).sort((a, b) => b.at - a.at)[0];
         // (0.6.108) A Not phishing answer on another copy counts only as a remembered answer does: Gmail confirmed this copy's
         // sender, and nothing outside the email or a dangerous link says otherwise. A Phishing answer counts as before.
-        if (hit && hit.safe && (!verified || (result && (result.strong || (result.links || []).some(l => l && l.severity === 'danger'))))) return null;
+        if (hit && hit.safe && (!verified || (result && (result.strong || result.sharedProof || (result.links || []).some(l => l && l.severity === 'danger'))))) return null;
         if (hit) return { safe: hit.safe, spam: hit.spam, by: hit.by };
         // (0.6.111) A copy whose fingerprint differs (a greeting, a code or an amount written for each reader): an admin answered
         // Phishing or Spam in Review, and a re-check that found another copy put it back in Review, unanswered. Now it gets that
@@ -2438,7 +2439,7 @@ class Service {
     // and every link of it goes to a domain one of the dismissed copies linked to (kept with the decision); a campaign
     // dismissed before 0.6.105 (no domains kept) needs the confirmed sender only. Never against strong evidence.
     releasedCovers(cs, result, verified) {
-        if (!cs || cs.decision !== 'released' || !verified || (result && result.strong)) return false;
+        if (!cs || cs.decision !== 'released' || !verified || (result && (result.strong || result.sharedProof))) return false;
         // (0.6.108) Never on a link list that isn't whole (analyze.js linkDomainsComplete): 300 dummy anchors left the new
         // phishing link out of it, and an empty list was covered.
         if (result && result.linkDomainsComplete === false) return false;
@@ -2460,6 +2461,7 @@ class Service {
     // (0.6.159) Then a near-copy answer (nearAnswerOf): { kind: 'near', answer, by, alike, … }.
     async autoAnswerOf(result, verified, decision, campaignKey) {
         if (!result) return null;
+        if (result.sharedProof) verified = false;   // (0.6.171) analyze.js sharedProof
         if (result.strong || decision.trigger === 'spam' || (result.links || []).some(l => l.severity === 'danger')) return this.nearAnswerOf(result, verified, decision).catch((e) => { this.log.error('near-copy answer:', e); return null; });
         if (verified && result.fingerprint) {
             const e = (await this.rememberedMap())[result.fingerprint];
@@ -2517,7 +2519,7 @@ class Service {
     // Whether an email may be answered by, or give, a near-copy answer at all: Gmail confirmed the sender, from outside, not a
     // platform's notification (a share: DMARC confirms the platform, not the person), with a fingerprint.
     nearEligible(r, verified) {
-        return !!(r && verified && r.nearPrint && r.nearPrint.h && !r.inside && !r.classroomInside && !r.shareInside && !r.platformNote && !r.ownAddressUnverified);
+        return !!(r && verified && !r.sharedProof && r.nearPrint && r.nearPrint.h && !r.inside && !r.classroomInside && !r.shareInside && !r.platformNote && !r.ownAddressUnverified);
     }
     // Why a Mark safe kept as `e` may not cover this email (its result or record), or null when it may: never against strong
     // evidence, a dangerous link, a spam trigger, a link list that isn't whole, adult content, a sign the answered email didn't

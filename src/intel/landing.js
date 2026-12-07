@@ -50,6 +50,8 @@ const CACHE_MS = 24 * 3600 * 1000, FAIL_MS = 30 * 60 * 1000, MEMORY_MS = 10 * 60
 const UA = 'Mozilla/5.0 (compatible; page-check)';
 // How much of the page's own words are looked at for the sign-in and parked phrases (in memory only, never kept).
 const TEXT_MAX = 40000;
+// (0.6.171) A page is parsed 8 KB at a time for at most PARSE_MS (a deeply nested page stops early: what was read is judged).
+const PARSE_MS = 300, PARSE_CHUNK = 8 * 1024;
 
 // One GET for a web page: { status, html?, truncated? } or throws (no answer in PAGE_MS, a refused address, a network error).
 // Redirects are not followed (follow.js already did). Only a web page's text is read, at most maxBytes.
@@ -108,12 +110,17 @@ function parsePage(html, pageUrl, E) {
     const host = page ? page.hostname.toLowerCase().replace(/\.$/, '') : '';
     const regOf = (h) => { try { return (E && E.registrableDomain(h)) || h; } catch (e) { return h; } };
     const st = { title: '', siteName: '', heads: [], alts: [], words: '', script: '', password: false, userField: false, formHosts: [], refresh: false };
-    const stack = [];
-    const inTag = (t) => stack.includes(t);
+    // (0.6.171) The open tags, with each name's positions: inTag and a closing tag take constant time (amortized) however
+    // deep the page nests (stack.includes on every text node took 65 s on a 512 KB page of nested tags).
+    const stack = [], at = new Map();
+    const inTag = (t) => { const l = at.get(t); return !!(l && l.length); };
+    const push = (n) => { let l = at.get(n); if (!l) { l = []; at.set(n, l); } l.push(stack.length); stack.push(n); };
+    const closeTo = (i) => { while (stack.length > i) at.get(stack.pop()).pop(); };
+    let headsLen = 0;
     const parser = new Parser({
         onopentag(name, a) {
             const n = String(name || '').toLowerCase();
-            if (!['input', 'img', 'meta', 'br', 'hr', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr'].includes(n)) stack.push(n);
+            if (!['input', 'img', 'meta', 'br', 'hr', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr'].includes(n)) push(n);
             if (n === 'input') {
                 const type = String(a.type || 'text').toLowerCase();
                 if (type === 'password') st.password = true;
@@ -133,16 +140,22 @@ function parsePage(html, pageUrl, E) {
             if (inTag('script')) { if (st.script.length < 64 * 1024) st.script += t; return; }
             if (inTag('style') || inTag('noscript') || inTag('template')) return;
             if (inTag('title')) { if (st.title.length < 300) st.title += t; return; }
-            if ((inTag('h1') || inTag('h2')) && st.heads.join(' ').length < 300) st.heads.push(t);
+            if ((inTag('h1') || inTag('h2')) && headsLen < 300 && st.heads.length < 50) { st.heads.push(t); headsLen += t.length + 1; }
             if (st.words.length < TEXT_MAX) st.words += ` ${t}`;
         },
         onclosetag(name) {
             const n = String(name || '').toLowerCase();
-            const i = stack.lastIndexOf(n);
-            if (i >= 0) stack.length = i;
+            const l = at.get(n);
+            if (l && l.length) closeTo(l[l.length - 1]);
         }
     }, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
-    try { parser.write(text); parser.end(); } catch (e) { /* what was read so far */ }
+    // (0.6.171) In parts, within PARSE_MS: htmlparser2 itself slows down on a page nested thousands of tags deep (3 to 5 s on
+    // 512 KB), and the parse runs on the service's only thread. Past the budget, what was read so far is judged.
+    try {
+        const until = Date.now() + PARSE_MS;
+        for (let i = 0; i < text.length && Date.now() < until; i += PARSE_CHUNK) parser.write(text.slice(i, i + PARSE_CHUNK));
+        if (Date.now() < until) parser.end();
+    } catch (e) { /* what was read so far */ }
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const title = clean(st.title).slice(0, 200), words = clean(st.words).slice(0, TEXT_MAX);
     // The brand the page names: its title first, then its site name, its headings, a picture's alt text (a logo).
@@ -306,4 +319,4 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
     return { read, eligible, stats, PER_EMAIL };
 }
 
-module.exports = { createLandingReader, fetchPage, parsePage, sendable, signInAddress, tokenLikePath, PAGE_MS, LANDING_MAX, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };
+module.exports = { createLandingReader, fetchPage, parsePage, sendable, signInAddress, tokenLikePath, PAGE_MS, LANDING_MAX, PARSE_MS, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };
