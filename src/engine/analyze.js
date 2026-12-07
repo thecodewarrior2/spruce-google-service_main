@@ -74,20 +74,31 @@ async function judgeLinks(E, links) {
 // (0.6.111) Each link not decoded offline (short links only, or all links, as the setting says), at most follower.PER_EMAIL asked about an email: its destination becomes the
 // link's finalUrl (looked up by the network checks as any link's), and the link is judged again with it (a well-known site's
 // name on a short link to another site). [{ from, to }] for the record's information line.
-// (0.6.171) All within FOLLOW_EMAIL_MS (each link's chain stops at it, and no link is started after it): a slow server held
-// an email's processing as long as it liked.
+// (0.6.171) All within FOLLOW_EMAIL_MS (each link's chain stops at it): a slow server held an email's processing as long as
+// it liked.
 const FOLLOW_EMAIL_MS = 20000;
 async function followLinks(E, judged, follower, who = {}) {
     const out = [];
     let tried = 0;
     const until = Date.now() + FOLLOW_EMAIL_MS;
     who = Object.assign({}, who, { until });
+    // (0.6.172) The links chosen first, then followed at once (one request per address), and their answers applied in the
+    // email's order: one after another, five slow links took up to 20 s; at once, about one link's time.
+    const chosen = [];
     for (const j of judged) {
-        if (tried >= follower.PER_EMAIL || Date.now() >= until) break;
+        if (tried >= follower.PER_EMAIL) break;
         if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', who)) continue;
         tried++;
         j.followTried = true;   // (0.6.161) only such a link's landing page may be read (readLandings)
-        const r = await follower.follow(j.url, j.text || '', who).catch(() => null);
+        chosen.push(j);
+    }
+    const asked = new Map();
+    const answers = await Promise.all(chosen.map((j) => {
+        if (!asked.has(j.url)) asked.set(j.url, follower.follow(j.url, j.text || '', who).catch(() => null));
+        return asked.get(j.url);
+    }));
+    for (let k = 0; k < chosen.length; k++) {
+        const j = chosen[k], r = answers[k];
         if (!r || !r.final) continue;
         j.finalUrl = dotless(r.final);
         // (0.6.134) And the sites in between (a short link to a redirect site to the destination): checked against the lists
@@ -1010,4 +1021,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { analyze, aiReading, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.172: Follow links faster; dependencies updated
+
+The checks level stays 114: every email gets the same answers as in 0.6.171, sooner.
+
+- **An email's links followed at once** (`src/engine/analyze.js`, Follow links on): before, one after another, so five slow
+  links took up to 20 s; now about one link's time. The same address in an email is asked once, and the answers are applied
+  in the email's order, as before.
+- **A page's own redirect** (`src/intel/follow.js` `pageRedirect`, Follow links "all"): its meta refresh and script
+  redirect are found in one pass. A 64 KB page of unclosed "<meta" took 0.45 s; now under 2 ms.
+- **Dependencies:** `npm audit fix` updated glob and minimatch inside Google's Firestore library (used only by its own
+  file cleanup, never with email data): `npm audit` finds no vulnerabilities.
+
 ## 0.6.171: a review of the changes since 0.6.108: time limits, shared domains and shared-service proof
 
 Checks level 114: delivered mail is checked again after the update.

@@ -106,7 +106,27 @@ function pageRedirect(html, base) {
     const text = String(html || '').slice(0, PAGE_MAX);
     const decode = (v) => String(v || '').trim().replace(/&amp;/gi, '&').replace(/&#x2f;/gi, '/').replace(/&#47;/g, '/').replace(/\\\//g, '/');
     const abs = (v) => { try { const u = new URL(decode(v), base); return /^https?:$/.test(u.protocol) ? u.href : null; } catch (e) { return null; } };
-    for (const tag of text.match(/<meta\b[^>]*>/gi) || []) {
+    // (0.6.172) Tags found with indexOf, in one pass: the patterns /<meta\b[^>]*>/ and /<script…<\/script>/ searched again
+    // from every "<meta" or "<script" that had no end (64 KB of "<meta " took 0.45 s).
+    const lower = text.toLowerCase(), wordEnd = (i) => !/[a-z0-9_]/.test(lower[i] || '');
+    const metas = [], scriptParts = [];
+    for (let i = lower.indexOf('<meta'); i >= 0 && metas.length < 200; i = lower.indexOf('<meta', i + 5)) {
+        if (!wordEnd(i + 5)) continue;
+        const end = lower.indexOf('>', i);
+        if (end < 0) break;
+        metas.push(text.slice(i, end + 1));
+        i = end - 4;
+    }
+    for (let i = lower.indexOf('<script'); i >= 0 && scriptParts.length < 200; i = lower.indexOf('<script', i + 7)) {
+        if (!wordEnd(i + 7)) continue;
+        const open = lower.indexOf('>', i);
+        if (open < 0) break;
+        const close = lower.indexOf('</script>', open);
+        if (close < 0) break;
+        scriptParts.push(text.slice(i, close + 9));
+        i = close + 2;
+    }
+    for (const tag of metas) {
         if (!/http-equiv\s*=\s*["']?\s*refresh/i.test(tag)) continue;
         const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
         const content = c ? (c[1] || c[2] || c[3] || '') : '';
@@ -114,7 +134,7 @@ function pageRedirect(html, base) {
         const to = m && abs(m[1]);
         if (to) return to;
     }
-    const scripts = (text.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || []).join('\n');
+    const scripts = scriptParts.join('\n');
     const js = /(?:\b(?:window|document|top|self|parent)\s*\.\s*)?\blocation(?:\s*\.\s*href)?\s*=\s*(["'`])([^"'`\s]+)\1|\blocation\s*\.\s*(?:replace|assign)\s*\(\s*(["'`])([^"'`\s]+)\3\s*\)/i.exec(scripts);
     if (js) { const to = abs(js[2] || js[4]); if (to) return to; }
     return null;
