@@ -21,7 +21,11 @@
 // instead of a danger, when Cloudflare and the phishing lists checked the service's domain and found
 // nothing (nor did Safe Browsing, when on), and its registry date isn't recent. A lookup that didn't
 // answer leaves it dangerous, as before.
-const LINK_AGE_LOOKUPS = 3;
+const LINK_AGE_LOOKUPS = 6;   // (0.6.175) was 3: three padding links to old sites took every lookup
+// (0.6.175) Among domains ranked the same, the order is this process's own (a keyed hash), not the email's: a sender can't
+// put the lookups' limits on harmless links by writing them first.
+const TIE_KEY = require('crypto').randomBytes(16);
+const tieOf = (d) => require('crypto').createHmac('sha256', TIE_KEY).update(String(d)).digest().readUInt32BE(0);
 // (0.6.17) How long the proof that a link's domain is the sender's own company may take (cached 30 days after).
 const OWN_LINK_WAIT_MS = 6000;
 const OWN_LOOKUPS_MAX = 8, OWN_LOOKUPS_MS = 12000;   // (0.6.108) per email (networkChecks proofOnce)
@@ -62,7 +66,16 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.6.103) Hidden and quoted links are looked up too (a listed site or a new domain counts wherever the link is: a
     // parent's font-size:0 or a sender-written quote used to hide a link from every lookup); the email's own links first.
     const own = (j) => !j.hidden && !j.quoted;
-    const web = judged.filter(j => /^https?:\/\//i.test(j.url)).sort((a, b) => Number(own(b)) - Number(own(a))).slice(0, 120);
+    // (0.6.175) The 120 links looked up: one per site first (the site a link goes through and the one it leads to), the
+    // email's own links before hidden and quoted ones, then the rest. Before, the first 120 in the email's order: 120
+    // copies of one harmless link before the phishing one left it unasked.
+    const all = judged.filter(j => /^https?:\/\//i.test(j.url)).sort((a, b) => Number(own(b)) - Number(own(a)));
+    const siteKey = (j) => `${E.registrableDomain(hostOf(j.url)) || hostOf(j.url)}|${E.registrableDomain(hostOf(j.finalUrl || j.url)) || ''}`;
+    const firstOfSite = new Set(), picked = [];
+    for (const j of all) { const k = siteKey(j); if (!firstOfSite.has(k)) { firstOfSite.add(k); picked.push(j); } }
+    const web = picked.slice(0, 120);
+    if (web.length < 120) for (const j of all) { if (web.length >= 120) break; if (!web.includes(j)) web.push(j); }
+    if (all.length > web.length) checks.linksNotLookedUp = all.length - web.length;
     const linkHosts = new Set();
     for (const j of web) for (const h of [hostOf(j.url), hostOf(j.finalUrl)]) if (h && !ours(h)) linkHosts.add(h);
     // (0.6.134) The sites a followed link passed through on the way to its destination (analyze.js followLinks: via).
@@ -71,7 +84,14 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.6.108) The sender's domain (and its organization's domain) first: Cloudflare is asked about the first 50 hosts
     // (threats.js), and 50 link hosts, hidden ones included, used to leave the sender's domain unasked.
     const senderReg = senderDomain && !personal && !ours(senderDomain) ? E.registrableDomain(senderDomain) : '';
-    const hosts = [...new Set([senderReg ? senderDomain : '', senderReg && senderReg !== senderDomain ? senderReg : '', ...linkHosts].filter(Boolean))];
+    // (0.6.175) Cloudflare is asked about 50 hosts: after the sender's, one host per site first (the flagged links' sites
+    // before the others), then the rest. Before, in the email's order: 50 harmless hosts written first used them all.
+    const flaggedHost = new Set(web.filter(j => j.severity).flatMap(j => [hostOf(j.url), hostOf(j.finalUrl)]));
+    const hostReg = (h) => E.registrableDomain(h) || h;
+    const linkList = [...linkHosts].sort((a, b) => Number(flaggedHost.has(b)) - Number(flaggedHost.has(a)));
+    const seenReg = new Set(), oneEach = [], others = [];
+    for (const h of linkList) (seenReg.has(hostReg(h)) ? others : oneEach).push(h), seenReg.add(hostReg(h));
+    const hosts = [...new Set([senderReg ? senderDomain : '', senderReg && senderReg !== senderDomain ? senderReg : '', ...oneEach, ...others].filter(Boolean))];
     if (hosts.length > 50) checks.cloudflareHostsSkipped = hosts.length - 50;
 
     // Site ages: unfamiliar link domains (not a protected brand's, ours or a personal mail service),
@@ -101,7 +121,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.6.134) Where a followed link ends is asked of Spamhaus first among the link sites: it is where the reader lands.
     const followedReg = new Set(web.filter(j => j.followed && j.finalUrl).map(j => E.registrableDomain(hostOf(j.finalUrl))).filter(Boolean));
     const rank = (d) => (followedReg.has(d) ? 8 : 0) + (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) || typoReg.has(d) || decoyReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
-    const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a)).slice(0, LINK_AGE_LOOKUPS);
+    const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a) || tieOf(a) - tieOf(b)).slice(0, LINK_AGE_LOOKUPS);
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and
     // no-reply addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
     // organization's domain is what can be judged.

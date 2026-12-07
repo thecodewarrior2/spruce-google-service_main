@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.175: the lookups' limits no longer follow the email's order (scan 4)
+
+Checks level 117: delivered mail is checked again after the update.
+
+- **The 120 links looked up** (`src/engine/network.js`, F4): one link per site first (the site it goes through and the
+  one it leads to), then the rest; before, the first 120 in the email's order, so 120 copies of a harmless link written
+  first left a phishing link unasked. How many links weren't looked up is kept with the checks (`linksNotLookedUp`).
+- **Cloudflare's 50 hosts** (F10, F29): after the sender's, one host per site first, the flagged links' sites before the
+  others; before, in the email's order.
+- **Site ages** (F1): six link domains are asked (was three), and among domains ranked alike the order is the service's
+  own (a keyed hash), not the email's: harmless links written first no longer take every age lookup.
+
 ## 0.6.174: links that only claim a destination, and the sender's real domain (scan 4)
 
 Checks level 116: delivered mail is checked again after the update.
