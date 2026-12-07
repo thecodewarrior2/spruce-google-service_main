@@ -615,7 +615,9 @@ const PERSONAL_MAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'outlook.c
     'outlook.de', 'hotmail.de', 'hotmail.fr', 'yahoo.fr', 'libero.it', 'orange.fr', 'free.fr']);
 function isPersonalMailDomain(domain) {
     const d = String(domain || '').toLowerCase();
-    return PERSONAL_MAIL_DOMAINS.has(d) || /^(hotmail|outlook|live|yahoo)\.[a-z.]{2,6}$/.test(d);
+    // (0.6.174) Their country domains only (hotmail.fr, yahoo.co.uk, outlook.com.br): "[a-z.]{2,6}" took live.evilco, so
+    // anyone's domain of that shape skipped the sender's lookups as a personal mail provider's.
+    return PERSONAL_MAIL_DOMAINS.has(d) || /^(hotmail|outlook|live|yahoo)\.(com|(co\.|com\.)?[a-z]{2})$/.test(d);
 }
 
 // A company's shared mailbox (contact@, info@, support@, news@, no-reply@…) rather than a person's.

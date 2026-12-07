@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.174: links that only claim a destination, and the sender's real domain (scan 4)
+
+Checks level 116: delivered mail is checked again after the update.
+
+- **A link through a host that only claims its destination** (`src/engine/analyze.js` `judgeLinks`, F6): link text naming
+  a site (www.paypal.com) on https://click.evil.example/https://www.paypal.com/login passed, because a generic decoder read
+  the destination the sender wrote and the text matched it. When the destination comes only from a generic decoder, the
+  text is now compared with the site the link really goes through too: a mismatch is a caution. Not for a known email
+  service's tracker or a well-known site's own redirector (google.com/url, Safe Links), which do lead where they say.
+- **Both sites count** (F7, F8, F36): your domain written inside someone else's, a look-alike your watch found, and a
+  dismissed campaign's link domains now read the site a link goes through as well as the one decoded out of it.
+- **Phishing-training links** (`src/simulations.js`, F5): matched only after the strict decoders (Safe Links, Proofpoint,
+  Mimecast…). A go. or click. host naming a training site no longer made an email training.
+- **Proofpoint links** (`vendor/spruce/decoders.js`, F20): read from the link's own path (v1/v2's u= parameter, v3's
+  /v3/__…), so a v2 pattern written inside a v3 link's destination is no longer decoded; a run of "=" is trimmed in a loop.
+- **The sender's domain** (`src/engine/mime.js`, F34): an "@" in an address's quoted local part
+  ("x@maple-schools.example@y"@evil.example) is written %40, so every check reads the real domain (it read
+  maple-schools.example).
+- **Personal mail domains** (`vendor/spruce/shared.js`, F9): only Hotmail, Outlook, Live and Yahoo's own country domains
+  (hotmail.fr, yahoo.co.uk); live.evilco counted as one and skipped the sender's lookups.
+
 ## 0.6.173: Settings → Backup's import checks every list entry as its page does
 
 Checks level 115: delivered mail is checked again after the update.

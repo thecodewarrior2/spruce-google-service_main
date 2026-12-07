@@ -65,6 +65,24 @@ async function judgeLinks(E, links) {
             try { own = E.detectLinkProblem('', href, href, E.builtinTrackers, {}); } catch (e) { own = null; }
             if (own && (!reason || E.linkProblemSeverity(own) === 'danger')) { reason = own; severity = E.linkProblemSeverity(own); }
         }
+        // (0.6.174) A destination read only by a generic decoder (a go., click. or ?url= host the sender chose) is a claim:
+        // the link text is compared with the site the link really goes through too. Link text "www.paypal.com" on
+        // https://click.evil.example/https://www.paypal.com/login passed, though the same text on evil.example is flagged.
+        // A caution, not more: a newsletter's own unknown redirector names its brand's site the same way.
+        if (!reason && finalUrl !== href && String(l.text || '').trim()) {
+            let strict = href;
+            try { strict = dotless((await E.unwrapNestedUrl(href, true, { redirectorSet: new Set() })).unwrappedUrl || href); } catch (e) { strict = href; }
+            // (Not through a known email service's tracker or a well-known site's own redirector, google.com/url: those
+            // do lead where they say.)
+            const via = hostOf(strict), viaReg = via ? (E.registrableDomain(via) || via) : '';
+            const known = !!(E.emailTrackerProvider(strict) || (E.builtinTrackers && (E.builtinTrackers.has(via) || E.builtinTrackers.has(viaReg)))
+                || (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(viaReg)));
+            if (strict !== finalUrl && !known) {
+                let claim = null;
+                try { claim = E.detectLinkProblem(l.text || '', strict, strict, E.builtinTrackers, {}); } catch (e) { claim = null; }
+                if (claim) { reason = `${claim} (it goes through ${hostOf(strict)}, which only says it leads to ${hostOf(finalUrl)})`; severity = 'caution'; }
+            }
+        }
         if (!reason) { const cloud = E.cloudStoragePage(finalUrl); if (cloud) { reason = cloud.reason; severity = 'caution'; } }
         out.push({ text: l.text, url: href, finalUrl, severity, reason, hidden: !!l.hidden, quoted: l.quoted ? true : undefined, from: l.from || undefined });
     }
@@ -546,11 +564,11 @@ async function analyze(facts, ctx = {}) {
         linkCount: judged.length,
         // (0.6.106) The registrable domains of every link (not only the flagged ones): a campaign dismissal keeps those
         // of its copies and covers a later copy only when all of its links go to them (pipeline.js releasedCovers).
-        linkDomains: [...new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean))].slice(0, 100),
+        linkDomains: [...new Set(judged.flatMap(j => [linkDomain(E, j.url), linkDomain(E, j.finalUrl || j.url)]).filter(Boolean))].slice(0, 100),
         // (0.6.108) Whether linkDomains holds every link's domain: not when links were left out (the reader's room, the
         // judging cap, more than 100 domains) or a file couldn't be read; inline pictures past the reading limit don't count, as for the training match). A dismissal never covers a copy whose list isn't whole.
         linkDomainsComplete: !facts.linksTruncated && (facts.links || []).length <= MAX_LINKS && att.links.length <= MAX_LINKS && !((att.skipped || 0) - (att.skippedPictures || 0))
-            && new Set(judged.map(j => linkDomain(E, j.finalUrl || j.url)).filter(Boolean)).size <= 100,
+            && new Set(judged.flatMap(j => [linkDomain(E, j.url), linkDomain(E, j.finalUrl || j.url)]).filter(Boolean)).size <= 100,
         // Every link's address and where it leads (in memory only): the re-check index (src/recheck.js).
         linkUrls,
         ...(followedVia.length ? { followedVia } : {}),
@@ -819,9 +837,9 @@ function orgDomainInsideSigns(E, facts, judged, own) {
     for (const r of facts.replyTo || []) { const d = domainOf(r); if (d && inside(d)) { found.push(['the reply address', d, inside(d)]); break; } }
     for (const j of judged || []) {
         if (j.hidden) continue;
-        let h = '';
-        try { h = new URL(j.finalUrl || j.url).hostname; } catch (e) { h = ''; }
-        if (h && inside(h, { dottedOnly: true })) { found.push(['a link', h, inside(h, { dottedOnly: true })]); break; }
+        // (0.6.174) The site the link goes through as well as the one a decoder read out of it (a claim the sender wrote).
+        const h = [hostOf(j.url), hostOf(j.finalUrl || j.url)].find(x => x && inside(x, { dottedOnly: true }));
+        if (h) { found.push(['a link', h, inside(h, { dottedOnly: true })]); break; }
     }
     if (!found.length) return [];
     const [where, host, o] = found[0];
@@ -941,7 +959,7 @@ function establishedSenderInContext(E, facts, judged, signals, verified) {
     const sender = regOf(String(facts.senderAddress || '').split('@').pop());
     const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
     const web = (judged || []).filter(j => ownLink(j) && /^https?:/i.test(String(j.finalUrl || j.url || '')));
-    if (!sender || web.some(j => j.severity || regOf(hostOf(j.finalUrl || j.url)) !== sender)) return;
+    if (!sender || web.some(j => j.severity || regOf(hostOf(j.finalUrl || j.url)) !== sender || regOf(hostOf(j.url)) !== sender)) return;
     const s = signals[i];
     signals[i] = Object.assign({}, s, { weight: 0, text: s.text.replace(/\. Make sure it's really who you expect\.$/, `. It passed its sender check and every link goes back to ${sender}, so it counts as that company writing about a product it runs, not an imitation.`) });
 }
@@ -981,7 +999,8 @@ function watchedLookalikeSigns(E, facts, judged, lookalikes) {
     if (reply) out.push(lookalikes.get(reply) === 'strong'
         ? { weight: 5, kind: 'watched-lookalike-reply-to', text: `Replies go to ${reply}, a recently registered imitation of your organization's domain (the look-alike watch found it).` }
         : { weight: 3, kind: 'known-lookalike-reply-to', text: `Replies go to ${reply}, an imitation of your organization's domain (the look-alike watch lists it).` });
-    const link = (judged || []).map(j => regOf(hostOf(j.finalUrl || j.url))).find(d => d && d !== sender && lookalikes.get(d));
+    // (0.6.174) Either site: the one the link goes through, or the one a decoder read out of it.
+    const link = (judged || []).flatMap(j => [regOf(hostOf(j.url)), regOf(hostOf(j.finalUrl || j.url))]).find(d => d && d !== sender && lookalikes.get(d));
     if (link) out.push(lookalikes.get(link) === 'strong'
         ? { weight: 4, kind: 'watched-lookalike-link', text: `A link goes to ${link}, a recently registered imitation of your organization's domain (the look-alike watch found it).` }
         : { weight: 2, kind: 'known-lookalike-link', text: `A link goes to ${link}, an imitation of your organization's domain (the look-alike watch lists it).` });

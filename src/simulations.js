@@ -181,7 +181,10 @@ async function matchTraining(E, facts, settings) {
         if (!all.length || all.length > 100) return null;
         const raw = all;
         // (security gateways' rewrites unwrapped offline first: the real destination counts)
-        const web = await Promise.all(raw.map(async u => { try { return ((await E.unwrapNestedUrl(u, false, { redirectorSet: new Set() })) || {}).unwrappedUrl || u; } catch (e) { return u; } }));
+        // (0.6.174) Only by the strict decoders (Safe Links, Proofpoint, Mimecast...): a generic decoder reads the destination a
+        // go. or click. host the sender chose claims (go.attacker.example/?url=https://landing.training.example/ counted as a
+        // training link, and the email was let through as training).
+        const web = await Promise.all(raw.map(async u => { try { return ((await E.unwrapNestedUrl(u, true, { redirectorSet: new Set() })) || {}).unwrappedUrl || u; } catch (e) { return u; } }));
         let first = null;
         for (const u of web) {
             const host = hostOf(u);

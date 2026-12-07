@@ -88,18 +88,24 @@ function decodeProofpoint(url) {
     if (!u) return null;
     const host = u.hostname.toLowerCase();
     if (!hostMatches(host, 'urldefense.com') && !hostMatches(host, 'urldefense.proofpoint.com')) return null;
-    const v2Match = url.match(/urldefense(?:\.proofpoint)?\.com\/(v[12])\/url\?[^#]*\bu=([^&]+)/i);
-    if (v2Match) {
+    // (0.6.174) Read from the address's own path, anchored: v1 and v2 only when the path is /v1/url or /v2/url (its u=
+    // parameter), v3 only when it is /v3/__... A v2 pattern written inside a real v3 link's destination used to win and
+    // decode to whatever the sender wrote there.
+    const path = u.pathname;
+    const v2Match = /^\/(v[12])\/url$/i.test(path) ? [null, path.slice(1, 3).toLowerCase(), (/[?&]u=([^&#]+)/.exec(u.search) || [])[1]] : null;
+    if (v2Match && v2Match[2]) {
         let raw = v2Match[2];
         if (v2Match[1] === 'v2') raw = raw.replace(/-/g, '%').replace(/_/g, '/');
         try { return decodeURIComponent(raw); } catch (e) { return unescape(raw); }
     }
-    const v3Match = url.match(/urldefense(?:\.proofpoint)?\.com\/v3\/__(.+?)__;([A-Za-z0-9_=-]*)!/i);
+    const v3Start = url.search(/urldefense(?:\.proofpoint)?\.com\/v3\/__/i);
+    const v3Match = /^\/v3\/__/i.test(path) && v3Start >= 0 ? url.slice(v3Start).match(/^urldefense(?:\.proofpoint)?\.com\/v3\/__(.+?)__;([A-Za-z0-9_=-]*)!/i) : null;
     if (v3Match) {
         try {
             let urlPart = v3Match[1];
             try { urlPart = decodeURIComponent(urlPart); } catch (e) {}
-            let encBytes = v3Match[2].replace(/=+$/, '');
+            let encBytes = v3Match[2];
+            while (encBytes.endsWith('=')) encBytes = encBytes.slice(0, -1);   // (0.6.174) a loop: /=+$/ was quadratic on a run of '='
             encBytes += '='.repeat((4 - (encBytes.length % 4)) % 4);
             const decBytes = atob(encBytes.replace(/-/g, '+').replace(/_/g, '/'));
             let curPos = 0, result = '', i = 0;

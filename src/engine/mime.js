@@ -44,6 +44,13 @@ function receiverAuth(rawHead, receiverHost = 'mx.google.com') {
 // it is worked out from the results Gmail did verify, and marked as worked out (derived). A result Gmail wrote is
 // never changed: "dmarc=fail" stays a failure. Only for the organization's own domains (ownDomains): the only mail
 // seen without one, and the only mail the result makes "inside"; other senders keep what Gmail wrote.
+// (0.6.174) One "@" in an address: the domain is what follows the last one (as mail is delivered), and any "@" in a quoted
+// local part ("x@maple-schools.example@y"@evil.example) is written %40. Every check reads the domain as split('@')[1], which
+// took maple-schools.example from that address: the sender passed for one of your own.
+function oneAt(address) {
+    const a = String(address || '').toLowerCase(), i = a.lastIndexOf('@');
+    return i > 0 && a.indexOf('@') !== i ? `${a.slice(0, i).replace(/@/g, '%40')}${a.slice(i)}` : a;
+}
 function deriveDmarc(auth, senderAddress, ownDomains = []) {
     if (!auth || auth.dmarc) return auth;
     const domain = String(senderAddress || '').toLowerCase().split('@')[1] || '';
@@ -90,10 +97,10 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     const read = mail.html ? readHtml(mail.html, { reply: !!(mail.inReplyTo || (mail.references && [].concat(mail.references).length)) }) : textToHtmlish(mail.text);
     // Plain-text part as well: some phishing puts different text there than in the HTML.
     if (mail.html && mail.text && !read.visibleText.trim()) read.visibleText = headTail(mail.text);
-    const to = [].concat(mail.to || []).flatMap(t => (t && t.value) || []).map(v => String(v.address || '').toLowerCase()).filter(Boolean);
+    const to = [].concat(mail.to || []).flatMap(t => (t && t.value) || []).map(v => oneAt(v.address)).filter(Boolean);
     // The people the email names in its headers (display names and addresses), for the retraining
     // export's removal of names (src/training.js); never stored.
-    const named = (field) => [].concat(field || []).flatMap(t => (t && t.value) || []).map(v => ({ name: String(v.name || ''), address: String(v.address || '').toLowerCase() })).filter(p => p.name || p.address);
+    const named = (field) => [].concat(field || []).flatMap(t => (t && t.value) || []).map(v => ({ name: String(v.name || ''), address: oneAt(v.address) })).filter(p => p.name || p.address);
     const people = { to: named(mail.to), cc: named(mail.cc), replyTo: named(mail.replyTo) };
     return {
         rawForHeaders: text,                                   // for headerAnomalies (headers + the start of the body)
@@ -104,14 +111,14 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         // name of tens of thousands of characters took seconds each and held up the service.
         subject: String(mail.subject || '').slice(0, 1000),
         senderName: String(from.name || '').slice(0, 300),
-        senderAddress: String(from.address || '').toLowerCase(),
-        replyTo: ((mail.replyTo && mail.replyTo.value) || []).map(v => String(v.address || '').toLowerCase()).filter(Boolean),
+        senderAddress: oneAt(from.address),
+        replyTo: ((mail.replyTo && mail.replyTo.value) || []).map(v => oneAt(v.address)).filter(Boolean),
         // The email(s) this one answers, by Message-ID (0.5.33: a fake reply chain names none).
         inReplyTo: mail.inReplyTo ? String(mail.inReplyTo).slice(0, 1000) : '',
         references: [].concat(mail.references || []).map(String).slice(0, 50),
         to,
         people,
-        auth: routeChecked(deriveDmarc(receiverAuth(rawHead), from.address, ownDomains), { rawForHeaders: text, rawHead, senderAddress: String(from.address || '').toLowerCase(), to }, ownDomains),
+        auth: routeChecked(deriveDmarc(receiverAuth(rawHead), oneAt(from.address), ownDomains), { rawForHeaders: text, rawHead, senderAddress: oneAt(from.address), to }, ownDomains),
         visibleText: read.visibleText,
         hiddenText: read.hiddenText,
         quotedText: read.quotedText,
@@ -131,4 +138,4 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     };
 }
 
-module.exports = { readMessage, receiverAuth, deriveDmarc, routeChecked, MAX_RAW };
+module.exports = { oneAt, readMessage, receiverAuth, deriveDmarc, routeChecked, MAX_RAW };
