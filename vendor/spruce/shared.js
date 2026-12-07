@@ -303,7 +303,10 @@ function detectLinkProblem(visibleText, originalUrl, finalUrl, trackerDomains, f
     // product (a store's card, run by the bank that issues it: text target.com, link to the bank's site). Neither is a
     // site anyone else can put a page on, so it is no imitation.
     // Never a platform where anyone can make a page (a form, a file share, cloud storage: PROTECTED_DOMAINS).
-    if ((PROTECTED_BRANDS.includes(textDomain) || textCompany) && destCompany && textCompany !== destCompany && !PROTECTED_DOMAINS.has(destDomain)) return null;
+    // (service 0.6.177) The destination a built-in or proven company domain (not one only "likely" its company's), and no
+    // customer's subdomain of a shared service: either is a site the sender could have.
+    if ((PROTECTED_BRANDS.includes(textDomain) || textCompany) && destCompany && textCompany !== destCompany && !PROTECTED_DOMAINS.has(destDomain)
+        && companyDomainState(destDomain) !== 'likely' && !sharedTenantHost(host)) return null;
     // Text that shows a well-known brand's address while going elsewhere is a classic phishing trick.
     if (PROTECTED_BRANDS.includes(textDomain)) return `link text shows ${textHost} (a well-known brand) but the link goes to ${host}`;
     return `link text shows ${textHost} but the link goes to ${host}`;
@@ -317,6 +320,21 @@ const PROTECTED_DOMAINS = new Set([
     'dropbox.com', 'box.com', 'zoom.us', 'slack.com', 'salesforce.com', 'docusign.com', 'docusign.net',
     'adobe.com', 'wikipedia.org', 'cloudflare.com', 'okta.com', 'atlassian.net', 'atlassian.com', 'notion.so', 'figma.com'
 ]);
+
+// (service 0.6.177) Domains whose every customer gets a subdomain of their own (a Microsoft 365 tenant, a shop, a help desk, a
+// hosted site): a customer's subdomain is no address of the service's company (anyone can have one), and DMARC passes for
+// any tenant. Also src/near-copy.js (each tenant its own sender organization).
+const SHARED_TENANT_DOMAINS = ['onmicrosoft.com', 'sharepoint.com', 'myshopify.com', 'zendesk.com', 'freshdesk.com', 'freshservice.com',
+    'helpscoutapp.com', 'intercom-mail.com', 'sendgrid.net', 'amazonses.com', 'mailgun.org', 'mailchimpapp.com', 'mandrillapp.com',
+    'hubspotemail.net', 'herokuapp.com', 'github.io', 'gitlab.io', 'blogspot.com', 'wixsite.com', 'weebly.com', 'square.site',
+    'squarespace.com', 'wordpress.com', 'appspot.com', 'web.app', 'firebaseapp.com', 'netlify.app', 'vercel.app', 'pages.dev',
+    'workers.dev', 'azurewebsites.net', 'cloudfront.net', 'glitch.me', 'repl.co', 'onrender.com', 'fly.dev', 'ngrok.io',
+    'myftpupload.com', 'webflow.io', 'carrd.co', 'notion.site', 'typeform.com', 'jotform.com', 'zohodesk.com', 'my.salesforce.com'];
+// A customer's subdomain of one of them (not the service's own domain).
+function sharedTenantHost(host) {
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '');
+    return SHARED_TENANT_DOMAINS.some(s => h.endsWith(`.${s}`));
+}
 
 // seen on 3 separate days
 
@@ -766,7 +784,7 @@ function nameOnOtherEnding(brand, domain) {
 // Whether a sending domain belongs to the brand named in the display name.
 function senderDomainOwnedBy(brand, domain) {
     const d = String(domain || '').toLowerCase();
-    if (!d || isPersonalMailDomain(d)) return false;
+    if (!d || isPersonalMailDomain(d) || sharedTenantHost(d)) return false;   // (service 0.6.177) a tenant's subdomain is anyone's
     if ((BRAND_TLD_OWNERS[d.split('.').pop()] || []).includes(brand.name)) return true;   // (0.6.165) the brand's own top-level domain
     if (brandOfSender(d) === brand.name && companyDomainState(registrableDomain(d) || d) !== 'likely') return true;   // (0.6.48) likely: not proof
     const reg = registrableDomain(d);

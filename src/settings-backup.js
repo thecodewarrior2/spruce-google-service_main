@@ -201,7 +201,25 @@ function entryRefusal(name, key, v, ctx) {
 // { map: what is written, added: [keys new to this installation], refused: [{ key, why }] }.
 function checkedState(name, next, cur, ctx) {
     const map = {}, added = [], refused = [];
-    if (name === 'phishTraining' || !isMap(next)) return { map: next, added, refused };
+    if (name === 'phishTraining' && isMap(next)) {
+        // (0.6.177) The checks Settings makes on what an admin types: no well-known company's domain, personal provider, shortener
+        // or shared platform (anyone's page would make an email training), no rule a real phishing email could copy.
+        const S = require('./simulations');
+        const rules = [], domains = [];
+        for (const r of (next.rules || []).slice(0, S.MAX_RULES)) {
+            const why = S.refusedRule(r);
+            if (why) refused.push({ key: `rule ${String((r && (r.name || r.header)) || '').slice(0, 60)}`, why });
+            else rules.push(Object.assign({}, r, { header: r.header.toLowerCase(), ips: r.ips || [] }));
+        }
+        for (const d0 of next.domains || []) {
+            const d = String(d0).trim().toLowerCase();
+            const why = !/^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d) ? 'it isn\'t a domain' : S.refusedDomain(ctx.E, d);
+            if (why) refused.push({ key: d.slice(0, 120), why });
+            else if (!domains.includes(d) && domains.length < S.MAX_DOMAINS) domains.push(d);
+        }
+        return { map: Object.assign({}, next, { rules, domains }), added, refused };
+    }
+    if (!isMap(next)) return { map: next, added, refused };
     const max = LIST_MAX[name] || MAX_ENTRIES;
     for (const [key, v0] of Object.entries(next)) {
         if (cur && Object.prototype.hasOwnProperty.call(cur, key) && same(cur[key], v0)) { map[key] = v0; continue; }

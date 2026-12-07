@@ -191,6 +191,13 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         const mailer = service.domain;
         const cf = hostResults.get(host), days = ageOf.get(E.registrableDomain(host));
         if (!cf || cf.verdict !== 'clean' || !intel.feeds || (typeof days === 'number' && days < MAILER_MIN_AGE_DAYS)) continue;
+        // (0.6.177) An age the registry didn't give no longer passes, except for a known email service's own tracker: a sender's
+        // own new domain signs its mail too, and an unanswered age lookup made it "the mail service that sent this email".
+        if (typeof days !== 'number') {
+            let known = false;
+            try { known = !!E.emailTrackerProvider(`https://${host}/`) || !!(E.builtinTrackers && (E.builtinTrackers.has(host) || E.builtinTrackers.has(mailer))); } catch (e) { known = false; }
+            if (!known) continue;
+        }
         const age = typeof days === 'number' ? `, registered ${days >= 730 ? `${Math.floor(days / 365)} years` : `${days} days`} ago` : '';
         j.severity = 'caution';
         j.reason = `${j.reason}, the click tracker of ${mailer}, the mail service that sent this email (its signature checked by Gmail; not blocked or listed as phishing${age}); where it leads isn't known until it's clicked`;
@@ -283,11 +290,15 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         const senderBrand = (() => { try { return E.brandOfDomain(senderReg) || ((E.displayNameBrand(facts.senderName, facts.senderAddress) || {}).name) || null; } catch (e) { return null; } })();
         const brand = destBrand || textBrand || senderBrand;
         if (!brand || !(E.SENDER_NAME_BRANDS || []).some(b => b.name === brand)) continue;
+        // (0.6.177) The company taken from the sender (neither side a known company's): only for a sender Gmail confirmed (DMARC),
+        // since the name and the address are the sender's to write.
+        if (!destBrand && !textBrand && !fromVerified) continue;
         const toProve = [textReg, destReg].filter(d => E.brandOfDomain(d) !== brand);
         const ask = (d) => proofOnce(`${d}|${brand}`, () => intel.ownership.of(d, brand, { link: true }));
         const answers = await Promise.all(toProve.map(ask));
         // (0.6.48) Likely (a corporate registrar plus a link to the company) is enough for a link: not for a sender's name.
-        if (!answers.length || answers.some(p => !p || (p.state !== 'owned' && p.state !== 'likely'))) continue;
+        // (0.6.177) And only from a sender Gmail confirmed (DMARC): otherwise only a proof ('owned') counts.
+        if (!answers.length || answers.some(p => !p || (p.state !== 'owned' && !(p.state === 'likely' && fromVerified)))) continue;
         const proof = answers.find(p => p.state === 'owned') || answers[0];
         sameCompany.push({ text, dest: destReg, brand, how: proof.how });
         j.severity = null;

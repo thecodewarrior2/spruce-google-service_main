@@ -120,6 +120,7 @@ const alikePercent = (bits) => Math.round((bits / BITS) * 100);
 // (0.6.171) Domains whose every customer gets a subdomain of their own (a Microsoft 365 tenant, a shop, a help desk, a hosted
 // site): each customer is its own sender organization, never the service's whole domain (DMARC passes for any tenant, so an
 // answer on one tenant's mail carried to another's near copy).
+// (0.6.177) The same list as vendor/spruce/shared.js SHARED_TENANT_DOMAINS (test/scan4-trust.test.js keeps them alike).
 const SHARED_TENANT_DOMAINS = ['onmicrosoft.com', 'sharepoint.com', 'myshopify.com', 'zendesk.com', 'freshdesk.com', 'freshservice.com',
     'helpscoutapp.com', 'intercom-mail.com', 'sendgrid.net', 'amazonses.com', 'mailgun.org', 'mailchimpapp.com', 'mandrillapp.com',
     'hubspotemail.net', 'herokuapp.com', 'github.io', 'gitlab.io', 'blogspot.com', 'wixsite.com', 'weebly.com', 'square.site',

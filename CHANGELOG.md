@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.177: smaller trust gaps (scan 4)
+
+Checks level 119: delivered mail is checked again after the update.
+
+- **Links that open a program** (`src/engine/analyze.js` `judgeLinks`, F28): only javascript:, vbscript:, data: and file:
+  were checked; any other scheme skipped every check. Those abused to fetch or run files (search-ms:, ms-msdt:, Office's
+  ms-word: and the like, the app installer, a network share) are now dangerous; any other that isn't an everyday one
+  (mail, phone, calendar, a meeting app) is a caution.
+- **"Both the same company's"** (`src/engine/network.js`, F11): a link whose text and destination public records only
+  *likely* tie to one company was cleared for any sender; now only for a sender Gmail confirmed (DMARC), and the company
+  taken from the sender's own name or address needs that confirmation too.
+- **A mail service's click tracker** (F14): a registry that gave no date let a sender's own new signing domain count as
+  "the mail service that sent this email". An unknown age now stops that, except for a known email service's tracker.
+- **Shared services' customer subdomains** (`vendor/spruce/shared.js`, F27): a customer's subdomain of a shared service
+  (x.zendesk.com, x.onmicrosoft.com, x.myshopify.com) no longer counts as the service's company address, for the sender's
+  name or the public-records lookup. One list (`SHARED_TENANT_DOMAINS`) for this and near copies.
+- **Co-branded links** (F30): one brand's text on another company's site passed when that site was only likely its
+  company's, or a customer's subdomain of a shared service; now it needs a built-in or proven company domain.
+- **Hidden decoy links** (F22): every decoy counts, not only the first (a harmless one to the sender's own site, written
+  first, hid another's sign).
+- **Settings → Backup → Import** (`src/settings-backup.js`, F21): phishing-training rules and domains get the checks
+  Settings makes on what an admin types: no well-known company's domain, personal provider, shortener or shared platform,
+  no rule a real phishing email could copy (a header name alone). What is left out is listed in the preview.
+
 ## 0.6.176: quoted lures, and copies the service answered by itself (scan 4)
 
 Checks level 118: delivered mail is checked again after the update.

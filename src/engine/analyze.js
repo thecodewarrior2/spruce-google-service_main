@@ -34,6 +34,9 @@ function linkDomain(E, u) { const h = hostOf(String(u || '')); return h ? (E.reg
 // Each link (at most MAX_LINKS) as the extension judges it offline: code-running schemes (javascript:, data:…)
 // are dangerous at once; web links are unwrapped (gateways, trackers) and checked for a problem, and a page on a
 // cloud-storage site is a caution. Other schemes (mailto:, tel:) are skipped. network.js may flag them further.
+// (0.6.177) Link schemes that open a program instead of a web page (judgeLinks).
+const OS_DANGER_SCHEMES = /^(search-ms|search|ms-msdt|ms-officecmd|ms-appinstaller|ms-cxh|ms-cxh-full|ms-word|ms-excel|ms-powerpoint|ms-access|ms-visio|ms-project|ms-publisher|ms-infopath|ms-spd|ms-officeapp|jar|smb|nfs|ldap|res|its|mk|mhtml|ms-its|hcp|vnd\.ms-[a-z0-9.-]*)$/i;
+const OS_EVERYDAY_SCHEMES = /^(mailto|tel|sms|callto|webcal|cid|mid|about|geo|maps|facetime|facetime-audio|skype|zoommtg|zoomus|msteams|whatsapp|tg|sip|sips|x-apple-data-detectors|itms-apps|market)$/i;
 async function judgeLinks(E, links) {
     const out = [];
     for (const l of links.slice(0, MAX_LINKS)) {
@@ -46,6 +49,17 @@ async function judgeLinks(E, links) {
         const scheme = (/^\s*([a-z][a-z0-9+.-]*):/i.exec(href) || [])[1];
         if (scheme && /^(javascript|vbscript|data|file)$/i.test(scheme)) {
             out.push({ text: l.text, url: href.slice(0, 200), finalUrl: '', severity: 'danger', reason: `link runs code or opens hidden content (${scheme.toLowerCase()}:)` });
+            continue;
+        }
+        // (0.6.177) A scheme that opens a program on the reader's computer skipped every check. The ones abused to run or fetch
+        // files (Windows search, the support tool, Office's commands, the app installer, a network share): dangerous; any other
+        // that isn't an everyday one (mail, phone, a calendar, a meeting app): a caution.
+        if (scheme && OS_DANGER_SCHEMES.test(scheme)) {
+            out.push({ text: l.text, url: href.slice(0, 200), finalUrl: '', severity: 'danger', reason: `link opens a program on your computer that can fetch or run files (${scheme.toLowerCase()}:)` });
+            continue;
+        }
+        if (scheme && !/^https?$/i.test(scheme) && !OS_EVERYDAY_SCHEMES.test(scheme)) {
+            out.push({ text: l.text, url: href.slice(0, 200), finalUrl: '', severity: 'caution', reason: `link opens a program on your computer, not a web page (${scheme.toLowerCase()}:)` });
             continue;
         }
         if (!/^https?:\/\//i.test(href)) continue;                         // mailto:, tel:, anchors
@@ -219,6 +233,8 @@ async function senderOwnership(E, facts, intel) {
     let claimed = null;
     try { claimed = E.displayNameBrand(facts.senderName, facts.senderAddress); } catch (e) { claimed = null; }
     if (!domain || !claimed || E.senderDomainOwnedBy(claimed, domain)) return null;
+    // (0.6.177) A customer's subdomain of a shared service (x.myshopify.com): public records name the service, not the customer.
+    if (E.sharedTenantHost(domain)) return null;
     let timer;
     const late = new Promise(r => { timer = setTimeout(() => r(null), OWNERSHIP_WAIT_MS); });
     try { return await Promise.race([intel.ownership.of(domain, claimed.name), late]); } catch (e) { return null; } finally { clearTimeout(timer); }
@@ -860,44 +876,54 @@ function hiddenDecoyLinkSigns(E, judged, facts = {}, verified = false) {
     const reg = (u) => { try { const h = new URL(u).hostname.toLowerCase(); return E.registrableDomain(h) || h; } catch (e) { return ''; } };
     const web = (judged || []).filter(j => /^https?:\/\//i.test(String(j.url || '')));
     const visible = new Set(web.filter(j => ownLink(j) && String(j.text || '').trim()).map(j => reg(j.url)).filter(Boolean));
-    const decoy = web.find(j => j.hidden && !String(j.text || '').trim() && visible.has(reg(j.url)));
-    if (!decoy) return [];
-    const site = reg(decoy.url);
-    const senderDomain = String(facts.senderAddress || '').toLowerCase().split('@')[1] || '';
-    const senderReg = E.registrableDomain(senderDomain) || senderDomain;
-    // (0.6.41) The full 5 only for a link to another site than the sender's. To the sender's own site: nothing when
-    // Gmail's DMARC check passed for the sender's organization (Gmail can name the organization's domain, header.from
-    // bookshop.example for mail from e.bookshop.example), else 2 (the failed sender check counts
-    // on its own).
-    if (site && site === senderReg) {
-        const a = facts.auth || {};
-        const hf = String(a.headerFrom || '').toLowerCase();
-        const orgPass = verified || (a.dmarc === 'pass' && !!hf && (E.registrableDomain(hf) || hf) === senderReg);
-        return orgPass ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one; that is the sender's own site and Gmail verified the sender, so it isn't counted (newsletters do this).` }]
-            : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one. That is the site the sender's address names, but Gmail couldn't confirm the sender, so it counts a little.` }];
+    // (0.6.177) Every decoy, not only the first: a harmless one written first (to the sender's own site) hid another's sign.
+    const decoys = [], sites = new Set();
+    for (const j of web) {
+        if (!j.hidden || String(j.text || '').trim() || !visible.has(reg(j.url)) || sites.has(reg(j.url))) continue;
+        sites.add(reg(j.url)); decoys.push(j);
+        if (decoys.length >= 20) break;
     }
-    // (0.6.82) A mailing service's own click tracker (Brevo's sendibm1.com, Klaviyo's…): the service wraps every link of the
-    // email through it, the hidden one too, so the hidden link is its tracking, not a decoy. Nothing when Gmail confirmed the
-    // sender, else 2 (anyone can send through a mailing service). Before, a district's verified newsletter sent with Brevo
-    // was moved as phishing on this alone (5, with "first email" and "from outside").
-    let tracker = null;
-    try { tracker = E.emailTrackerProvider ? E.emailTrackerProvider(decoy.url) : null; } catch (e) { tracker = null; }
-    if (tracker) {
-        return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the click tracking of the mailing service it was sent with (${tracker}); Gmail verified the sender, so it isn't counted.` }]
-            : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, a mailing service's click tracking (${tracker}); Gmail couldn't confirm the sender, so it counts a little.` }];
+    let best = [];
+    for (const decoy of decoys) { const s = oneDecoy(decoy); if (s.length && (!best.length || s[0].weight > best[0].weight)) best = s; }
+    return best;
+    function oneDecoy(decoy) {
+        const site = reg(decoy.url);
+        const senderDomain = String(facts.senderAddress || '').toLowerCase().split('@')[1] || '';
+        const senderReg = E.registrableDomain(senderDomain) || senderDomain;
+        // (0.6.41) The full 5 only for a link to another site than the sender's. To the sender's own site: nothing when
+        // Gmail's DMARC check passed for the sender's organization (Gmail can name the organization's domain, header.from
+        // bookshop.example for mail from e.bookshop.example), else 2 (the failed sender check counts
+        // on its own).
+        if (site && site === senderReg) {
+            const a = facts.auth || {};
+            const hf = String(a.headerFrom || '').toLowerCase();
+            const orgPass = verified || (a.dmarc === 'pass' && !!hf && (E.registrableDomain(hf) || hf) === senderReg);
+            return orgPass ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one; that is the sender's own site and Gmail verified the sender, so it isn't counted (newsletters do this).` }]
+                : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one. That is the site the sender's address names, but Gmail couldn't confirm the sender, so it counts a little.` }];
+        }
+        // (0.6.82) A mailing service's own click tracker (Brevo's sendibm1.com, Klaviyo's…): the service wraps every link of the
+        // email through it, the hidden one too, so the hidden link is its tracking, not a decoy. Nothing when Gmail confirmed the
+        // sender, else 2 (anyone can send through a mailing service). Before, a district's verified newsletter sent with Brevo
+        // was moved as phishing on this alone (5, with "first email" and "from outside").
+        let tracker = null;
+        try { tracker = E.emailTrackerProvider ? E.emailTrackerProvider(decoy.url) : null; } catch (e) { tracker = null; }
+        if (tracker) {
+            return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the click tracking of the mailing service it was sent with (${tracker}); Gmail verified the sender, so it isn't counted.` }]
+                : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, a mailing service's click tracking (${tracker}); Gmail couldn't confirm the sender, so it counts a little.` }];
+        }
+        // (0.6.125) Every visible link of the email goes to that same site, and the lookups vouch for it (network.js j.siteAge:
+        // clean at Cloudflare Security, not blocked, listed or reported, registered at least 180 days ago): the platform the
+        // email was sent with, wrapping every link through its own click tracking (a college's admissions CRM), not a decoy
+        // beside a real link. Nothing when Gmail confirmed the sender, else 2. A decoy's point is a hidden link to somewhere
+        // else than the reader's; a new or unchecked site still counts 5.
+        const visibleOwn = web.filter(j => ownLink(j) && String(j.text || '').trim());
+        if (typeof decoy.siteAge === 'number' && visibleOwn.length && visibleOwn.every(j => reg(j.url) === site)) {
+            const years = decoy.siteAge >= 730 ? `${Math.floor(decoy.siteAge / 365)} years` : `${decoy.siteAge} days`;
+            return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (a sending platform's click tracking: registered ${years} ago, not blocked or listed); Gmail verified the sender, so it isn't counted.` }]
+                : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (registered ${years} ago, not blocked or listed); Gmail couldn't confirm the sender, so it counts a little.` }];
+        }
+        return [{ weight: 1, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one, to another site than the sender's: a trick to fool link scanners, but mailing services do it too, so it counts a little (0.6.169: on the emails admins answered it was almost always on genuine mail).` }];
     }
-    // (0.6.125) Every visible link of the email goes to that same site, and the lookups vouch for it (network.js j.siteAge:
-    // clean at Cloudflare Security, not blocked, listed or reported, registered at least 180 days ago): the platform the
-    // email was sent with, wrapping every link through its own click tracking (a college's admissions CRM), not a decoy
-    // beside a real link. Nothing when Gmail confirmed the sender, else 2. A decoy's point is a hidden link to somewhere
-    // else than the reader's; a new or unchecked site still counts 5.
-    const visibleOwn = web.filter(j => ownLink(j) && String(j.text || '').trim());
-    if (typeof decoy.siteAge === 'number' && visibleOwn.length && visibleOwn.every(j => reg(j.url) === site)) {
-        const years = decoy.siteAge >= 730 ? `${Math.floor(decoy.siteAge / 365)} years` : `${decoy.siteAge} days`;
-        return verified ? [{ weight: 0, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (a sending platform's click tracking: registered ${years} ago, not blocked or listed); Gmail verified the sender, so it isn't counted.` }]
-            : [{ weight: 2, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site}, the site every link of the email goes through (registered ${years} ago, not blocked or listed); Gmail couldn't confirm the sender, so it counts a little.` }];
-    }
-    return [{ weight: 1, kind: 'hidden-decoy-link', text: `It hides an invisible, empty link to ${site} beside the visible one, to another site than the sender's: a trick to fool link scanners, but mailing services do it too, so it counts a little (0.6.169: on the emails admins answered it was almost always on genuine mail).` }];
 }
 
 // (0.6.19) Signs that count only together with another warning sign. Each alone, with only "it comes from outside"

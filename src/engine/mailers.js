@@ -25,7 +25,7 @@ const MISMATCH_RE = /^link text shows \S+(?: \(a well-known brand\))? but the li
 function mismatchHost(reason) { const m = MISMATCH_RE.exec(String(reason || '')); return m ? m[1].toLowerCase() : null; }
 
 // Not new: the service's domain registered at least this long ago (a brand-new sender's own setup is not one).
-// An age the registry didn't give doesn't stop it.
+// (0.6.177) An age the registry didn't give stops it, except for a known email service's tracker (network.js).
 const MAILER_MIN_AGE_DAYS = 180;
 
 // (0.6.17) The company a registrable domain is named after, its marketing words taken off: email-lakeviewhotels.example,

@@ -123,6 +123,17 @@ function ruleFrom(input) {
     if (!value && !ips.length) return { error: 'A header name alone is public: a real phishing email could copy it. Add the vendor\'s secret token (or your own custom header\'s value), or the vendor\'s sending addresses.' };
     return { rule: { id: crypto.randomBytes(6).toString('hex'), name: name || header, header: header.toLowerCase(), headerShown: header, valueHash: value ? hashValue(header, value) : null, ips } };
 }
+// (0.6.177) Why a kept rule (from a settings file: Settings → Backup → Import) can't be used, or null: the checks ruleFrom
+// makes on what an admin types.
+function refusedRule(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return 'it isn\'t a rule';
+    if (typeof r.header !== 'string' || !HEADER_RE.test(r.header)) return 'its header isn\'t a header name';
+    if (r.valueHash != null && !(typeof r.valueHash === 'string' && /^[0-9a-f]{64}$/.test(r.valueHash))) return 'its secret value isn\'t readable';
+    const ips = r.ips == null ? [] : r.ips;
+    if (!Array.isArray(ips) || ips.length > MAX_IPS || !ips.every(x => typeof x === 'string' && validIpEntry(x))) return 'its sending addresses aren\'t addresses or ranges';
+    if (!r.valueHash && !ips.length) return 'a header name alone is public: a real phishing email could copy it';
+    return null;
+}
 // The domains as typed → { domains, refused: [{ domain, why }], invalid: [] }.
 function domainsFrom(E, text) {
     const list = [...new Set(String(Array.isArray(text) ? text.join('\n') : text || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase().replace(/^\*\./, '').replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean))];
@@ -219,4 +230,4 @@ async function trainingMiss(E, facts, settings) {
     return out;
 }
 
-module.exports = { matchTraining, trainingMiss, ruleFrom, domainsFrom, refusedDomain, deliveringIp, ipInList, validIpEntry, hashValue, PRESETS, MAX_RULES, MAX_DOMAINS };
+module.exports = { matchTraining, trainingMiss, ruleFrom, refusedRule, domainsFrom, refusedDomain, deliveringIp, ipInList, validIpEntry, hashValue, PRESETS, MAX_RULES, MAX_DOMAINS };

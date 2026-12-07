@@ -91,6 +91,8 @@ function load() {
         PHISH_FEED_MAX_ENTRIES: get('PHISH_FEED_MAX_ENTRIES'),
         PHISH_FEED_MIN_ENTRIES: get('PHISH_FEED_MIN_ENTRIES'),
         PROTECTED_DOMAINS: get('PROTECTED_DOMAINS'),
+        SHARED_TENANT_DOMAINS: get('SHARED_TENANT_DOMAINS'),   // (0.6.177)
+        sharedTenantHost: fn('sharedTenantHost'),
         SENDER_DOMAIN_RE: get('SENDER_DOMAIN_RE'),
         SIGNIN_INTENT_RE: get('SIGNIN_INTENT_RE'),
         modelInputText: fn('modelInputText'),
