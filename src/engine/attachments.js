@@ -42,7 +42,11 @@ const LIMITS = {
     // width too: 17 photos of a building site, a megabyte each, were taken for a cut-up picture).
     sliceTall: 0.5,
     sliceBytes: 400 * 1024,
-    sliceOcrMs: 8000
+    sliceOcrMs: 8000,
+    // (0.6.179) What decoding one picture may take: a PNG's unpacked rows and its RGBA copy (a 16-bit 24-megapixel PNG took
+    // about 500 MB), and jpeg-js's own limit for a JPEG.
+    pngBytes: 80 * 1024 * 1024,
+    jpegMemoryMb: 200
 };
 const HEAVY_AT_ONCE = 2;
 
@@ -140,8 +144,11 @@ function inWorker(job, timeoutMs) {
             done = true; clearTimeout(timer); clearInterval(watch);
             w.off('message', onMessage); w.off('error', onError); w.off('exit', onExit);
             // (0.6.150) No idle reader kept while memory is high: a reader's memory goes back only when it stops.
-            if (keep && idleWorkers.length < (memoryHigh() ? 0 : HEAVY_AT_ONCE)) { w.unref(); idleWorkers.push(w); } else w.terminate().catch(() => {});
-            if (err) reject(err); else resolve(calls);
+            // (0.6.179) A reader that is stopped is waited for: its heavy() slot was given to the next file at once while the
+            // stopped thread still held (and kept taking) its memory.
+            let stopped = Promise.resolve();
+            if (keep && idleWorkers.length < (memoryHigh() ? 0 : HEAVY_AT_ONCE)) { w.unref(); idleWorkers.push(w); } else stopped = w.terminate().catch(() => {});
+            stopped.then(() => { if (err) reject(err); else resolve(calls); });
         };
         const onMessage = (m) => { if (m && m.id === id) finish(m.error ? new Error(m.error) : null, m.calls, true); };
         const onError = (e) => finish(e, null, false);
@@ -220,13 +227,15 @@ function decodeImage(kind, buf) {
     if (kind === 'png') {
         // (0.6.102) Its size from the header first: a small file can declare a 20,000 by 20,000 picture, and pngjs
         // allocated it before the size was checked (an interlaced one is also unpacked with no limit: skipped).
-        if (buf.length < 29) return null;
-        const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
-        if (!w || !h || w * h > LIMITS.imagePixels || buf[28] !== 0) return null;
+        // (0.6.179) Its size from the whole file's chunks (pngInfo): pngjs takes the last of several size headers, and a 1.5 MB
+        // file whose second one said 20,000 by 20,000 took 1.3 GB (an instance has 1.5). And the memory decoding takes.
+        const info = pngInfo(buf);
+        if (!info || info.interlace || info.width * info.height > LIMITS.imagePixels || info.bytes > LIMITS.pngBytes) return null;
         const p = require('pngjs').PNG.sync.read(buf);
+        if (p.width !== info.width || p.height !== info.height) return null;
         return { width: p.width, height: p.height, data: p.data };
     }
-    if (kind === 'jpeg') return require('jpeg-js').decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: LIMITS.imagePixels / 1e6, maxMemoryUsageInMB: 512 });
+    if (kind === 'jpeg') return require('jpeg-js').decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: LIMITS.imagePixels / 1e6, maxMemoryUsageInMB: LIMITS.jpegMemoryMb });
     return null;
 }
 function qrInImage(kind, buf) {
@@ -462,6 +471,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
     let skipped = 0, skippedPictures = 0, qrs = 0, attachmentText = '', pictureText = '', ocrRead = 0;
+    const sliceFiles = new Set();
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
     // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
     // before inline pictures. Before, only the first 12 files were looked at at all, so 12 tiny inline pictures put an
@@ -484,7 +494,10 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         });
         if (words !== null) {
             pictureText = addText(pictureText, words);
-            ocrRead = LIMITS.ocrPictures;   // (its pieces aren't read one by one as well)
+            // (0.6.179) Counted as one read; its pieces aren't read one by one as well (sliceFiles). It took the whole budget, so
+            // blank strips kept another picture (the lure) from being read.
+            ocrRead++;
+            for (const s of slices) sliceFiles.add(s.f);
         }
     }
     for (const [index, f] of ordered.entries()) {
@@ -520,11 +533,12 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             continue;
         }
         const kind = kindOf(f);
-        if (readPictures && (kind === 'png' || kind === 'jpeg') && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
+        if (readPictures && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f) && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
-            // (0.6.150) With the decodes while memory is high (OCR takes as much as one).
+            // (0.6.150) With the decodes while memory is high (OCR takes as much as one). (0.6.179) Always: a picture read for
+            // words took about 220 MB beside two decodes, with no watch on its memory.
             const read = () => require('./ocr').textIn(buf, { timeoutMs: Math.min(LIMITS.ocrMs, deadline - Date.now()) });
-            pictureText = addText(pictureText, await (memoryHigh() ? heavy(read) : read()));
+            pictureText = addText(pictureText, await heavy(read));
         }
         try {
             const decoded = kind === 'png' || kind === 'jpeg' || kind === 'pdf' || kind === 'office';
@@ -592,13 +606,22 @@ function stitch(pieces) {
     const jpeg = require('jpeg-js');
     const width = Math.max(...pieces.map(p => p.width));
     const decoded = [];
+    // (0.6.179) Each piece decoded at the size its header gave (sliceGroup checked those), or none is: a JPEG whose size
+    // the header reader took from a comment, or a PNG with a second size header, decoded far larger (8 pieces of 84 KB took
+    // 4.5 GB). And the whole within LIMITS.slicePixels before it is made.
+    let total = 0;
     for (const p of pieces) {
         try {
-            const img = p.kind === 'png' ? PNG.sync.read(p.f.content) : jpeg.decode(p.f.content, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 24, maxMemoryUsageInMB: 256 });
+            if (p.kind === 'png') { const info = pngInfo(p.f.content); if (!info || info.interlace || info.width !== p.width || info.height !== p.height || info.bytes > LIMITS.pngBytes) return null; }
+            const img = p.kind === 'png' ? PNG.sync.read(p.f.content) : jpeg.decode(p.f.content, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: (p.width * p.height) / 1e6 + 1e-6, maxMemoryUsageInMB: LIMITS.jpegMemoryMb });
+            if (!img || img.width !== p.width || img.height !== p.height) return null;
+            total += img.width * img.height;
+            if (total > LIMITS.slicePixels) return null;
             decoded.push(img);
         } catch (e) { return null; }
     }
     const height = decoded.reduce((a, d) => a + d.height, 0);
+    if (!width || width * height > LIMITS.slicePixels) return null;
     const out = new PNG({ width, height });
     out.data.fill(255);
     let y = 0;
@@ -614,18 +637,47 @@ function pictureWorthReading(kind, buf, maxPixels = LIMITS.imagePixels) {
     return !!d && d.width >= 200 && d.height >= 60 && d.width * d.height <= maxPixels;
 }
 // A PNG's or JPEG's size from its header (nothing decoded), or null.
+// (0.6.179) A PNG's only from pngInfo (all its chunks); a JPEG's read as jpeg-js reads it: fill bytes (0xFF) skipped one at
+// a time, markers with no length stepped over (a run of fill bytes was taken for a segment, and a comment's fake size read).
 function pictureSize(kind, b) {
-    if (kind === 'png') return b.length >= 24 ? { width: b.readUInt32BE(16), height: b.readUInt32BE(20) } : null;
+    if (kind === 'png') { const info = pngInfo(b); return info ? { width: info.width, height: info.height } : null; }
     for (let i = 2; i + 9 < b.length;) {
         if (b[i] !== 0xFF) return null;
+        if (b[i + 1] === 0xFF) { i++; continue; }
+        if (b[i + 1] === 0x01 || (b[i + 1] >= 0xD0 && b[i + 1] <= 0xD7)) { i += 2; continue; }
         const m = b[i + 1], len = b.readUInt16BE(i + 2);
+        if (len < 2) return null;
         if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
         i += 2 + len;
     }
     return null;
 }
 
+// (0.6.179) A PNG's header read from every chunk, or null: the signature, one IHDR and only as the first chunk (pngjs uses
+// the last of several), chunk lengths inside the file, an IEND. { width, height, bitDepth, colorType, interlace, bytes }:
+// bytes, what decoding it takes (its unpacked rows and the RGBA copy).
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+const PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+function pngInfo(b) {
+    if (!b || b.length < 45 || !Buffer.from(b.buffer, b.byteOffset, 8).equals(PNG_SIG)) return null;
+    if (b.readUInt32BE(8) !== 13 || b.toString('latin1', 12, 16) !== 'IHDR') return null;
+    const width = b.readUInt32BE(16), height = b.readUInt32BE(20), bitDepth = b[24], colorType = b[25], interlace = b[28];
+    const channels = PNG_CHANNELS[colorType];
+    if (!width || !height || !channels || ![1, 2, 4, 8, 16].includes(bitDepth)) return null;
+    let i = 33, n = 0, end = false;
+    while (i + 12 <= b.length && n++ < 100000) {
+        const len = b.readUInt32BE(i), type = b.toString('latin1', i + 4, i + 8);
+        if (len > b.length - i - 12) return null;
+        if (type === 'IHDR') return null;
+        if (type === 'IEND') { end = true; break; }
+        i += 12 + len;
+    }
+    if (!end) return null;
+    const rowBytes = Math.ceil(width * channels * bitDepth / 8) + 1;
+    return { width, height, bitDepth, colorType, interlace, bytes: height * rowBytes + width * height * 4 };
+}
+
 // (0.6.154) Registered as this module loads (0.6.153 waited for the first reader: an instance that only read pictures with
 // the picture reader reported nothing).
 try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
-module.exports = { threadMemory, readAttachments, sliceGroup, stitch, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { threadMemory, readAttachments, sliceGroup, stitch, pngInfo, pictureSize, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

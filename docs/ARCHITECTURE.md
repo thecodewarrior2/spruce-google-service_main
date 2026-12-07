@@ -975,6 +975,11 @@ only: the 900 MB total stopped every file on an instance busy with other mail), 
 (0.6.150) A picture cut into pieces is put back together in one of those threads too (it took the instance's own thread for
 seconds), and while the instance uses more than 75% of its memory limit only one file is decoded at a time, no idle reader
 thread is kept, and reading words in a picture (OCR) waits its turn with the decodes.
+(0.6.179) A PNG's size is read from all its chunks (one size header, as the first chunk; pngjs used the last of several,
+and a 1.5 MB file decoded at 20,000 by 20,000), and one whose decoding would take more than 80 MB is skipped; a JPEG's size
+is read as jpeg-js reads it; cut-up pieces are put back together only at the sizes their headers gave. A stopped reader
+keeps its turn until its thread has stopped. OCR always waits its turn with the decodes, and a cut-up picture read for
+words counts as one picture read, not the whole budget.
 The parsers themselves read in one pass with fixed limits (an Office file's directory, its text, its links; a PNG's
 size before decoding; pdf.js's picture size).
 

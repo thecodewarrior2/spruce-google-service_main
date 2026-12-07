@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.179: pictures decoded only at the size they say (review of the files not reviewed before)
+
+Checks level 121: delivered mail is checked again after the update.
+
+- **One email could stop an instance** (`src/engine/attachments.js`): a PNG's size was read from its first size header,
+  and pngjs decoded it at the size of a second one: a 1.5 MB picture took about 1.3 GB (an instance has 1.5 GB). The
+  pieces of a cut-up picture were measured from their headers and stacked at their decoded sizes: 8 pieces of 84 KB
+  (JPEG fill bytes read as a segment) took 4.5 GB. Now a PNG's size comes from all its chunks (a second size header: not
+  read), a JPEG's is read as its decoder reads it, and each piece must decode at the size its header gave. Measured on
+  the same files: 214 MB and 427 MB at most (most of it the AI model).
+- **A memory budget per picture**: a PNG whose decoding would take more than 80 MB (a 16-bit 24-megapixel one took about
+  500 MB; twelve took the email's whole 10 s) is skipped, as an oversized picture always was; a 4K screenshot is still
+  read. jpeg-js's own limit is 200 MB (was 512).
+- **A stopped reader keeps its turn** until its thread has stopped: the next file started while the stopped one still
+  held its memory.
+- **Reading words in pictures (OCR)** always waits its turn with the decodes (about 220 MB beside two decodes, with no
+  memory watch), and a cut-up picture read for words counts as one picture: three blank strips kept another picture (the
+  lure) from being read.
+
 ## 0.6.178: slow patterns (scan 4)
 
 Checks level 120: delivered mail is checked again after the update (an over-long header is now read in part, which could
