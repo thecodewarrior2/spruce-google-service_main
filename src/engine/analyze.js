@@ -419,7 +419,9 @@ async function analyze(facts, ctx = {}) {
         ...safe(() => E.ownNameSigns(facts.senderName, facts.senderAddress, mailbox)),
         ...insideSpoofSigns(E, facts, ctx.orgDomains || [], ownAddress, verified),
         ...safe(() => E.subjectScamSigns(facts.subject)),
-        ...safe(() => E.bodyScamSigns(bodyText)),
+        // (0.6.182) Not the "call if you didn't make it" sign on a verified payment-service receipt: that is its own footer.
+        ...safe(() => (require('./callback').payServiceReceipt(E, { subject: facts.subject, bodyText, senderAddress: facts.senderAddress, verified, inside, relay: !!relay })
+            ? E.bodyScamSigns(bodyText).filter(x => !/call a phone number/.test(x.text)) : E.bodyScamSigns(bodyText))),
         // (0.6.18) A security-software bill with a number to call, from a free mail account: the callback scam.
         ...safe(() => (relay ? [] : E.freeMailBillSigns(facts.subject, bodyText, facts.senderAddress, E.isPersonalMailDomain))),
         // (0.6.111) The callback scam under other companies' names, through a payment service's note, or in a file (callback.js).

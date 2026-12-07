@@ -116,7 +116,8 @@ For each new Inbox message:
      an invoice sent through a real payment service whose note says to call about a charge (5), such a bill from another
      company's domain (3; 5 when Gmail couldn't confirm the sender; never from a company the checks know, so a bank's
      fraud alert naming a shop isn't one), the scam's text in an attached document or picture with the email all but empty
-     (3), and numbers written to slip past filters (the letter O for a zero, invisible characters);
+     (3), and numbers written to slip past filters (the letter O for a zero, invisible characters); (0.6.182) never a
+     payment service's own receipt ("paid you", "you sent") confirmed by DMARC, whose footer gives its support number;
    - (0.6.115) the picture-only lure: a message cut into picture pieces with no text (a fake invoice in a dozen slices,
      so that no one picture reads as a lure and filters that read text see nothing) counts 2, 3 from a personal account,
      and its pieces are put back together and read as one picture, so the other checks (the "call this number" scam, the

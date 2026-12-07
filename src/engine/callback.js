@@ -11,7 +11,7 @@
 //      alert names the shop you paid);
 //   3. an invoice or money request sent through a real payment service (PayPal, Venmo, Square…) whose note gives a number
 //      to call about a charge you didn't make: those services' own messages never ask that, attackers type it into the
-//      note: 5;
+//      note: 5 (0.6.182: not a verified receipt, "Sam paid you", whose footer gives the service's own number);
 //   4. the scam's text in an attached document or picture, the email itself all but empty: 3;
 // and phone numbers written to slip past filters (the letter O for a zero, invisible characters, odd dashes) are read as
 // numbers. Outside senders only, never a platform's notification for a person (a share). Every pattern is a judgment
@@ -57,6 +57,27 @@ const MONEY_RE = /(?:[$€£]|\bUSD ?)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?\b|\b\d{1
 const NOT_YOU_RE = /\b(not (made|authori[sz]ed|placed|requested|initiated) by you|did(n'?t| not) (make|authori[sz]e|place|request|order|initiate)|unauthori[sz]ed (purchase|charge|transaction|payment|order)|(appears?|looks?|seems?) (unfamiliar|unrecogni[sz]ed|suspicious)|(do(n'?t| not)|did(n'?t| not)) recogni[sz]e|wasn'?t you|not you\b|if this (was|wasn'?t) (you|a mistake)|to (cancel|stop|dispute|reverse|refund)( (this|the|your))? (order|purchase|charge|payment|subscription|renewal|transaction)|cancel(l?ation)? (request|department|desk|line)|toll[- ]free|help ?line|billing (department|desk|team|support)|refund (department|desk|team))\b/i;
 const CALL_RE = /\b(call|dial|phone|contact|reach)\b/i;
 
+// (0.6.182) A receipt, not a request: the payment service telling you money moved ("Sam paid you $20.00", "You sent",
+// "You received a payment", "Your receipt from"). Its own footer says "if you don't recognize this payment, contact
+// <service> support at <its number>", which the checks above read as the scam's wording. The scam needs you to pay, so
+// it comes as an invoice or a money request ("requests $", "amount due", "pay now"): those wordings keep the signs.
+const RECEIPT_RE = /\b(paid you|sent you|you completed|you (just )?(paid|sent|received)|you'?ve (got|received) (money|a payment)|payment (received|sent|completed)|money (was |has been )?(sent|received|credited|deposited)|transfer(red)? to your (bank|account|balance)|(your )?receipt (from|for))\b/i;
+const REQUEST_RE = /\b(requests?|requested|requesting|invoices?|amount due|payment due|balance due|due (date|on|by|upon)|pay (now|invoice|this|the invoice)|view and pay|review and pay)\b/i;
+// "You completed Sam's request", "paid your request": a request that is already paid is a receipt.
+const PAID_REQUEST_RE = /\b(completed|paid|fulfilled)\b[^.\n]{0,40}\brequest\b|\brequest\b[^.\n]{0,20}\b(was|has been) (paid|completed)\b/gi;
+// A receipt for a few cents with the scam's text is how a note is slipped into a "sent you" message: not exempt.
+const amountsOf = (t) => (t.match(/[$€£]\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?\b/g) || []).map(a => Number(a.replace(/[^\d.]/g, '')));
+// A verified (DMARC pass) receipt from a payment service: the "call if you don't recognize it" text is its own footer.
+function payServiceReceipt(E, o = {}) {
+    if (!o.verified || o.inside || o.relay) return false;
+    const domain = String(o.senderAddress || '').toLowerCase().split('@')[1] || '';
+    if (!domain || !PAY_SERVICES.has(regOf(E, domain))) return false;
+    const t = plainNumbers(`${o.subject || ''}\n${String(o.bodyText || '').slice(0, 20000)}`);
+    if (!RECEIPT_RE.test(t) || REQUEST_RE.test(t.replace(PAID_REQUEST_RE, ' '))) return false;
+    const amounts = amountsOf(t);
+    return !amounts.some(a => a < 1);
+}
+
 // The text with numbers written to slip past filters made plain: invisible characters dropped, the letter O beside digits
 // read as a zero, odd dashes and dots as a dash, digits from other alphabets as ASCII (NFKC).
 function plainNumbers(text) {
@@ -89,12 +110,13 @@ function callbackSigns(E, o = {}) {
     const personal = (() => { try { return E.isPersonalMailDomain(domain); } catch (e) { return false; } })();
     const amount = MONEY_RE.test(all), notYou = NOT_YOU_RE.test(all);
     const pay = PAY_SERVICES.get(reg);
+    const receipt = !!pay && payServiceReceipt(E, o);
     if (biller && !isBrand(biller) && amount && personal) {
         // (vendor/spruce freeMailBillSigns already says it for the security-software companies)
         let already = false;
         try { already = (E.freeMailBillSigns(o.subject, `${o.bodyText || ''}\n${files}`, sender, E.isPersonalMailDomain) || []).length > 0; } catch (e) { already = false; }
         if (!already) out.push({ weight: 5, kind: 'callback-bill-free-mail', text: `A bill for ${biller.name} with an amount and a phone number to call, sent from a personal email account (${domain}): ${biller.name} doesn't bill from personal accounts. This is the "call this number" scam: don't call it.` });
-    } else if (pay && amount && notYou && CALL_RE.test(all)) {
+    } else if (pay && !receipt && amount && notYou && CALL_RE.test(all)) {
         out.push({ weight: 5, kind: 'callback-pay-note', text: `An invoice or money request sent through ${pay} that gives a phone number to call about a charge you didn't make or to cancel it: ${pay}'s own messages never ask that; scammers type it into the note of a real ${pay} invoice. This is the "call this number" scam: don't call it, and don't pay it.` });
     } else if (biller && !isBrand(biller) && amount && notYou && !personal && !pay && !knownCompany(E, reg)) {
         out.push({ weight: o.verified ? 3 : 5, kind: 'callback-bill-other', text: `A bill for ${biller.name} with a phone number to call if you didn't make the purchase or to cancel it, sent from ${domain}, which isn't ${biller.name}'s${o.verified ? '' : ' (and Gmail couldn\'t confirm the sender)'}. This is the "call this number" scam: contact ${biller.name} through its own website or app instead.` });
@@ -106,4 +128,4 @@ function callbackSigns(E, o = {}) {
     return out;
 }
 
-module.exports = { callbackSigns, plainNumbers, BRANDS, PAY_SERVICES };
+module.exports = { callbackSigns, payServiceReceipt, plainNumbers, BRANDS, PAY_SERVICES };

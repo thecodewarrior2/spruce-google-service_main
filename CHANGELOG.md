@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.182: Payment receipts are not the "call this number" scam
+
+Checks level 124: delivered mail is checked again after the update.
+
+- **False alarms on payment receipts** (`src/engine/callback.js`, `src/engine/analyze.js`): a receipt from a payment
+  service ("Sam paid you $42.00", "You paid", "You sent", "You received a payment", "You completed a request") ends
+  with the service's own footer, "if you don't recognize this payment, contact customer support at <number>". The
+  callback checks read that as the scam's wording: the payment-note sign (5) and the "call if you didn't make a
+  purchase" sign (3) together flagged genuine receipts with every sender check passing and the AI at 0%. Neither
+  sign is given now to a receipt from a payment service's own domain (PayPal, Venmo, Cash App, Square, QuickBooks,
+  Stripe…) with DMARC passing. Money requests and invoices ("requests $", "invoice", "amount due", "pay now") are
+  still judged, since the scam needs you to pay; so are receipts for less than a dollar (a few cents sent with the
+  scam's text in the note) and receipts whose sender Gmail couldn't confirm.
+- Tests: `test/callback-receipts-0.6.182.test.js` (made-up receipts and requests).
+
 ## 0.6.181: Statistics counts, dismissals of hosted pages (review of the files not reviewed before)
 
 Checks level 123: delivered mail is checked again after the update.

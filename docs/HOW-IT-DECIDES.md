@@ -51,7 +51,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   Norton, Geek Squad, Amazon…) and gives a phone number to cancel or dispute the charge. Such a bill from a personal
   account, or a payment service's invoice whose note says to call about a charge, counts 5; from another company's
   domain, 3 (5 when Gmail couldn't confirm the sender); in an attached document or picture with an all-but-empty email,
-  3. A Google Apps Script web app link counts 3.
+  3. A Google Apps Script web app link counts 3. (0.6.182) Not a payment service's own receipt ("Sam paid you $20",
+  "You sent", "You received a payment"), from the service's domain with DMARC passing: its footer says "if you don't
+  recognize this payment, contact support at <number>", which is the service's own line. Requests and invoices, and
+  receipts for less than a dollar (a note slipped into a few cents sent), are still judged.
 - (0.6.115) **The picture-only lure:** an email whose message is a dozen picture pieces and no text (filters that read
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a
