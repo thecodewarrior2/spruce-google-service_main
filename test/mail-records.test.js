@@ -80,7 +80,7 @@ test('BIMI: a verified brand (a=, p=reject), a logo without a certificate, p=non
     assert.deepEqual(signs(await r.bimiOf('brand-madeup.example')), [['bimi-vmc', 0]]);
     assert.deepEqual(signs(await r.bimiOf('shop-madeup.example')), [], 'no certificate: no sign');
     assert.deepEqual(signs(await r.bimiOf('half-madeup.example')), [], 'DMARC not at enforcement: no sign');
-    assert.match(M.mailRecordSigns({ bimi: await r.bimiOf('brand-madeup.example') })[0].text, /Verified Mark Certificate.*p=reject.*weren't downloaded or checked.*Not counted yet: being measured\./);
+    assert.match(M.mailRecordSigns({ bimi: await r.bimiOf('brand-madeup.example') })[0].text, /naming a mark certificate \(not checked here\).*p=reject.*weren't downloaded or checked.*Not counted yet: being measured\./);
 });
 
 test('MX: mail servers, an address only (the implicit MX), a null MX, nothing, a domain that doesn\'t exist, a failed lookup', async () => {
