@@ -325,6 +325,14 @@ async function analyze(facts, ctx = {}) {
     // A platform's notification for a person, and a share from outside (notifications.js).
     const relay = N.platformNotification(facts, ctx.orgDomains || []);
     const share = N.shareSource(facts, ctx.orgDomains || []);
+    // (0.6.188) Google Drive's notice sent from the sharer's own address, proven by Gmail (notifications.js googleSentShare): the
+    // brand check reads the person's name without "(via Google Drive)", which Google itself wrote; every other check is as for
+    // any email from that account.
+    const ownAddressShare = relay ? null : N.googleSentShare(facts);
+    const brandCheckName = ownAddressShare ? (N.platformClaim(facts.senderName) || {}).name || facts.senderName : facts.senderName;
+    // (0.6.188) The outside account a platform's notification names, as a sender, for the look-alike checks.
+    const relayPerson = relay && relay.address && relay.inside === false
+        ? Object.assign({}, facts, { senderAddress: relay.address, senderName: relay.name || '', replyTo: [] }) : null;
     // A notification's note (the sharer's own message) can be set apart as a quotation: the text checks read it.
     // (0.6.176) A conversation is real only when Gmail's thread holds an earlier message and the reader wrote in it (Gmail's SENT
     // label; unknown: the thread's size alone, as before): a sender's own earlier email made a thread of two, and In-Reply-To
@@ -406,7 +414,7 @@ async function analyze(facts, ctx = {}) {
         // judged by the person's own address, never by the platform's (0.5.16); any other email by its own.
         // (0.6.111) A Classroom invitation from someone the district doesn't know (an outside account, or no account shown).
         ...safe(() => (relay && relay.invitation ? N.classroomInviteSigns(E, relay, { colleagues: ctx.colleagues || null, classroom: ctx.classroom || null, mailbox }) : [])),
-        ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null, { isSelf: (n) => ownName(E, n, ctx) }) : E.nameAddressSigns(facts.senderName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
+        ...safe(() => (relay ? N.relaySigns(E, relay, ctx.colleagues || null, { isSelf: (n) => ownName(E, n, ctx) }) : E.nameAddressSigns(brandCheckName, facts.senderAddress, org, ctx.colleagues || null, ownership, { dmarc: (facts.auth && facts.auth.dmarc) || '', dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }))),
         // The same names in the other address lines: replies going to an outside address under a
         // colleague's name, a colleague copied in at an outside or look-alike address (0.5.14). A
         // notification's Reply-To is the person themselves.
@@ -454,11 +462,18 @@ async function analyze(facts, ctx = {}) {
         ...safe(() => appsScriptSigns(judged, ctx.orgDomains || [])),
         // (0.6.87) A look-alike of a company that mails you (src/correspondents.js): ctx.correspondents, the standing keys of
         // the companies with clean mail here. Not for a platform's notification, nor mail from inside.
-        ...safe(() => (relay || inside ? [] : require('../correspondents').lookalikeSigns(E, facts, judged, { keys: ctx.correspondents || null, orgDomains: ctx.orgDomains || [],
+        // (0.6.188) For a platform's notification, the account it names when that is outside (relayPerson): a look-alike's own
+        // Workspace sharing a Drive file was let through, as Google's address was judged instead. Google names the account
+        // (verified), but how old its domain is isn't looked up: at most 3, for review.
+        ...safe(() => (relay ? (relayPerson ? require('../correspondents').lookalikeSigns(E, relayPerson, [], { keys: ctx.correspondents || null, orgDomains: ctx.orgDomains || [],
+            senderAge: null, verified: true, cache: ctx.correspondentCache || null }) : [])
+            : inside ? [] : require('../correspondents').lookalikeSigns(E, facts, judged, { keys: ctx.correspondents || null, orgDomains: ctx.orgDomains || [],
             senderAge: typeof net.senderAge === 'number' ? net.senderAge : null, verified, cache: ctx.correspondentCache || null }))),
         // (0.6.184) A school district's domain with a digit for a letter (src/school-lookalike.js): another district's name
         // borrowed for vendor-credit fraud, which neither the look-alike watch nor the companies that mail you cover.
-        ...safe(() => (relay || inside ? [] : require('../school-lookalike').schoolLookalikeSigns(E, facts, { orgDomains: ctx.orgDomains || [],
+        ...safe(() => (relay ? (relayPerson ? require('../school-lookalike').schoolLookalikeSigns(E, relayPerson, { orgDomains: ctx.orgDomains || [],
+            keys: ctx.correspondents || null, senderAge: null, verified: true, bodyText }) : [])
+            : inside ? [] : require('../school-lookalike').schoolLookalikeSigns(E, facts, { orgDomains: ctx.orgDomains || [],
             keys: ctx.correspondents || null, senderAge: typeof net.senderAge === 'number' ? net.senderAge : null, verified, bodyText })))
     ];
     // A colleague's name with a title or the organization's name added ("Misty Samplefield, Principal", "Misty

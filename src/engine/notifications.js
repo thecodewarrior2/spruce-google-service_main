@@ -57,6 +57,12 @@ function platformClaimSigns(E, facts) {
     if (!claim) return [];
     const domain = domainOf(String(f.senderAddress || '').toLowerCase());
     const platform = PLATFORMS.find(p => domain === p.domain || domain.endsWith(`.${p.domain}`));
+    // (0.6.188) Google Drive's own notice, sent from the sharer's own address (Google Workspace accounts): proven by Gmail.
+    // A note, not a sign: the email is still judged as one from that account, by every check (it is no platform relay).
+    const proof = !platform ? googleSentShare(f) : null;
+    if (proof) {
+        return [{ weight: 0, kind: 'google-share-own-address', text: `Google's Drive sent this ${claim.via} notice for ${String(f.senderAddress).toLowerCase()}, from that account's own address as it does for Google Workspace accounts: Gmail confirmed it (${proof.how === 'arc' ? 'through the mailing list that passed it on' : 'directly'}). It is judged as an email from that account, by every check.` }];
+    }
     if (platform && platform.owner !== claim.claimed) {
         return [{ weight: 5, kind: 'platform-mismatch', text: `The sender's name says it comes via ${claim.via} (${claim.claimed}'s), but it was sent from ${domain}, which is ${platform.owner}'s: the platform named and the one that sent it don't match.` }];
     }
@@ -65,6 +71,63 @@ function platformClaimSigns(E, facts) {
     }
     return [];
 }
+// (0.6.188) Google Drive sends a Google Workspace account's share notice from that account's own address ("Dana Madeup (via
+// Google Drive)" <dana.madeup@lakeside-isd.example>), not from drive-shares-…@google.com; platformClaimSigns called its name a
+// lie (5). Proven only by what Gmail itself verified, never by what the sender writes:
+//   - Drive sent it: SPF passed for Drive's bounce domain (doclist.bounces.google.com), which only Google's Drive sends from;
+//   - for that domain's account: a DKIM signature that passed for the From domain itself, or Google's default signature for
+//     that domain's Google Workspace (<domain with "-" for ".">.<key>.gappssmtp.com), which only Google signs.
+// Read from Gmail's own Authentication-Results (receiverAuth: the first, Gmail's) when Google delivered it directly; when a
+// mailing list (a Google Group) passed it on, Gmail's own line holds the list's results, so from the ARC set that Google
+// sealed before the list: Gmail's own line must say arc=pass (the whole chain verified), and that set's seal must be
+// google.com's (d=google.com, which only Google can sign) with its results written by mx.google.com.
+// What it proves is only that this account shared it: a taken-over account's share is exactly that, so the email is judged as
+// one from that account by every check (look-alikes, first time, the share and mass-share checks, the AI); nothing else is
+// waived. { how: 'direct' | 'arc' } or null.
+const DRIVE_BOUNCE = 'doclist.bounces.google.com';
+const GOOGLE_FILES = /\b(drive|docs?|sheets|slides|forms)\b/i;
+function signedForDomain(d, fromDomain) {
+    d = String(d || '').toLowerCase();
+    if (!d || !fromDomain) return false;
+    if (d === fromDomain) return true;
+    const E = require('./spruce').load();
+    const reg = (x) => { try { return E.registrableDomain(x) || x; } catch (e) { return x; } };
+    if (!d.endsWith('.gappssmtp.com') && reg(d) === reg(fromDomain)) return true;
+    const w = /^([a-z0-9-]+)\.[a-z0-9]+\.gappssmtp\.com$/.exec(d);
+    return !!w && w[1] === fromDomain.replace(/\./g, '-');
+}
+function googleSentShare(facts) {
+    const f = facts || {};
+    const claim = platformClaim(f.senderName);
+    if (!claim || claim.claimed !== 'Google' || !GOOGLE_FILES.test(claim.via)) return null;
+    const fromDomain = domainOf(String(f.senderAddress || '').toLowerCase());
+    if (!fromDomain || PLATFORMS.some(p => fromDomain === p.domain || fromDomain.endsWith(`.${p.domain}`))) return null;
+    const a = f.auth || {};
+    const bounce = (d) => String(d || '').toLowerCase() === DRIVE_BOUNCE;
+    if (a.spf === 'pass' && bounce(a.spfDomain) && a.dkim === 'pass' && (a.dkimDomains || []).some(d => signedForDomain(d, fromDomain))) return { how: 'direct' };
+    if (a.arc !== 'pass') return null;
+    const E = require('./spruce').load();
+    const lines = String(f.rawHead || '').replace(/\r\n/g, '\n').replace(/\n[ \t]+/g, ' ').split('\n');
+    const tags = (v) => { const t = {}; for (const part of String(v).split(';')) { const m = /^\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(part); if (m && !(m[1].toLowerCase() in t)) t[m[1].toLowerCase()] = m[2]; } return t; };
+    const seals = lines.map(l => /^arc-seal:\s*(.*)$/i.exec(l)).filter(Boolean).map(m => tags(m[1]));
+    const results = lines.map(l => /^arc-authentication-results:\s*(.*)$/i.exec(l)).filter(Boolean).map(m => {
+        const v = m[1], i = /^\s*i\s*=\s*(\d+)\s*;/i.exec(v);
+        return i ? { i: i[1], rest: v.slice(i[0].length) } : null;
+    }).filter(Boolean);
+    const instances = [...new Set(seals.map(t => t.i).filter(Boolean))];
+    for (const i of instances) {
+        const sealI = seals.filter(t => t.i === i), resI = results.filter(r => r.i === i);
+        if (sealI.length !== 1 || String(sealI[0].d || '').toLowerCase() !== 'google.com' || resI.length !== 1) continue;
+        let ar; try { ar = E.authResultsParts(resI[0].rest); } catch (e) { continue; }
+        if (!ar || ar.broken || ar.id !== 'mx.google.com') continue;
+        const spf = ar.parts.find(x => x.method === 'spf');
+        const from = (x) => String(x || '').toLowerCase().replace(/^.*@/, '');
+        if (!spf || spf.result !== 'pass' || !bounce(from(spf.props['smtp.mailfrom']))) continue;
+        if (ar.parts.some(x => x.method === 'dkim' && x.result === 'pass' && signedForDomain(from(x.props['header.i'] || x.props['header.d']), fromDomain))) return { how: 'arc', i: Number(i) };
+    }
+    return null;
+}
+
 // A notification mailbox's name (before the @): no-reply, notifications, drive-shares, comments, DocuSign's dse_….
 const NOTIFICATION_MAILBOX = /(^|[-_.])(no-?reply|noreply|notifications?|drive-shares|shares|comments|receipts|calendar|classroom|dse|adobesign|echosign)([-_.]|$)|^dse(_[a-z0-9]+)?$/i;
 // "Name (via Google Docs)", "Name (Classroom)", "Name (Google Forms)", "Name via Docusign".
@@ -321,4 +384,4 @@ function massShareSigns(reach) {
 // notifications, so Spam senders never holds it (one Spam answer on a Classroom notification sent all of them to Spam).
 const isPlatformDomain = (d) => { const x = String(d || '').toLowerCase().replace(/^.*@/, ''); return !!x && PLATFORMS.some(p => x === p.domain || x.endsWith(`.${p.domain}`)); };
 
-module.exports = { isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { googleSentShare, isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

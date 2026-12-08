@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.188: Google Drive shares sent from the sharer's own address
+
+Changes how email is judged: the checks level goes to 126, and the service checks recent delivered mail again. No
+installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **A real Drive share was called a fake** ("The sender's name says "… (via Google Drive)", but … isn't Google's
+  address", 5): Google Drive sends a Google Workspace account's share notice from that account's own address, not only from
+  `drive-shares-…@google.com`, and a mailing list (a Google Group) often passes it on. Now, when Gmail itself proves Drive
+  sent it for that domain's account, the name's "(via Google Drive)" isn't counted against it, and a note says so
+  (`src/engine/notifications.js`, `googleSentShare`). The proof is only what Gmail verified: SPF passing for Drive's bounce
+  domain (`doclist.bounces.google.com`) together with a DKIM signature that passed for the From domain itself or Google's
+  Workspace signature for it (`<domain>.….gappssmtp.com`); for a list, the same results in the ARC set that only Google could
+  seal (`d=google.com`, results by `mx.google.com`), with Gmail's own check saying the chain passed.
+- **Nothing else is waived:** the email is not treated as a platform's notification; every check reads it as an email from
+  that account (outside, first time, look-alike domains, the share, sign-in and mass-share checks, the AI). A forged
+  notice keeps the 5: Drive's bounce domain inside an address the sender chose, another Workspace's signature under a
+  forged From, an ARC set that failed, wasn't sealed by Google or wasn't Google's results, a doubled set, and a Calendar or
+  Dropbox name (`test/drive-own-address.test.js`).
+- **Stronger for shares from Google's own mailbox:** the look-alike checks (a company that mails you, another school
+  district's name with a digit for a letter) now read the account a share names; they were skipped for every platform
+  notification. 3 for review (a look-alike asking for credit or payment details: up to 5), as Google names the account but
+  its domain's age isn't looked up.
+- The AI model still reads such a share as it did (it can score it high); retraining with made-up examples of this form is
+  separate.
+
 ## 0.6.187: Cloud billing page loads even after a refusal
 
 No change to how email is judged (the checks level stays 125) and no installation change (`installLevel` stays 10):

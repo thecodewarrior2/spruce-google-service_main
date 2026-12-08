@@ -413,7 +413,13 @@ Once Gmail's sender check proves the platform sent it, the email is judged by th
 the Reply-To the platform sets from their account (Drive shares, DocuSign, Adobe Acrobat Sign: since 0.6.21 its
 adobesign@adobesign.com, and adobesign.com and echosign.com count as Adobe's own domains), or the "Name (address)" it
 writes in the text (Classroom gives neither: the person is then unknown, and their name counts for nothing
-either way). A colleague's own share or Classroom post gets no mark. For a share from outside:
+either way). A colleague's own share or Classroom post gets no mark. (0.6.188) Google Drive sends a Google Workspace
+account's share from that account's **own address** ("Dana Madeup (via Google Drive)" <dana.madeup@lakeside-isd.example>),
+often through a mailing list (a Google Group). When Gmail proves Google's Drive sent it for that domain's account (SPF for
+`doclist.bounces.google.com` and the domain's own or Google Workspace signature, directly or in the ARC set Google sealed
+before the list), the "via Google Drive" name isn't counted as a lie; the email is still judged as one from that account by
+every check (look-alikes, first time, the share checks, the AI). Without that proof the name stays 5. A share from Google's own
+mailbox now also gets the look-alike checks on the account it names (3, for review). For a share from outside:
 - **an account under a colleague's name**: at another organization 5 (flagged: moved in enforce mode), at a
   personal provider such as gmail.com 3;
 - **a colleague named in its subject or text** ("Dana Madeup asked me to share…", a signature in their
