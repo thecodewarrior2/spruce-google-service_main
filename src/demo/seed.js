@@ -303,7 +303,17 @@ async function buildDemo({ now = Date.now(), cfg }) {
         }
         const usage = [{ resource: res('spruce-worker'), resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.18, cpu_p95_utilization: 0.71, memory_mean_utilization: 0.46, memory_p95_utilization: 0.68 },
             { resource: res('spruce-admin'), resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.04, cpu_p95_utilization: 0.22, memory_mean_utilization: 0.31, memory_p95_utilization: 0.4 }];
-        await store.setState('billing', { data: B.summarize(rows, usage, now - 5 * 3600e3), lastOkAt: now - 5 * 3600e3, lastTryAt: now - 5 * 3600e3, pending: null, error: null, errorAt: null });
+        // (0.6.186) the three reports' shapes: each day by product, each resource's last 30 days, its use
+        const daily = new Map(), byRes = new Map();
+        for (const r of rows) {
+            const k = `${r.day}|${r.product_display_name}`, a = (r.cost.units - 0) + r.cost.nanos / 1e9;
+            daily.set(k, (daily.get(k) || 0) + a);
+            if (Date.parse(`${r.day}T00:00:00Z`) >= now - 31 * 864e5) { const rk = `${r.resource}|${r.product_display_name}|${r.resource_type}`; byRes.set(rk, (byRes.get(rk) || 0) + a); }
+        }
+        const usd = (v) => ({ currency_code: 'USD', units: String(Math.floor(v)), nanos: Math.round((v % 1) * 1e9) });
+        const dailyRows = [...daily].map(([k, v]) => ({ day: k.split('|')[0], product_display_name: k.split('|')[1], cost: usd(v) }));
+        const resRows = [...byRes].map(([k, v]) => { const [resource, product_display_name, resource_type] = k.split('|'); return { resource, product_display_name, resource_type, cost: usd(v) }; });
+        await store.setState('billing', { plan: 2, data: B.summarize(dailyRows, resRows, usage, now - 5 * 3600e3), lastOkAt: now - 5 * 3600e3, lastTryAt: now - 5 * 3600e3, pending: null, error: null, errorAt: null });
     }
     await store.setState('phishTrainingMissed', { 'demo-trainer': { name: 'Madeup Trainer', count: 2, first: now - 26 * 3600e3, last: now - 3 * 3600e3, notedAt: now - 26 * 3600e3, ip: '198.51.100.7', why: 'Gmail received it from 198.51.100.7, not one of the rule\'s sending addresses' } });
     // (0.6.35) A spam sender an admin added from Review (made up).

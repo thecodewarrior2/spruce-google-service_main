@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.186: Cloud billing asks for figures Google accepts
+
+No change to how email is judged (the checks level stays 125) and no installation change (`installLevel` stays 10):
+Settings → Update installs it.
+
+- **Health → Cloud billing showed Google's refusal** ("HTTP 400: Invalid dimension combination: {day,
+  product_display_name, resource, resource_type}"): App Optimize accepts only some combinations of figures, and its guide
+  lists examples only. Now three reports are asked for, each with the combinations to try in order, the next one when
+  Google refuses one (`src/billing.js`, `reportPlans`): each day's cost for 89 days (by product, else for the project), each
+  resource's cost over the last 30 days (the guide's set with location and project, else product and resource), and each
+  resource's CPU and memory use over the last week (CPU alone when Google refuses memory). The daily costs are the page;
+  the resources and their use show when Google gives them.
+- The refusal kept by 0.6.185 is asked again at the first hourly run after the update, not 3 hours later.
+- The per-resource table shows the last 30 days (Google's own total; its 7-day column is gone). By product comes from the
+  daily report when Google gives it by product, else from the resources.
+- An error from Google is kept whole (up to 900 characters), so the combinations it lists can be read.
+- Tests: `test/billing.test.js` (a stand-in for Google that refuses combinations as it does).
+
 ## 0.6.185: Health → Cloud billing
 
 No change to how email is judged (the checks level stays 125). **Needs `install.sh` from Cloud Shell** (`installLevel` 10).

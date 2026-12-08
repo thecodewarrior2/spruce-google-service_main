@@ -1,10 +1,10 @@
 'use strict';
 // (0.6.185) Health → Cloud billing: what this project costs, from Google's App Optimize API (Preview; no charge while in
-// Preview). Once a day the hourly job (syncFeeds) asks for two reports on this project: the cost of each resource each
-// day for the last 89 days, and the last week's CPU and memory use of each resource that reports it (Cloud Run). A report
-// takes a minute or so to prepare: it is read in the same run when it is ready in time, else at the next hourly run
-// (Google keeps it for 24 hours), then deleted. Only the totals are kept (state/billing): per day, per product and per
-// resource, in the billing account's currency. Nothing about any email.
+// Preview). Once a day the hourly job (syncFeeds) asks for three reports on this project (0.6.186): each day's cost for the
+// last 89 days (by product when Google allows it), each resource's cost over the last 30 days, and the last week's CPU and
+// memory use of each resource that reports it (Cloud Run). A report takes a minute or so to prepare: it is read in the same
+// run when it is ready in time, else at the next hourly run (Google keeps it for 24 hours), then deleted. Only the totals
+// are kept (state/billing). Nothing about any email.
 //
 // The cost is gross: before committed-use and sustained-use discounts, promotional credits and education credits, so the
 // invoice can be lower. Google's figures arrive within about a day. Pub/Sub, Cloud Scheduler and some others aren't
@@ -22,6 +22,7 @@ const EVERY_MS = 20 * 3600 * 1000; // once a day (20 hours, so a run a little ea
 const RETRY_MS = 3 * 3600 * 1000;  // after a failure
 const REFRESH_MS = 10 * 60 * 1000; // the page's "Refresh now", at most this often
 const PENDING_MS = 20 * 3600 * 1000; // a report not ready after this long is given up (Google keeps them 24 h)
+const PLAN = 2;                    // (0.6.186) the reports asked for: a new plan asks again at once, whatever the last error
 
 function createAppOptimize({ fetch: f = fetch, googleAuth = null } = {}) {
     let auth = googleAuth;
@@ -33,7 +34,7 @@ function createAppOptimize({ fetch: f = fetch, googleAuth = null } = {}) {
         if (!res.ok) {
             let why = text;
             try { why = JSON.parse(text).error.message || text; } catch (e) { /* not JSON */ }
-            const err = new Error(`App Optimize answered HTTP ${res.status}: ${String(why).slice(0, 300)}`);
+            const err = new Error(`App Optimize answered HTTP ${res.status}: ${String(why).slice(0, 900)}`);
             err.status = res.status;
             throw err;
         }
@@ -49,16 +50,26 @@ function createAppOptimize({ fetch: f = fetch, googleAuth = null } = {}) {
     };
 }
 
-// The two reports' requests.
-function reportBodies(project, now) {
-    const start = new Date(now - COST_DAYS * DAY).toISOString().slice(0, 10);
+// (0.6.186) The reports' requests, each with the dimension sets to try in order: App Optimize accepts only some
+// combinations (0.6.185 asked for day, product, resource and resource type together, which it refuses: HTTP 400 "Invalid
+// dimension combination"). Its guide lists examples, none with a day; a refused set is followed by the next.
+//   daily: each day's cost, by product when it allows (89 days).
+//   resources: each resource's cost over the last 30 days (the guide's set with location and project, else product and resource).
+//   usage: each resource's CPU and memory use over the last week (memory too when it allows; else CPU only).
+const RESOURCE_SETS = [['location', 'product_display_name', 'project', 'resource', 'resource_type'], ['product_display_name', 'resource']];
+function reportPlans(project, now) {
+    const scopes = [{ project: `projects/${project}` }];
+    const since = (days) => `day >= timestamp('${new Date(now - days * DAY).toISOString().slice(0, 10)}T00:00:00Z')`;
+    const cpuMem = ['cpu_mean_utilization', 'cpu_p95_utilization', 'memory_mean_utilization', 'memory_p95_utilization'];
     return {
-        cost: { scopes: [{ project: `projects/${project}` }], dimensions: ['day', 'product_display_name', 'resource', 'resource_type'], metrics: ['cost'],
-            filter: `day >= timestamp('${start}T00:00:00Z')` },
-        usage: { scopes: [{ project: `projects/${project}` }], dimensions: ['resource', 'resource_type'],
-            metrics: ['cpu_mean_utilization', 'cpu_p95_utilization', 'memory_mean_utilization', 'memory_p95_utilization'], filter: 'hour >= now - duration("168h")' }
+        daily: [['day', 'product_display_name'], ['day', 'project'], ['day']].map(dimensions => ({ scopes, dimensions, metrics: ['cost'], filter: since(COST_DAYS) })),
+        resources: RESOURCE_SETS.map(dimensions => ({ scopes, dimensions, metrics: ['cost'], filter: since(30) })),
+        usage: [cpuMem, ['cpu_mean_utilization']].flatMap(metrics => RESOURCE_SETS.map(dimensions => ({ scopes, dimensions, metrics, filter: 'hour >= now - duration("168h")' })))
     };
 }
+const KINDS = ['daily', 'resources', 'usage'];
+// Google's refusal of a combination (dimensions or metrics), not of the request: the next set is tried.
+const refusedSet = (e) => e && e.status === 400 && /invalid (dimension|metric)|combination|not supported|unsupported/i.test(String(e.message));
 
 // A read answer's rows as objects ({ day, cost: { currency_code, units, nanos }, … }).
 function rowsOf(page) {
@@ -75,23 +86,28 @@ function moneyOf(m) {
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const round = (x) => Math.round(x * 100) / 100;
 
-// The stored summary from both reports' rows: per day, per product, per resource (whole 89 days, with each day's cost
-// per resource for the page's 7- and 30-day figures), and each resource's utilization.
-function summarize(costRows, usageRows, now) {
+// The stored summary from the reports' rows: each day's total (and by product, when the report has it), each resource's
+// cost over the last 30 days, and each resource's utilization. Only these totals are kept.
+function summarize(dailyRows, resourceRows, usageRows, now) {
     const currencies = new Set();
     const days = new Map(), resources = new Map();
-    for (const r of costRows || []) {
+    for (const r of dailyRows || []) {
         const { amount, currency } = moneyOf(r.cost);
         if (currency) currencies.add(currency);
         const day = String(r.day || '').slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
-        const product = String(r.product_display_name || '') || 'Other';
         const d = days.get(day) || { day, total: 0, products: {} };
-        d.total += amount; d.products[product] = (d.products[product] || 0) + amount;
+        d.total += amount;
+        if ('product_display_name' in r) { const product = String(r.product_display_name || '') || 'Other'; d.products[product] = (d.products[product] || 0) + amount; }
         days.set(day, d);
+    }
+    for (const r of resourceRows || []) {
+        const { amount, currency } = moneyOf(r.cost);
+        if (currency) currencies.add(currency);
+        const product = String(r.product_display_name || '') || 'Other';
         const key = String(r.resource || '') || `(${product}, not per resource)`;
-        const x = resources.get(key) || { resource: key, type: String(r.resource_type || ''), product, days: {} };
-        x.days[day] = (x.days[day] || 0) + amount;
+        const x = resources.get(key) || { resource: key, type: String(r.resource_type || ''), product, last30: 0 };
+        x.last30 += amount;
         resources.set(key, x);
     }
     const usage = (usageRows || []).map(r => ({ resource: String(r.resource || ''), type: String(r.resource_type || ''),
@@ -101,8 +117,8 @@ function summarize(costRows, usageRows, now) {
         at: now, currency: currencies.size === 1 ? [...currencies][0] : (currencies.size ? 'mixed' : ''),
         days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)).map(d => ({ day: d.day, total: round(d.total),
             products: Object.fromEntries(Object.entries(d.products).map(([k, v]) => [k.slice(0, 80), round(v)])) })),
-        resources: [...resources.values()].map(x => ({ resource: x.resource.slice(0, 300), type: x.type.slice(0, 120), product: x.product.slice(0, 80),
-            days: Object.fromEntries(Object.entries(x.days).map(([k, v]) => [k, round(v)])) })).slice(0, 200),
+        resources: [...resources.values()].map(x => ({ resource: x.resource.slice(0, 300), type: x.type.slice(0, 120), product: x.product.slice(0, 80), last30: round(x.last30) }))
+            .sort((a, b) => b.last30 - a.last30).slice(0, 200),
         usage: usage.slice(0, 100)
     };
 }
@@ -137,11 +153,15 @@ function billingView(st, now = Date.now()) {
     const products = new Map();
     for (const d of data.days) if (within(d.day, 30)) for (const [p, v] of Object.entries(d.products)) products.set(p, (products.get(p) || 0) + v);
     const usage = new Map((data.usage || []).map(u => [u.resource, u]));
-    const resources = (data.resources || []).map(x => {
-        const c30 = Object.entries(x.days).filter(([d]) => within(d, 30)).reduce((a, [, v]) => a + v, 0);
-        const c7 = Object.entries(x.days).filter(([d]) => within(d, 7)).reduce((a, [, v]) => a + v, 0);
-        return Object.assign({ name: shortName(x.resource), resource: x.resource, type: x.type, product: x.product, last30: round(c30), last7: round(c7) }, usage.has(x.resource) ? { usage: usage.get(x.resource) } : {});
-    }).filter(x => x.last30 > 0 || x.usage).sort((a, b) => b.last30 - a.last30);
+    // (0.6.185 kept each resource's days; 0.6.186 its last 30 days from Google's own report)
+    const resources = (data.resources || []).map(x => Object.assign({ name: shortName(x.resource), resource: x.resource, type: x.type, product: x.product,
+        last30: typeof x.last30 === 'number' ? x.last30 : round(Object.entries(x.days || {}).filter(([d]) => within(d, 30)).reduce((a, [, v]) => a + v, 0)) },
+        usage.has(x.resource) ? { usage: usage.get(x.resource) } : {}))
+        .filter(x => x.last30 > 0 || x.usage).sort((a, b) => b.last30 - a.last30);
+    // Utilization of a resource with no cost of its own in the last 30 days (a free-tier Cloud Run service): listed too.
+    for (const [k, u] of usage) if (!resources.some(x => x.resource === k)) resources.push({ name: shortName(k), resource: k, type: u.type, product: '', last30: 0, usage: u });
+    // By product: from the daily report when Google gave it by product, else from the resources' 30 days.
+    if (!products.size) for (const x of resources) if (x.last30 > 0) products.set(x.product || 'Other', (products.get(x.product || 'Other') || 0) + x.last30);
     return Object.assign(out, {
         days: data.days.map(d => ({ day: d.day, total: d.total })), totals,
         products: [...products].map(([name, cost]) => ({ name, cost: round(cost) })).filter(p => p.cost > 0).sort((a, b) => b.cost - a.cost),
@@ -149,7 +169,7 @@ function billingView(st, now = Date.now()) {
     });
 }
 
-// The step (pipeline.js syncFeeds, and the page's Refresh now): starts the two reports when due, else reads them when
+// The step (pipeline.js syncFeeds, and the page's Refresh now): starts the three reports when due, else reads them when
 // ready, within budgetMs. Returns a small note for the job's log, or null when there was nothing to do.
 async function billingStep({ store, ao, project, now = Date.now(), budgetMs = 20000, force = false, sleep = (ms) => new Promise(r => setTimeout(r, ms)), log = null }) {
     if (!ao || !project) return null;
@@ -163,18 +183,28 @@ async function billingStep({ store, ao, project, now = Date.now(), budgetMs = 20
     };
     if (st.pending && now - st.pending.startedAt > PENDING_MS) st.pending = null;
     if (!st.pending) {
-        const due = force ? !st.lastTryAt || now - st.lastTryAt >= REFRESH_MS
+        const due = st.plan !== PLAN ? true
+            : force ? !st.lastTryAt || now - st.lastTryAt >= REFRESH_MS
             : !st.lastOkAt ? !st.lastTryAt || now - st.lastTryAt >= (st.error ? RETRY_MS : 0)
             : now - st.lastOkAt >= EVERY_MS && (!st.error || now - st.lastTryAt >= RETRY_MS);
         if (!due) return null;
-        st.lastTryAt = now;
+        st.lastTryAt = now; st.plan = PLAN;
         const stamp = new Date(now).toISOString().replace(/[^0-9]/g, '').slice(0, 14);
-        const ids = { cost: `spruce-cost-${stamp}`, usage: `spruce-usage-${stamp}` };
-        const bodies = reportBodies(project, now);
+        const plans = reportPlans(project, now);
+        const ids = {}, ops = {}, used = {};
         try {
-            const ops = {};
-            for (const k of ['cost', 'usage']) { const op = await ao.createReport(project, ids[k], bodies[k]); ops[k] = op && op.name ? op.name : null; }
-            st.pending = { startedAt: now, ids, ops };
+            for (const k of KINDS) {
+                let last = null;
+                for (let i = 0; i < plans[k].length && !ids[k]; i++) {
+                    const id = `spruce-${k}-${stamp}-${i}`;
+                    try { const op = await ao.createReport(project, id, plans[k][i]); ids[k] = id; ops[k] = op && op.name ? op.name : null; used[k] = { dimensions: plans[k][i].dimensions, metrics: plans[k][i].metrics }; }
+                    catch (e) { if (!refusedSet(e)) throw e; last = e; }
+                }
+                // The daily costs are the page; the resources and their use are a bonus when Google refuses every set.
+                if (!ids[k] && k === 'daily') throw last;
+                if (!ids[k] && log) log.error(`billing, ${k}: every combination refused:`, last);
+            }
+            st.pending = { startedAt: now, ids, ops, used };
             await save();
         } catch (e) { return fail(e); }
     }
@@ -183,7 +213,7 @@ async function billingStep({ store, ao, project, now = Date.now(), budgetMs = 20
     try {
         for (;;) {
             let ready = true;
-            for (const k of ['cost', 'usage']) {
+            for (const k of Object.keys(p.ops || {})) {
                 if (!p.ops[k]) continue;
                 const op = await ao.operation(p.ops[k]);
                 if (op && op.error) throw new Error(`the ${k} report failed: ${String(op.error.message || JSON.stringify(op.error)).slice(0, 200)}`);
@@ -199,11 +229,11 @@ async function billingStep({ store, ao, project, now = Date.now(), budgetMs = 20
             do { const page = await ao.read(project, id, token); rows.push(...rowsOf(page)); token = page.nextPageToken || null; } while (token && ++pages < 20);
             return rows;
         };
-        const costRows = await all(p.ids.cost);
-        // Utilization is a bonus: a report without it (no resource that reports it) still gives the costs.
-        let usageRows = [];
-        try { usageRows = await all(p.ids.usage); } catch (e) { if (log) log.error('billing, utilization:', e); }
-        st.data = summarize(costRows, usageRows, now);
+        const dailyRows = await all(p.ids.daily);
+        // The resources and their use are a bonus: the costs per day still show without them.
+        const optional = async (k) => { if (!p.ids[k]) return []; try { return await all(p.ids[k]); } catch (e) { if (log) log.error(`billing, ${k}:`, e); return []; } };
+        const resourceRows = await optional('resources'), usageRows = await optional('usage');
+        st.data = summarize(dailyRows, resourceRows, usageRows, now);
         st.pending = null; st.lastOkAt = now; st.error = null; st.errorAt = null;
         await save();
         for (const id of Object.values(p.ids)) await ao.deleteReport(project, id).catch(() => {});
@@ -213,11 +243,12 @@ async function billingStep({ store, ao, project, now = Date.now(), budgetMs = 20
 
 // An error, said for an admin: what to do about the usual ones.
 function explain(e) {
-    const m = String(e && e.message || e).slice(0, 300);
+    const m = String(e && e.message || e).slice(0, 900);
     if (e && e.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(m)) return `The App Optimize API isn't enabled for this project: run deploy/install.sh from Cloud Shell (0.6.185 enables it). (${m})`;
     if (e && e.status === 403) return `The service's account may not read this project's costs: run deploy/install.sh from Cloud Shell (0.6.185 grants App Optimize Admin, Monitoring Viewer and Cloud Hub Operator). (${m})`;
+    if (refusedSet(e)) return `Google refused every combination of figures this version asks for (App Optimize is in Preview and changes): the next version will ask differently. (${m})`;
     if (e && e.status === 404) return `Google answered "not found": the App Optimize API (Preview) may have changed or not be available here. (${m})`;
     return m;
 }
 
-module.exports = { createAppOptimize, reportBodies, rowsOf, moneyOf, summarize, shortName, billingView, billingStep, explain, COST_DAYS, EVERY_MS, REFRESH_MS };
+module.exports = { createAppOptimize, reportPlans, refusedSet, KINDS, rowsOf, moneyOf, summarize, shortName, billingView, billingStep, explain, COST_DAYS, EVERY_MS, REFRESH_MS };

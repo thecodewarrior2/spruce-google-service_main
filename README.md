@@ -610,7 +610,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     the JavaScript thread was, memory outside the heap, and the slowest requests; CPU against the CPU an instance has now.
   - **Cloud billing** (0.6.185): what this Google Cloud project costs, from Google's App Optimize API (Preview; no charge
     for it while in Preview), read once a day by the hourly job: the last 7 and 30 days, this month and last, the cost per
-    day for 89 days, per product and per resource, and each Cloud Run service's CPU and memory use over the last week
+    day for 89 days, per product and per resource (its last 30 days; 0.6.186: the figures Google accepts), and each Cloud Run service's CPU and memory use over the last week
     (average and 95th percentile). **Refresh now** asks again (at most every 10 minutes). Gross cost, before discounts and
     credits, about a day behind; Pub/Sub, Cloud Scheduler and a few others are counted in the total as "Other". Needs
     `install.sh` from 0.6.185 (the API and the service account's roles: docs/INSTALL.md, "Cloud billing").

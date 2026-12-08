@@ -1,5 +1,6 @@
 'use strict';
 // 0.6.185: Health → Cloud billing (src/billing.js): the project's costs from Google's App Optimize API, once a day.
+// 0.6.186: the dimension sets Google accepts, tried in order (it refused 0.6.185's day + product + resource + resource type).
 // Google's API is a stand-in here; every project, resource and figure is made up.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -15,35 +16,51 @@ const DAY = 864e5, NOW = Date.parse('2026-12-08T15:00:00Z');
 const money = (v) => ({ currency_code: 'USD', units: String(Math.floor(v)), nanos: Math.round((v % 1) * 1e9) });
 const RUN = '//run.googleapis.com/projects/madeup-proj/locations/us-central1/services/spruce-worker';
 
-// A stand-in for App Optimize: reports are ready after `readyAfter` operation polls; read answers in pages of 10 rows.
-function fakeAo({ readyAfter = 1, costRows = [], usageRows = [], fail = null } = {}) {
+// A stand-in for App Optimize. Like Google, it accepts only some combinations (refused: HTTP 400 "Invalid dimension
+// combination"); `accept` decides. Reports are ready after `readyAfter` operation polls; read answers in pages of 10 rows.
+const REAL_ACCEPTS = (b) => {
+    const d = b.dimensions.join(',');
+    if (b.metrics.includes('cost')) return ['day,project', 'product_display_name,resource'].includes(d);
+    return d === 'location,product_display_name,project,resource,resource_type' && !b.metrics.some(m => m.startsWith('memory'));
+};
+function fakeAo({ readyAfter = 1, dailyRows = [], resourceRows = [], usageRows = [], fail = null, accept = REAL_ACCEPTS } = {}) {
     const calls = [], polls = {}, made = {};
-    const page = (rows, token, cols) => {
+    const page = (rows, token) => {
+        const cols = rows.length ? Object.keys(rows[0]) : ['cost'];
         const start = token ? Number(token) : 0;
         return { columns: cols.map(name => ({ name, type: 'STRING' })), rows: rows.slice(start, start + 10).map(r => cols.map(c => r[c])), nextPageToken: start + 10 < rows.length ? String(start + 10) : undefined };
     };
     return { calls, made,
-        createReport: async (project, id, body) => { calls.push(['create', project, id]); if (fail) throw fail; made[id] = body; return { name: `projects/${project}/locations/global/operations/op-${id}`, done: false }; },
+        createReport: async (project, id, body) => {
+            calls.push(['create', project, id]);
+            if (fail) throw fail;
+            if (!accept(body)) throw Object.assign(new Error(`App Optimize answered HTTP 400: Invalid dimension combination: {${body.dimensions.join(', ')}} Allowed dimension combinations: {application, resource}`), { status: 400 });
+            made[id] = body; return { name: `projects/${project}/locations/global/operations/op-${id}`, done: false };
+        },
         operation: async (name) => { calls.push(['op', name]); polls[name] = (polls[name] || 0) + 1; return { name, done: polls[name] >= readyAfter }; },
         read: async (project, id, token) => { calls.push(['read', id, token || null]);
-            return /cost/.test(id) ? page(costRows, token, ['day', 'product_display_name', 'resource', 'resource_type', 'cost'])
-                : page(usageRows, token, ['resource', 'resource_type', 'cpu_mean_utilization', 'cpu_p95_utilization', 'memory_mean_utilization', 'memory_p95_utilization']); },
+            return page(/daily/.test(id) ? dailyRows : /resources/.test(id) ? resourceRows : usageRows, token); },
         deleteReport: async (project, id) => { calls.push(['delete', id]); } };
 }
-const costRows = [];
-for (let i = 40; i >= 1; i--) {
-    const day = new Date(NOW - i * DAY).toISOString().slice(0, 10);
-    costRows.push({ day, product_display_name: 'Cloud Run', resource: RUN, resource_type: 'run.googleapis.com/Service', cost: money(0.5) });
-    costRows.push({ day, product_display_name: '', resource: '', resource_type: '', cost: money(0.1) });
-}
-const usageRows = [{ resource: RUN, resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.2, cpu_p95_utilization: 0.7, memory_mean_utilization: 0.4, memory_p95_utilization: 0.6 }];
+// Google's rows for the sets it accepted: each day (by project), each resource's 30 days, the worker's use.
+const dailyRows = [];
+for (let i = 40; i >= 1; i--) dailyRows.push({ day: new Date(NOW - i * DAY).toISOString().slice(0, 10), project: 'projects/madeup-proj', cost: money(0.6) });
+const resourceRows = [{ product_display_name: 'Cloud Run', resource: RUN, cost: money(15) }, { product_display_name: '', resource: '', cost: money(3) }];
+const usageRows = [{ location: 'us-central1', product_display_name: 'Cloud Run', project: 'projects/madeup-proj', resource: RUN, resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.2, cpu_p95_utilization: 0.7 }];
 
-test('the requests: this project only, 89 days of costs per day, product and resource; a week of utilization', () => {
-    const b = B.reportBodies('madeup-proj', NOW);
-    assert.deepEqual(b.cost.scopes, [{ project: 'projects/madeup-proj' }]);
-    assert.deepEqual(b.cost.metrics, ['cost']);
-    assert.equal(b.cost.filter, `day >= timestamp('${new Date(NOW - 89 * DAY).toISOString().slice(0, 10)}T00:00:00Z')`);
-    assert.match(b.usage.filter, /168h/);
+test('the requests: this project only; each report\'s sets in order, the guide\'s first; 89 days, 30 days, a week', () => {
+    const p = B.reportPlans('madeup-proj', NOW);
+    assert.deepEqual(B.KINDS, ['daily', 'resources', 'usage']);
+    for (const k of B.KINDS) for (const b of p[k]) assert.deepEqual(b.scopes, [{ project: 'projects/madeup-proj' }]);
+    assert.deepEqual(p.daily.map(b => b.dimensions), [['day', 'product_display_name'], ['day', 'project'], ['day']]);
+    assert.equal(p.daily[0].filter, `day >= timestamp('${new Date(NOW - 89 * DAY).toISOString().slice(0, 10)}T00:00:00Z')`);
+    assert.deepEqual(p.resources.map(b => b.dimensions), [['location', 'product_display_name', 'project', 'resource', 'resource_type'], ['product_display_name', 'resource']]);
+    assert.equal(p.resources[0].filter, `day >= timestamp('${new Date(NOW - 30 * DAY).toISOString().slice(0, 10)}T00:00:00Z')`);
+    assert.ok(p.usage.every(b => /168h/.test(b.filter)));
+    assert.deepEqual(p.usage.map(b => b.metrics.length), [4, 4, 1, 1], 'CPU and memory first, then CPU alone');
+    assert.ok(!p.daily.concat(p.resources).some(b => b.dimensions.includes('day') && b.dimensions.includes('resource')), '0.6.185\'s refused set is never asked again');
+    assert.ok(B.refusedSet(Object.assign(new Error('App Optimize answered HTTP 400: Invalid dimension combination: {day}'), { status: 400 })));
+    assert.ok(!B.refusedSet(Object.assign(new Error('Permission denied'), { status: 403 })));
     assert.deepEqual(B.moneyOf({ currency_code: 'USD', units: '106', nanos: 321590000 }), { amount: 106.32159, currency: 'USD' });
     assert.deepEqual(B.moneyOf({ currencyCode: 'EUR', units: 0, nanos: 5e8 }), { amount: 0.5, currency: 'EUR' });
     assert.equal(B.shortName(RUN), 'spruce-worker');
@@ -69,24 +86,28 @@ test('the client: Google\'s REST paths, the token, report_id; errors carry the s
     assert.match(B.explain(Object.assign(new Error('App Optimize API has not been used in project 1 before or it is disabled'), { status: 403 })), /isn't enabled/);
 });
 
-test('the step: asked once a day, read when ready (the same run or the next), totals kept, reports deleted', async () => {
+test('the step: refused sets skipped, asked once a day, read when ready (the same run or the next), totals kept, reports deleted', async () => {
     const store = new MemoryStore();
-    const ao = fakeAo({ readyAfter: 3, costRows, usageRows });
+    const ao = fakeAo({ readyAfter: 3, dailyRows, resourceRows, usageRows });
     const sleep = async () => {};
-    // The first run: both reports asked for; not ready within a tiny budget.
+    // The first run: each report asked for with the first set Google accepts; not ready within a tiny budget.
     let r = await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW, budgetMs: 1, sleep });
     assert.deepEqual(r, { pending: true });
-    assert.equal(ao.calls.filter(c => c[0] === 'create').length, 2);
-    // The next run: ready; every page read; summary kept; both reports deleted.
+    assert.deepEqual(Object.values(ao.made).map(b => [b.dimensions.join(','), b.metrics.length]),
+        [['day,project', 1], ['product_display_name,resource', 1], ['location,product_display_name,project,resource,resource_type', 1]]);
+    let st = await store.getState('billing');
+    assert.equal(st.error, null);
+    assert.deepEqual(st.pending.used.daily.dimensions, ['day', 'project']);
+    // The next run: ready; every page read; summary kept; the three reports deleted.
     r = await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW + 3600e3, budgetMs: 60000, sleep });
     assert.deepEqual(r, { days: 40, resources: 2 });
-    assert.equal(ao.calls.filter(c => c[0] === 'read').length, Math.ceil(costRows.length / 10) + 1);
-    assert.equal(ao.calls.filter(c => c[0] === 'delete').length, 2);
-    const st = await store.getState('billing');
+    assert.equal(ao.calls.filter(c => c[0] === 'read').length, 4 + 1 + 1);
+    assert.equal(ao.calls.filter(c => c[0] === 'delete').length, 3);
+    st = await store.getState('billing');
     assert.equal(st.pending, null); assert.equal(st.error, null);
     assert.equal(st.data.currency, 'USD');
-    assert.deepEqual(st.data.days[0], { day: new Date(NOW - 40 * DAY).toISOString().slice(0, 10), total: 0.6, products: { 'Cloud Run': 0.5, Other: 0.1 } });
-    assert.ok(!JSON.stringify(st).includes('"cost"'), 'only totals are kept, not Google\'s rows');
+    assert.deepEqual(st.data.days[0], { day: new Date(NOW - 40 * DAY).toISOString().slice(0, 10), total: 0.6, products: {} });
+    assert.ok(!JSON.stringify(st.data).includes('"cost"'), 'only totals are kept, not Google\'s rows');
     // Not again within the day; again after 20 hours.
     assert.equal(await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW + 5 * 3600e3, sleep }), null);
     r = await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW + 3600e3 + B.EVERY_MS, budgetMs: 60000, sleep });
@@ -100,19 +121,36 @@ test('the step: asked once a day, read when ready (the same run or the next), to
     assert.equal(await B.billingStep({ store, ao, project: '', now: NOW }), null);
 });
 
-test('a refusal is kept, said for an admin, and tried again 3 hours later (not every hour)', async () => {
-    const store = new MemoryStore();
-    const ao = fakeAo({ fail: Object.assign(new Error('App Optimize answered HTTP 403: Permission denied'), { status: 403 }) });
-    const r = await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW });
-    assert.match(r.error, /install\.sh/);
-    assert.equal(await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW + 3600e3 }), null);
-    assert.ok(await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW + 3 * 3600e3 }));
+test('Google refusing every set: the daily costs are the page (an error that quotes Google); resources and use only a bonus', async () => {
+    let store = new MemoryStore();
+    let r = await B.billingStep({ store, ao: fakeAo({ accept: () => false }), project: 'madeup-proj', now: NOW });
+    assert.match(r.error, /refused every combination.*Invalid dimension combination: \{day\}.*Allowed dimension combinations/);
+    store = new MemoryStore();
+    const ao = fakeAo({ dailyRows, accept: (b) => b.dimensions.includes('day') });
+    r = await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW, budgetMs: 60000, sleep: async () => {} });
+    assert.deepEqual(r, { days: 40, resources: 0 });
     const v = B.billingView(await store.getState('billing'), NOW);
+    assert.equal(v.totals.last30, 18); assert.deepEqual(v.resources, []);
+});
+
+test('0.6.185\'s refusal is asked again at once after the update (a new plan), not 3 hours later; other refusals wait 3 hours', async () => {
+    const store = new MemoryStore();
+    await store.setState('billing', { data: null, pending: null, lastTryAt: NOW - 60e3, lastOkAt: null, error: 'App Optimize answered HTTP 400: Invalid dimension combination', errorAt: NOW - 60e3 });
+    const ao = fakeAo({ dailyRows, resourceRows, usageRows });
+    assert.deepEqual(await B.billingStep({ store, ao, project: 'madeup-proj', now: NOW, budgetMs: 60000, sleep: async () => {} }), { days: 40, resources: 2 }, 'asked and read at once');
+    assert.equal((await store.getState('billing')).error, null);
+    const s2 = new MemoryStore();
+    const no = fakeAo({ fail: Object.assign(new Error('App Optimize answered HTTP 403: Permission denied'), { status: 403 }) });
+    const r = await B.billingStep({ store: s2, ao: no, project: 'madeup-proj', now: NOW });
+    assert.match(r.error, /install\.sh/);
+    assert.equal(await B.billingStep({ store: s2, ao: no, project: 'madeup-proj', now: NOW + 3600e3 }), null);
+    assert.ok(await B.billingStep({ store: s2, ao: no, project: 'madeup-proj', now: NOW + 3 * 3600e3 }));
+    const v = B.billingView(await s2.getState('billing'), NOW);
     assert.equal(v.totals, null); assert.match(v.error, /install\.sh/);
 });
 
-test('the view: 7 and 30 days, this month and last, products, resources with their utilization', async () => {
-    const st = { data: B.summarize(costRows, usageRows, NOW), lastOkAt: NOW };
+test('the view: 7 and 30 days, this month and last, products (from the resources when the days have none), resources with their use', async () => {
+    const st = { data: B.summarize(dailyRows, resourceRows, usageRows, NOW), lastOkAt: NOW };
     const v = B.billingView(st, NOW);
     assert.equal(v.currency, 'USD');
     assert.equal(v.totals.last7, 4.2); assert.equal(v.totals.last30, 18);
@@ -122,7 +160,14 @@ test('the view: 7 and 30 days, this month and last, products, resources with the
     assert.equal(v.resources[0].name, 'spruce-worker');
     assert.equal(v.resources[0].last30, 15);
     assert.equal(v.resources[0].usage.cpuP95, 0.7);
+    assert.equal(v.resources[0].usage.memMean, null, 'no memory figure: Google gave CPU only');
     assert.equal(v.days.length, 40);
+    // By product from the days, when Google gave them by product.
+    const byDay = [{ day: '2026-12-01', product_display_name: 'Cloud Firestore', cost: money(2) }, { day: '2026-12-01', product_display_name: '', cost: money(1) }];
+    assert.deepEqual(B.billingView({ data: B.summarize(byDay, [], [], NOW) }, NOW).products, [{ name: 'Cloud Firestore', cost: 2 }, { name: 'Other', cost: 1 }]);
+    // 0.6.185's stored resources (each day's cost) still read.
+    const old = { data: { at: NOW, currency: 'USD', days: [{ day: '2026-12-07', total: 1, products: {} }], resources: [{ resource: RUN, type: '', product: 'Cloud Run', days: { '2026-12-07': 1 } }], usage: [] } };
+    assert.equal(B.billingView(old, NOW).resources[0].last30, 1);
     assert.deepEqual(B.billingView(null, NOW).resources, []);
 });
 

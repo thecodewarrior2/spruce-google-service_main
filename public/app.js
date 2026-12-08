@@ -3419,7 +3419,6 @@
         const pctF = (v) => (v == null ? '–' : pct(v));
         const cols = [
             { name: 'Resource', get: (r) => h('div', {}, h('code', { text: r.name, title: r.resource }), h('div', { class: 'small muted', text: r.product })) },
-            { name: 'Last 7 days', get: (r) => money(r.last7), sort: (r) => r.last7, cls: 'num' },
             { name: 'Last 30 days', get: (r) => money(r.last30), sort: (r) => r.last30, cls: 'num' },
             { name: 'CPU (avg / p95)', get: (r) => (r.usage ? `${pctF(r.usage.cpuMean)} / ${pctF(r.usage.cpuP95)}` : '–'), sort: (r) => (r.usage && r.usage.cpuMean) || 0 },
             { name: 'Memory (avg / p95)', get: (r) => (r.usage ? `${pctF(r.usage.memMean)} / ${pctF(r.usage.memP95)}` : '–'), sort: (r) => (r.usage && r.usage.memMean) || 0 }];
