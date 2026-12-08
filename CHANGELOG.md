@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.185: Health → Cloud billing
+
+No change to how email is judged (the checks level stays 125). **Needs `install.sh` from Cloud Shell** (`installLevel` 10).
+
+- **Health → Cloud billing** (`src/billing.js`): what this Google Cloud project costs, from Google's App Optimize API
+  (Preview; Google charges nothing for it while in Preview). The hourly job asks once a day for two reports on this
+  project: each resource's cost each day for the last 89 days, and each resource's CPU and memory use over the last week
+  (Cloud Run). They are read when ready (the same run, or the next hour; Google keeps them a day), then deleted; only the
+  totals are kept (state `billing`): per day, product and resource. **Refresh now** asks again, at most every 10 minutes.
+- The page: the last 7 and 30 days, this month so far and last month, the cost per day, the products of the last 30 days,
+  and each resource's cost with its CPU and memory use (average and 95th percentile). Gross cost (before discounts and
+  credits) about a day behind; Pub/Sub, Cloud Scheduler and a few others aren't named per resource and are counted as
+  "Other". An error says what to do (most often: run `install.sh`). Demo mode shows made-up figures.
+- **Install:** `install.sh` enables `appoptimize.googleapis.com` and grants `spruce-run` App Optimize Admin, Monitoring
+  Viewer and Cloud Hub Operator (`billing.resourceCosts.get`, as Google's App Optimize guide names it). If Google refuses
+  any of them, the install goes on and the page says so.
+- Admins only (moderators don't see Health). Nothing about any email is read or kept.
+- Tests: `test/billing.test.js` (a stand-in for Google's API; made-up figures).
+
 ## 0.6.184: Another school district's look-alike domain
 
 Checks level 125: delivered mail is checked again after the update.

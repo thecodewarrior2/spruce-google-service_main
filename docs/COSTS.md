@@ -24,6 +24,9 @@ Up to about 500 mailboxes it stays within Google's free monthly allowances. Goog
 billing account on the project, even when nothing is charged. The installer sets a budget alert
 (`BUDGET_ALERT`, 1 by default) that emails the billing admins as soon as anything is charged.
 
+**What it really costs you** (0.6.185): Health → Cloud billing shows this project's own costs, per day, product and
+resource, read once a day from Google's App Optimize API (no charge for it while it is in Preview; gross, before credits).
+
 ## Where the money goes
 
 A month, at each size (`us-central1` / `us-east1` where the region matters):

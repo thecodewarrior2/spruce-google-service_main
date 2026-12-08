@@ -1188,6 +1188,14 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (q.get('export') === '1') return { exported: new Date().toISOString(), version: VERSION, revision: process.env.K_REVISION || '', view, stored: states };
             return view;
         },
+        // (0.6.185) Health → Cloud billing: the project's costs from the App Optimize API, as last read (src/billing.js).
+        'GET /api/billing': async () => require('./billing').billingView(await store.getState('billing').catch(() => null), Date.now()),
+        // Refresh now: asks for new reports (at most every 10 minutes), and reads them if they are ready within 25 s.
+        'POST /api/billing/refresh': async () => {
+            if (cfg.demo) return { demo: true };
+            const r = await service.billingStep({ force: true, budgetMs: 25000 });
+            return Object.assign({ step: r }, require('./billing').billingView(await store.getState('billing').catch(() => null), Date.now()));
+        },
         'GET /api/status': async (q) => {
             const fresh = q.get('fresh') === '1' && once('status-fresh', 5000);
             if (fresh || !statusCache || Date.now() - statusCache.at > STATUS_CACHE_MS) statusCache = { at: Date.now(), p: statusChecks().catch((e) => { statusCache = null; throw e; }) };
@@ -1507,6 +1515,8 @@ async function main() {
     spruce.load();
     // (the day's counters added up and written every few seconds; written when the instance stops, below)
     const service = new Service({ cfg, store, gmail, intel, statFlushMs: cfg.demo ? 0 : STAT_FLUSH_MS });
+    // (0.6.185) Health → Cloud billing: Google's App Optimize API (src/billing.js); none in demo mode (made-up figures).
+    if (!cfg.demo) service.appOptimize = require('./billing').createAppOptimize();
     // The AI engine started now (about 100 ms), not on the first email; the worker notes how it went.
     reportEngine({ cfg, store }).catch((e) => console.error('noting the AI engine\'s status:', e));
     // The dashboard can start the group re-read job and the update job (Cloud Scheduler); the worker doesn't need to.

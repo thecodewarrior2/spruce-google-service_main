@@ -675,6 +675,25 @@ request), the instance's revision and Node version, and where its CPU and memory
 cgroup, or the machine's when none was found: then the percentages are of the machine, not of what Cloud Run gives it).
 Numbers only, nothing about any email.
 
+## Cloud billing (Health → Cloud billing, 0.6.185)
+
+The page shows what this project costs, from Google's App Optimize API (in Preview: Google charges nothing for it while it
+is in Preview, and may change it before it is generally available). Once a day the hourly job asks for two reports on
+this project, reads them when they are ready (a minute or so; at the latest the next hour) and deletes them; only the
+totals are kept.
+
+`install.sh` (from 0.6.185, `installLevel` 10) enables `appoptimize.googleapis.com` and grants the service account
+`spruce-run`:
+
+- **App Optimize Admin** (`roles/appoptimize.admin`): create, read and delete the reports;
+- **Monitoring Viewer** (`roles/monitoring.viewer`): the CPU and memory figures;
+- **Cloud Hub Operator** (`roles/cloudhub.operator`): `billing.resourceCosts.get`, each resource's cost, as Google's
+  App Optimize guide names it.
+
+If Google doesn't offer the API or a role, the install goes on and the page says what is missing. The figures are gross
+(before committed-use and sustained-use discounts and credits, education credits too), so your invoice can be lower; they
+arrive within about a day. Exact net figures are in the Cloud console (Billing → Reports).
+
 ## Troubleshooting
 
 **An alert email:** each alert's message says what happened, what it means for mail and what to do;

@@ -3540,6 +3540,11 @@ class Service {
             const budget = Math.min(40 * 1000, 92 * 1000 - (Date.now() - started));
             if (budget >= 15 * 1000) { const c = await this.certWatchStep({ budgetMs: budget }); if (c) out.certWatch = c; }
         } catch (e) { this.log.error('certificate logs:', e); }
+        // (0.6.185) Health → Cloud billing: the App Optimize reports, once a day (src/billing.js).
+        try {
+            const budget = Math.min(25 * 1000, 95 * 1000 - (Date.now() - started));
+            if (budget >= 8 * 1000) { const b = await this.billingStep({ budgetMs: budget }); if (b) out.billing = b; }
+        } catch (e) { this.log.error('cloud billing:', e); }
         // An update from Settings → Update that failed, or stopped (0.5.28): the build records it in Activity;
         // the admins are emailed here, once (the build itself can't send the email).
         try { await this.updateProblems(); } catch (e) { this.log.error('the last update\'s outcome:', e); }
@@ -4454,6 +4459,11 @@ class Service {
         const own = this.intel && this.intel.certLog;
         this._certLog = own || (this.intel && this.intel.http ? require('./intel/certlog').createCertLog({ http: this.intel.http }) : null);
         return this._certLog;
+    }
+    // (0.6.185) Health → Cloud billing (src/billing.js): this project's costs, once a day; force: the page's Refresh now.
+    async billingStep({ budgetMs = 20000, force = false } = {}) {
+        if (!this.appOptimize || !this.cfg.project) return null;
+        return require('./billing').billingStep({ store: this.store, ao: this.appOptimize, project: this.cfg.project, now: this.now(), budgetMs, force, log: this.log });
     }
     async certWatchStep({ budgetMs = 40000 } = {}) {
         if (!this.cfg.certWatch || !this.cfg.lookalikeWatch || !this.cfg.orgDomains.length) return null;

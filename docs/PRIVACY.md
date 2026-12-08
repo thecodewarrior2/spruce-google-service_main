@@ -212,6 +212,10 @@ To delete what the dashboard shows sooner, all at once: `bash deploy/clear-data.
 "Clearing the dashboard's data"). It keeps the answers log, as it keeps sender history.
 
 
+(0.6.185) For Health → Cloud billing, the project's costs are kept as totals per day, per product and per resource (the
+service's own Cloud Run services, its database, buckets), with each Cloud Run service's CPU and memory use: numbers about
+the project, nothing about any email or person. Asked of Google's App Optimize API, whose reports are deleted once read.
+
 (0.6.146) For Health → Resources, each instance of the service keeps its own last hour of figures (CPU, memory, heap,
 delays, request counts) in the store: numbers only, nothing about any email or person. Its export (0.6.148) holds the
 same figures, with each instance's revision name and Node version. (0.6.149) The slowest requests are kept by their route

@@ -106,6 +106,10 @@ gcloud services enable gmail.googleapis.com admin.googleapis.com pubsub.googleap
     firestore.googleapis.com iamcredentials.googleapis.com cloudscheduler.googleapis.com iap.googleapis.com \
     cloudbuild.googleapis.com artifactregistry.googleapis.com billingbudgets.googleapis.com monitoring.googleapis.com \
     secretmanager.googleapis.com safebrowsing.googleapis.com alertcenter.googleapis.com --quiet
+# (0.6.185) Health → Cloud billing reads this project's costs from App Optimize (Preview). Not stopping the install if
+# Google doesn't offer it here: the page says so.
+gcloud services enable appoptimize.googleapis.com --quiet \
+    || echo "  (The App Optimize API couldn't be enabled; Health → Cloud billing will say so. The rest of the install goes on.)"
 
 # A budget alert: Google emails the billing account's admins as soon as this project is charged at all
 # (1% of the amount), and again at half and all of it. It warns; it doesn't stop the service.
@@ -177,6 +181,13 @@ retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount
 # The dashboard's Health → Service status reads the worker's Cloud Run settings (Identity-Aware Proxy, who may
 # call it).
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_RUN" --role=roles/run.viewer --condition=None --quiet >/dev/null
+# (0.6.185) Health → Cloud billing: create, read and delete App Optimize reports on this project's costs (App Optimize
+# Admin), its resources' CPU and memory (Monitoring Viewer), and their costs (billing.resourceCosts.get, in Cloud Hub
+# Operator, the role Google's App Optimize guide names). Read-only on everything but the reports; not stopping the install.
+for r in roles/appoptimize.admin roles/monitoring.viewer roles/cloudhub.operator; do
+    retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_RUN" --role="$r" --condition=None --quiet >/dev/null \
+        || echo "  (Couldn't grant $r to $SA_RUN; Health → Cloud billing will say what is missing.)"
+done
 # What Cloud Build runs as when it builds the image (step 6), instead of a default account whose roles
 # differ from project to project.
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_BUILD" --role=roles/cloudbuild.builds.builder --condition=None --quiet >/dev/null

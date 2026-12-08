@@ -286,6 +286,25 @@ async function buildDemo({ now = Date.now(), cfg }) {
         await store.setState('resources-admin', { at: now, instances: { c9d0e1f2: Object.assign(inst('c9d0e1f2', false, 2 * 3600e3), { role: 'admin', revision: 'spruce-admin-00042-demo', memoryMb: 2048, heapMb: 1536,
             minutes: mins(false).map((m, k) => Object.assign(m, { slowest: [{ route: k % 3 ? 'GET /api/overview' : 'GET /api/statistics', ms: 400 + (k * 53) % 900, status: 200 }] })) }) } });
     }
+    // (0.6.185) Health → Cloud billing: 89 days of made-up costs, through the same summary as Google's reports.
+    {
+        const B = require('../billing');
+        const res = (n) => `//run.googleapis.com/projects/demo/locations/us-central1/services/${n}`;
+        const rows = [];
+        for (let i = B.COST_DAYS - 1; i >= 1; i--) {
+            const day = new Date(now - i * 864e5).toISOString().slice(0, 10), w = (i * 37) % 11 / 100, weekend = [0, 6].includes(new Date(now - i * 864e5).getUTCDay());
+            const money = (v) => ({ currency_code: 'USD', units: String(Math.floor(v)), nanos: Math.round((v % 1) * 1e9) });
+            rows.push({ day, product_display_name: 'Cloud Run', resource: res('spruce-worker'), resource_type: 'run.googleapis.com/Service', cost: money((weekend ? 0.18 : 0.42) + w) });
+            rows.push({ day, product_display_name: 'Cloud Run', resource: res('spruce-admin'), resource_type: 'run.googleapis.com/Service', cost: money(0.05 + w / 4) });
+            rows.push({ day, product_display_name: 'Cloud Firestore', resource: '//firestore.googleapis.com/projects/demo/databases/(default)', resource_type: 'firestore.googleapis.com/Database', cost: money(0.09 + w / 2) });
+            rows.push({ day, product_display_name: 'Cloud Storage', resource: '//storage.googleapis.com/projects/_/buckets/demo-spruce-backups', resource_type: 'storage.googleapis.com/Bucket', cost: money(0.01) });
+            rows.push({ day, product_display_name: 'Artifact Registry', resource: '', resource_type: '', cost: money(0.03) });
+            rows.push({ day, product_display_name: '', resource: '', resource_type: '', cost: money(0.02) });
+        }
+        const usage = [{ resource: res('spruce-worker'), resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.18, cpu_p95_utilization: 0.71, memory_mean_utilization: 0.46, memory_p95_utilization: 0.68 },
+            { resource: res('spruce-admin'), resource_type: 'run.googleapis.com/Service', cpu_mean_utilization: 0.04, cpu_p95_utilization: 0.22, memory_mean_utilization: 0.31, memory_p95_utilization: 0.4 }];
+        await store.setState('billing', { data: B.summarize(rows, usage, now - 5 * 3600e3), lastOkAt: now - 5 * 3600e3, lastTryAt: now - 5 * 3600e3, pending: null, error: null, errorAt: null });
+    }
     await store.setState('phishTrainingMissed', { 'demo-trainer': { name: 'Madeup Trainer', count: 2, first: now - 26 * 3600e3, last: now - 3 * 3600e3, notedAt: now - 26 * 3600e3, ip: '198.51.100.7', why: 'Gmail received it from 198.51.100.7, not one of the rule\'s sending addresses' } });
     // (0.6.35) A spam sender an admin added from Review (made up).
     await store.setState('spamSenders', { 'deal-blast.example': { by: 'demo-admin@example.org', at: now - 4 * DAY, from: 'review', count: 0 } });

@@ -3360,6 +3360,85 @@
             d.services.map(card)];
     }
 
+    // --- Health → Cloud billing (0.6.185): this project's costs, from Google's App Optimize API (src/billing.js) ----------
+    function costColumns(days, money) {
+        const W = chartWidth(), H = 220, L = 52, B = 24, T = 10, R = 8, pw = W - L - R, ph = H - B - T;
+        const top = Math.max(0.01, ...days.map(d => d.total));
+        // A round step in the currency's units (cents for a small project).
+        const raw = top / 4, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+        const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p, n = Math.max(1, Math.ceil(top / step)), max = n * step;
+        const band = pw / Math.max(1, days.length), bw = Math.max(2, Math.min(18, band * 0.62));
+        const y = (v) => T + ph - (v / max) * ph;
+        const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Cost per day' });
+        for (let i = 0; i <= n; i++) { const v = step * i; svg.append(s('line', { class: i ? 'gridline' : 'baseline', x1: L, x2: W - R, y1: y(v), y2: y(v) })); svg.append(s('text', { x: L - 6, y: y(v) + 3.5, 'text-anchor': 'end' }, money(v, true))); }
+        const every = Math.max(1, Math.ceil(days.length / Math.max(3, Math.floor(pw / 90))));
+        days.forEach((d, i) => {
+            const x = L + i * band + (band - bw) / 2;
+            const g = s('g', { class: 'bar', tabindex: 0, role: 'img', 'aria-label': `${dayLabel(d.day)}: ${money(d.total)}` });
+            if (d.total > 0) g.append(s('path', { d: colPath(x, y(d.total), bw, Math.max(1, y(0) - y(d.total)), true), fill: css('--s1') }));
+            g.append(s('rect', { class: 'hit', x: L + i * band, y: T, width: band, height: ph }));
+            const tip = [{ name: 'Cost', value: money(d.total), color: css('--s1') }];
+            g.addEventListener('pointermove', (e) => showTip(e, dayLabel(d.day), tip)); g.addEventListener('focus', (e) => showTip(e, dayLabel(d.day), tip));
+            g.addEventListener('pointerleave', hideTip); g.addEventListener('blur', hideTip);
+            svg.append(g);
+            if (i % every === 0) svg.append(s('text', { x: L + i * band + band / 2, y: H - 6, 'text-anchor': 'middle' }, dayLabel(d.day)));
+        });
+        return h('div', { class: 'chart' }, svg);
+    }
+    async function billingPage() {
+        const d = await api('/api/billing');
+        const cur = d.currency && d.currency !== 'mixed' ? d.currency : 'USD';
+        const fmt = (digits) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, minimumFractionDigits: digits, maximumFractionDigits: digits }); } catch (e) { return new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }); } };
+        const money = (v, axis) => (axis && v >= 10 ? fmt(0) : fmt(2)).format(v || 0);
+        const monthName = (m) => (m ? new Date(`${m}-15T12:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '');
+        const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+        const refresh = h('button', { class: 'btn', type: 'button', title: 'Ask Google for new figures now (at most every 10 minutes). They are read once a day on their own.' }, 'Refresh now');
+        refresh.addEventListener('click', async () => {
+            const bt = busyStart(); refresh.disabled = true;
+            try {
+                const r = await api('/api/billing/refresh', { method: 'POST', body: {} });
+                if (r.demo) toast('Demo mode: the figures are made up; nothing is asked of Google.');
+                else if (r.step && r.step.error) toast(`Google answered: ${r.step.error}`, { error: true });
+                else if (r.step && r.step.pending) toast('Google is preparing the figures: they are read within the hour (or press Refresh now again in a minute).');
+                else if (!r.step) toast('Asked less than 10 minutes ago: the figures below are the latest.');
+                else toast('The figures are up to date.');
+                render();
+            } catch (e) { toast(`Couldn't refresh: ${e.message}`, { error: true }); } finally { refresh.disabled = false; busyEnd(bt); }
+        });
+        const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Cloud billing' }), refresh),
+            h('p', { class: 'sub', text: 'What this Google Cloud project costs, per day, per product and per resource, from Google\'s App Optimize API (in Preview: no charge for it while in Preview). Read once a day; Google\'s figures arrive within about a day. Gross cost, before discounts and credits (education credits included), so the invoice can be lower. Nothing about any email.' })];
+        const problem = d.error ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
+            h('div', {}, h('b', { text: `Couldn't read the costs${d.errorAt ? ` (${ago(d.errorAt)})` : ''}.` }), h('div', { class: 'small', text: d.error }))) : null;
+        if (!d.totals) {
+            return [head, problem, h('section', { class: 'card' }, h('h2', { text: 'No figures yet' }),
+                h('p', { class: 'sub', text: d.pending ? `Google is preparing the first report (asked ${ago(d.pending.startedAt)}): it is read at the next hourly run.`
+                    : 'The first report is asked for at the next hourly run (or press Refresh now). It needs deploy/install.sh from 0.6.185 on: the App Optimize API and the service account\'s roles to read costs.' }))];
+        }
+        const t = d.totals;
+        const products = d.products.slice(0, 12);
+        const pctF = (v) => (v == null ? '–' : pct(v));
+        const cols = [
+            { name: 'Resource', get: (r) => h('div', {}, h('code', { text: r.name, title: r.resource }), h('div', { class: 'small muted', text: r.product })) },
+            { name: 'Last 7 days', get: (r) => money(r.last7), sort: (r) => r.last7, cls: 'num' },
+            { name: 'Last 30 days', get: (r) => money(r.last30), sort: (r) => r.last30, cls: 'num' },
+            { name: 'CPU (avg / p95)', get: (r) => (r.usage ? `${pctF(r.usage.cpuMean)} / ${pctF(r.usage.cpuP95)}` : '–'), sort: (r) => (r.usage && r.usage.cpuMean) || 0 },
+            { name: 'Memory (avg / p95)', get: (r) => (r.usage ? `${pctF(r.usage.memMean)} / ${pctF(r.usage.memP95)}` : '–'), sort: (r) => (r.usage && r.usage.memMean) || 0 }];
+        const table = sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, d.resources.map(r => h('tr', {}, cols.map(c => cell(c, r, c.cls)))))));
+        return [head, problem,
+            h('div', { class: 'grid kpis' },
+                kpi('Last 7 days', money(t.last7), `to ${dayLabel(t.lastDay)}`), kpi('Last 30 days', money(t.last30), `to ${dayLabel(t.lastDay)}`),
+                kpi('This month so far', money(t.thisMonth), monthName(t.month)), kpi('Last month', money(t.lastMonth), monthName(t.prevMonth))),
+            h('div', { class: 'kpi-strip' }, h('span', {}, 'Read ', h('b', { text: ago(d.at) })), d.currency === 'mixed' ? h('span', { text: 'More than one currency: the totals add them as they are.' }) : h('span', { text: `In ${cur}` }),
+                d.pending ? h('span', { text: 'New figures are being prepared.' }) : null),
+            h('section', { class: 'card' }, h('h2', { text: `Cost per day (since ${dayLabel(t.firstDay)})` }), costColumns(d.days, money)),
+            h('section', { class: 'card' }, h('h2', { text: 'By product, last 30 days' }),
+                products.length ? hbars(products.map(p => ({ name: p.name, value: p.cost })), (v) => money(v)) : h('p', { class: 'sub', text: 'No cost in the last 30 days.' }),
+                h('p', { class: 'small muted', text: '"Other": costs App Optimize doesn\'t name a product for (Pub/Sub, Cloud Scheduler and a few others), counted in the total.' })),
+            h('section', { class: 'card' }, h('h2', { text: 'By resource' }),
+                h('p', { class: 'sub', text: 'Each resource\'s cost, and for Cloud Run its CPU and memory use over the last week (average and 95th percentile) against what it is given: well under its limits most of the time means it could be given less.' }),
+                h('div', { class: 'table-wrap' }, table))];
+    }
+
     // --- Settings → Weekly summary: the weekly summary email (off by default) ----------------------------
     function digestCard(d) {
         const g = d.digest || { enabled: false };
@@ -4853,7 +4932,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { resources: resourcesPage, statistics: statisticsPage, weights: weightsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4865,7 +4944,7 @@
     const SECTIONS = {
         threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
