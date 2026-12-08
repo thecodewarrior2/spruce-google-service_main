@@ -2528,12 +2528,12 @@
     // While the tab is visible, the page shown is fetched again every LIVE_MS (liveTick looks every 5 s), quietly. A round is skipped
     // while someone is using the page (typing in a field, focus on something in it, a tooltip open, text
     // selected, an action under way), and taken as soon as they stop. Pausing is remembered per browser.
-    const LIVE_MS = Number(window.SPRUCE_LIVE_MS) || 30000;   // (a test page may set it shorter)
+    const LIVE_MS = Number(window.SPRUCE_LIVE_MS) || 60000;   // (a test page may set it shorter; 0.6.189: 60 s, was 30 s)
     let live = true, updatedAt = 0, liveError = null, acting = 0;
     // (0.6.7) Pages whose content changes only when someone changes it (Help, Settings but Mailboxes, About,
     // Update): updated every STILL_MS, not every LIVE_MS. And after IDLE_MS with no key, click, touch or scroll,
     // nothing is fetched (a dashboard left open on a screen or overnight) until the person is back.
-    const STILL_MS = 5 * 60 * 1000, IDLE_MS = 15 * 60 * 1000;
+    const STILL_MS = 5 * 60 * 1000, IDLE_MS = 10 * 60 * 1000;   // (0.6.189: idle after 10 minutes, was 15)
     const STILL_PAGES = /^#\/?(help\w*|credits|about|update|settings|allowlist|safebrowsing|spamhaus|abusech|lumu|summary|clicks|phishtraining|classroom|retraining|backup)(\?|$)/;
     let lastInput = Date.now();
     const away = () => Date.now() - lastInput > IDLE_MS;

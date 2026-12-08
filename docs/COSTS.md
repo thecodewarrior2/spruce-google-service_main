@@ -62,6 +62,11 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 
 ## What changes the bill
 
+- **(0.6.189) Cheaper to run:** the hourly job works every 3 hours outside school hours (6 AM to 6 PM on weekdays, the policy's
+  time zone); the pictures shown in an email (logos, banners) are searched for QR codes only when the email is only pictures
+  or turns out suspicious or worse; dashboard pages refresh every 60 seconds and stop after 10 idle minutes. The AI still
+  reads every email it read before.
+
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the
   only US region that does. The region is chosen at install and can't be changed later: a district
   moving out of `us-east1` installs again in a new project.
@@ -72,9 +77,10 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   about 40 GiB ($6 / $7). Most of that is the markers of checked emails, not the records.
 - **Campaigns.** A phishing email to every mailbox is checked within a minute or two by extra worker
   instances, at most 30 (`WORKER_MAX_INSTANCES`, which caps what a burst can cost): cents, not dollars.
-- **Dashboard pages left open** refresh every 30 seconds. They read little (counts and the dashboard's
+- **Dashboard pages left open** refresh every 60 seconds (every 30 before 0.6.189), and the dashboard's copy of the records
+  looks for changes at most every 30 seconds (15 before). They read little (counts and the dashboard's
   own copy of the records), but close them when you're done. Since 0.6.7 pages that rarely change (Help,
-  the Settings pages except Mailboxes, About, Update) refresh every 5 minutes; after 15 minutes with no key,
+  the Settings pages except Mailboxes, About, Update) refresh every 5 minutes; after 10 minutes (15 before 0.6.189) with no key,
   click, touch or scroll, nothing is fetched until the person is back; Service status is checked at most once a
   minute, shared by every open dashboard; and large answers are sent compressed.
 

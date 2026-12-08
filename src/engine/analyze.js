@@ -308,7 +308,20 @@ function senderVerified(facts) {
 // (Gmail's category, the unsubscribe marker, the conversation, how many of your people got it), standingDoc: the sender's
 // standing record (null: none; undefined: not read), firstSeenAt: when the address first wrote to the organization,
 // readPictures: also read the words in pictures (OCR; the retraining export) }
+// (0.6.189) The pictures shown in an email (inline logos and banners) are read for QR codes only when it is only pictures, or
+// when it turns out suspicious or worse: a first pass without them, then, for such an email, the checks again with them
+// (whose answer is the one kept). Attached files are always read. ctx.allPictures: true reads them in the first pass.
+const PICTURES_AGAIN_SCORE = 3, PICTURES_AGAIN_AI = 0.5;
 async function analyze(facts, ctx = {}) {
+    if (ctx.allPictures === true || ctx.readAttachments === false) return analyzeOnce(facts, ctx);
+    const first = await analyzeOnce(facts, Object.assign({}, ctx, { allPictures: false }));
+    if (!first.picturesDeferred) return first;
+    const p = first.ai && typeof first.ai.probability === 'number' ? first.ai.probability : null;
+    const concern = first.status !== 'clean' && first.status !== 'trusted' || (Number(first.score) || 0) >= PICTURES_AGAIN_SCORE || (p !== null && p >= PICTURES_AGAIN_AI);
+    if (!concern) return first;
+    return analyzeOnce(facts, Object.assign({}, ctx, { allPictures: true }));
+}
+async function analyzeOnce(facts, ctx = {}) {
     const E = spruce.load();
     const mailbox = String(ctx.mailbox || '').toLowerCase();
     const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
@@ -360,7 +373,7 @@ async function analyze(facts, ctx = {}) {
         || (String(facts.visibleText || '').replace(/\s+/g, '').length < 60 && (facts.attachmentFiles || []).some(a => /^image\/(png|jpe?g)/i.test(String(a.type || '')))));
     const readPictures = !!ctx.readPictures || (modelFormat >= 4 && pictureOnly && !(inside && !ctx.aiInside));
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
-        : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
+        : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
     // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
@@ -616,6 +629,8 @@ async function analyze(facts, ctx = {}) {
         }
     }
     return {
+        // (0.6.189) Pictures shown in the email left unread for QR codes in this pass (analyze reads them when it matters).
+        ...(att.deferred ? { picturesDeferred: att.deferred } : {}),
         status: verdict.status,
         score: typeof verdict.score === 'number' ? verdict.score : signals.reduce((a, s) => a + (s.weight || 0), 0),
         // (0.6.94) the staff account a colleague's name was used on, for Mark safe (Accounts that send under staff names)

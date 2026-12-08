@@ -155,7 +155,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   site (two years or more, not blocked or listed, nothing about signing in, the sender verified by Gmail) is another
   company's name, not counted; a new one counts 5.
 - **Attachments:** the kinds of files, and the links inside them: QR codes in pictures and links in documents are read and
-  checked like any other link.
+  checked like any other link. (0.6.189) The pictures shown in the email itself (inline logos, banners) are read for QR codes
+  only when the email is only pictures, or when it turns out suspicious or worse (the rules score 3 or more, or the AI at 50%
+  or more): the checks then run again with them, and that answer is kept. Attached files are always read.
 - **History and shares:** the first email from an address to anyone in your organization counts a little. A Drive or
   DocuSign share is judged by the person who shared it, and one outside account sharing with many of your people within
   an hour raises an alert.

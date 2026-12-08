@@ -49,6 +49,7 @@ const BRAND_SENDERS_MAX = 500;
 const PROMO_KEPT_MAX = 3000;
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
+const QUIET_EVERY_MS = 3 * HOUR, QUIET_END_HOUR = 6, QUIET_START_HOUR = 18;   // (0.6.189) the hourly job outside school hours
 const LIST_RETRY_MS = 3 * HOUR;   // a phishing list that missed its download is tried again this often (0.5.22)
 const ERRORS_ALERT = 25;   // errors in an hour that make an alert (0.5.29)
 // Missed changes that make an alert (0.5.31): in 24 hours, or one mailbox in 7 days. The defaults of
@@ -3477,9 +3478,24 @@ class Service {
     // Since 0.4.1 it also deletes what Firestore's TTL policies don't (documents written before 0.4.0),
     // last, with what is left of the request's time (at most 30 s): no daily job of its own, so the
     // installation keeps to Cloud Scheduler's 3 free jobs.
-    async syncFeeds() {
+    // (0.6.189) Outside school hours (before 6 AM or from 6 PM, Settings → Policy → time zone, and all weekend) the hourly job
+    // does its work every QUIET_EVERY_MS, not every hour: each run keeps a worker instance busy up to 95 s. Re-checks, link
+    // clicks, user reports and the rest catch up at the next run; mail itself is checked on arrival as always.
+    quietHour(now = this.now()) {
+        let parts;
+        try { parts = new Intl.DateTimeFormat('en-US', { timeZone: this.cfg.timeZone || 'UTC', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now)); }
+        catch (e) { parts = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now)); }
+        const day = (parts.find(p => p.type === 'weekday') || {}).value, hour = Number((parts.find(p => p.type === 'hour') || {}).value);
+        return day === 'Sat' || day === 'Sun' || !(hour >= QUIET_END_HOUR && hour < QUIET_START_HOUR);
+    }
+    async syncFeeds({ force = false } = {}) {
         const started = Date.now();
         await this.refreshPolicy();
+        if (!force && this.quietHour()) {
+            const last = Number(await this.store.getState('syncFullAt')) || 0;
+            if (this.now() - last < QUIET_EVERY_MS - 10 * 60 * 1000) return { skipped: 'quiet hours: the next full run is due within 3 hours of the last', lastFullAt: last };
+        }
+        await this.store.setState('syncFullAt', this.now());
         let health, digest = null, out;
         try { health = await this.health(); } catch (e) { health = { error: String(e.message || e).slice(0, 200) }; }
         try { digest = await this.maybeDigest(); } catch (e) { digest = { error: String(e.message || e).slice(0, 200) }; this.log.error('weekly summary:', e); }

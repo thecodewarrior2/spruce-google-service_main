@@ -226,7 +226,8 @@ to look doesn't wait for 90 days of records to be read.
 ## The hourly job
 
 Cloud Scheduler calls the worker's `/tasks/sync-feeds` every hour (`syncFeeds` in `src/pipeline.js`), within
-the worker's 120-second request time. In order:
+the worker's 120-second request time. (0.6.189) Outside school hours (before 6 AM or from 6 PM in the policy's time zone, and all
+weekend) it does its work only when 3 hours have passed since its last full run; the other calls return at once. In order:
 
 1. **The health check:** no notification from Gmail for `QUIET_HOURS`, watches about to end, errors in the
    hour; each an alert.

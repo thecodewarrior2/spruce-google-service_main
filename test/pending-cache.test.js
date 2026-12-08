@@ -96,7 +96,7 @@ test('(0.6.153) the quick counts are the items Review lists; the record cache li
     assert.deepEqual(a.map(r => r.key), records.filter(r => r.processedAt >= t - 10 * 86400e3).sort((x, y) => y.processedAt - x.processedAt).map(r => r.key));
     assert.equal((await cache.list(t - 10 * 86400e3, 5)).length, 5);
     await store.saveRecord(rec({ processedAt: t - 1000 }));
-    t += 16000;
+    t += 31000;   // (0.6.189) the copy looks for changes at most every 30 s (was 15)
     const c = await cache.list(t - 10 * 86400e3);
     assert.equal(c.length, a.length + 1, 'a new record: sorted again');
 });

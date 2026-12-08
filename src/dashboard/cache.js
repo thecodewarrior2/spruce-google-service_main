@@ -83,7 +83,7 @@ const categoryOf = (x) => require('./aggregate').signalCategory(x);
 class RecordCache {
     // keepDays: how far back records are kept (a number, or a function for a setting that can change:
     // Settings → Policy, how long records are kept). startDays: what the first use reads.
-    constructor(store, { keepDays = 90, startDays = 32, refreshMs = 15000, now = () => Date.now() } = {}) {
+    constructor(store, { keepDays = 90, startDays = 32, refreshMs = 30000, now = () => Date.now() } = {}) {
         this.store = store; this.keepDays = keepDays; this.startMs = startDays * DAY; this.refreshMs = refreshMs; this.now = now;
         this.byKey = new Map(); this.cursor = 0; this.loadedAt = 0; this.loading = null; this.slim = slimmer();
         this.from = Infinity;     // every record processed since this is held (Infinity: none read yet)
@@ -192,7 +192,7 @@ class RecordCache {
 // status 500 to count the errors, and each admin's first visit of the day 2,000.
 const EVENT_OVERLAP_MS = 30 * 1000;
 class EventCache {
-    constructor(store, { refreshMs = 15000, maxEvents = 50000, now = () => Date.now() } = {}) {
+    constructor(store, { refreshMs = 30000, maxEvents = 50000, now = () => Date.now() } = {}) {
         this.store = store; this.refreshMs = refreshMs; this.maxEvents = maxEvents; this.now = now;
         this.events = []; this.seen = new Set(); this.from = Infinity; this.newest = 0; this.loadedAt = 0;
         this.loading = null; this.extending = null;

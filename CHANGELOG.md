@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.189: Cheaper to run
+
+Changes how email is judged (pictures in the email are read for QR codes less often): the checks level goes to 127, and the
+service checks recent delivered mail again. No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Pictures shown in the email** (inline logos, banners, signatures) are searched for QR codes only when the email is only
+  pictures, or when it turns out suspicious or worse (the rules score 3 or more, the AI at 50% or more, or a status other
+  than clean): the checks run first without them and, for such an email, again with them, and the second answer is kept
+  (`src/engine/analyze.js`, `src/engine/attachments.js` `inlinePictures`). Attached files (pictures, PDFs, Office files) are
+  always read, as before; so is the text in an email that is only pictures. Most outside mail carries logos, and each was
+  decoded and searched for a QR code.
+- **The hourly job** (`spruce-sync-feeds`) does its work every 3 hours outside school hours: before 6 AM and from 6 PM in
+  Settings → Policy's time zone, and all weekend; the other calls return at once (`syncFeeds`, `quietHour`). Each full run
+  keeps a worker instance busy for up to 95 seconds. Mail is still checked on arrival at every hour.
+- **The dashboard** refreshes an open page every 60 seconds (was 30), stops after 10 minutes with no input (was 15), and its
+  copy of the records and of Activity looks for changes at most every 30 seconds (was 15).
+- The AI reads every email it read before.
+
 ## 0.6.188: Google Drive shares sent from the sharer's own address
 
 Changes how email is judged: the checks level goes to 126, and the service checks recent delivered mail again. No
