@@ -139,7 +139,9 @@ function shortName(resource) {
 function billingView(st, now = Date.now()) {
     const s = st || {};
     const data = s.data || null;
-    const out = { at: data ? data.at : null, currency: data ? data.currency : '', lastTryAt: s.lastTryAt || null, error: s.error || null, errorAt: s.errorAt || null,
+    const out = { at: data ? data.at : null, currency: data ? data.currency : '', lastTryAt: s.lastTryAt || null,
+        // (0.6.187) "problem", not "error": the dashboard's server answers an "error" field with HTTP 400, so the page couldn't load.
+        problem: s.error || null, problemAt: s.errorAt || null,
         pending: s.pending ? { startedAt: s.pending.startedAt } : null, preview: true };
     if (!data) return Object.assign(out, { days: [], totals: null, products: [], resources: [] });
     const lastDay = data.days.length ? data.days[data.days.length - 1].day : new Date(now).toISOString().slice(0, 10);

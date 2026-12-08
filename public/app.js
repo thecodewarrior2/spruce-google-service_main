@@ -3407,8 +3407,8 @@
         });
         const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Cloud billing' }), refresh),
             h('p', { class: 'sub', text: 'What this Google Cloud project costs, per day, per product and per resource, from Google\'s App Optimize API (in Preview: no charge for it while in Preview). Read once a day; Google\'s figures arrive within about a day. Gross cost, before discounts and credits (education credits included), so the invoice can be lower. Nothing about any email.' })];
-        const problem = d.error ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
-            h('div', {}, h('b', { text: `Couldn't read the costs${d.errorAt ? ` (${ago(d.errorAt)})` : ''}.` }), h('div', { class: 'small', text: d.error }))) : null;
+        const problem = d.problem ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
+            h('div', {}, h('b', { text: `Couldn't read the costs${d.problemAt ? ` (${ago(d.problemAt)})` : ''}.` }), h('div', { class: 'small', text: d.problem }))) : null;
         if (!d.totals) {
             return [head, problem, h('section', { class: 'card' }, h('h2', { text: 'No figures yet' }),
                 h('p', { class: 'sub', text: d.pending ? `Google is preparing the first report (asked ${ago(d.pending.startedAt)}): it is read at the next hourly run.`

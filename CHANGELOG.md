@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.187: Cloud billing page loads even after a refusal
+
+No change to how email is judged (the checks level stays 125) and no installation change (`installLevel` stays 10):
+Settings → Update installs it.
+
+- **Health → Cloud billing kept showing the old refusal** ("Couldn't update (App Optimize answered HTTP 400: Invalid
+  dimension combination …); trying again") after 0.6.186: the page's answer carried the stored refusal in a field named
+  `error`, and the dashboard's server sends any answer with that field as a failure (HTTP 400), so the page never loaded
+  and Refresh now couldn't be reached. The field is now `problem` (`problemAt`), the page loads and shows it as a warning,
+  and 0.6.186's accepted combinations are asked for at the next hourly run or on Refresh now (`src/billing.js`,
+  `public/app.js`; `test/billing.test.js` checks the page answers 200 with a stored refusal).
+
 ## 0.6.186: Cloud billing asks for figures Google accepts
 
 No change to how email is judged (the checks level stays 125) and no installation change (`installLevel` stays 10):

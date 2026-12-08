@@ -146,7 +146,7 @@ test('0.6.185\'s refusal is asked again at once after the update (a new plan), n
     assert.equal(await B.billingStep({ store: s2, ao: no, project: 'madeup-proj', now: NOW + 3600e3 }), null);
     assert.ok(await B.billingStep({ store: s2, ao: no, project: 'madeup-proj', now: NOW + 3 * 3600e3 }));
     const v = B.billingView(await s2.getState('billing'), NOW);
-    assert.equal(v.totals, null); assert.match(v.error, /install\.sh/);
+    assert.equal(v.totals, null); assert.match(v.problem, /install\.sh/); assert.equal(v.error, undefined, 'never "error": the server would answer 400');
 });
 
 test('the view: 7 and 30 days, this month and last, products (from the resources when the days have none), resources with their use', async () => {
@@ -184,6 +184,13 @@ test('the dashboard: GET /api/billing (demo figures), Refresh now asks nothing o
         assert.ok(d.totals.last30 > 0 && d.days.length >= 80);
         assert.equal(d.resources[0].name, 'spruce-worker', 'the costliest first');
         assert.ok(d.resources.some(r => r.usage));
+        // (0.6.187) A stored refusal from Google: the page still loads (200), and says it.
+        const keep = await store.getState('billing');
+        await store.setState('billing', Object.assign({}, keep, { error: 'App Optimize answered HTTP 400: Invalid dimension combination', errorAt: Date.now() }));
+        const withProblem = await fetch(`${base}/api/billing`);
+        assert.equal(withProblem.status, 200);
+        assert.match((await withProblem.json()).problem, /Invalid dimension combination/);
+        await store.setState('billing', keep);
         const r = await (await fetch(`${base}/api/billing/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'spruce-dashboard' }, body: '{}' })).json();
         assert.equal(r.demo, true);
     } finally { await new Promise(r => srv.close(r)); }
