@@ -278,6 +278,13 @@ email allows its account (a school system, a merge tool or a shared office accou
 lists → **Accounts that send under staff names** lists them, Undo takes it back, and Remove checks it again. The AI isn't
 told (it doesn't read who sent inside mail).
 
+**Another school district's look-alike** (0.6.184, `src/school-lookalike.js`): a sender or reply domain written like a
+school district's with a digit for a letter (`0akvaleschools.example`, `cedarva1eschools.example`) counts 5 when it is new
+or Gmail couldn't confirm it, 3 when Gmail confirmed it (1 when over two years old), plus 2 (at most 5) when the email asks
+for a quote, an account, credit or payment details; a reply address 3 (5 with such an ask). Never for your own domains or
+their look-alikes (the look-alike watch's), a known company's, or a domain that has sent you clean mail. A district's own numbers (`district214`, `usd259`, `ps1schools`)
+don't count.
+
 **Look-alikes written inside other domains** (0.6.32): a sender, reply address or link that writes the district's own
 domain inside someone else's (district-k12-example.mail.other.example) counts 5; a hidden, empty decoy link beside a
 visible one counts 5 (0.6.33: flagged on its own; 1 since 0.6.169: answered genuine 55 times in 56) when it goes to another site than the sender's; to the sender's own site, nothing when Gmail's DMARC check passed for the sender's organization (0.6.34: newsletters do that), else 2 (0.6.41); (0.6.82) through a mailing service's own click tracking (Brevo, Klaviyo…: it wraps every link, the hidden one too), nothing when Gmail confirmed the sender, else 2. (0.6.125) To the site every visible link of the email goes to, when the lookups vouch for it (clean at Cloudflare Security, not blocked, listed or reported, registered 180 days ago or more: a sending platform's click tracking, such as a college's admissions system), nothing when Gmail confirmed the sender, else 2.

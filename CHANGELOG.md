@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.184: Another school district's look-alike domain
+
+Checks level 125: delivered mail is checked again after the update.
+
+- **A digit for a letter in a school district's domain** (`src/school-lookalike.js`, sign `school-lookalike`): vendor-credit
+  fraud borrows another district's name from a domain like `0akvaleschools.example` (a zero for the "o") to get set up as a
+  buyer on a vendor's online store, and writes to other districts the same way. The look-alike watch covers only your own
+  domains and 0.6.87's check only the companies that mail you, so such an email was left at "caution" (a score of 1 to 3),
+  and the AI read a polite quote request as genuine. Now the sender's domain is read on its own: a name with a school word
+  (schools, school, district, k12, isd, usd, cusd, academy) and a lone digit standing for a letter (0 o, 1 l or i, 3 e, 4 a,
+  5 s, 8 b) between letters or starting the name. 5 when the domain is under 180 days old or Gmail couldn't confirm the
+  sender, 3 when Gmail confirmed it, 1 when it is also over two years old; 2 more (at most 5) when the email asks for a
+  quote, an account, credit or payment details. A Reply-To on such a domain: 3 (5 with such an ask). A new one is also
+  outside confirmation ("strong" evidence).
+- Not counted: your own domains and their look-alikes (the look-alike watch judges those, with its admins' marks), a known company's, one that has sent you clean mail (sender standing), and a district's own
+  numbers (`district214`, `usd259`, `ps1schools`, `sd5schools`, `k12`) or a digit before a school word (`w3schools`).
+  Checked against the sender domains of the public and district training sets: no genuine sender matched.
+- Tests: `test/school-lookalike.test.js` (made-up districts and people).
+
 ## 0.6.183: The brand-logo record checks a subdomain's organizational domain
 
 The checks level is unchanged: the sign below counts for nothing (weight 0, measured), so no email is judged differently.

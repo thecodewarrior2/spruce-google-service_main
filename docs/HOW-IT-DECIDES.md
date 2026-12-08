@@ -137,6 +137,13 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   look-alikes of the companies that mail you: a sender, reply address or link one small change away from a vendor with
   clean mail here (`tallpine-furniture.example` for `tallpinefurniture.example`). A new such domain, or one Gmail couldn't
   confirm, counts 5 points, enough to move it.
+  Since 0.6.184 also another **school district's** domain with a digit written for a letter (`0akvaleschools.example` for
+  `oakvaleschools.example`; 0 for o, 1 for l or i, 3 for e, 4 for a, 5 for s, 8 for b), which vendor-credit fraud uses to
+  borrow a district's name ("kindly add us to your online store as a purchaser"). It is read from the domain itself (the name
+  has a school word: schools, school, district, k12, isd, usd, academy), so it needs no list of districts; a district's own
+  numbers (`district214`, `usd259`, `ps1schools`, `k12`) don't count. A new such domain, or one Gmail couldn't confirm,
+  counts 5; one Gmail confirmed 3 (1 when it is over two years old); 2 more (at most 5) when the email asks for a quote, an
+  account, credit or payment details. As a Reply-To: 3 (5 with such an ask).
 - **Your Lumu incidents in the headers** (0.6.170, Settings → Lumu): a domain or server address of one of your own Lumu
   incidents (kept after the incident closes, until an admin removes it) anywhere in the headers: the Reply-To, Return-Path,
   Sender, a DKIM signature's domain, the Message-ID, any server the email passed through (Received lines), the address a

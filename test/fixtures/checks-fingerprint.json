@@ -1,5 +1,5 @@
 {
-  "checksLevel": 124,
-  "fingerprint": "0f63e5ba627308b406b14eaf2c034582477de701b819d8fbcb1ef7846ac829dd",
-  "note": "Recorded by tools/checks-level.js --cosmetic: BIMI (weight 0, measured): organizational domain's DMARC policy for subdomain senders, t=y"
+  "checksLevel": 125,
+  "fingerprint": "8de4c1b47003f84d0df0c313c842cf3469dab5a503393aa5cd04bfeb2f06a3aa",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }
