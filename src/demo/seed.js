@@ -392,6 +392,9 @@ async function buildDemo({ now = Date.now(), cfg }) {
             const kind = rec.inside ? 'inside' : rec.auth && rec.auth.dmarc === 'pass' ? 'company' : 'unconfirmed';
             await store.updateRecord(rec.key, { shadow: C.judge({ signals: rec.signals || [], ai: rec.ai && typeof rec.ai.probability === 'number' ? rec.ai.probability : null, kind, ctx: rec.aiContext || null }) });
         }
+        // (0.6.198) One answered phishing email from a sender Gmail confirmed, answered as a real account taken over.
+        const tk = (await store.listRecords({ sinceMs: 0 })).find(r => r.falseAlarm === false && !r.spam && r.markedBy && r.auth && r.auth.dmarc === 'pass' && !r.inside);
+        if (tk) await store.updateRecord(tk.key, { takeover: true });
         for (let d = 6; d >= 0; d--) {
             const day = new Date(now - d * DAY).toISOString().slice(0, 10);
             const rows = Array.from({ length: 60 }, (_, i) => ({ id: `demo-${d}-${i}`, k: ['company', 'company', 'personal', 'unconfirmed'][i % 4], a: Math.round(((i * 37) % 100) / 100 * 100) / 100,

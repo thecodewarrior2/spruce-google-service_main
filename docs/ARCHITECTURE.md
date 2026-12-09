@@ -524,7 +524,9 @@ record (`rec.shadow`); `noteShadow` puts one unrecorded email in 20, and every o
 `GET /api/combined` (`src/dashboard/combined-view.js`) compares it with today's verdicts. (0.6.196) Verdicts: move, spam
 (spam evidence, `SPAM`, only when nothing points at phishing; today's spam moves by `rec.trigger`), suspicious, none; a move
 on one clue group alone is suspicious (`single`). Sample rows also keep `sg`, the signs' kinds and points (no text), which
-`weights.js ordinaryOf` reads. It judges nothing (no checks
+`weights.js ordinaryOf` reads. (0.6.198) `pipeline.mark(…, { takeover })` (with Phishing only; Undo and other answers
+restore or clear it) sets `rec.takeover`; the answers log keeps `tk: 1`; the view counts `answered.takeover` and lists
+`takeovers`. It judges nothing (no checks
 level), and `COMBINED_SCORE=off` turns it off.
 
 ## Proposed weights
@@ -532,7 +534,8 @@ level), and `COMBINED_SCORE=off` turns it off.
 (0.6.196) `todayPoints` reads each row with today's points (a sign one number at each checks level, `ver.checks`, takes the
 newest; one that varies keeps each row's own); the fit leaves out the rows the AI's score moves alone (`aiMoves`) and has
 no AI feature (the policy ORs them); `ordinaryOf` reads the combined score's sample (`opts.sample`) for each sign's rate
-on unflagged mail and what the proposal would add there, which also counts in `verdictOf`.
+on unflagged mail and what the proposal would add there, which also counts in `verdictOf`. (0.6.198) `splitLevels`
+renames each level of a sign that varies at one checks level to `kind@points`, a feature of its own (also in `ordinaryOf`).
 
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
 again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row

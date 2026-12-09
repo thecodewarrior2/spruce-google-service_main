@@ -217,6 +217,10 @@ counts only a little against (it scores much real phishing from genuine accounts
 district's answered emails it flagged almost all the phishing today's checks flag, moved more of it, and moved far fewer
 genuine emails; they change only in a later version, on what the page shows.
 
+(0.6.198) When an admin answers Phishing with "from a real account that was taken over" ticked (Review, an email's
+page), the page counts those emails apart and lists each with what today's checks and the combined score made of it,
+and which changes from the sender's usual mail it carried: the examples that say whether the third question works.
+
 The page compares it with today's verdicts on the emails your admins answered, on every recorded email, and on the mail
 today's checks leave alone: of that, one email in 20 is kept as numbers only, and every one the combined score would flag
 with its mailbox, Gmail's message id and the sender's domain (docs/PRIVACY.md), so what it would add can be looked up.

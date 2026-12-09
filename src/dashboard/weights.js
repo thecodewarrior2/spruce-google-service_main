@@ -42,6 +42,9 @@
 //   9. How the policy uses points: it moves on 5 points OR the AI at its line, never adding the two. So the points are
 //      learned where they decide: on the answered emails the AI's score alone doesn't move (outside the organization at
 //      or above the move line: left out of the fit and counted), and without the AI's score as evidence beside them.
+//  11. (0.6.198) A sign with several levels of evidence (its points vary at one checks level: dangerous-links is 2, 3 or 5
+//      by what the link checks found) is fitted per level: each level is its own feature, "kind@points"
+//      ("dangerous-links@5"), with its own proposal, interval and minimum of answers, instead of one weight for all levels.
 //  10. The mail nobody answers: only flagged mail is recorded, so the answers can't say how often a sign is on ordinary
 //      mail. The combined score's sample (src/combined.js: one email in 20 of the mail today's checks leave alone, its
 //      signs' kinds and points, no text) gives, per sign, how often it is there per 1,000 such emails, and how many of
@@ -160,6 +163,20 @@ function todayPoints(rows, level = null) {
         remapped += changed;
     }
     return { today, level: top, remapped, varies };
+}
+
+// (0.6.198) The signs with several levels (11, at the top): each row's sign renamed "kind@points". Returns the kinds split.
+const levelKey = (k, w) => `${k}@${Math.round(w * 10) / 10}`;
+function splitLevels(rows, varies) {
+    const split = new Set((varies || []).filter(k => !BASELINE_SIGNS.has(k)));
+    if (!split.size) return split;
+    for (const r of rows) {
+        let changed = false;
+        const next = new Map();
+        for (const [k, w] of r.signs) { if (split.has(k)) { next.set(levelKey(k, w), w); changed = true; } else next.set(k, w); }
+        if (changed) r.signs = next;
+    }
+    return split;
 }
 
 // (0.6.196) The fit's rows (9, at the top): the answered emails the AI's score alone doesn't move.
@@ -283,11 +300,12 @@ function proposal(records, opts = {}) {
     const answered = answeredRows(records, Object.assign({}, opts, { logSince: opts.days ? now - opts.days * DAY : 0 }));
     const { left, fromLog, oldest } = answered;
     const points = todayPoints(answered.rows, opts.checksLevel);
+    const levels = splitLevels(answered.rows, points.varies);
     const rows = answered.rows.filter(r => !aiMoves(r, cfg));
     const aiDecided = { phishing: answered.rows.filter(r => aiMoves(r, cfg) && r.y === 1).length, safe: answered.rows.filter(r => aiMoves(r, cfg) && r.y === 0).length };
     const phishing = answered.rows.filter(r => r.y === 1).length, safe = answered.rows.length - phishing;
     const fitPhishing = rows.filter(r => r.y === 1).length, fitSafe = rows.length - fitPhishing;
-    const base = { aiDecided, todayPoints: { level: points.level, remapped: points.remapped, varies: points.varies.slice(0, 40) }, at: now, days: opts.days || null, recordDays: opts.recordDays || null, answers: answered.rows.length, fromLog, oldestFromLog: oldest, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
+    const base = { aiDecided, todayPoints: { level: points.level, remapped: points.remapped, varies: points.varies.slice(0, 40), split: [...levels].slice(0, 40) }, at: now, days: opts.days || null, recordDays: opts.recordDays || null, answers: answered.rows.length, fromLog, oldestFromLog: oldest, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
     if (fitPhishing < MIN_CLASS || fitSafe < MIN_CLASS) {
         const ai = aiDecided.phishing + aiDecided.safe ? ` (left out: ${aiDecided.phishing + aiDecided.safe} the AI's score moves on its own, where points don't decide)` : '';
         return Object.assign(base, { enough: false, why: `Not enough answers yet: ${fitPhishing} answered Phishing and ${fitSafe} answered Safe${ai}; at least ${MIN_CLASS} of each are needed before anything is proposed.` });
@@ -333,7 +351,7 @@ function proposal(records, opts = {}) {
     const excluded = [...baseline.values()].map(b => ({ key: b.key, current: mode(b.weights), n: b.phishing + b.safe, phishing: b.phishing, safe: b.safe,
         why: 'Only says the sender is outside the organization: the kind of sender already counts that, so it isn\'t given points of its own.' }));
     const effect = crossValidate(answered.rows, keys, cfg, opts);   // (every answered email: those the AI moves stay moved)
-    const ordinary = ordinaryOf(opts.sample, proposed, points.today, cfg);
+    const ordinary = ordinaryOf(opts.sample, proposed, points.today, cfg, levels);
     if (ordinary) for (const sg of signs.concat(few)) { const c = ordinary.perSign[sg.key]; sg.ordinaryPer1000 = c === undefined ? 0 : c; }
     return Object.assign(base, {
         enough: true, signs, few, excluded, context: ctxRows, verdict: verdictOf(effect, ordinary), ordinary,
@@ -360,7 +378,7 @@ function verdictOf(e, ordinary = null) {
 // ([{ day, rows }], rows with s 1 drawn at random); proposed: the proposed points; today: today's points (todayPoints).
 // { sampled, perSign: kind → per 1,000, flaggedNow, flaggedAfter, movedNow, movedAfter, newlyFlagged, newlyMoved } (per
 // 1,000 sampled), or null without a sample.
-function ordinaryOf(sample, proposed, today, cfg) {
+function ordinaryOf(sample, proposed, today, cfg, levels = new Set()) {
     const rows = (sample || []).flatMap(d => (d && d.rows) || []).filter(x => x && x.s === 1 && x.sg && typeof x.sg === 'object');
     if (!rows.length) return null;
     const perSign = {}, per = (n) => Math.round(1000 * n / rows.length * 10) / 10;
@@ -369,8 +387,9 @@ function ordinaryOf(sample, proposed, today, cfg) {
         const signs = new Map();
         for (const [k, w] of Object.entries(x.sg)) {
             if (!(Number(w) > 0)) continue;
-            signs.set(k, today && today.has(k) ? today.get(k) : Number(w));
-            perSign[k] = (perSign[k] || 0) + 1;
+            const key = levels.has(k) ? levelKey(k, Number(w)) : k;
+            signs.set(key, today && today.has(k) ? today.get(k) : Number(w));
+            perSign[key] = (perSign[key] || 0) + 1;
         }
         const score = [...signs.values()].reduce((a, b) => a + b, 0);
         const r = { signs, score, ai: typeof x.a === 'number' ? x.a : null, kind: KINDS.includes(x.k) ? x.k : 'unconfirmed', status: '' };
@@ -471,4 +490,4 @@ function exportFile(proposal, rows, about = {}) {
              proposal: p, answers: exportRows(rows) };
 }
 
-module.exports = { todayPoints, ordinaryOf, BASELINE_SIGNS, verdictOf, exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
+module.exports = { splitLevels, levelKey, todayPoints, ordinaryOf, BASELINE_SIGNS, verdictOf, exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };

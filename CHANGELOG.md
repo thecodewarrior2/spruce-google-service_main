@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.198: An answer for a real account that was taken over; Proposed weights fits each level of a sign
+
+Doesn't change how email is judged (no checks-level raise). No installation change (`installLevel` stays 10).
+
+- Under an email from a sender Gmail confirmed, or from one of your own people, Review and the email's page offer **"With
+  Phishing: from a real account that was taken over"**. The answer is Phishing in every way (moved, remembered, the
+  sender's standing ended, used for retraining); the record and the answers log also say the account was taken over.
+  Another answer clears it; Undo brings it back.
+- **Health → Combined score** counts these emails apart ("… taken over" under Phishing), lists each one with what today's
+  checks and the combined score made of it and what changed from the sender's usual mail, and adds a "taken over" column
+  to the changes. These are the examples that show whether the combined score catches a neighboring school's account
+  taken over.
+- **Health → Proposed weights**: a sign with several levels of evidence (its points vary at one checks level:
+  dangerous-links is 2, 3 or 5 by what the link checks found) is fitted per level ("dangerous links, at 5 points"), each
+  with its own points today, proposal, interval and minimum of answers, instead of one weight for every level.
+
 ## 0.6.197: The dashboard opens faster on a new instance
 
 Doesn't change how email is judged (no checks-level raise). No installation change (`installLevel` stays 10).

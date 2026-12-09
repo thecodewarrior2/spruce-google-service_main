@@ -72,7 +72,8 @@ function entryOf(r, { now = Date.now(), isPersonal = isPersonalDefault, category
         ai: p,
         kd: W.senderKind(r, isPersonal),
         c: campaignHashOf(r),
-        v: ver
+        v: ver,
+        ...(a === 'phishing' && r.takeover === true ? { tk: 1 } : {})   // (0.6.198) a real account taken over
     };
 }
 // The entry a record answered before the log existed gets (the hourly job's seeding): its answer's date as the record says it.

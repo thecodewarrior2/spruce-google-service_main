@@ -522,7 +522,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **The same four answers everywhere** (0.6.39: Review, an email's page, Mail's ticked emails, a campaign's
     box): **Phishing**, **Spam**, **Mark safe** and **Not sure**. When an answer moves the email in enforce mode,
     the button says so ("Phishing: move to the Spam folder", "Mark safe: move back to the Inbox"). **Spam**
-    offers "also send future mail from this sender straight to Spam", ticked by default for admins.
+    offers "also send future mail from this sender straight to Spam", ticked by default for admins. (0.6.198) Under an
+    email from a sender Gmail confirmed, or one of your own people: **"With Phishing: from a real account that was taken
+    over"**. The answer is Phishing in every way; the email is also counted apart in Health → Combined score (the sender
+    checks pass for a taken-over account: only a change in how the sender writes, or the AI, can find it).
   - **The Review count** in the menu updates right after an answer, and is gone when nothing waits (0.6.40). It counts the
     period picked at the top, as the page does; an empty Review says how many older emails still wait (0.6.50). New emails
     to review appear on the open Review page by themselves: an empty queue reads them at once, a queue being answered
@@ -665,7 +668,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (0.6.196) Three corrections: today's points (an answer from before a sign's points changed is read with the new
     points), the points learned as the policy uses them (on the answered emails the AI's score doesn't move alone, without
     the AI's score added in), and how often each sign is on the mail today's checks leave alone (from the combined score's
-    sample), with how much of that mail the proposal would flag or move that today's points don't.
+    sample), with how much of that mail the proposal would flag or move that today's points don't. (0.6.198) A sign with
+    several levels of evidence (dangerous links: 2, 3 or 5 points) gets a proposal for each level.
   - **Combined score** (0.6.195, a preview that decides nothing): one judgment that weighs the rules, the AI and whether
     an email acts like its sender normally does (a known sender suddenly linking to a site it never used, a new Reply-To,
     many of your people at once: how a taken-over account of a school you deal with looks), shown beside today's verdicts

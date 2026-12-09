@@ -824,3 +824,26 @@ test('0.6.195: the combined score in preview is kept beside the verdict and chan
     assert.equal((await off.store.getRecord(`${USER}|m1`)).shadow, undefined);
     C.take();
 });
+
+test('0.6.198: Phishing "from a real account that was taken over": kept on the record and in the answers log, cleared by another answer, back with Undo', async (t) => {
+    t.after(() => require('../src/engine/ocr').stop());
+    const AL = require('../src/answers-log');
+    const { store, gmail, svc } = await setup({});
+    await store.putUser(USER, { historyId: '1' });
+    gmail.history = { ids: ['m1'], historyId: '2' };
+    await svc.handleNotification({ emailAddress: USER, historyId: '2' });
+    const key = `${USER}|m1`;
+    await svc.mark(key, false, 'admin@maple-schools.example', { takeover: true });
+    let rec = await store.getRecord(key);
+    assert.equal(rec.takeover, true);
+    assert.equal(rec.falseAlarm, false); assert.equal(!!rec.spam, false, 'a Phishing answer in every other way');
+    assert.equal(AL.entryOf(rec).tk, 1);
+    await svc.mark(key, false, 'admin@maple-schools.example', { spam: true, takeover: true });
+    assert.equal((await store.getRecord(key)).takeover, false, 'only with Phishing');
+    await svc.undoAnswer(key, 'admin@maple-schools.example');
+    assert.equal((await store.getRecord(key)).takeover, true, 'Undo brings it back');
+    await svc.mark(key, true, 'admin@maple-schools.example');
+    rec = await store.getRecord(key);
+    assert.equal(rec.takeover, false, 'Mark safe clears it');
+    assert.equal(AL.entryOf(rec).tk, undefined);
+});

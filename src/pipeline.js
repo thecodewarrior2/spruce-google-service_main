@@ -3108,14 +3108,16 @@ class Service {
     // mode); 'not-in-inbox' (already in Spam, or moved back by an admin, whose decision stands); or null.
     // (0.6.26) spam: confirmed, as spam rather than phishing (falseAlarm false, spam true): Review's "Spam", and the
     // retraining export's class.
-    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, addUnverified = false, noRemember = false } = {}) {
+    // (0.6.198) takeover: with Phishing, the sender is real and its account was taken over (a neighboring school's, a staff
+    // member's): the record says so (takeover: true), for Health → Combined score; the answer is Phishing in every other way.
+    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, addUnverified = false, noRemember = false, takeover = false } = {}) {
         const rec = await this.store.getRecord(key);
         if (!rec) return { error: 'not found' };
         this.forgetAnsweredCopies(rec.campaign);   // (0.6.92) the re-checks' lookup reads the answer again
         // (0.6.39) What it was before, for Undo (one step back: the answer, and the move it made).
-        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state, autoAnswered: rec.autoAnswered || null };
+        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state, autoAnswered: rec.autoAnswered || null, takeover: !!rec.takeover };
         // (0.6.176) A person's answer replaces the service's own (autoAnswered): the re-checks then leave it alone.
-        let out = await this.store.updateRecord(key, Object.assign({ falseAlarm: !!falseAlarm, markedBy: by, spam: !falseAlarm && !!spam, autoAnswered: null, undo: Object.assign({ at: this.now(), by }, prev) }, rec.unclear ? { unclear: false } : {}));
+        let out = await this.store.updateRecord(key, Object.assign({ falseAlarm: !!falseAlarm, markedBy: by, spam: !falseAlarm && !!spam, autoAnswered: null, takeover: !falseAlarm && !spam && !!takeover, undo: Object.assign({ at: this.now(), by }, prev) }, rec.unclear ? { unclear: false } : {}));
         if (falseAlarm && rec.falseAlarm !== true) await this.store.incStat(this.dayOf(this.now()), 'falseAlarms');
         const learned = falseAlarm ? await this.learnBrandSender(rec, by).catch(e => { this.log.error('brand sender:', e); return null; }) : null;
         // (0.6.56) Remembered: identical copies to anyone are answered the same way (autoAnswerOf), and those waiting now too.
@@ -3184,7 +3186,7 @@ class Service {
             moved = this.cfg.mode !== 'enforce' ? 'monitor' : rec.state !== 'inbox' || rec.action === 'move' ? 'not-in-inbox' : await this.moveRecord(out, by, `confirmed it as ${as}`, as);
             if (moved === 'moved') {
                 out = await this.store.getRecord(key);
-                if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as} and moved it to Spam.` });
+                if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as}${out.takeover ? ' (from a real account that was taken over)' : ''} and moved it to Spam.` });
             }
         }
         return Object.assign({ record: out, moved, released, spamSenderAdded }, spamSenderNotAdded ? { spamSenderNotAdded } : {}, spamSenderUnverified ? { spamSenderUnverified } : {});
@@ -3220,7 +3222,7 @@ class Service {
             const all = Object.assign({}, (await this.store.getState('brandSenders')) || {});
             if (all[u.brandSender]) { delete all[u.brandSender]; await this.store.setState('brandSenders', all); this._brandSenders = null; }
         }
-        const out = await this.store.updateRecord(key, { falseAlarm: u.falseAlarm === undefined ? null : u.falseAlarm, spam: !!u.spam, unclear: !!u.unclear, markedBy: u.markedBy || null, ...(u.autoAnswered !== undefined ? { autoAnswered: u.autoAnswered || null } : {}), undo: null });
+        const out = await this.store.updateRecord(key, { falseAlarm: u.falseAlarm === undefined ? null : u.falseAlarm, spam: !!u.spam, unclear: !!u.unclear, markedBy: u.markedBy || null, takeover: !!u.takeover, ...(u.autoAnswered !== undefined ? { autoAnswered: u.autoAnswered || null } : {}), undo: null });
         if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} undid the answer on an email from ${rec.sender.address} to ${rec.user}.` });
         return { record: out };
     }
@@ -3239,8 +3241,8 @@ class Service {
     async setAside(key, by, { quiet = false } = {}) {
         const rec = await this.store.getRecord(key);
         if (!rec) return { error: 'not found' };
-        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state };
-        const out = await this.store.updateRecord(key, { unclear: true, falseAlarm: null, spam: false, markedBy: by, undo: Object.assign({ at: this.now(), by }, prev) });
+        const prev = { falseAlarm: rec.falseAlarm === undefined ? null : rec.falseAlarm, spam: !!rec.spam, unclear: !!rec.unclear, markedBy: rec.markedBy || null, state: rec.state, takeover: !!rec.takeover };
+        const out = await this.store.updateRecord(key, { unclear: true, falseAlarm: null, spam: false, takeover: false, markedBy: by, undo: Object.assign({ at: this.now(), by }, prev) });
         if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} set aside an email from ${rec.sender.address} to ${rec.user} as unclear: left as it is, for the reader to decide, and not used for retraining.` });
         return { record: out };
     }
@@ -4783,7 +4785,7 @@ class Service {
     // action: release | false-alarm | phishing | unclear (set aside). { done, skipped, failed }. Each works as
     // for one email: phishing still in the Inbox is moved to Spam too (enforce mode; moved says how many), a
     // false alarm in Spam goes back to the Inbox (released says how many). One Activity line for all of them.
-    async bulk(keys, action, by, { addSender = false, addUnverified = false } = {}) {
+    async bulk(keys, action, by, { addSender = false, addUnverified = false, takeover = false } = {}) {
         const out = { done: 0, skipped: 0, failed: 0, spamSendersAdded: [] };
         if (action === 'phishing' || action === 'spam') out.moved = 0;
         if (action === 'false-alarm') out.released = 0;
@@ -4796,7 +4798,7 @@ class Service {
             const t0 = Date.now();
             try {
                 const r = await limit(action === 'release' ? this.release(key, by, { quiet: true }) : action === 'unclear' ? this.setAside(key, by, { quiet: true })
-                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender, addUnverified: action === 'spam' && addUnverified }));
+                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender, addUnverified: action === 'spam' && addUnverified, takeover: action === 'phishing' && takeover }));
                 if (r && r.record) out.done++; else out.skipped++;
                 if (r && r.moved === 'moved') out.moved++;
                 if (r && r.released) out.released++;

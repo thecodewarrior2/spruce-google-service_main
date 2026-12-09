@@ -71,7 +71,7 @@ test('the page: answered emails today and combined, the disagreements, and the s
     assert.equal(v.differCount, 2);
     assert.equal(v.differ[0].answer !== null, true, 'answered first');
     assert.deepEqual([v.unrecorded.sampled, v.unrecorded.flagsPer1000, v.unrecorded.extra.length], [2, 500, 2]);
-    assert.deepEqual(v.changes.links, { all: 1, phishing: 1, safe: 0 });
+    assert.deepEqual(v.changes.links, { all: 1, phishing: 1, safe: 0, takeover: 0 });
 });
 
 test('0.6.196: spam evidence leads to Spam, not phishing points; nothing at phishing comes first; never inside', () => {
@@ -108,4 +108,19 @@ test('0.6.196: the sample keeps the signs\' kinds and points (no text)', () => {
     const [row] = C.take();
     assert.deepEqual(row.sg, { 'qr-code': 1, 'outside-org': 1 });
     assert.ok(!JSON.stringify(row).includes('secret'));
+});
+
+test('0.6.198: the view counts the emails answered as taken-over accounts apart, with what each judgment made of them', () => {
+    const V = require('../src/dashboard/combined-view');
+    const now = Date.now();
+    const shadow = (verdict, changes = []) => ({ verdict, L: 3, kind: 'company', ai: 0.1, parts: {}, changes, proof: [] });
+    const recs = [
+        { key: 'a', processedAt: now, action: 'flag', markedBy: 'it@maple-schools.example', falseAlarm: false, takeover: true, sender: { domain: 'oakvale-schools.example' }, shadow: shadow('move', ['links']) },
+        { key: 'b', processedAt: now, action: 'move', markedBy: 'it@maple-schools.example', falseAlarm: false, shadow: shadow('move') },
+        { key: 'c', processedAt: now, action: 'none', markedBy: 'it@maple-schools.example', falseAlarm: true, shadow: shadow('none') }];
+    const v = V.view(recs, [], { now });
+    assert.equal(v.answered.phishing.n, 2);
+    assert.equal(v.answered.takeover.n, 1); assert.equal(v.answered.takeover.movedCombined, 1); assert.equal(v.answered.takeover.movedToday, 0);
+    assert.equal(v.takeoverCount, 1); assert.equal(v.takeovers[0].combined, 'move');
+    assert.equal(v.changes.links.takeover, 1);
 });

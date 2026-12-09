@@ -857,6 +857,8 @@ tbody tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-off
 /* Answer buttons on an email's page: in one row where they fit; the Spam-senders choice under them. */
 .answer-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .answer-actions .spam-sender-opt { flex-basis: 100%; }
+.takeover-opt { margin: 8px 0 0; }
+.answer-actions .takeover-opt { flex-basis: 100%; }  /* (0.6.198) */
 /* A project-ID box beside the button it confirms, styled like every other field. */
 .project.inline { display: inline-flex; align-items: center; gap: 6px; }
 .project-input, .spam-add input, .list-search { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 7px 10px; font: inherit; }

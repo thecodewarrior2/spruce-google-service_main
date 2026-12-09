@@ -365,3 +365,23 @@ test('0.6.196: on the mail today\'s checks leave alone: how often each sign is t
     assert.equal(W.ordinaryOf([], new Map(), new Map(), { aiThreshold: 0.9, aiSuspicious: 0.65 }), null);
     assert.equal(W.verdictOf({ safe: { movedNow: 1, movedAfter: 1, flaggedNow: 1, flaggedAfter: 1 }, phishing: { movedNow: 1, movedAfter: 1, flaggedNow: 1, flaggedAfter: 1 } }, o).kind, 'worse');
 });
+
+test('0.6.198: a sign with several levels is fitted per level, each with its own points today and proposal', () => {
+    const recs = [];
+    for (let i = 0; i < 240; i++) {
+        const phish = i % 2 === 0;
+        // Level 5: mostly on phishing; level 2: mostly on genuine mail.
+        const signs = [];
+        if (phish && i % 4 === 0) signs.push(['links-made-up', 5]);
+        if (!phish && i % 3 === 0) signs.push(['links-made-up', 2]);
+        if (phish && i % 12 === 2) signs.push(['links-made-up', 2]);
+        recs.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: 0.2, extra: { ver: { app: 'x', checks: 131, model: '' } } }));
+    }
+    const p = W.proposal(recs, { boot: 5 });
+    assert.ok(p.todayPoints.split.includes('links-made-up'));
+    const all = p.signs.concat(p.few), hi = all.find(s => s.key === 'links-made-up@5'), lo = all.find(s => s.key === 'links-made-up@2');
+    assert.ok(hi && lo, all.map(s => s.key).join(','));
+    assert.equal(hi.current, 5); assert.equal(lo.current, 2);
+    assert.ok(!all.some(s => s.key === 'links-made-up'), 'no single weight for every level');
+    assert.ok(hi.proposed > lo.proposed, `${hi.proposed} > ${lo.proposed}`);
+});

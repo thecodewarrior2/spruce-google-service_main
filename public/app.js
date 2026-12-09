@@ -1209,7 +1209,7 @@
         if (m.autoAnswered && m.autoAnswered.kind === 'near') return nearAnswerWords(m);
         if (m.falseAlarm === true && m.autoAnswered) return m.autoAnswered.kind === 'campaign' ? `Marked safe automatically: ${m.markedBy || 'an admin'} dismissed its campaign as a false alarm.` : `Marked safe automatically: ${m.markedBy || 'an admin'} marked an identical email safe.`;
         if (m.falseAlarm === true) return `Marked safe by ${m.markedBy || 'an admin'}.`;
-        if (m.falseAlarm === false) return `${m.spam ? 'Answered Spam' : 'Answered Phishing'} by ${m.markedBy || 'an admin'}${m.answeredFrom === 'another copy' ? ' (on another copy of the same email)' : ''}.`;
+        if (m.falseAlarm === false) return `${m.spam ? 'Answered Spam' : m.takeover ? 'Answered Phishing, from a real account that was taken over,' : 'Answered Phishing'} by ${m.markedBy || 'an admin'}${m.answeredFrom === 'another copy' ? ' (on another copy of the same email)' : ''}.`;
         if (m.unclear && m.markedBy) return `Answered Not sure by ${m.markedBy}: left as it is, and not used to train the AI.`;
         return 'Not answered yet.';
     }
@@ -1300,6 +1300,7 @@
             !isSpam || moves ? btn('spam', answerLabel('spam', moves)) : null,
             m.falseAlarm !== true || !reviewed ? btn('false-alarm', answerLabel('false-alarm', m.state === 'moved')) : null,
             !(m.unclear && reviewed) ? btn('unclear', ANSWER.unclear.label) : null,
+            !isPhish || moves || !m.takeover ? takeoverOpt(m) : null,
             (!isSpam || moves) && canSender ? spamSenderBox(m.spamKey ? `${m.spamKey}'s` : 'its sender\'s') : null,
             (!isSpam || moves) && !canSender ? unverifiedSenderOpt(m) : null,
             !canSender ? dmarcExceptionOpt(m) : null,
@@ -1440,7 +1441,7 @@
         const answeredCard = h('section', { class: 'card' }, h('h2', { text: 'On the emails your admins answered' }),
             h('p', { class: 'sub', text: 'Who is right: fewer Safe emails flagged and moved is better; fewer Phishing emails flagged or moved is worse. "Flagged" is moved or suspicious as phishing; Spam is its own outcome (moved as spam), counted apart.' }),
             a.phishing.n + a.safe.n + a.spam.n ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Answer', 'Emails', 'Moved: today → combined', 'Flagged: today → combined', 'Spam: today → combined', 'Changed'].map(t => h('th', { text: t })))),
-                h('tbody', {}, row('Phishing', a.phishing), row('Safe (false alarms)', a.safe), row('Spam', a.spam)))) : h('p', { class: 'muted', text: 'No email with a combined score has been answered yet.' }));
+                h('tbody', {}, row('Phishing', a.phishing), a.takeover && a.takeover.n ? row('… taken over', a.takeover) : null, row('Safe (false alarms)', a.safe), row('Spam', a.spam)))) : h('p', { class: 'muted', text: 'No email with a combined score has been answered yet.' }));
         const m = d.matrix;
         const matrixCard = h('section', { class: 'card' }, h('h2', { text: `Every email recorded (${num(d.withShadow)})` }),
             h('p', { class: 'sub', text: 'Rows: today\'s verdict. Columns: the combined score\'s. The diagonal is where they agree.' }),
@@ -1457,8 +1458,8 @@
                 : h('p', { class: 'muted', text: 'None it would flag so far.' }));
         const ch = Object.entries(d.changes).sort((x, y) => y[1].all - x[1].all);
         const changeCard = h('section', { class: 'card' }, h('h2', { text: 'Changes from a sender\'s usual mail' }),
-            ch.length ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['What changed', 'Emails', 'Answered Phishing', 'Answered Safe'].map(t => h('th', { text: t })))),
-                h('tbody', {}, ch.map(([k, v]) => h('tr', {}, h('td', { text: CH[k] || k }), h('td', { text: num(v.all) }), h('td', { text: num(v.phishing) }), h('td', { text: num(v.safe) }))))))
+            ch.length ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['What changed', 'Emails', 'Answered Phishing', 'Answered taken over', 'Answered Safe'].map(t => h('th', { text: t })))),
+                h('tbody', {}, ch.map(([k, v]) => h('tr', {}, h('td', { text: CH[k] || k }), h('td', { text: num(v.all) }), h('td', { text: num(v.phishing) }), h('td', { text: num(v.takeover || 0) }), h('td', { text: num(v.safe) }))))))
                 : h('p', { class: 'muted', text: 'No recorded email from a known sender changed its usual way of mailing.' }));
         const diffCard = h('section', { class: 'card' }, h('h2', { text: `Where they disagree (${num(d.differCount)})` }),
             h('p', { class: 'sub', text: `Answered emails first${d.differCount > 30 ? '; the first 30 shown' : ''}. "Score" is the combined evidence: suspicious from 1, moved from 3.` }),
@@ -1468,6 +1469,15 @@
                     h('td', { 'data-label': 'Score', text: String(x.L) }),
                     h('td', { 'data-label': 'Why', class: 'small', text: [KIND[x.kind] || x.kind, `sender ${x.parts.prior}`, `rules ${x.parts.clues}`, `AI ${x.parts.ai}${typeof x.ai === 'number' ? ` (${Math.round(x.ai * 100)}%)` : ''}`, x.parts.change ? `change ${x.parts.change}` : '', ...x.changes.map(c => CH[c] || c), ...x.proof].filter(Boolean).join(' · ') }))))))
                 : h('p', { class: 'muted', text: 'They agree on every email.' }));
+        // (0.6.198) The emails answered as a real account taken over: what each judgment made of them.
+        const tks = d.takeovers || [];
+        const takeoverCard = h('section', { class: 'card' }, h('h2', { text: `Real accounts taken over (${num(d.takeoverCount || 0)})` }),
+            h('p', { class: 'sub', text: 'Emails your admins answered Phishing with "from a real account that was taken over" ticked. Every sender check passes for them, so only a change from how the sender normally writes, or the AI, can find them: this is what the combined score is meant to catch.' }),
+            tks.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Sender', 'Today', 'Combined', 'Score', 'What changed'].map(t => h('th', { text: t })))),
+                h('tbody', {}, tks.slice(0, 30).map(x => h('tr', {}, h('td', { 'data-label': 'Sender' }, h('a', { href: `#/message?${q({ key: x.key })}`, text: x.sender || '(open)' })),
+                    h('td', { 'data-label': 'Today', text: WORDS[x.today] }), h('td', { 'data-label': 'Combined', text: WORDS[x.combined] }), h('td', { 'data-label': 'Score', text: String(x.L) }),
+                    h('td', { 'data-label': 'What changed', class: 'small', text: [...x.changes.map(c => CH[c] || c), typeof x.ai === 'number' ? `AI ${Math.round(x.ai * 100)}%` : ''].filter(Boolean).join(' · ') || 'nothing' }))))))
+                : h('p', { class: 'muted', text: 'None answered yet. When a sender you know turns out to be a taken-over account, tick "from a real account that was taken over" with the Phishing answer (Review, or the email\'s page).' }));
         const v = d.values;
         const how = h('details', { class: 'card' }, h('summary', { text: 'How it is worked out (starting values)' }),
             h('ul', { class: 'small' },
@@ -1478,12 +1488,13 @@
                 h('li', { text: `Change from the sender's usual mail: ${Object.entries(v.change).map(([k, x]) => `${CH[k] || k} +${x}`).join(', ')}; an answer in a conversation the reader wrote in counts against.` }),
                 h('li', { text: `Suspicious from ${v.suspiciousAt}, moved from ${v.moveAt}. Mail from inside is never moved on the AI or a change alone.` }),
                 h('li', { text: 'These are starting values, not findings: they change only in a later version, on what this page shows.' })));
-        return [...head, answeredCard, matrixCard, unrecCard, changeCard, diffCard, how];
+        return [...head, answeredCard, takeoverCard, matrixCard, unrecCard, changeCard, diffCard, how];
     }
 
     // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them (src/dashboard/weights.js).
     // A proposal only: nothing that judges email reads it; a later version, made by the maintainer, may apply new weights.
-    const weightLabel = (k) => (/^other:/.test(k) ? `${k.slice(6)} (signs without a name)` : String(k).replace(/-/g, ' '));
+    // (0.6.198) "kind@points": one level of a sign with several (fitted apart).
+    const weightLabel = (k) => { const m = /^(.*)@(-?[\d.]+)$/.exec(String(k)); if (m) return `${weightLabel(m[1])}, at ${m[2]} points`; return /^other:/.test(k) ? `${k.slice(6)} (signs without a name)` : String(k).replace(/-/g, ' '); };
     const pts = (x) => (x === null || x === undefined ? '–' : String(Math.round(x * 10) / 10));
     const CHANGE_WORDS = { keep: 'Keep (today\'s points are inside the interval)', raise: 'Raise', lower: 'Lower', unknown: '–' };
     const faWords = (n) => `${num(n)} false alarm${n === 1 ? '' : 's'}`;
@@ -1558,7 +1569,7 @@
                 h('ul', { class: 'plain-list small' },
                     h('li', { text: `The answers: every email an admin answered Phishing (1) or Safe (0) in the last ${num(p.days || 0)} days, copies of one email once. The records are kept ${num(p.recordDays || 0)} days here; for older answers a short entry is kept in the answers log (only the answer, its date, the signs' kinds and points, the scores, the kind of sender and a one-way code for the campaign: no text, address or domain), as long as Settings → Policy → Answers kept for Proposed weights says. Longer gives steadier weights; but older answers may describe tricks no longer used. ${leftText}` }),
                     h('li', { text: `The fit: a logistic regression on each sign (there or not) and the kind of sender, with an L2 penalty that pulls weak evidence towards 0, and Phishing and Safe weighted equally however many of each there are. As the policy uses them: it moves on the points or on the AI's score, never adding the two, so the points are learned on the answered emails the AI's score alone doesn't move (${num((p.aiDecided || {}).phishing || 0)} Phishing and ${num((p.aiDecided || {}).safe || 0)} Safe it moves are left out of the fit, not of the expected effect), without the AI's score beside them.` }),
-                    p.todayPoints ? h('li', { text: `Today's points: an answer keeps the points its signs had when the email was judged. A sign whose points changed since is read with its points at checks level ${p.todayPoints.level} (${num(p.todayPoints.remapped)} answered email${p.todayPoints.remapped === 1 ? '' : 's'} corrected); a sign with several levels of evidence keeps each email's own${p.todayPoints.varies.length ? ` (${p.todayPoints.varies.slice(0, 8).map(weightLabel).join(', ')})` : ''}.` }) : null,
+                    p.todayPoints ? h('li', { text: `Today's points: an answer keeps the points its signs had when the email was judged. A sign whose points changed since is read with its points at checks level ${p.todayPoints.level} (${num(p.todayPoints.remapped)} answered email${p.todayPoints.remapped === 1 ? '' : 's'} corrected); a sign with several levels of evidence keeps each email's own, and each of its levels is fitted on its own ("at 5 points")${p.todayPoints.varies.length ? ` (${p.todayPoints.varies.slice(0, 8).map(weightLabel).join(', ')})` : ''}.` }) : null,
                     h('li', { text: `The points: a sign's weight is divided by what one of today's points is worth on the same answers (${p.scale.anchor === 'today' ? `${p.scale.todayPointLogOdds} in log-odds, so one point is ${p.scale.pointsPerLogOdds} per unit of log-odds` : 'today\'s points carried almost nothing, so a fixed scale is used: 5 points = odds of 95 to 5'}). One proposed point is the same evidence as one point today, so 3 and 5 keep their meaning. Never below 0; rounded to half a point.` }),
                     h('li', { text: `The minimums: at least ${p.minimums.perAnswer} answered Phishing and ${p.minimums.perAnswer} answered Safe; a sign seen on at least ${p.minimums.perSign}; ${p.minimums.perKind} of each with an AI score for a sender kind's line.` }),
                     h('li', { text: 'What it can\'t know: only emails the checks recorded get answered. How often a sign is on the rest is read from the combined score\'s sample (one in 20 of the mail left alone, the signs\' kinds and points only), not from answers. Read only from the records, the answers log and that sample: never an email\'s text.' }))),
@@ -2783,10 +2794,11 @@
     }
     // Answers emails (one: its own call, so Activity names it; several: in batches of 500), asking first when it is many
     // or moves several back to the Inbox. Returns { text, keys } for the message and its Undo, or null when cancelled.
-    async function answerKeys(keys, action, { addSender = action === 'spam' && spamAddSender && !isModerator(), addUnverified = action === 'spam' && keys.length > 0 && keys.every(k => spamUnverifiedKeys.has(k)) && !isModerator(), forget = true } = {}) {
+    async function answerKeys(keys, action, { addSender = action === 'spam' && spamAddSender && !isModerator(), addUnverified = action === 'spam' && keys.length > 0 && keys.every(k => spamUnverifiedKeys.has(k)) && !isModerator(), forget = true,
+        takeover = action === 'phishing' && keys.length > 0 && keys.every(k => takeoverKeys.has(k)) } = {}) {
         const n = keys.length;
         if (!n) return null;
-        keys.forEach(k => spamUnverifiedKeys.delete(k));   // (0.6.129) one answer's choice
+        keys.forEach(k => { spamUnverifiedKeys.delete(k); takeoverKeys.delete(k); });   // (0.6.129, 0.6.198) one answer's choice
         const enforce = currentMode === 'enforce';
         if (n > 50 || (n > 1 && action === 'false-alarm' && enforce)) {
             const effect = !enforce ? '' : action === 'false-alarm' ? ' Those in the Spam folder go back to the Inbox.' : action === 'unclear' ? '' : ' Those still in the Inbox are moved to the Spam folder.';
@@ -2795,7 +2807,7 @@
         let o;
         if (n === 1) {
             o = action === 'unclear' ? await api('/api/unclear', { method: 'POST', body: { key: keys[0] } })
-                : await api('/api/mark', { method: 'POST', body: { key: keys[0], falseAlarm: action === 'false-alarm', spam: action === 'spam', move: (action === 'phishing' || action === 'spam') && enforce, addSender, addUnverified } });
+                : await api('/api/mark', { method: 'POST', body: { key: keys[0], falseAlarm: action === 'false-alarm', spam: action === 'spam', move: (action === 'phishing' || action === 'spam') && enforce, addSender, addUnverified, takeover } });
         } else {
             o = { done: 0, moved: 0, released: 0, failed: 0, skipped: 0, spamSendersAdded: [], sameSender: { done: 0, moved: 0, keys: [] } };
             // (0.6.44) In batches of 50, saying how far it got: a long wait shows progress, and a slow batch delays only itself.
@@ -2803,7 +2815,7 @@
             try {
             for (let i = 0; i < n; i += 50) {
                 if (n > 50) { if (ticket) busyEnd(ticket); ticket = busyStart(`Saving your answers: ${num(i)} of ${num(n)} done…`); }
-                const r = await api('/api/bulk', { method: 'POST', body: { keys: keys.slice(i, i + 50), action, addSender, addUnverified } });
+                const r = await api('/api/bulk', { method: 'POST', body: { keys: keys.slice(i, i + 50), action, addSender, addUnverified, takeover } });
                 for (const k of ['done', 'moved', 'released', 'failed', 'skipped']) o[k] += r[k] || 0;
                 for (const x of r.spamSendersAdded || []) if (!o.spamSendersAdded.includes(x)) o.spamSendersAdded.push(x);
                 for (const x of r.spamSendersUnverified || []) { o.spamSendersUnverified = o.spamSendersUnverified || []; if (!o.spamSendersUnverified.includes(x)) o.spamSendersUnverified.push(x); }   // (0.6.129)
@@ -2812,7 +2824,7 @@
             }
             } finally { if (ticket) busyEnd(ticket); }
         }
-        const done = { text: answeredText(action, o, n), keys: keys.concat((o.sameSender && o.sameSender.keys) || []) };
+        const done = { text: answeredText(action, o, n) + (takeover ? ' Noted as a real account that was taken over (Health → Combined score counts these apart).' : ''), keys: keys.concat((o.sameSender && o.sameSender.keys) || []) };
         if (forget) forgetAnswered(done.keys);
         return done;
     }
@@ -2844,6 +2856,21 @@
     // puts the sender on Spam senders for its unverified mail only (mail Gmail verifies from it, the real sender's, stays
     // checked as usual).
     const spamUnverifiedKeys = new Set();
+    // (0.6.198) "A real account, taken over", for a Phishing answer: a sender Gmail confirmed (DMARC) or one of your own people.
+    // Ticked for the emails it sits under only, and unticked after their answer, like "Add it anyway". The answer is Phishing
+    // in every way; the record also says the account was taken over, so Health → Combined score can show how such emails
+    // are caught (the sender checks pass for them: only a change in how the sender writes, or the AI, can find them).
+    const takeoverKeys = new Set();
+    const takeoverOpt = (m, keys = [m && m.key]) => {
+        if (!m || !m.sender || !m.sender.address || m.platformNote || m.classroomInside) return null;
+        if (!(m.inside || (m.auth && m.auth.dmarc === 'pass'))) return null;
+        const ks = keys.filter(Boolean);
+        ks.forEach(k => takeoverKeys.delete(k));
+        const box = h('input', { type: 'checkbox', checked: false });
+        box.addEventListener('change', () => { ks.forEach(k => (box.checked ? takeoverKeys.add(k) : takeoverKeys.delete(k))); });
+        return h('label', { class: 'choice takeover-opt', title: 'The sender\'s address is genuine (Gmail confirmed it, or it is one of your people), but someone else wrote this: the account was taken over.' }, box,
+            h('span', {}, 'With Phishing: from a real account that was taken over (', h('b', { text: m.sender.address }), m.inside ? ', one of your people' : '', '). Counted apart in Health → Combined score.'));
+    };
     // Why an unverified sender isn't added by itself, and the box that adds it anyway (null when it doesn't apply).
     const unverifiedSenderOpt = (m, keys = [m && m.key]) => {
         if (isModerator() || !m || !m.sender || !m.sender.address || m.inside || m.classroomInside || m.platformNote) return null;
@@ -3247,6 +3274,7 @@
                 rescanButton(m, 'rv-link review-rescan'),
                 g.campaign && !opts.campaignView ? h('a', { class: 'rv-link', href: `#/messages?${q({ campaign: g.campaign })}` }, g.keys.length > 1 ? 'The campaign: every copy' : 'Its campaign') : null),
             opts.extra || null,
+            takeoverOpt(m, g.keys),
             // (0.6.35) The Spam answer can add the sender to Spam senders (admins; a verified outside sender only).
             isModerator() ? null : (() => {
                 // (0.6.124) Nor a platform's notification (classroom.google.com, docusign.net…): its domain sends everyone's.
