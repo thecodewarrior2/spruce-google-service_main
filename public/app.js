@@ -897,6 +897,14 @@
         search.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
         action.addEventListener('change', apply); state.addEventListener('change', apply);
         const scope = filt.user ? `for ${filt.user}` : filt.campaign ? 'in this campaign' : '';
+        // (0.6.204) 50 emails a page (the whole period at once was thousands of rows); a filter starts again at page 1.
+        const PER = 50, pages = Math.max(1, Math.ceil(d.messages.length / PER)), pg = Math.min(pages, Math.max(1, Number(params.get('page')) || 1));
+        const shown = d.messages.slice((pg - 1) * PER, pg * PER);
+        const pageLink = (n) => `#/messages?${q(Object.assign({}, filt, { page: String(n) }))}`;
+        const pager = pages > 1 ? h('nav', { class: 'pager', 'aria-label': 'Pages' },
+            pg > 1 ? h('a', { class: 'btn', href: pageLink(pg - 1) }, '← Previous') : null,
+            h('span', { class: 'small', 'aria-current': 'page', text: `Page ${num(pg)} of ${num(pages)} · emails ${num((pg - 1) * PER + 1)}–${num((pg - 1) * PER + shown.length)} of ${num(d.messages.length)}` }),
+            pg < pages ? h('a', { class: 'btn', href: pageLink(pg + 1) }, 'Next →') : null) : null;
         const bar = filt.campaign ? await campaignCard(filt.campaign, d.messages || []) : null;
         const csv = MEMORY || isModerator() ? null : h('a', { class: 'btn', href: `/api/export.csv?${q(Object.assign({ days: String(days) }, filt))}`, download: '' }, 'Download CSV');
         // Several at once: a checkbox on each row, and a bar with what to do with the selected ones.
@@ -932,18 +940,17 @@
                 MEMORY ? null : h('a', { class: 'btn', href: '#/check' }, 'Check an email'),
                 d.messages.length ? h('label', { class: 'small select-all' }, all, ' Select all on this page') : null),
             bulkBar,
-            h('section', { class: 'card' }, clickTable([
+            h('section', { class: 'card msg-table' }, clickTable([
                 // (0.6.39) What happened stays in view: the email (subject and sender together), what happened and where it
                 // is now, then the scores and when; fewer columns, so nothing hides off to the right.
                 { name: '', get: m => box(m) },
-                { name: 'Email', cls: 'trunc', sort: m => (m.subject || '').toLowerCase(), get: m => h('div', {}, h('div', { class: 'msg-subject', text: m.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: `${m.sender.name ? `${m.sender.name} · ` : ''}${m.sender.address}` })) },
-                { name: 'To', cls: 'trunc', get: m => m.user },
-                { name: 'What happened', get: m => h('div', { class: 'what-happened' }, actionPill(m), kindTag(kindOf(m)),
+                // (0.6.204) Six columns that fit: who it was to is under the sender; where it is now beside what happened.
+                { name: 'Email', cls: 'trunc', sort: m => (m.subject || '').toLowerCase(), get: m => h('div', {}, h('div', { class: 'msg-subject', text: m.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: `${m.sender.name ? `${m.sender.name} · ` : ''}${m.sender.address}` }), h('div', { class: 'muted small', text: `to ${m.user}` })) },
+                { name: 'What happened, and where it is now', get: m => h('div', { class: 'what-happened' }, actionPill(m), pill(stateOf(m)), kindTag(kindOf(m)),
                     m.recheck ? h('span', { class: 'found-later small' }, alertIcon(`Found after it was delivered (checked again ${when(m.recheck.at)})${m.recheck.clicked ? ': a link in it was clicked' : m.recheck.opened ? ': it had been opened' : ''}`), ' found later') : null) },
-                { name: 'Now', get: m => pill(stateOf(m)) },
-                { name: 'Scores', num: true, sort: m => (m.score || 0) * 1000 + (m.ai || 0), get: m => h('div', { class: 'scores' }, h('div', { text: `AI ${m.ai === null ? '–' : pct(m.ai)}` }), typeof m.aiSpam === 'number' ? h('div', { class: 'muted small', title: 'The AI\'s spam answer: how sure it is that this is a business\'s bulk marketing', text: `spam ${pct(m.aiSpam)}` }) : null, h('div', { class: 'muted small', text: `rules ${m.score === null || m.score === undefined ? '–' : m.score}` })) },
+                { name: 'AI score', num: true, sort: m => (m.score || 0) * 1000 + (m.ai || 0), get: m => h('div', { class: 'scores' }, h('div', { text: `AI ${m.ai === null ? '–' : pct(m.ai)}` }), typeof m.aiSpam === 'number' ? h('div', { class: 'tech-only' }, h('div', { class: 'muted small', title: 'The AI\'s spam answer: how sure it is that this is a business\'s bulk marketing', text: `spam ${pct(m.aiSpam)}` })) : null, h('div', { class: 'muted small tech-only', text: `rules ${m.score === null || m.score === undefined ? '–' : m.score}` })) },
                 { name: 'When', sort: m => m.processedAt || 0, get: m => h('span', { class: 'nowrap', text: when(m.processedAt) }) }
-            ], d.messages, m => go(`#/message?${q({ key: m.key })}`), 'No messages match.', m => (m.recheck && RECHECK_BAD.includes(m.recheck.outcome) ? 'row-alert' : '')))];
+            ], shown, m => go(`#/message?${q({ key: m.key })}`), 'No messages match.', m => (m.recheck && RECHECK_BAD.includes(m.recheck.outcome) ? 'row-alert' : ''))), pager];
     }
 
     // (0.6.92) An email's records as one Review item (aggregate.js reviewGroups' fields): one email, or a campaign's copies.
@@ -3184,7 +3191,19 @@
             acting++; const bt = busyStart();
             try {
                 const done = await answerGroups(st, groups, action);
-                if (done) { toast(done.text, { undo: async () => { await undoKeys(done.keys)(); reviewStates[queue] = null; pendingAt = 0; refreshPending(); } }); render(); pendingAt = 0; refreshPending(); }
+                if (done) {
+                    toast(done.text, { undo: async () => { await undoKeys(done.keys)(); reviewStates[queue] = null; pendingAt = 0; refreshPending(); } });
+                    // (0.6.204) The next email opens by itself: brought into view, its title focused (for the keyboard and screen readers).
+                    const one = groups.length === 1;
+                    Promise.resolve(render()).then(() => {
+                        if (!one) return;
+                        const t = document.querySelector('.rv-item.open .rv-title');
+                        if (!t) return;
+                        t.focus({ preventScroll: true });
+                        t.closest('.rv-item').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                    });
+                    pendingAt = 0; refreshPending();
+                }
             } catch (e) { toast(`Couldn't save your answer: ${e.message}`, { error: true }); } finally { acting--; busyEnd(bt); }
         };
         const head = [h('div', { class: 'page-head' },
@@ -3255,7 +3274,14 @@
             bar.append(h('span', { class: 'grow', text: `${num(picked.length)} item${picked.length === 1 ? '' : 's'} ticked · ${num(n)} email${n === 1 ? '' : 's'}` }),
                 // (0.6.39) The same four answers for every ticked item, and the Spam-senders choice shown here too.
                 ...['phishing', 'spam', 'false-alarm', 'unclear'].map(a => h('button', { class: `btn ${ANSWER[a].cls}`, type: 'button', title: ANSWER[a].help, onclick: () => act(picked, a) }, `All: ${ANSWER[a].label}`)),
-                spamSenderBox('their senders\'') || '',
+                // (0.6.204) How many of the ticked items' senders a Spam answer can add (Gmail confirmed them, from outside).
+                (() => {
+                    const box = spamSenderBox('their senders\'');
+                    if (!box) return '';
+                    const can = new Set(picked.filter(x => x.dmarc === 'pass' && !x.inside && x.sender && x.sender.address).map(x => x.sender.address)).size;
+                    box.append(h('span', { class: 'muted', text: ` (${num(can)} sender${can === 1 ? '' : 's'} can be added; the others aren't confirmed by Gmail or are from inside)` }));
+                    return box;
+                })(),
                 h('button', { class: 'linkbtn', type: 'button', onclick: () => { st.picked.clear(); for (const c of document.querySelectorAll('.rv-pick')) c.checked = false; drawBar(); } }, 'Clear'));
         };
         drawBar();
@@ -3323,11 +3349,9 @@
                 g.sender && g.sender.address ? h('button', { class: 'rv-only', type: 'button', title: `Show only mail from ${g.sender.address}`, 'aria-label': `Show only mail from ${g.sender.address}`,
                     onclick: () => { st.filter = Object.assign(st.filter || {}, { q: g.sender.address }); st.open = -1; render({ quiet: true }); } }, '⌕') : null,
                 sign,
-                open || st.single ? null : h('div', { class: 'rv-quick', role: 'group', 'aria-label': 'Quick answer' },
-                    // (0.6.39) The four answers, as on the open item (Spam too); what they move is said above the list.
-                    ['phishing', 'spam', 'false-alarm', 'unclear'].map(a => h('button', { class: `btn sm ${ANSWER[a].cls}`, type: 'button', title: ANSWER[a].help, onclick: () => act([g], a) }, ANSWER[a].label))),
-                st.single ? null : h('button', { class: 'rv-chevron', type: 'button', 'aria-label': open ? 'Close' : 'Open and weigh the evidence', 'aria-expanded': String(open), onclick: toggle },
-                    s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: 'm6 9 6 6 6-6' })))),
+                // (0.6.204) No answer buttons on a closed row: an email is answered open, where its evidence and options are
+                // (a spam sender, a taken-over account, a DMARC exception). Several at once: tick them.
+                st.single ? null : h('button', { class: 'btn sm rv-open-btn', type: 'button', 'aria-expanded': String(open), 'aria-label': `${open ? 'Close' : 'Open'} "${g.subject || 'this email'}"`, onclick: toggle }, open ? 'Close' : 'Open')),
             evidence);
     }
     // The open item: who sent it to whom, where the scores stand, the signs for and against, what the AI weighed
@@ -3387,29 +3411,19 @@
                     h('br'), 'To ', shortList(users, `Who received "${m.subject || 'this email'}"`, { copy: true, describe: (k) => `${num(k)} people in your organization received a copy${g.keys.length > 1 ? `; ${num(g.keys.length)} copies wait for review` : ''}.` }),
                     g.senders.length > 1 ? [h('br'), `From ${num(g.senders.length)} addresses: `, shortList(g.senders, 'Who sent it', { copy: true, describe: (k) => `The copies came from ${num(k)} sender addresses.` })] : null,
                     h('div', { class: 'rv-verdict' }, kindTag(kindOf(m)), h('b', { text: asKind(m) })),
-                    h('div', { class: 'small muted', text: m.why ? `Because ${m.why}.` : '' }),
+                    m.why ? h('p', { class: 'rv-why' }, h('b', { text: 'Why it was flagged: ' }), `${m.why}.`) : null,
                     // (0.6.92) Answered already (an email opened from Mail, a campaign): said here; any answer can still be changed.
                     m.markedBy || m.userReported || m.falseAlarm != null ? h('div', { class: 'rv-answered', text: answerStatus(m) }) : null),
-                lean),
-            recheckBox(m), rescanBox(m),
-            h('div', { class: 'ev-cols' },
-                // (0.6.144) The sentences the AI weighed most are what pushed it toward phishing (model.js names only those): they
-                // belong with the signs against, not under "Points to safe".
-                h('section', { class: `ev against${spamItem ? ' spam' : ''}`, 'aria-label': againstTitle }, h('h3', { text: againstTitle }), list(against, spamItem ? 'spam' : 'phish', `Nothing found that ${againstTitle.toLowerCase()}.`),
-                    quotes ? h('div', { class: 'ev-quotes' }, h('div', { class: 'small muted', text: 'What pushed the AI\'s score up most:' }), quotes) : null),
-                h('section', { class: 'ev for', 'aria-label': 'Points to safe' }, h('h3', { text: 'Points to safe' }), list(pro, 'safe', 'Nothing found that points to safe.'))),
-            heatLegend(),
-            dmarcNote ? h('p', { class: 'small muted rv-note', text: dmarcNote }) : null,
+                tech(lean)),
+            // (0.6.204) The answers first, kept in view at the top while the evidence below is read; the options each answer
+            // can carry directly under them.
             h('div', { class: 'rv-actions' },
                 h('button', { class: 'btn big phish', type: 'button', title: ANSWER.phishing.help, onclick: () => act([g], 'phishing') }, answerLabel('phishing', moves), h('kbd', { text: 'P' })),
                 h('button', { class: 'btn big', type: 'button', title: ANSWER.spam.help, onclick: () => act([g], 'spam') }, answerLabel('spam', moves), h('kbd', { text: 'S' })),
                 h('button', { class: 'btn big safe', type: 'button', title: ANSWER['false-alarm'].help, onclick: () => act([g], 'false-alarm') }, answerLabel('false-alarm', st.mode === 'enforce' && m.state === 'moved'), h('kbd', { text: 'F' })),
                 h('button', { class: 'btn big', type: 'button', title: ANSWER.unclear.help, onclick: () => act([g], 'unclear') }, ANSWER.unclear.label, h('kbd', { text: 'I' })),
-                skip ? h('button', { class: 'btn big ghost', type: 'button', onclick: skip, title: 'Go to the next one; this one stays here, unanswered' }, 'Skip for now (answer later)', h('kbd', { text: 'N' })) : null,
-                h('span', { class: 'grow' }),
-                canRead ? h('button', { class: 'rv-link', type: 'button', onclick: () => showAiReading(m), title: 'Read from Gmail now: the whole email as received, and what the AI reads of it (nothing is kept)' }, 'Show the email') : null,
-                rescanButton(m, 'rv-link review-rescan'),
-                g.campaign && !opts.campaignView ? h('a', { class: 'rv-link', href: `#/messages?${q({ campaign: g.campaign })}` }, g.keys.length > 1 ? 'The campaign: every copy' : 'Its campaign') : null),
+                skip ? h('button', { class: 'btn big ghost', type: 'button', onclick: skip, title: 'Go to the next one; this one stays here, unanswered' }, 'Skip for now', h('kbd', { text: 'N' })) : null),
+            h('div', { class: 'rv-options' },
             opts.extra || null,
             takeoverOpt(m, g.keys),
             // (0.6.35) The Spam answer can add the sender to Spam senders (admins; a verified outside sender only).
@@ -3424,6 +3438,20 @@
                 box.addEventListener('change', () => { spamAddSender = box.checked; });
                 return h('label', { class: 'choice spam-sender-opt' }, box, h('span', {}, 'With Spam, also send future mail from ', h('b', { text: m.spamKey || m.sender.address }), ' straight to Spam (Settings → Sender lists → Spam senders; it skips the other checks).'));
             })(),
+            h('div', { class: 'rv-links' },
+                canRead ? h('button', { class: 'rv-link', type: 'button', onclick: () => showAiReading(m), title: 'Read from Gmail now: the whole email as received, and what the AI reads of it (nothing is kept)' }, 'Show the email') : null,
+                rescanButton(m, 'rv-link review-rescan'),
+                g.campaign && !opts.campaignView ? h('a', { class: 'rv-link', href: `#/messages?${q({ campaign: g.campaign })}` }, g.keys.length > 1 ? 'The campaign: every copy' : 'Its campaign') : null)),
+            recheckBox(m), rescanBox(m),
+            h('div', { class: `ev-cols${pro.length ? '' : ' one'}` },
+                // (0.6.144) The sentences the AI weighed most are what pushed it toward phishing (model.js names only those): they
+                // belong with the signs against, not under "Points to safe".
+                h('section', { class: `ev against${spamItem ? ' spam' : ''}`, 'aria-label': againstTitle }, h('h3', { text: againstTitle }), list(against, spamItem ? 'spam' : 'phish', `Nothing found that ${againstTitle.toLowerCase()}.`),
+                    quotes ? h('div', { class: 'ev-quotes' }, h('div', { class: 'small muted', text: 'What pushed the AI\'s score up most:' }), quotes) : null),
+                // (0.6.204) Nothing on the safe side: one line, not an empty column.
+                pro.length ? h('section', { class: 'ev for', 'aria-label': 'Points to safe' }, h('h3', { text: 'Points to safe' }), list(pro, 'safe', ''))
+                    : h('p', { class: 'ev-none small muted', text: 'Points to safe: nothing found.' })),
+            tech(heatLegend(), dmarcNote ? h('p', { class: 'small muted rv-note', text: dmarcNote }) : null),
             h('p', { class: 'small muted rv-help', text: `${g.keys.length > 1 ? `One answer covers all ${num(g.keys.length)} copies. ` : ''}${m.platformNote ? '' : 'Spam also answers this address\'s other emails waiting here. '}Not sure takes it out of the queue and keeps it out of AI training; Skip leaves it here, undecided.${canRead ? ' Show the email reads it from Gmail now, the whole email and what the AI reads of it: nothing is kept.' : ''}${st.mode === 'enforce' ? '' : ' Monitor mode: nothing is moved.'}` }),
             // (0.6.92) What the email's own page (More details, retired) showed beside this: the answer, the AI's view, the IDs.
             emailDetails(m, { open: !!opts.detailsOpen, mode: st.mode }));
@@ -5350,6 +5378,8 @@
         showTheme();
         showKeys();
         showDetails();
+        // (0.6.204) The top bar's height, so Review's answers stay in view just below it.
+        { const top = document.querySelector('.top'); if (top && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', `${top.offsetHeight}px`)).observe(top); }
         if ($('#detailsToggle')) $('#detailsToggle').addEventListener('click', () => {
             detailsOn = !detailsOn;
             try { localStorage.setItem('spruce.details', detailsOn ? 'on' : 'off'); } catch (e) { /* not kept */ }

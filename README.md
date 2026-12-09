@@ -518,6 +518,12 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   The keys P (Phishing), S (Spam), F (Safe (false alarm)), I (Not sure), N (Skip) and R (Check again) answer the open email.
   (0.6.202) **Keyboard shortcuts: on/off**, beside the list of keys, turns them off in this browser (for speech input, or
   anyone who presses a key by mistake); off hides the key letters too.
+  (0.6.204) **Answered open:** a closed row has no answer buttons, only **Open** (tick rows to answer several at once). The
+  open email starts with **Why it was flagged**, then the answers, which stay in view at the top while its evidence is read
+  (on a phone they stay in place), with the options each answer can carry right under them: the Spam-senders tick, "Add it
+  anyway", a DMARC exception, "a real account that was taken over". After an answer the next email opens by itself, with
+  Undo in the message. With nothing on the safe side, "Points to safe" is one line; the AI's bar, the scores and the key to
+  the colors are with technical details. The ticked-items bar says how many of their senders a Spam answer can add.
 - **Sender standing** (0.6.76; Settings → Policy, **show only** by default): fewer false alarms on companies' own mail
   without a list of brands. Where the AI's score is the only thing that objects to an email from an outside sender whose
   DMARC check passed, and the sender has standing (it has mailed you for 30 days or more, on 5 days or more, 10 emails or
@@ -586,7 +592,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     move to Spam**), with the service's `SPRUCE/Moved` and `SPRUCE/Moved/Phishing` labels (`/Spam` for Spam); Activity notes who. In monitor mode nothing is
     moved. An email no longer in the Inbox (archived, deleted) is left where it is.
 - **Mail:**
-  - **Emails:** search and filters (also by Message-ID), opening each email's decision. **Download
+  - **Emails:** search and filters (also by Message-ID), opening each email's decision; (0.6.204) 50 to a page, with who
+    it was to under the sender and where it is now beside what happened, so the table fits (a card each on a phone). **Download
     CSV** gives the same list. The table (0.6.39) shows the email (subject and sender), who got it, what happened
     (with "in enforce mode" for an old move while the service is in monitor mode now), where it is now, its scores
     and when; every column sorts. On a phone each email is a card. An email found to be phishing after it was

@@ -1055,3 +1055,22 @@ a.kpi-link:hover { border-color: var(--accent); }
 a.kpi-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .kpi-bar { width: 100%; height: 8px; margin: 6px 0 2px; accent-color: var(--accent); }
 .need-more { margin-top: 4px; }
+/* (0.6.204) Review, answered open: the answers stay in view below the top bar while the evidence is read. */
+.rv-item.open .rv-actions { position: sticky; top: var(--top-h, 58px); z-index: 5; background: var(--surface-2); padding: 10px 0; border-bottom: 1px solid var(--border); }
+@media (max-width: 860px) { .rv-item.open .rv-actions { position: static; } }   /* three rows on a phone: in place, not over the evidence */
+.rv-why { margin: 8px 0 0; }
+.rv-options { display: grid; gap: 8px; }
+.rv-options:empty { display: none; }
+.rv-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rv-links:empty { display: none; }
+.ev-cols.one { grid-template-columns: minmax(0, 1fr); }
+.ev-none { margin: 0; }
+.rv-open-btn { flex: none; min-width: 72px; }
+.rv-item.open .rv-open-btn { background: var(--accent-soft, var(--surface-2)); }
+.rv-item { scroll-margin-top: calc(var(--top-h, 58px) + 8px); }
+.card.rv-list { overflow: clip; }   /* (0.6.204) clip, not hidden: keeps the corners and lets the answers stick */
+/* (0.6.204) Mail → Emails: pages of 50. */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; margin: 14px 0; }
+.msg-table .what-happened { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.msg-table .what-happened .pill { white-space: normal; }
+.msg-table td.trunc { min-width: 220px; }

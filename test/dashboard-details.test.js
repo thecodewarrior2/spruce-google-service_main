@@ -35,3 +35,24 @@ test('0.6.203: the new words: Safe (false alarm), Found later, People, Ready for
     assert.match(js, /\['users', 'People'\]/);
     assert.match(js, /kvRow\('AI false alarms'/);
 });
+
+test('0.6.204: Review answers an email open: no answer buttons on a closed row, the answers first and kept in view', () => {
+    const row = js.slice(js.indexOf('function reviewRow('), js.indexOf('function reviewEvidence('));
+    assert.doesNotMatch(row, /rv-quick|act\(\[g\], a\)/, 'a closed row answers nothing');
+    assert.match(row, /open \? 'Close' : 'Open'/);
+    const ev = js.slice(js.indexOf('function reviewEvidence('), js.indexOf('async function status()'));
+    assert.ok(ev.indexOf("class: 'rv-actions'") < ev.indexOf("class: `ev-cols"), 'the answers before the evidence');
+    assert.ok(ev.indexOf("class: 'rv-options'") < ev.indexOf("class: `ev-cols"), 'their options under them');
+    for (const opt of ['takeoverOpt(m, g.keys)', 'unverifiedSenderOpt(m, g.keys)', 'dmarcExceptionOpt(m)', 'spamAddSender']) assert.ok(ev.includes(opt), opt);
+    assert.match(ev, /Why it was flagged: /);
+    assert.match(css, /\.rv-item\.open \.rv-actions\s*\{[^}]*position:\s*sticky/);
+    assert.match(css, /\.card\.rv-list\s*\{\s*overflow:\s*clip/, 'clip, so sticky works');
+    assert.match(js, /document\.querySelector\('\.rv-item\.open \.rv-title'\)[\s\S]{0,80}t\.focus/, 'the next email focused');
+});
+
+test('0.6.204: Mail → Emails shows 50 to a page', () => {
+    const msgs = js.slice(js.indexOf('async function messages('), js.indexOf('function groupOfRecords('));
+    assert.match(msgs, /const PER = 50/);
+    assert.match(msgs, /\], shown, m =>/, 'the table shows the page, not every email');
+    assert.doesNotMatch(msgs, /\{ name: 'Now'/);
+});

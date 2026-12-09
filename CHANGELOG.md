@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.204: Review answers an email open; Mail → Emails in pages of 50
+
+Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
+11).
+
+- **Review**: a closed row has no answer buttons any more, only **Open** (answering from the row skipped the evidence and
+  the options; ticked rows are still answered together). The open email starts with **Why it was flagged**, then the
+  answers, kept in view at the top while the evidence below is read (in place on a phone), with each answer's options
+  directly under them: the Spam-senders tick, "Add it anyway", the DMARC exception and "a real account that was taken
+  over", each shown only where it applies, as before. After an answer the next email opens by itself, brought into view
+  with its title focused; the message has Undo. "Points to safe" with nothing in it is one line. The AI's bar, the scores
+  line, the key to the colors and the sender-check note are with technical details. The ticked-items bar says how many
+  of their senders a Spam answer can add.
+- **Mail → Emails**: 50 emails to a page, with Previous and Next (the whole period was one page of thousands of rows).
+  Who it was to is under the sender, and where it is now beside what happened: five columns, which fit (the table ran off
+  to the right). The spam and rules scores are with technical details.
+
 ## 0.6.203: Plain words first, technical details on request; Today rebuilt
 
 Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
