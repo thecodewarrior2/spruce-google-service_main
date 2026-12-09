@@ -66,6 +66,11 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    email is laid out (hidden filler, image-only bodies), the attachments (kept in memory only). When Gmail
    wrote no DMARC result for one of the organization's own domains, it is worked out from the SPF and DKIM
    results Gmail verified, as DMARC defines it (`deriveDmarc`, 0.6.3); other senders keep what Gmail wrote.
+   (0.6.200) `arcForwarded`: when Gmail's result on this copy is `dmarc` not pass with `arc=pass`, the topmost
+   `X-Forwarded-Encrypted` names one of the organization's domains (the last forwarding was its own), and the first ARC set
+   below this delivery's is sealed by `d=google.com` with results by `mx.google.com` (one seal and one result for it) saying
+   `dmarc=pass` for the same From domain, the earlier results are used (dmarc, spf, dkim, their domains) and `auth.arcForward`
+   `{ i, by, gmail }` keeps what Gmail wrote on the copy (kept on the record; the email's page shows it).
    Gmail's results are read by the line's structure (`authResultsParts` in `vendor/spruce/shared.js`, 0.6.101): each
    result is the `method=result` that starts a `;` part, with comments and quoted strings taken out, so an address
    the sender chose and Gmail echoes in the line is never read as a result.

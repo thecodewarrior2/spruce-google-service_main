@@ -973,7 +973,7 @@ class Service {
             sender: { name: facts.senderName.slice(0, 200), address: facts.senderAddress.slice(0, 320), domain }, subject: facts.subject.slice(0, 300),
             status: result.status, score: result.score, signals: result.signals.slice(0, 30), links: result.links.slice(0, 20), checks: result.checks || null, ...(result.route ? { route: result.route } : {}),
             ai: result.ai ? { probability: result.ai.probability, model: result.ai.model, reasons: (result.ai.reasons || []).map(r => ({ sentence: String(r.sentence).slice(0, 160), facts: !!r.facts })) } : null,
-            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, facts.auth.gmailDmarc ? { gmailDmarc: facts.auth.gmailDmarc, tamper: facts.auth.tamper || [] } : {}, authProofOf(facts.auth)) : null,
+            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, facts.auth.gmailDmarc ? { gmailDmarc: facts.auth.gmailDmarc, tamper: facts.auth.tamper || [] } : {}, facts.auth.arcForward ? { arcForward: facts.auth.arcForward } : {}, authProofOf(facts.auth)) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
             attachmentFindings: (result.attachmentFindings || []).slice(0, 12),
             action: decision.action, trigger: decision.trigger, why: decision.why, mode: this.cfg.mode,
@@ -1742,7 +1742,7 @@ class Service {
             ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}),
             ...(Array.isArray(result.linkPages) && result.linkPages.length ? { linkPages: result.linkPages.slice(0, 100) } : {}),   // (0.6.181)
             ai: aiRecord(result.ai, this.cfg), ...(result.allowSuspended ? { allowSuspended: result.allowSuspended } : {}), ...(result.spamSender ? { spamSender: result.spamSender } : {}), ...(result.promoSpam ? { promoSpam: result.promoSpam } : {}), ...(result.platformNote ? { platformNote: true } : {}), ...(result.gmailPromotions ? { gmailPromotions: true } : {}),
-            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, facts.auth.gmailDmarc ? { gmailDmarc: facts.auth.gmailDmarc, tamper: facts.auth.tamper || [] } : {}, authProofOf(facts.auth)) : null,
+            auth: facts.auth ? Object.assign({ dmarc: facts.auth.dmarc, spf: facts.auth.spf, dkim: facts.auth.dkim }, facts.auth.headerFrom ? { headerFrom: facts.auth.headerFrom } : {}, facts.auth.derived ? { derived: facts.auth.derived } : {}, facts.auth.gmailDmarc ? { gmailDmarc: facts.auth.gmailDmarc, tamper: facts.auth.tamper || [] } : {}, facts.auth.arcForward ? { arcForward: facts.auth.arcForward } : {}, authProofOf(facts.auth)) : null,
             attachments: facts.attachments.slice(0, 10).map(a => ({ name: a.name.slice(0, 120), type: a.type })),
             attachmentFindings: (result.attachmentFindings || []).slice(0, 12),
             action: decision.action, trigger: decision.trigger, why: decision.why, braked: held === 'brake', held, mode: this.cfg.mode,

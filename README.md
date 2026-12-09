@@ -56,7 +56,9 @@ mode).
     forged allowlisted or staff address is judged like any mail from outside, and the record says so.
     When Gmail writes no DMARC result at all for one of your own domains (it happens on mail between two
     accounts of one Workspace), it is worked out from the SPF and DKIM results Gmail did verify, as DMARC
-    defines it (0.6.3). Other senders keep what Gmail wrote.
+    defines it (0.6.3). Other senders keep what Gmail wrote. (0.6.200) An outside email that passed on arrival and was then
+    forwarded inside your organization (automatic forwarding or a rule's copy, often with a compliance rule's "[EXTERNAL]"
+    added) counts as confirmed by the result Gmail kept from its first arrival, sealed by Google (ARC).
   - **Brakes that still protect a whole district** (`src/pipeline.js`, `brakes`):
     - **Moving clear phishing is never paused.** "Strong evidence" means the rules flag it *and* something outside
       the email confirms it: a blocked or listed link, a listed or blocked sender, a brand-new look-alike

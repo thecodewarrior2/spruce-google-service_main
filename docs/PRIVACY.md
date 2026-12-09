@@ -65,7 +65,8 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
   singles" or "bitcoin"), never the email's words;
 - the flagged links;
 - the AI score, and up to three short quotes (160 characters) the model weighed most (`STORE_AI_QUOTES`);
-- Gmail's DMARC, SPF and DKIM results;
+- Gmail's DMARC, SPF and DKIM results ((0.6.200) for an email forwarded inside your organization, the results Gmail kept from
+  its first arrival, with which of your domains forwarded it and what Gmail wrote on the forwarded copy);
 - (0.6.145) the server that delivered it to Gmail (its name and IP address, from Gmail's own record) and the lists it is on;
 - (0.6.161) the facts recorded for a future AI input format (`aiFacts5`, read by no model today): for each landing page read
   (Settings → Policy → Landing page) its host, HTTP status, yes/no answers (a password field, a sign-in look, a form sending

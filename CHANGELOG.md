@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.200: An outside email forwarded inside your organization keeps its sender check
+
+Changes how email is judged (checks level 135: after the update, recent delivered mail is checked again). No installation
+change (`installLevel` stays 11).
+
+- An outside email that passed DMARC when it first reached one of your mailboxes, then was copied on to another of your people
+  (that mailbox's automatic forwarding, or a rule that delivers a copy), arrived at the second mailbox failing DMARC, SPF and
+  DKIM: Google's forwarding server isn't the sender's, and a compliance rule that adds "[EXTERNAL]" to the subject breaks the
+  sender's signature. It then got +3 for a failed sender check, and the AI read it as unverified too.
+- Gmail keeps the result from the first arrival, sealed by Google (ARC), and now that result counts, only when the last
+  forwarding was by one of your own domains and the sealed result just before is Google's own, passing DMARC for the same
+  From domain. A forward by anyone else, or an email that failed when it first reached you, is judged as before.
+- The email's page says "confirmed when it first reached …, before it was forwarded inside your organization", with what Gmail
+  wrote on the forwarded copy.
+
 ## 0.6.199: Whose phone number a "call this number" email gives: known numbers and the FTC's reported numbers
 
 Changes how email is judged (checks level 134: after the update, recent delivered mail is checked again). Installation

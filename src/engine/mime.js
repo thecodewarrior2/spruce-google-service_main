@@ -72,6 +72,58 @@ function textToHtmlish(text) {
              links: found.slice(0, 300).map(m => ({ text: m[0].slice(0, 2000), href: m[0].slice(0, 8192), hidden: false, afterGap: false })) };
 }
 
+// (0.6.200) Forwarded inside your organization: Gmail failed DMARC on this copy, but the email had passed when it first reached
+// one of your mailboxes, and that mailbox's automatic forwarding (or a routing or compliance rule sending a copy) re-sent it,
+// changed (a compliance rule's "[EXTERNAL] " before the subject breaks the sender's signature) and from Google's own servers
+// (SPF fails). Gmail keeps the earlier result, sealed by Google (ARC: RFC 8617), and wrote arc=pass on this copy. Counted as
+// confirmed only when all of these hold:
+//   - Gmail's own result on this copy (receiverAuth) says dmarc not pass and arc=pass (the seals verified);
+//   - the last forwarding was by one of your own domains: the topmost X-Forwarded-Encrypted, which Google adds when an account
+//     forwards (everything above the last forward is written by Google; an earlier sender's copies of it are below);
+//   - walking down from the instance just before this delivery, the first sealed instance is Google's own (d=google.com,
+//     results by mx.google.com, exactly one seal and one result for it) and says dmarc=pass for the same From domain. A
+//     Google-sealed failure, or another sealer, first: not confirmed (an outsider's forward that changed the email failed
+//     DMARC when it first reached you, and that result is the one read).
+// Returns auth with the earlier hop's results (dmarc, spf, dkim and their domains) and arcForward: { i, by, gmail: what Gmail
+// wrote on this copy }; or auth unchanged.
+function arcForwarded(auth, rawHead, senderAddress, ownDomains = []) {
+    if (!auth || auth.dmarc === 'pass' || auth.arc !== 'pass' || !(ownDomains || []).length) return auth;
+    const fromDomain = String(auth.headerFrom || String(senderAddress || '').split('@')[1] || '').toLowerCase();
+    if (!fromDomain) return auth;
+    const own = (d) => (ownDomains || []).some(o => { o = String(o).toLowerCase(); return d === o || d.endsWith('.' + o); });
+    const lines = String(rawHead || '').replace(/\r\n/g, '\n').replace(/\n[ \t]+/g, ' ').split('\n');
+    const fwd = lines.map(l => /^x-forwarded-encrypted:\s*(.*)$/i.exec(l)).find(Boolean);
+    const by = fwd ? (/@([a-z0-9.-]+\.[a-z]{2,})\s*$/i.exec(fwd[1]) || [])[1] : null;
+    if (!by || !own(by.toLowerCase())) return auth;
+    const E = require('./spruce').load();
+    const tags = (v) => { const t = {}; for (const part of String(v).split(';')) { const m = /^\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(part); if (m && !(m[1].toLowerCase() in t)) t[m[1].toLowerCase()] = m[2]; } return t; };
+    const seals = lines.map(l => /^arc-seal:\s*(.*)$/i.exec(l)).filter(Boolean).map(m => tags(m[1]));
+    const results = lines.map(l => /^arc-authentication-results:\s*(.*)$/i.exec(l)).filter(Boolean).map(m => {
+        const i = /^\s*i\s*=\s*(\d+)\s*;/i.exec(m[1]);
+        return i ? { i: Number(i[1]), rest: m[1].slice(i[0].length) } : null;
+    }).filter(Boolean);
+    const top = Math.max(0, ...seals.map(t => Number(t.i) || 0));
+    const domainOf = (x) => { const d = /([A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.exec(String(x || '').replace(/^.*@/, '')); return d ? d[1].toLowerCase() : null; };
+    for (let i = top - 1; i >= 1; i--) {
+        const sealI = seals.filter(t => Number(t.i) === i), resI = results.filter(r => r.i === i);
+        if (!sealI.length && !resI.length) continue;
+        if (sealI.length !== 1 || resI.length !== 1 || String(sealI[0].d || '').toLowerCase() !== 'google.com') return auth;
+        let ar; try { ar = E.authResultsParts(resI[0].rest); } catch (e) { return auth; }
+        if (!ar || ar.broken || ar.id !== 'mx.google.com') return auth;
+        const first = (k) => ar.parts.find(x => x.method === k);
+        const dm = first('dmarc');
+        if (!dm || dm.result !== 'pass' || String(dm.props['header.from'] || '').toLowerCase() !== fromDomain) return auth;
+        const sp = first('spf');
+        return Object.assign({}, auth, {
+            dmarc: 'pass', spf: sp ? sp.result : null, dkim: first('dkim') ? first('dkim').result : null, headerFrom: fromDomain,
+            dkimDomains: [...new Set(ar.parts.filter(x => x.method === 'dkim' && x.result === 'pass').map(x => domainOf(x.props['header.i'] || x.props['header.d'])).filter(Boolean))],
+            spfDomain: sp ? domainOf(sp.props['smtp.mailfrom']) : null,
+            arcForward: { i, by: by.toLowerCase(), gmail: { dmarc: auth.dmarc, spf: auth.spf, dkim: auth.dkim } }
+        });
+    }
+    return auth;
+}
+
 // (0.6.145) A DMARC pass that rests on a DKIM signature leaving out what the reader sees (text added after the signed length,
 // a Subject or Reply-To it doesn't cover: route.js) doesn't confirm the sender: auth.dmarc becomes 'none' (neither passed nor
 // failed, as for a "none" policy), Gmail's own result stays in gmailDmarc, and tamper names what was left out.
@@ -118,7 +170,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         references: [].concat(mail.references || []).map(String).slice(0, 50),
         to,
         people,
-        auth: routeChecked(deriveDmarc(receiverAuth(rawHead), oneAt(from.address), ownDomains), { rawForHeaders: text, rawHead, senderAddress: oneAt(from.address), to }, ownDomains),
+        auth: routeChecked(deriveDmarc(arcForwarded(receiverAuth(rawHead), rawHead, oneAt(from.address), ownDomains), oneAt(from.address), ownDomains), { rawForHeaders: text, rawHead, senderAddress: oneAt(from.address), to }, ownDomains),
         visibleText: read.visibleText,
         hiddenText: read.hiddenText,
         quotedText: read.quotedText,
@@ -138,4 +190,4 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     };
 }
 
-module.exports = { oneAt, readMessage, receiverAuth, deriveDmarc, routeChecked, MAX_RAW };
+module.exports = { arcForwarded, oneAt, readMessage, receiverAuth, deriveDmarc, routeChecked, MAX_RAW };

@@ -28,6 +28,13 @@ Thresholds as shipped: rule points 3 = suspicious, 5 = move. The AI lines are se
 carries the DKIM signature or SPF domain the exception was pinned to counts as verified, then is judged as above. A forged
 copy without that proof is judged as unverified.
 
+(0.6.200) **Forwarded inside your organization:** an outside email that passed DMARC when it first reached one of your
+mailboxes, then was copied on to another of your people by that mailbox's automatic forwarding or a rule (and changed on the
+way, as a compliance rule's "[EXTERNAL]" before the subject does), fails DMARC on the copy: Google's server isn't the sender's
+(SPF) and the change breaks its signature (DKIM). Gmail keeps the first result, sealed by Google (ARC), and that is what counts
+then: only when the last forwarding was by one of your own domains and the sealed result just before is Google's own and
+says DMARC passed for the same From domain. The email's page says so, with what Gmail wrote on the copy.
+
 ## What the rule checks look at
 
 Each check that finds something adds points, and the email's total decides as shown on the map. A few signs need
