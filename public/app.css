@@ -746,6 +746,26 @@ ul.plain-list li { margin: 2px 0; overflow-wrap: break-word; word-break: normal;
 .email-links { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13.5px; overflow-wrap: anywhere; }
 .email-links li.flagged code { color: var(--critical-text, #e5534b); }
 .email-links .flag-note { color: var(--critical-text, #e5534b); font-weight: 600; }
+.email-tools { display: grid; gap: 10px; }
+/* (0.6.209) The original as text, and the attachments' inspection. */
+.email-tool-head { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.email-tool-head h4 { margin: 0; }
+.original-text { max-height: 420px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.45; margin: 0; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.original-text:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.file-report { display: grid; gap: 10px; }
+.file-report h4 { margin: 0; }
+.file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.file-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; border-left-width: 4px; }
+.file-item.danger { border-left-color: var(--critical); }
+.file-item.warn { border-left-color: var(--warning); }
+.file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.file-name { overflow-wrap: anywhere; }
+.file-findings { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13.5px; }
+.file-findings li.danger { color: var(--critical-text); font-weight: 600; }
+.file-findings li.warn { color: var(--warn-text); }
+.file-hash code { overflow-wrap: anywhere; }
+.svc-badge.warn { background: var(--warning-soft); color: var(--warn-text); }
+.svc-badge.warn .svc-icon { background: var(--warning); }
 .ai-part { margin-top: 4px; }
 
 /* (0.6.9) Settings → Update → Repositories */

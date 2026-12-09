@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.209: An email's original, and its attachments inspected
+
+For admins, in the email's window (Show the email). No change to how email is judged (checks level stays 135); no
+installation change (`installLevel` stays 11).
+
+- **View original**: every header and part of the email as Gmail has it, like Gmail's "Show original", shown as text,
+  with **Copy** and **Download as text (.txt)**. Not as an .eml: a mail program would open its attachments. An email over
+  3 MB is shown up to there (the rest is its attachments' encoded content).
+- **Inspect the attachments**: each attached file and each picture in the email is checked on the service, in memory,
+  and marked **Dangerous**, **Suspicious** or **Nothing unusual found**, with what was found:
+  - a name that hides what the file is: a double ending (`.pdf.exe`), a program's ending, characters that reverse the
+    text, a run of spaces before the ending;
+  - content that isn't what the name or the type says (a "PDF" that is a program, a "picture" that is a web page);
+  - a Windows program hidden inside another file;
+  - pictures: data after the picture's end, an archive joined to it, code-like text in it, a size made to stall a viewer;
+  - PDFs: JavaScript (also in compressed parts and disguised names), starting a program, acting when opened, files carried
+    inside, forms that send what is typed;
+  - Word, Excel and PowerPoint: macros, ActiveX, embedded files, a template or object loaded from the internet when
+    opened, DDE fields; older Office files' macros; RTF objects made to update themselves (a known Word exploit);
+  - archives: what is inside, a password, programs or scripts inside, archives inside, names that escape the folder, an
+    archive built to swamp whatever unpacks it; 7-Zip, RAR and other archives can't be looked into, and say so;
+  - web pages and SVGs: what the checks already find (sign-in forms, scripts that build the page or send the reader away).
+
+  Each file also shows its size and SHA-256 (to look it up elsewhere). Nothing is opened, shown, run, downloaded or kept;
+  "Nothing unusual found" is not a promise a file is safe (no virus database is checked).
+- Both are admins only (moderators don't see them), read from Gmail when asked, and noted in Activity with who looked.
+- The demo's "Final notice" invoice email carries four made-up risky files to show it.
+
 ## 0.6.208: Review starts with nothing open; Threat feeds show on or off on each row; the DMARC exceptions table fits its card
 
 Dashboard only: no change to how email is judged (checks level stays 135); no installation change (`installLevel` stays 11).

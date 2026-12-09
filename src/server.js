@@ -17,7 +17,8 @@
 //     Today, Review            GET overview, pending, review; POST mark, unclear, rescan, bulk, release, resume
 //     Campaigns, Re-checked    GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
-//     Mail                     GET messages, message, users, export.csv; POST check, message/context
+//     Mail                     GET messages, message, users, export.csv; POST check, message/context, message/original
+//                              and message/inspect (0.6.209, admins only)
 //     Health                   GET status, readiness, health, weights, weights.json, dmarc, reputation, activity, activity.csv;
 //                              POST training-export, weights (work the proposed weights out again)
 //     Settings                 GET settings, mailboxes, scope-preview, clicks, user-reports, phish-training, classroom, digest/preview,
@@ -1096,6 +1097,21 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (!key) return { error: 'Choose an email.', status: 400 };
             if (!once(`context:${key}|${admin.email}`)) return { error: 'Opened a moment ago.', status: 429 };
             try { return await service.aiContext(key, admin.email); }
+            catch (e) { if (e.status) return { error: e.message, status: e.status }; throw e; }
+        },
+        // (0.6.209) Admins only (not in MODERATOR_ROUTES): the email's original, and its attachments inspected (pipeline.js).
+        'POST /api/message/original': async (q, body, admin) => {
+            const key = String(body.key || '');
+            if (!key) return { error: 'Choose an email.', status: 400 };
+            if (!once(`original:${key}|${admin.email}`)) return { error: 'Opened a moment ago.', status: 429 };
+            try { return await service.emailOriginal(key, admin.email); }
+            catch (e) { if (e.status) return { error: e.message, status: e.status }; throw e; }
+        },
+        'POST /api/message/inspect': async (q, body, admin) => {
+            const key = String(body.key || '');
+            if (!key) return { error: 'Choose an email.', status: 400 };
+            if (!once(`inspect:${key}|${admin.email}`)) return { error: 'Inspected a moment ago.', status: 429 };
+            try { return await service.inspectAttachments(key, admin.email); }
             catch (e) { if (e.status) return { error: e.message, status: e.status }; throw e; }
         },
         // Resume moving; with moveHeld, the emails the brake held are moved now too.

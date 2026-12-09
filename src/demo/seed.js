@@ -35,20 +35,38 @@ function people(r, n) {
 }
 
 const auth = (dom, dmarc, spf = dmarc === 'pass' ? 'pass' : 'softfail') => `Authentication-Results: mx.google.com; dkim=${dmarc === 'pass' ? 'pass' : 'none'}; spf=${spf} smtp.mailfrom=bounce@${dom}; dmarc=${dmarc} header.from=${dom}`;
-// attachment: { name, type, base64 } (0.5.34: the demo's QR code).
-function eml({ fromName, from, to, subject, dmarc, html, extraHeaders = '', attachment = null }) {
+// attachment: { name, type, base64 } (0.5.34: the demo's QR code); attachments: several (0.6.209).
+function eml({ fromName, from, to, subject, dmarc, html, extraHeaders = '', attachment = null, attachments = null }) {
+    const files = attachments || (attachment ? [attachment] : []);
     const dom = from.split('@')[1];
     const head = [`Delivered-To: ${to}`, `Received: from mail.${dom} (mail.${dom}. [203.0.113.${(dom.length * 7) % 250}]) by mx.google.com with ESMTPS id d1; Mon, 02 Nov 2026 11:46:40 -0800 (PST)`,
         auth(dom, dmarc), `From: "${fromName}" <${from}>`, `To: ${to}`, `Subject: ${subject}`, 'Date: Mon, 02 Nov 2026 19:46:39 +0000',
         `Message-ID: <${Math.abs(subject.length * 7919)}@${dom}>`, 'MIME-Version: 1.0', ...extraHeaders.split('\r\n')];
-    if (!attachment) return [...head, 'Content-Type: text/html; charset=utf-8'].filter(Boolean).join('\r\n') + '\r\n\r\n' + html;
+    if (!files.length) return [...head, 'Content-Type: text/html; charset=utf-8'].filter(Boolean).join('\r\n') + '\r\n\r\n' + html;
     const b = 'demo_part';
     return [...head, `Content-Type: multipart/mixed; boundary="${b}"`].filter(Boolean).join('\r\n') + '\r\n\r\n'
-        + [`--${b}`, 'Content-Type: text/html; charset=utf-8', '', html, `--${b}`, `Content-Type: ${attachment.type}; name="${attachment.name}"`, `Content-Disposition: attachment; filename="${attachment.name}"`,
-            'Content-Transfer-Encoding: base64', '', attachment.base64.replace(/.{76}/g, '$&\r\n'), `--${b}--`, ''].join('\r\n');
+        + [`--${b}`, 'Content-Type: text/html; charset=utf-8', '', html,
+            ...files.flatMap(a => [`--${b}`, `Content-Type: ${a.type}; name="${a.name}"`, `Content-Disposition: attachment; filename="${a.name}"`,
+                'Content-Transfer-Encoding: base64', '', a.base64.replace(/.{76}/g, '$&\r\n')]), `--${b}--`, ''].join('\r\n');
 }
 
 // The made-up campaigns: who sent them, to how many people, when (days ago), and the email itself.
+// (0.6.209) Made-up files that show what Inspect the attachments finds (none of them does anything): a sign-in page named as a
+// PDF, a picture with an archive joined after its end, a Word file with a (fake) macro part, and an archive holding a script.
+function demoRiskyFiles() {
+    const { zipSync, strToU8 } = require('fflate');
+    const b64 = (x) => Buffer.from(x).toString('base64');
+    const page = '<!doctype html><html><body><h1>Harbor Supply secure document</h1><form action="https://harbor-supply-invoices.example/view">'
+        + '<input name="email" placeholder="Email"><input type="password" name="p" placeholder="Password"><button>View invoice</button></form></body></html>';
+    const picture = Buffer.concat([Buffer.from(require('./qr-sample').QR_PNG_BASE64, 'base64'), Buffer.from('PK\x03\x04 made-up demo data joined after the picture ends, padding padding padding')]);
+    const docm = zipSync({ '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
+        'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Payment summary (demo)</w:t></w:r></w:p></w:body></w:document>'),
+        'word/vbaProject.bin': strToU8('made-up demo bytes, not a macro') });
+    const zip = zipSync({ 'Payment_details.pdf.js': strToU8('// a made-up demo file: it does nothing\n') });
+    return [{ name: 'Invoice_2450.pdf.html', type: 'text/html', base64: b64(page) }, { name: 'statement.png', type: 'image/png', base64: b64(picture) },
+        { name: 'Remittance_Advice.docm', type: 'application/vnd.ms-word.document.macroEnabled.12', base64: b64(docm) },
+        { name: 'Payment_details.zip', type: 'application/zip', base64: b64(zip) }];
+}
 function campaignTemplates() {
     return [
         { id: 'storage', recipients: 34, daysAgo: 2, spread: 0.2, make: (to) => eml({ fromName: to.split('@')[0].split('.')[0], from: 'noreply@brt.greenpath-mail.example', to, dmarc: 'fail',
@@ -74,7 +92,8 @@ function campaignTemplates() {
             html: '<p>Are you at your desk? I am in a meeting and can\'t talk on the phone.</p><p>I need you to buy 6 Apple gift cards worth $100 each for staff appreciation. Scratch the cards and send me photos of the codes.</p><p>Please keep this confidential.</p><p>Dr. Morgan Madeupfield, Superintendent</p>' }) },
         { id: 'invoice', recipients: 4, daysAgo: 16, spread: 0.3, make: (to) => eml({ fromName: 'Accounts Receivable', from: 'billing@harbor-supply-invoices.example', to, dmarc: 'none',
             subject: 'Final notice: outstanding balance $2,450.00',
-            html: '<p>Dear Customer,</p><p>Our records show an unpaid balance of $2,450.00.</p><p>Our bank details have changed; please update the account number on file and pay today to avoid collection.</p><p><a href="https://harbor-supply-invoices.example/pay">Pay now</a></p>' }) },
+            html: '<p>Dear Customer,</p><p>Our records show an unpaid balance of $2,450.00.</p><p>Our bank details have changed; please update the account number on file and pay today to avoid collection.</p><p><a href="https://harbor-supply-invoices.example/pay">Pay now</a></p>',
+            attachments: demoRiskyFiles() }) },
         // A QR code attached ("quishing", 0.5.34): its link is on a phishing list.
         { id: 'qr', recipients: 7, daysAgo: 1, spread: 0.2, make: (to) => eml({ fromName: 'Benefits Enrollment', from: 'enroll@benefit-renewal.example', to, dmarc: 'none',
             subject: 'Open enrollment: scan to keep your benefits',

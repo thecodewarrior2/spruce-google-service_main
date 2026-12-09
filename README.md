@@ -596,7 +596,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       moment and shows it as text only (0.6.6): who sent it to whom (with Cc and Reply-To), the date and subject,
       all its text, the earlier messages quoted below it and any text hidden from the reader (folded away), every
       link with where it really goes (not clickable), the attachments (name, type, size) and how many pictures
-      (not loaded). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
+      (not loaded). (0.6.209) For an admin, **View original** (every header and part, as Gmail's "Show original":
+      text, with Copy and Download as text) and **Inspect the attachments** (each file and picture checked on the
+      service for what makes it suspicious, and marked Dangerous, Suspicious or Nothing unusual found, with what was
+      found and its SHA-256; nothing is opened, shown or downloaded; docs/PRIVACY.md). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
       weighed most between the sentence of real text before and after it. When the whole email reads as genuine
       (under 50%), nothing is marked. Every sentence is shown; the first 40 are also scored on their own, and those
       the model's input leaves out (it keeps 60 sentences of a longer text: the first 40 and the last 20) are

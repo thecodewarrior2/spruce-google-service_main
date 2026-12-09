@@ -129,3 +129,16 @@ test('0.6.208: Review starts with nothing open; the next opens only after the op
     assert.match(js, /if \(openGroup && !groups\.includes\(openGroup\)\) st\.open = st\.groups\.indexOf\(openGroup\);\s*else st\.open = Math\.min\(st\.open, st\.groups\.length - 1\);/, 'answered: the next; none open: none');
     assert.match(js, /st\.open === -1 && st\.skippedEnd \?/, '"skipped to the end" only after skipping');
 });
+
+test('0.6.209: the email\'s window: View original and Inspect the attachments, admins only, nothing opened or shown', () => {
+    const tools = js.slice(js.indexOf('function emailTools(e, m)'), js.indexOf('function fileReport(d)') + 3500);
+    assert.match(tools, /if \(isModerator\(\) \|\| !m \|\| !m\.key \|\| m\.pasted\) return null;/, 'admins only, a recorded email');
+    assert.match(tools, /'\/api\/message\/original'/);
+    assert.match(tools, /'\/api\/message\/inspect'/);
+    assert.match(tools, /h\('pre', \{ class: 'mono original-text', tabindex: '0', text: d\.original \}\)/, 'the original as text, never HTML');
+    assert.match(tools, /type: 'text\/plain;charset=utf-8'/, 'downloaded as text');
+    assert.match(tools, /download: `email-original-[^`]*\.txt`/, 'a .txt, never an .eml');
+    assert.doesNotMatch(tools, /innerHTML|<img|h\('img'|h\('iframe'/, 'no file is shown');
+    assert.match(tools, /Nothing unusual found is not a promise a file is safe/);
+    assert.match(js, /emailTools\(e, m\),/);
+});

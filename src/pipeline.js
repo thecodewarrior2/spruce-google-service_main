@@ -192,6 +192,9 @@ const EMAIL_SLOTS = 12, LARGE_SLOTS = 2, LARGE_BYTES = 4 * 1024 * 1024;
 // RESCAN_SLOTS at once per instance, at most RESCAN_QUEUE_MAX more waiting, and one email again only
 // RESCAN_COOLDOWN_MS after its last re-scan (kept on its record, so every instance knows).
 const RESCAN_SLOTS = 2, RESCAN_QUEUE_MAX = 8, RESCAN_COOLDOWN_MS = 30 * 1000;
+// (0.6.209) The most of an email's original sent to the page (an email with large attachments is cut there: the rest is
+// their encoded content).
+const ORIGINAL_MAX = 3 * 1024 * 1024;
 // (0.6.7) Switching the service off (stopAll): Gmail told STOP_PARALLEL mailboxes at a time, within STOP_BUDGET_MS.
 const STOP_PARALLEL = 10, STOP_BUDGET_MS = 80 * 1000;
 // Runs fn over items, n at a time, until stop() says so.
@@ -1384,6 +1387,36 @@ class Service {
             pictures: facts.pictures || 0
         };
         return { language: result.language, reading, skipped: skipped || null, email };
+    }
+
+    // (0.6.209) The email's window, for an admin: the email as Gmail has it (its original: every header and part, like
+    // Gmail's "Show original"), and its attachments and pictures inspected (src/file-inspect.js). Read from Gmail now,
+    // never stored; nothing in them is opened, shown or run. Activity notes who looked.
+    async readForAdmin(key, what) {
+        const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+        const rec = await this.store.getRecord(key);
+        if (!rec || !rec.user || !rec.messageId) fail(404, 'That email isn\'t recorded.');
+        let msg;
+        try { msg = await this.gmail.raw(rec.user, rec.messageId); }
+        catch (e) { if (e && e.status === 404) fail(404, `The email is no longer in the mailbox (deleted for good): ${what} can't be read.`); throw e; }
+        if (!msg || !msg.raw || !msg.raw.length) fail(404, `The email is no longer in the mailbox: ${what} can't be read.`);
+        return { rec, raw: msg.raw };
+    }
+    async emailOriginal(key, by) {
+        const { rec, raw } = await this.readForAdmin(key, 'its original');
+        const text = raw.slice(0, ORIGINAL_MAX).toString('utf8');
+        await this.store.addEvent({ kind: 'check', user: rec.user,
+            text: `${by} viewed the original of an email (every header and part) to ${rec.user} from ${(rec.sender && rec.sender.domain) || 'an unknown sender'} (read from Gmail just now; nothing stored).` });
+        return { original: text, bytes: raw.length, cut: raw.length > ORIGINAL_MAX };
+    }
+    async inspectAttachments(key, by) {
+        const { rec, raw } = await this.readForAdmin(key, 'its attachments');
+        const facts = await readMessage(raw, { ownDomains: this.cfg.orgDomains });
+        const out = await require('./file-inspect').inspectFiles(facts.attachmentFiles || []);
+        const bad = out.files.filter(f => f.verdict === 'danger').length, odd = out.files.filter(f => f.verdict === 'warn').length;
+        await this.store.addEvent({ kind: 'check', user: rec.user,
+            text: `${by} inspected the attachments and pictures (${out.files.length}) of an email to ${rec.user} from ${(rec.sender && rec.sender.domain) || 'an unknown sender'}: ${bad} dangerous, ${odd} suspicious (read from Gmail just now; nothing opened or stored).` });
+        return out;
     }
 
     // An email re-scanned (Review, Messages, its page: Re-scan): read again from its mailbox and judged as it

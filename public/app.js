@@ -141,7 +141,7 @@
     const BUSY_WORDS = {
         '/api/mark': 'Saving your answer…', '/api/unclear': 'Saving your answer…', '/api/bulk': 'Saving your answers…',
         '/api/release': 'Moving it back to the Inbox…', '/api/rescan': 'Checking it again: reading the email from Gmail…',
-        '/api/message/context': 'Reading the email from Gmail…', '/api/check': 'Checking the email…',
+        '/api/message/context': 'Reading the email from Gmail…', '/api/message/original': 'Reading the original from Gmail…', '/api/message/inspect': 'Inspecting the attachments…', '/api/check': 'Checking the email…',
         '/api/campaign/confirm': 'Confirming the campaign as phishing…', '/api/campaign/release': 'Moving the campaign\'s copies back…',
         '/api/campaign/find': 'Searching the watched mailboxes for copies…', '/api/resume': 'Resuming moving…', '/api/rechecked/seen': 'Marking them as seen…',
         '/api/policy': 'Saving the setting…', '/api/lookalikes/mark': 'Saving the mark…', '/api/digest': 'Saving the weekly summary setting…',
@@ -1193,6 +1193,7 @@
             h('dl', { class: 'kv email-head' },
                 row('From', e.from.address ? addr(e.from.address, who(e.from)) : e.from.name || 'unknown'), row('To', people(e.to)), row('Cc', people(e.cc)), row('Reply-To', people(e.replyTo)),
                 row('Date', e.date ? when(e.date) : ''), row('Subject', e.subject || '(no subject)')),
+            emailTools(e, m),
             e.text ? h('div', { class: 'email-text', text: e.text }) : h('div', { class: 'empty', text: e.pictures || e.attachments.length ? `No text in the email itself: its content is ${[e.pictures ? `${num(e.pictures)} picture${e.pictures === 1 ? '' : 's'}` : '', e.attachments.length ? `${num(e.attachments.length)} attachment${e.attachments.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} (below).` : 'No text in the email.' }),
             fold('Earlier messages quoted below it', e.quoted),
             fold('Text hidden from the reader', e.hidden, 'In the email but not shown to its reader (white on white, tiny, or hidden): often filler to fool filters.'),
@@ -1202,6 +1203,68 @@
             e.attachments.length ? [h('h4', { text: `Attachments (${num(e.attachments.length)})` }), h('ul', { class: 'plain-list' }, e.attachments.map(a => h('li', { text: `${a.name || '(no name)'} · ${a.type || 'unknown type'} · ${size(a.size)}` })))] : null,
             e.pictures ? h('div', { class: 'small muted', text: `${num(e.pictures)} picture${e.pictures === 1 ? '' : 's'} in the email (not loaded here).` }) : null,
             h('div', { class: 'small muted', text: 'Shown as text: nothing in it is opened, loaded or clickable here. Read from Gmail just now; nothing is kept.' }));
+    }
+    // (0.6.209) For an admin, in the email's window: its original (every header and part, as Gmail's "Show original"), and its
+    // attachments and pictures inspected. Each read from Gmail when asked; nothing is opened, shown or run, and nothing is
+    // kept. The original is text on the page (copy, or download as a .txt: never an .eml, which a mail program would open).
+    function emailTools(e, m) {
+        if (isModerator() || !m || !m.key || m.pasted) return null;
+        const out = h('div', { class: 'email-tool-out' });
+        const files = (e.attachments || []).length + (e.pictures || 0);
+        const busy = (btn, fn) => async () => {
+            btn.disabled = true;
+            try { await fn(); } catch (err) { out.replaceChildren(h('div', { class: 'alert warning', role: 'alert' }, h('div', { text: `Couldn't read it: ${err.message}` }))); }
+            finally { btn.disabled = false; }
+        };
+        const origBtn = h('button', { class: 'btn sm', type: 'button' }, 'View original');
+        origBtn.addEventListener('click', busy(origBtn, async () => {
+            out.replaceChildren(h('p', { class: 'small muted', text: 'Reading the original from Gmail…' }));
+            const d = await api('/api/message/original', { method: 'POST', body: { key: m.key } });
+            const dl = h('button', { class: 'linkbtn', type: 'button', text: 'Download as text (.txt)' });
+            dl.addEventListener('click', () => {
+                const a = h('a', { href: URL.createObjectURL(new Blob([d.original], { type: 'text/plain;charset=utf-8' })), download: `email-original-${String(m.key).split('|').pop().replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'email'}.txt` });
+                document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+            });
+            out.replaceChildren(h('section', { class: 'email-original', 'aria-label': 'The original email' },
+                h('div', { class: 'row email-tool-head' }, h('h4', { text: `The original (${fmtBytes(d.bytes)})` }), copyButton(d.original, 'original email'), dl),
+                h('p', { class: 'small muted', text: `Every header and part, as Gmail has it${d.cut ? `; the first ${fmtBytes(d.original.length)} only (the rest is the attachments' encoded content)` : ''}. Read from Gmail just now; nothing is kept, and Activity notes that you looked.` }),
+                h('pre', { class: 'mono original-text', tabindex: '0', text: d.original })));
+        }));
+        const insBtn = files ? h('button', { class: 'btn sm', type: 'button' }, `Inspect the attachments${files ? ` (${num(files)})` : ''}`) : null;
+        if (insBtn) insBtn.addEventListener('click', busy(insBtn, async () => {
+            out.replaceChildren(h('p', { class: 'small muted', text: 'Reading the attachments from Gmail and inspecting them…' }));
+            const d = await api('/api/message/inspect', { method: 'POST', body: { key: m.key } });
+            out.replaceChildren(fileReport(d));
+        }));
+        return h('div', { class: 'email-tools' }, h('div', { class: 'row' }, origBtn, insBtn), out);
+    }
+    const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
+    const VERDICT = { danger: ['bad', '!', 'Dangerous'], warn: ['warn', '?', 'Suspicious'], none: ['off', '–', 'Nothing unusual found'] };
+    function fileReport(d) {
+        const list = d.files || [];
+        const bad = list.filter(f => f.verdict === 'danger').length, odd = list.filter(f => f.verdict === 'warn').length;
+        const sum = bad ? `${num(bad)} of ${num(list.length)} ${list.length === 1 ? 'file is' : 'files are'} dangerous${odd ? `, ${num(odd)} suspicious` : ''}. Don't open ${bad + odd === 1 ? 'it' : 'them'}.`
+            : odd ? `${num(odd)} of ${num(list.length)} ${list.length === 1 ? 'file is' : 'files are'} suspicious. Don't open ${odd === 1 ? 'it' : 'them'} unless you know why it is so.`
+            : `Nothing unusual found in ${list.length === 1 ? 'the file' : `the ${num(list.length)} files`}.`;
+        return h('section', { class: 'file-report', 'aria-label': 'The attachments, inspected' },
+            h('h4', { text: 'The attachments and pictures, inspected' }),
+            h('div', { class: `alert ${bad ? 'critical' : odd ? 'warning' : 'info'}`, role: 'status' }, h('div', {}, h('b', { text: sum }),
+                list.some(f => f.verdict === 'none') ? ' Nothing unusual found is not a promise a file is safe: no virus database is checked.' : '',
+                ' Nothing was opened or shown here, and nothing is kept.')),
+            h('ul', { class: 'file-list' }, list.map(f => {
+                const [cls, icon, word] = VERDICT[f.verdict] || VERDICT.none;
+                return h('li', { class: `file-item ${f.verdict}` },
+                    h('div', { class: 'file-head' },
+                        h('span', { class: `svc-badge ${cls}` }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }), word),
+                        h('b', { class: 'file-name', text: f.name || (f.inline ? 'a picture in the email (no name)' : '(no name)') })),
+                    h('div', { class: 'small muted', text: `${f.inline ? 'A picture in the email' : 'Attached'} · ${fmtBytes(f.size)} · its content is ${f.is}${f.type ? ` · sent as ${f.type.split(';')[0]}` : ''}` }),
+                    f.findings.length ? h('ul', { class: 'file-findings' }, f.findings.map(x => h('li', { class: x.level },
+                        h('span', { class: 'sr-only', text: { danger: 'Danger: ', warn: 'Warning: ', info: 'Note: ' }[x.level] }), x.text.replace(/^./, c => c.toUpperCase())))) : null,
+                    f.inside && f.inside.length ? h('details', { class: 'small' }, h('summary', { text: `What is inside (${num(f.inside.length)})` }),
+                        h('ul', { class: 'mono' }, f.inside.map(n => h('li', { text: n })))) : null,
+                    f.sha256 ? h('div', { class: 'small muted file-hash' }, 'SHA-256 ', h('code', { class: 'mono', text: f.sha256 }), ' ', copyButton(f.sha256, 'SHA-256')) : null);
+            })),
+            d.more ? h('p', { class: 'small muted', text: `${num(d.more)} more not inspected (at most 30 an email).` }) : null);
     }
     // (0.6.79) The terms of the line about the sender and links that the AI reads (vendor/spruce/ai.js modelInputParts), in plain
     // words: [term, meaning] for those this line has.

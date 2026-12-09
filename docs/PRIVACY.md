@@ -42,6 +42,14 @@ protect.
     date and subject, all its text (the earlier messages quoted in it and any text hidden from the reader
     included), its links with where they really go, and its attachments' names, types and sizes. Its HTML is
     never rendered, its pictures never loaded, its links not clickable.
+  - (0.6.209) For an admin only, two buttons there. **View original**: every header and part of the email, as Gmail has
+    it (Gmail's "Show original"), shown as text, with Copy and Download as text (.txt; never an .eml, which a mail program
+    would open with its attachments). **Inspect the attachments**: each attached file and each picture in the email is
+    read on the service, in memory, and checked for what makes a file suspicious (a name that hides what it is, content
+    that isn't what it says, a program, script or archive hidden inside, macros, a PDF that acts when opened, data after a
+    picture's end, an archive that needs a password). The page gets only the findings, each file's size and its SHA-256;
+    no file is opened, shown, run or downloaded, and none is sent anywhere. Both are read from Gmail when asked, kept
+    nowhere, and noted in Activity with who looked.
   - Then what the AI model reads of it (addresses reduced to their domain, phone numbers and long numbers
     replaced), sentence by sentence, with each sentence that weighed most between the one before and after it.
   - Nothing of it is stored, and Activity notes who looked at which email.
