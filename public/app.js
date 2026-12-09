@@ -389,6 +389,25 @@
             h('span', { class: `svc-badge ${state}`, role: 'status' }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }), text));
     }
     const SERVICE_WORDS = { on: 'Service is on', bad: 'Service is on, but not working', off: 'Service is off' };
+    // (0.6.208) Each threat feed's state from /api/settings, for its page and for its row on Settings → Threat feeds.
+    function safeBrowsingState(d) {
+        const sb = d.safeBrowsing || {}, hl = sb.health;
+        return !sb.on ? 'off' : sb.on && (!sb.working || (hl && !hl.ok)) ? 'bad' : 'on';
+    }
+    function optionalState(d, id) {
+        const def = OPTIONAL[id], o = (d.optional || {})[id] || {}, hl = o.health;
+        const bad = o.on && (!o.saved || (hl && !hl.ok)) && !(def.always && !o.saved);
+        const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
+        return def.always && !o.saved ? (o.fcc && o.fcc.at ? 'on' : 'off') : !o.on ? 'off' : bad || listBad ? 'bad' : 'on';
+    }
+    // (0.6.208) The same state as a small chip at the start of a feed's row (short words; the full words for screen readers).
+    function serviceChip(state) {
+        const icon = { on: '✓', bad: '!', off: '–' }[state] || '–';
+        return h('span', { class: `svc-badge svc-chip ${state}`, title: SERVICE_WORDS[state] },
+            h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }),
+            h('span', { 'aria-hidden': 'true', text: { on: 'On', bad: 'Not working', off: 'Off' }[state] }),
+            h('span', { class: 'sr-only', text: `${SERVICE_WORDS[state]}:` }));
+    }
     // Phishing found after it was delivered (0.5.35), on Messages until an admin marks it seen (Today lists it
     // under Needs attention since 0.6.0).
     function recheckBanner(rc) {
@@ -2155,18 +2174,18 @@
                 e.target.disabled = true;
                 try { const out = await api('/api/dmarc-exceptions', { method: 'POST', body: { address: r.address, keep: true } }); toast(`Kept: the DMARC exception for ${r.address}.`); draw(out.list || []); }
                 catch (err) { toast(`Couldn't save that: ${err.message}`, { error: true }); e.target.disabled = false; } } }, 'Keep it');
-            card.append(rows.length ? h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Address', 'Proof it needs', 'Made by', 'When', 'From the email', ''].map(t => h('th', { text: t })))),
-                h('tbody', {}, rows.map(r => h('tr', { id: `dmarc-${r.address}`, class: r.toCheck ? 'row-alert' : '' }, h('td', {}, h('span', { class: 'list-label small-label', text: 'DMARC exception' }), ' ', h('b', { text: r.address }),
+            card.append(rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'tbl fit words' }, h('thead', {}, h('tr', {}, ['Address', 'Proof it needs', 'Made by', 'When', 'From the email'].map(t => h('th', { text: t })), h('th', { class: 'sr-th' }, h('span', { class: 'sr-only', text: 'Keep or remove' })))),
+                h('tbody', {}, rows.map(r => h('tr', { id: `dmarc-${r.address}`, class: r.toCheck ? 'row-alert' : '' }, h('td', {}, h('span', { class: 'list-label small-label', text: 'DMARC exception' }), ' ', h('b', {}, breakable(r.address)),
                         r.toCheck ? h('div', { class: 'small', text: 'Made by a moderator: keep it, or remove it.' }) : null),
-                    h('td', { text: `${r.kind === 'dkim' ? 'DKIM signature by' : 'SPF passing for'} ${r.domain}${r.shared ? ' (a shared sending service: weaker; never trusted)' : ''}` }),
-                    h('td', {}, r.by || '–', h('div', { class: 'small muted', text: r.byRole === 'moderator' ? 'moderator' : 'administrator' }), r.checkedBy ? h('div', { class: 'small muted', text: `kept by ${r.checkedBy}` }) : null),
-                    h('td', { 'data-sort': String(r.at || 0), text: r.at ? when(r.at) : '–' }),
+                    h('td', {}, `${r.kind === 'dkim' ? 'DKIM signature by' : 'SPF passing for'} `, breakable(r.domain), r.shared ? ' (a shared sending service: weaker; never trusted)' : ''),
+                    h('td', {}, r.by ? breakable(r.by) : '–', h('div', { class: 'small muted', text: r.byRole === 'moderator' ? 'moderator' : 'administrator' }), r.checkedBy ? h('div', { class: 'small muted', text: `kept by ${r.checkedBy}` }) : null),
+                    h('td', { class: 'nowrap', 'data-sort': String(r.at || 0), text: r.at ? when(r.at) : '–' }),
                     h('td', {}, r.email && r.email.key ? h('a', { href: `#/message?${q({ key: r.email.key })}`, text: r.email.subject || 'the email' })
                         : r.email && r.email.subject ? h('span', { text: r.email.subject }) : h('span', { class: 'muted', text: r.from === 'typed' || r.from === 'record' ? 'typed on this page' : '–' })),
-                    h('td', { class: 'btn-stack' }, r.toCheck && !isModerator() ? keep(r) : null, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+                    h('td', {}, h('div', { class: 'btn-stack' }, r.toCheck && !isModerator() ? keep(r) : null, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
                         e.target.disabled = true;
                         try { const out = await api('/api/dmarc-exceptions', { method: 'POST', body: { address: r.address, remove: true } }); toast(`${r.address} is judged by Gmail's DMARC check again.`); draw(out.list || []); }
-                        catch (err) { toast(`Couldn't save that: ${err.message}`, { error: true }); e.target.disabled = false; } } }, 'Remove'))))))
+                        catch (err) { toast(`Couldn't save that: ${err.message}`, { error: true }); e.target.disabled = false; } } }, 'Remove'))))))))
                 : h('p', { class: 'empty', text: 'None.' }));
         };
         draw(list);
@@ -2641,7 +2660,7 @@
                 h('div', { class: 'small muted', text: 'Turns Safe Browsing off and destroys every copy of the key in Secret Manager. Delete the key in the Google Cloud console too (APIs & Services → Credentials) if it isn\'t used anywhere else.' }),
                 confirmForm('Remove the key', '/api/safe-browsing/remove', () => ({}), () => 'The key was removed, and Safe Browsing is off.')) : null) : null;
         const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
-        const sbState = !sb.on ? 'off' : bad ? 'bad' : 'on';
+        const sbState = safeBrowsingState(d);
         return [serviceTitle('Google Safe Browsing', sbState, SERVICE_WORDS[sbState]),
             h('p', { class: 'sub', text: 'An extra check of the links in each email against Google\'s list of phishing, malware and unwanted-software pages, the list Chrome and Gmail use. Off by default. It needs a free API key from your Google Cloud project.' }),
             bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: 'Safe Browsing is on, but it isn\'t working. ' }), lookups)) : null,
@@ -3108,7 +3127,8 @@
         st.groups = st.groups.filter(g => !groups.includes(g));
         for (const g of groups) st.picked.delete(g);
         st.done += keys.length;
-        // The item that was open stays open unless it was answered; then the next one opens.
+        // The item that was open stays open unless it was answered; then the next one opens. (0.6.208) With none open (the
+        // list starts closed; ticked items answered together), none opens.
         if (openGroup && !groups.includes(openGroup)) st.open = st.groups.indexOf(openGroup);
         else st.open = Math.min(st.open, st.groups.length - 1);
         // (0.6.70) And the other emails the answer covered (a Spam answer's same address), here and in the other tabs.
@@ -3201,7 +3221,7 @@
             // (0.6.75) Review → Suspicious opened while Ignore suspicious is on (an old link, before the page knew): the moved emails.
             if (queue === 'suspicious' && d.suspiciousOff && !d.total) { if (MEMORY) memRoute = '#/review'; else history.replaceState(null, '', '#/review'); return review(new URLSearchParams()); }
             const groups = d.groups || (d.keys || []).map(k => ({ keys: [k], users: [], senders: [], count: 1 }));
-            st = reviewStates[queue] = { queue, groups, open: groups.length ? 0 : -1, done: 0, days, counts: d.counts || {}, mode: d.mode, picked: new Set(), shown: 100 };
+            st = reviewStates[queue] = { queue, groups, open: -1, done: 0, days, counts: d.counts || {}, mode: d.mode, picked: new Set(), shown: 100 };
             for (const [k, other] of Object.entries(reviewStates)) if (k !== queue && other && other.days === days && d.counts) other.counts = d.counts;
             if (params.get('restart')) { if (MEMORY) memRoute = plain; else history.replaceState(null, '', plain); }
         }
@@ -3284,7 +3304,7 @@
             if (!m) { st.groups.splice(st.open, 1); st.open = Math.min(st.open, st.groups.length - 1); return review(new URLSearchParams(queue === 'moved' ? {} : { queue })); }
             if (mode) st.mode = mode;
         }
-        const skip = () => { const next = st.groups.findIndex((x, i) => i > st.open && matches(x)); st.open = next; render(); };
+        const skip = () => { const next = st.groups.findIndex((x, i) => i > st.open && matches(x)); st.open = next; st.skippedEnd = next === -1; render(); };
         if (g) reviewKeys = { p: () => act([g], 'phishing'), s: () => act([g], 'spam'), f: () => act([g], 'false-alarm'), i: () => act([g], 'unclear'), n: skip, ...(canRescanReview(g) ? { r: () => rescanEmail(g.keys[0]) } : {}) };
         // Several at once: the ticked items.
         const bar = h('div', { class: 'bulk-review', role: 'region', 'aria-label': 'Ticked items', hidden: !st.picked.size });
@@ -3315,7 +3335,7 @@
         const list = rows.length ? h('section', { class: 'card rv-list', 'aria-label': 'Items to review' }, rows)
             : h('section', { class: 'card' }, h('div', { class: 'empty', text: 'Nothing here matches the filter.' }));
         return [...head, filters, bar, list, more,
-            st.open === -1 ? h('p', { class: 'small muted', text: 'You skipped to the end of the list. The items you skipped are still here, undecided: open one to answer it.' }) : null];
+            st.open === -1 && st.skippedEnd ? h('p', { class: 'small muted', text: 'You skipped to the end of the list. The items you skipped are still here, undecided: open one to answer it.' }) : null];
     }
     // (0.6.44) Review's filter bar. Typing filters as you type (the box keeps its place); "Tick all shown" ticks every item
     // the filter shows (only those); Clear shows everything again.
@@ -3357,7 +3377,7 @@
         const Q = QUEUES[st.queue], open = !!evidence;
         const ai = typeof g.ai === 'number' ? g.ai : null;
         // (0.6.92) st.single: one card on its own page (an email, a campaign): always open, nothing to tick.
-        const toggle = () => { if (st.single) return; st.open = open ? -1 : i; render(); };
+        const toggle = () => { if (st.single) return; st.open = open ? -1 : i; st.skippedEnd = false; render(); };
         const pick = st.single ? null : h('input', { type: 'checkbox', class: 'rv-pick', 'aria-label': `Tick "${g.subject || 'this email'}"`, checked: st.picked.has(g) });
         if (pick) pick.addEventListener('change', () => { if (pick.checked) st.picked.add(g); else st.picked.delete(g); drawBar(); });
         const people = g.users.length || g.count || g.keys.length;
@@ -4490,7 +4510,6 @@
             const fresh = (d.groups || []).filter(g => !g.keys.some(k => have.has(k)));
             st.counts = d.counts || st.counts;
             if (fresh.length) st.groups.push(...fresh);
-            if (st.open < 0 && st.groups.length) st.open = 0;
             if (fresh.length || gone) render({ quiet: true });
         } catch (e) { /* the next tick tries again */ }
     }
@@ -4747,8 +4766,7 @@
                 `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} ${l.kind === 'ip' ? 'server address' : 'domain'}${l.count === 1 ? '' : (l.kind === 'ip' ? 'es' : 's')} counting (History, below), checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
             : null;
         // (abuse.ch: also one of its lists that missed its download)
-        const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
-        const optState = def.always && !o.saved ? (o.fcc && o.fcc.at ? 'on' : 'off') : !o.on ? 'off' : bad || listBad ? 'bad' : 'on';
+        const optState = optionalState(d, id);
         return [serviceTitle(def.title, optState, SERVICE_WORDS[optState]), h('p', { class: 'sub', text: def.sub }),
             bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${def.label} is on, but it isn't working. ` }), working)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
@@ -5284,16 +5302,18 @@
     async function joinedPage(title, sub, parts, { fold = false, show = null } = {}) {
         if (show) joinedOpen.add(show);
         const out = [h('h1', { text: title }), h('p', { class: 'sub', text: sub })];
-        for (const [key, label, line, fn] of parts) {
+        const states = parts.some(p => p[4]) ? await settingsData() : null;   // (0.6.208) a state chip at the start of each row
+        for (const [key, label, line, fn, stateOf] of parts) {
             if (!fold) { out.push(h('section', { class: 'join-part', id: `part-${key}` }, await partNodes(fn))); continue; }
             const body = h('div', { class: 'join-body' });
-            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: line })), body);
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, states && stateOf ? serviceChip(stateOf(states)) : null, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: line })), body);
             let loaded = false;
             const load = async () => {
                 if (loaded) return;
                 loaded = true;
                 body.replaceChildren(h('p', { class: 'small muted', text: 'Loading…' }));
-                try { body.replaceChildren(...await partNodes(fn)); } catch (e) { loaded = false; body.replaceChildren(h('div', { class: 'alert critical', role: 'alert' }, `Couldn't load it: ${e.message}`)); }
+                // (0.6.208) A row with its chip: the chip moved there from beside the part's title.
+                try { body.replaceChildren(...await partNodes(fn)); if (stateOf) body.querySelectorAll('.title-row > .svc-badge').forEach(b => b.remove()); } catch (e) { loaded = false; body.replaceChildren(h('div', { class: 'alert critical', role: 'alert' }, `Couldn't load it: ${e.message}`)); }
             };
             row.addEventListener('toggle', () => { if (row.open) { joinedOpen.add(key); load(); } else joinedOpen.delete(key); });
             if (joinedOpen.has(key)) { row.open = true; await load(); }
@@ -5302,11 +5322,11 @@
         if (show) setTimeout(() => { const el = document.getElementById(`part-${show}`); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
         return out;
     }
-    const FEEDS = [['safebrowsing', 'Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', safeBrowsingPage],
-        ['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage],
-        ['abusech', 'abuse.ch', 'Lists of sites that spread malware.', abusechPage],
-        ['lumu', 'Lumu', 'Catches a click on a phishing link, and finds the email behind it.', () => optionalPage('lumu')],
-        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc')]];
+    const FEEDS = [['safebrowsing', 'Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', safeBrowsingPage, safeBrowsingState],
+        ['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage, (d) => optionalState(d, 'spamhaus')],
+        ['abusech', 'abuse.ch', 'Lists of sites that spread malware.', abusechPage, (d) => optionalState(d, 'abusech')],
+        ['lumu', 'Lumu', 'Catches a click on a phishing link, and finds the email behind it.', () => optionalPage('lumu'), (d) => optionalState(d, 'lumu')],
+        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc'), (d) => optionalState(d, 'ftc')]];
     const feedsPage = (show) => joinedPage('Threat feeds', 'Outside lists the checks use. Open one to see whether it is on, how it is doing, and to change it.', FEEDS, { fold: true, show });
     const staffReportsPage = (show) => joinedPage('Staff reports & clicks', 'What your people report with Gmail\'s own "Report phishing", and the links they click in mail found to be phishing.',
         [['userreports', '', '', userReportsPage], ['clicks', '', '', clicksPage]], { show });
@@ -5385,6 +5405,11 @@
         const section = Object.keys(SECTIONS).find(k => pagesOf(k).some(([p]) => p === page));
         return { page, section, tab: section || page };
     }
+    // (0.6.208) An address or domain that may wrap only after @ . - + (not in the middle of a word), for narrow table columns.
+    function breakable(text) {
+        return String(text).split(/(?<=[@.+-])/).flatMap((part, i) => i ? [h('wbr'), part] : [part]);
+    }
+
     function withSideMenu(section, page, nodes) {
         const s = SECTIONS[section];
         const menu = h('nav', { class: 'side', 'aria-label': s.label },

@@ -78,7 +78,7 @@ test('0.6.206: the DMARC exception in Review: for moderators too, no project ID,
     assert.match(opt, /understood\.checked/, 'still "I understand"');
     assert.match(js, /isModerator\(\) \? \(m\.inside \|\| m\.classroomInside \|\| m\.platformNote \? null : dmarcExceptionOpt\(m\)\)/);
     assert.match(js, /d\.dmarcToCheck && d\.dmarcToCheck\.length/);
-    assert.match(js, /\['Address', 'Proof it needs', 'Made by', 'When', 'From the email', ''\]/);
+    assert.match(js, /\['Address', 'Proof it needs', 'Made by', 'When', 'From the email'\]/);
 });
 
 test('0.6.206: Google quarantine\'s screen-reader text stays inside the phone menu\'s scroller', () => {
@@ -95,4 +95,37 @@ test('0.6.207: side menus: each group is a labelled panel, its name a title bar,
     assert.match(css, /\.side a:not\(\.side-external\)::after\s*\{[^}]*content/, 'rows have an arrow');
     assert.match(css, /\.side a\[aria-current="page"\]\s*\{[^}]*inset 3px 0 0 var\(--accent\)/);
     assert.match(css, /@media[^{]*860px[\s\S]*\.side-grp\s*\{\s*display:\s*contents/, 'phones keep the sideways row');
+});
+
+test('0.6.208: the DMARC exceptions table stays inside its card: real table cells, addresses wrap at @ . - +', () => {
+    const at = js.indexOf("['Address', 'Proof it needs', 'Made by', 'When', 'From the email']");
+    const tbl = js.slice(at - 200, at + 3000);
+    assert.match(tbl, /h\('div', \{ class: 'table-wrap' \}, h\('table', \{ class: 'tbl fit words' \}/, 'fitted, scrolls inside the card');
+    assert.doesNotMatch(tbl, /h\('td', \{ class: 'btn-stack' \}/, 'a flex <td> is no table cell: the buttons spilled out');
+    assert.match(tbl, /h\('td', \{\}, h\('div', \{ class: 'btn-stack' \}/);
+    assert.match(tbl, /class: 'sr-only', text: 'Keep or remove'/);
+    assert.match(tbl, /h\('td', \{ class: 'nowrap', 'data-sort'/, 'the date on one line');
+    assert.match(tbl, /breakable\(r\.address\)/);
+    assert.match(js, /function breakable\(text\) \{\s*return String\(text\)\.split\(\/\(\?<=\[@\.\+-\]\)\/\)/);
+    assert.match(css, /\.tbl\.fit\.words th, \.tbl\.fit\.words td \{ overflow-wrap: break-word; \}/);
+    assert.doesNotMatch(css, /(^|\n)\s*td\.btn-stack/, 'no table cell is a flex box');
+});
+
+test('0.6.208: Threat feeds: each row starts with its state chip, worked out as on the feed\'s own page', () => {
+    const feeds = js.slice(js.indexOf('const FEEDS = ['), js.indexOf('const feedsPage'));
+    for (const id of ['spamhaus', 'abusech', 'lumu', 'ftc']) assert.ok(feeds.includes(`(d) => optionalState(d, '${id}')`), id);
+    assert.match(feeds, /safeBrowsingPage, safeBrowsingState\]/);
+    assert.match(js, /const sbState = safeBrowsingState\(d\);/, 'the page and the row agree');
+    assert.match(js, /const optState = optionalState\(d, id\);/);
+    const joined = js.slice(js.indexOf('async function joinedPage'), js.indexOf('const FEEDS = ['));
+    assert.match(joined, /h\('summary', \{\}, states && stateOf \? serviceChip\(stateOf\(states\)\) : null, h\('span', \{ class: 'join-name'/, 'first in the row');
+    assert.match(joined, /\.title-row > \.svc-badge'\)\.forEach\(b => b\.remove\(\)\)/, 'moved, not shown twice');
+    assert.match(js, /class: 'sr-only', text: `\$\{SERVICE_WORDS\[state\]\}:`/, 'full words for screen readers');
+});
+
+test('0.6.208: Review starts with nothing open; the next opens only after the open one is answered', () => {
+    assert.match(js, /st = reviewStates\[queue\] = \{ queue, groups, open: -1, done: 0,/, 'closed at the start');
+    assert.doesNotMatch(js, /if \(st\.open < 0 && st\.groups\.length\) st\.open = 0;/, 'new mail opens nothing');
+    assert.match(js, /if \(openGroup && !groups\.includes\(openGroup\)\) st\.open = st\.groups\.indexOf\(openGroup\);\s*else st\.open = Math\.min\(st\.open, st\.groups\.length - 1\);/, 'answered: the next; none open: none');
+    assert.match(js, /st\.open === -1 && st\.skippedEnd \?/, '"skipped to the end" only after skipping');
 });

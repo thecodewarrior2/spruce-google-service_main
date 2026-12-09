@@ -498,7 +498,8 @@ shaded with a bar on its left edge).
 Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,
 Retraining examples). **Settings** opens on an **Overview**: each area as a tile with one line saying what it holds (the
 mode and the AI's move line on Policy's). Then **Protection** (Policy, Sender lists, Look-alikes, **Threat feeds**: Safe
-Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers on one page, each a row that opens to its own settings),
+Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers on one page, each a row that opens to its own settings and
+(0.6.208) starts with its state: On, Not working or Off),
 **Organization** (Mailboxes, Weekly summary, **Staff reports & clicks**: User reports and Link clicks; **Training &
 Classroom**: Phishing training and Google Classroom) and **System** (**Backup & retraining**, Update, About). The old
 addresses (#/safebrowsing, #/clicks, #/retraining…) open the joined page at that part. On a phone the menu is a drawer, and a tab bar at the
@@ -534,7 +535,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   (0.6.204) **Answered open:** a closed row has no answer buttons, only **Open** (tick rows to answer several at once). The
   open email starts with **Why it was flagged**, then the answers, which stay in view at the top while its evidence is read
   (on a phone they stay in place), with the options each answer can carry right under them: the Spam-senders tick, "Add it
-  anyway", a DMARC exception, "a real account that was taken over". After an answer the next email opens by itself, with
+  anyway", a DMARC exception, "a real account that was taken over". (0.6.208) The list starts with every email closed; after an answer to the open one the next email opens by itself, with
   Undo in the message. With nothing on the safe side, "Points to safe" is one line; the AI's bar, the scores and the key to
   the colors are with technical details. The ticked-items bar says how many of their senders a Spam answer can add.
 - **Sender standing** (0.6.76; Settings → Policy, **show only** by default): fewer false alarms on companies' own mail

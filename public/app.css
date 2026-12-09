@@ -257,6 +257,8 @@ tbody tr.clickable:hover, tbody tr.clickable:focus { background: var(--surface-2
 .tbl.fit td .kind-tag { white-space: normal; overflow-wrap: normal; }
 .tbl.fit th, .tbl.fit td { overflow-wrap: anywhere; }
 .tbl.fit td:last-child, .tbl.fit th:last-child { white-space: nowrap; width: 1%; }
+/* (0.6.208) Its addresses carry <wbr> after @ . - +: wrap there, never mid-word (Settings → Sender lists → DMARC exceptions). */
+.tbl.fit.words th, .tbl.fit.words td { overflow-wrap: break-word; }
 .trunc { max-width: 360px; min-width: 200px; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .table-wrap table { min-width: 600px; } .trunc { min-width: 200px; } }
 .muted { color: var(--muted); }
@@ -1093,6 +1095,9 @@ details.join-row { padding: 0; margin: 0 0 10px; }
 details.join-row > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 14px 18px; cursor: pointer; min-height: 44px; }
 details.join-row > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .join-name { font-weight: 650; font-size: 15.5px; }
+/* (0.6.208) A feed's state at the start of its row on Settings → Threat feeds, one width so the names line up. */
+.svc-chip { min-width: 128px; align-self: center; }
 .join-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
 .side-external { position: relative; }   /* keeps its screen-reader text inside the phone menu's scroller */
 .btn-stack { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.sr-th { position: relative; }   /* (0.6.208) keeps a heading only screen readers hear inside its table's scroller */

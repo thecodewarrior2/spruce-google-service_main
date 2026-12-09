@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.208: Review starts with nothing open; Threat feeds show on or off on each row; the DMARC exceptions table fits its card
+
+Dashboard only: no change to how email is judged (checks level stays 135); no installation change (`installLevel` stays 11).
+
+- **Review starts with every email closed**: you open the one you want. Once you answer the open one, the next opens
+  (as before); closing one, ticking several and answering them together, or new mail arriving opens nothing.
+- **Settings → Sender lists → DMARC exceptions**: the Keep it and Remove buttons sat outside the card, past the table's
+  edge, and the When column was squeezed to a word a line. The buttons' cell had stopped being a table cell (0.6.206's
+  stacked buttons were laid out on the cell itself); they are now stacked inside it.
+- The table fits its card: long addresses and domains wrap only after @ . - or +, never in the middle of a word, and
+  the date stays on one line. A window too narrow for it scrolls the table sideways inside the card.
+- The buttons' column has a heading for screen readers ("Keep or remove").
+- **Settings → Threat feeds**: each feed's row starts with its state (**On**, **Not working** or **Off**, the same green,
+  red or grey), so you see which are on without opening them. It moved there from beside the feed's title inside the row.
+
 ## 0.6.207: Side menus: the group names no longer look like links
 
 Dashboard only: no change to how email is judged (checks level stays 135); no installation change (`installLevel` stays 11).
