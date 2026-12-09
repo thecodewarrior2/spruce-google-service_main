@@ -588,7 +588,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     const sbKey = () => (service.intel && service.intel.sbKey) || null;
     // The optional services' keys (0.5.37): service.intel.keys.spamhaus, .abusech (src/intel/apikey.js).
     const apiKey = (id) => (service.intel && service.intel.keys && service.intel.keys[id]) || null;
-    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech'), lumu: apiKey('lumu') });
+    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech'), lumu: apiKey('lumu'), ftc: apiKey('ftc') });
     const safeBrowsingOn = async () => !!cfg.safeBrowsing && !!sbKey() && !!(await sbKey().get().catch(() => null));
     const safeBrowsingInfo = async () => {
         const k = sbKey();
@@ -620,6 +620,10 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         out.abusech.lists = lists.filter(l => l.optionalId === 'abusech');
         // (0.6.132) Lumu's: its incidents' domains, when they were last fetched
         out.lumu.lists = lists.filter(l => l.optionalId === 'lumu');
+        // (0.6.199) the FTC's reported numbers: on while a key is saved; how many days are downloaded
+        const f = apiKey('ftc');
+        out.ftc = Object.assign(f ? await f.status() : { available: false, saved: null, health: null }, { on: true });
+        if (service.intel && service.intel.ftc) out.ftc.data = await service.intel.ftc.status().catch(() => null);
         return out;
     };
     // The phishing lists that missed their download, for the overview: [{ id, name, missed, error, failedSince, updated }].
@@ -893,7 +897,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // version destroyed, the service turned off). The project ID typed in.
         'POST /api/keys/save': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech', 'lumu'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu', 'ftc'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key`);
             if (bad) return bad;
@@ -902,12 +906,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             catch (e) { if (e.status) return { error: `${e.message} Nothing was saved.`, status: e.status }; throw e; }
             await service.adminNotice('settings', `${admin.email} saved a ${name} key${saved.tested ? ` (${name} accepted it)` : ''}.`);
             let turnedOn = false;
-            if (body.turnOn === true && !cfg[id]) { await service.setPolicy(id, true, admin.email); turnedOn = true; }
+            if (body.turnOn === true && id !== 'ftc' && !cfg[id]) { await service.setPolicy(id, true, admin.email); turnedOn = true; }
             return { saved: true, tested: saved.tested, turnedOn };
         },
         'POST /api/keys/remove': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech', 'lumu'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu', 'ftc'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key (remove it)`);
             if (bad) return bad;
@@ -977,6 +981,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (0.6.95) Today → Re-checking delivered mail: stop the re-check after an update (admins).
         'POST /api/recheck/stop-update': async (q, body, admin) => service.stopUpdateRecheck(admin.email),
         'GET /api/staff-name-senders': async () => ({ list: await service.staffNameSenderList() }),
+        // (0.6.199) Settings → Sender lists → Known phone numbers: add { number, label } or remove { remove: number }. Admins only.
+        'GET /api/known-phones': async () => service.knownPhoneList(),
+        'POST /api/known-phones': async (q, body, admin) => (body.remove ? service.removeKnownPhone(String(body.remove), admin.email) : service.addKnownPhone(String(body.number || ''), String(body.label || ''), admin.email)),
         'POST /api/staff-name-senders': async (q, body, admin) => service.removeStaffNameSender(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         'POST /api/promotional-spam': async (q, body, admin) => service.removePromoSpam(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         // (0.6.56) Remembered Not phishing answers: the list (moderators see it), and an admin removes one.

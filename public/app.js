@@ -1304,7 +1304,8 @@
             (!isSpam || moves) && canSender ? spamSenderBox(m.spamKey ? `${m.spamKey}'s` : 'its sender\'s') : null,
             (!isSpam || moves) && !canSender ? unverifiedSenderOpt(m) : null,
             !canSender ? dmarcExceptionOpt(m) : null,
-            rescanButton(m, 'btn'));
+            rescanButton(m, 'btn'),
+            quiet ? null : knownPhoneOffer(m));
         const verdictText = pasted ? 'Checked from a pasted copy: nothing was stored, moved or counted.'
             : m.userReported && !m.markedBy ? `Its reader reported it as phishing with Gmail's Report phishing${m.userReported.at ? `, ${when(m.userReported.at)}` : ''}. No admin has answered it yet: answer it below (Review → Reported lists it).`
             : m.falseAlarm === true && m.releasedByUser && !m.markedBy ? 'Its reader moved it back to the Inbox, so it counts as safe for now. No admin has looked at it yet: answer it below.'
@@ -1906,6 +1907,51 @@
     const promoSpamCard = () => promoCompanyCard({ api: '/api/promotional-spam', title: 'Promotional senders sent to Spam', byHead: 'Answered Spam by',
         sub: 'Companies whose promotional mail an admin answered Spam (Review → Promotional, with "also send future mail straight to Spam"): their later promotional mail goes straight to Spam, from any of their addresses or mailing subdomains. Their receipts and other mail are checked as usual. A person who takes its mail back out of Spam keeps getting it.',
         removed: (c) => `${c}'s promotional mail is listed in Review again (addresses on Spam senders still go to Spam).` });
+    // (0.6.199) Known phone numbers: numbers whose owner your admins know (a vendor's support line, your own offices). A "call
+    // this number" email that gives only known numbers isn't counted as the callback scam (src/engine/phones.js). Admins only.
+    const phoneShown = (n) => `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`;
+    // (0.6.199) On an email's page: the numbers a "call this number" email gives (its callback-numbers sign), to add one to
+    // Known phone numbers once an admin has checked it on the company's own website. Folded away: it must be deliberate.
+    function knownPhoneOffer(m) {
+        if (isModerator() || !m || !Array.isArray(m.signals)) return null;
+        const sg = m.signals.find(x => x && x.kind === 'callback-numbers' && Array.isArray(x.phones) && x.phones.length);
+        if (!sg) return null;
+        const domain = (m.sender && m.sender.domain) || '';
+        const pick = h('select', { 'aria-label': 'The number' }, sg.phones.map(n => h('option', { value: n, text: phoneShown(n) })));
+        const label = h('input', { type: 'text', value: domain ? `${domain} support` : '', maxlength: '80', 'aria-label': 'Whose number it is' });
+        const add = h('button', { class: 'btn', type: 'button', onclick: async () => {
+            try { await api('/api/known-phones', { method: 'POST', body: { number: pick.value, label: label.value } }); toast(`${phoneShown(pick.value)} is now a known number: a "call this number" email that gives only known numbers isn't counted as the scam. Use Check again on this email to see it judged that way.`); }
+            catch (e) { toast(e.message, { error: true }); }
+        } }, 'Add to Known phone numbers');
+        return h('details', { class: 'known-phone-opt' }, h('summary', { class: 'small', text: 'Is a number it gives the company\'s real one? Add it to Known phone numbers' }),
+            h('p', { class: 'small muted', text: 'Only after checking it on the company\'s own website or in your own records: the scam types its own number into a real invoice, and a scammer\'s number added here would hide the next one.' }),
+            h('div', { class: 'actions' }, pick, label, add));
+    }
+    async function knownPhonesCard() {
+        if (isModerator()) return null;
+        let d;
+        try { d = await api('/api/known-phones'); } catch (e) { return null; }
+        const number = h('input', { type: 'tel', placeholder: '800-555-0100', 'aria-label': 'Phone number', autocomplete: 'off' });
+        const label = h('input', { type: 'text', placeholder: 'Whose: the company or office it reaches', 'aria-label': 'Whose number it is', maxlength: '80', autocomplete: 'off' });
+        const add = h('button', { class: 'btn', type: 'button', onclick: async () => {
+            try { await api('/api/known-phones', { method: 'POST', body: { number: number.value, label: label.value } }); toast('Added to Known phone numbers.'); render(); }
+            catch (e) { toast(e.message, { error: true }); }
+        } }, 'Add');
+        const remove = (n) => async () => {
+            if (!window.confirm(`Remove ${phoneShown(n)} from Known phone numbers? "Call this number" emails that give it are counted again.`)) return;
+            try { await api('/api/known-phones', { method: 'POST', body: { remove: n } }); toast('Removed.'); render(); } catch (e) { toast(e.message, { error: true }); }
+        };
+        return h('section', { class: 'card spaced' }, h('h2', { text: 'Known phone numbers' }),
+            h('p', { class: 'sub', text: 'Numbers whose owner you know: a vendor\'s or payment service\'s support line, your own offices. The "call this number" scam types its own number into a real invoice or bill; an email whose only numbers are on this list (or the built-in ones below) isn\'t counted as that scam, as calling them reaches who they say. Add a number only from the company\'s own website or your own records, never from the email itself. An email\'s page also offers to add the numbers a flagged email gives, once you have checked them.' }),
+            d.list.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Whose', 'Added by', ''].map(t => h('th', { text: t })))),
+                h('tbody', {}, d.list.map(x => h('tr', {}, h('td', { 'data-label': 'Number', text: phoneShown(x.number) }), h('td', { 'data-label': 'Whose', text: x.label }),
+                    h('td', { 'data-label': 'Added by', class: 'small', text: `${x.by || ''}${x.at ? `, ${when(x.at)}` : ''}` }),
+                    h('td', {}, h('button', { class: 'btn sm', type: 'button', onclick: remove(x.number) }, 'Remove')))))))
+                : h('p', { class: 'muted', text: 'None added yet.' }),
+            h('div', { class: 'actions' }, number, label, add),
+            h('details', {}, h('summary', { class: 'small', text: `Built in (${num(d.builtIn.length)}): read from each company's own website` }),
+                h('ul', { class: 'small plain-list' }, d.builtIn.map(x => h('li', { text: `${phoneShown(x.number)}: ${x.label}` })))));
+    }
     // (0.6.56) Remembered Not phishing answers: identical emails an admin answered Not phishing (src/remember.js); an admin
     // removes one (its later copies are judged as usual again); moderators see the list.
     async function rememberedCard() {
@@ -2264,7 +2310,7 @@
     async function allowlist() {
         const d = await settingsData();
         const TRUSTED_ROWS = ALLOW_ROWS.filter(r => r.key !== 'allowLinkDomains'), LINK_ROWS = ALLOW_ROWS.filter(r => r.key === 'allowLinkDomains');
-        const brand = await brandSendersCard(), kept = await spamRescuedCard(), promoKept = await promoKeptCard(), promoSpam = await promoSpamCard(), staffSenders = await staffSendersCard(), remembered = await rememberedCard();
+        const brand = await brandSendersCard(), kept = await spamRescuedCard(), promoKept = await promoKeptCard(), promoSpam = await promoSpamCard(), staffSenders = await staffSendersCard(), remembered = await rememberedCard(), knownPhones = await knownPhonesCard();
         if (remembered) remembered.insertBefore(listHead('remembered'), remembered.children[1]);
         if (brand) brand.insertBefore(listHead('brand'), brand.children[1]);
         if (kept) kept.insertBefore(listHead('kept'), kept.children[1]);
@@ -2306,6 +2352,7 @@
             kept,
             remembered,
             staffSenders,
+            knownPhones,
             promoSpam,
             promoKept];
     }
@@ -4504,6 +4551,21 @@
                 ['Paste it above with the project ID: it is tried with Lumu first (a request for one open incident). Lumu refusing it (401), or a plan without the Defender API (403), is said plainly; only a key that works is saved.'],
                 ['The incidents are fetched within 10 minutes; the Incidents line (Status, above) shows how many domains they hold and when they were last checked.']],
             placeholder: 'Defender API key'
+        },
+        // (0.6.199) The FTC's Do Not Call complaints: numbers reported as unwanted callers (src/intel/ftc.js)
+        ftc: {
+            title: 'FTC reported numbers', label: 'FTC reported numbers', always: true,
+            sub: 'The business phone numbers people reported to the FTC\'s Do Not Call list in the last 30 days, downloaded from the FTC\'s own API with a free api.data.gov key. A "call this number" email that gives one of them gets a warning sign.',
+            benefits: [
+                ['Scam call centers. ', 'The "your order is confirmed, call us to cancel" emails give a number that is new each week; the same numbers are often reported by people they called.'],
+                ['Only the numbers. ', 'Each day\'s complaints are downloaded once; only the company numbers and how often each was reported are kept, never the other details (the caller\'s city and state, the subject).'],
+                ['Never your mail. ', 'Nothing from any email is sent to the FTC: the numbers are matched here, from the downloaded list.'],
+                ['Unverified. ', 'The FTC doesn\'t check the complaints, so a reported number adds a sign (2 points), never a verdict on its own. Your Known phone numbers (Settings → Sender lists) are never counted.']],
+            costs: () => 'Costs: none (the key is free; api.data.gov allows about 1,000 requests an hour, and the hourly job uses a few dozen). The last 30 days fill in over the first days; after that each new day is downloaded within a few hours.',
+            steps: [['Ask for a key at ', ['api.data.gov/signup', 'https://api.data.gov/signup/'], ' (a name and an email address; a shared mailbox of the district is fine). The key arrives by email at once.'],
+                ['Paste it above with the project ID: it is tried with the FTC\'s API first (one complaint of two days ago).'],
+                ['The Downloaded line (Status, above) shows how many of the last 30 days are complete and how many numbers they hold.']],
+            placeholder: 'api.data.gov key'
         }
     };
     async function optionalPage(id) {
@@ -4512,9 +4574,9 @@
         const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
         const keyText = o.saved ? `Saved by ${o.saved.by}, ${when(o.saved.at)}. It is kept in Secret Manager and never shown here again.`
             : !o.available ? 'Can\'t be saved here yet: this installation needs bash deploy/upgrade.sh from Cloud Shell once (it sets up Secret Manager for the key).' : 'None saved.';
-        const working = !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
-        const bad = o.on && (!o.saved || (hl && !hl.ok));
-        const sw = o.on ? confirmForm('Turn off', '/api/policy', () => ({ key: id, value: false }), () => `${def.label} is off (within 30 seconds everywhere).`)
+        const working = def.always && !o.saved ? 'Not used: no key saved.' : !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
+        const bad = o.on && (!o.saved || (hl && !hl.ok)) && !(def.always && !o.saved);
+        const sw = def.always ? null : o.on ? confirmForm('Turn off', '/api/policy', () => ({ key: id, value: false }), () => `${def.label} is off (within 30 seconds everywhere).`)
             : o.saved ? confirmForm('Turn on', '/api/policy', () => ({ key: id, value: true }), () => `${def.label} is on (within 30 seconds everywhere).`) : h('div', { class: 'small muted', text: 'Save a key below first.' });
         const keyInput = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: def.placeholder, 'aria-label': `${def.label} key`, 'data-lpignore': 'true', 'data-1p-ignore': 'true' });
         const turnOn = h('input', { type: 'checkbox', checked: !o.on });
@@ -4534,13 +4596,14 @@
             } catch (e) { err.textContent = e.message; ready(); }
             finally { acting--; busyEnd(bt); }
         });
-        const quota = id === 'spamhaus' && o.quota ? kvRow('Lookups today', `${num(o.quota.today)} of ${num(o.quota.max)} (${o.quota.stopped ? 'stopped for the day: the rest of today\'s mail isn\'t looked up with Spamhaus' : 'the day\'s limit'}).`)
+        const quota = id === 'ftc' ? (o.data ? kvRow('Downloaded', `${num(o.data.complete)} of the last ${num(o.data.days)} days complete; ${num(o.data.numbers)} reported numbers`) : null)
+            : id === 'spamhaus' && o.quota ? kvRow('Lookups today', `${num(o.quota.today)} of ${num(o.quota.max)} (${o.quota.stopped ? 'stopped for the day: the rest of today\'s mail isn\'t looked up with Spamhaus' : 'the day\'s limit'}).`)
             : (id === 'abusech' || id === 'lumu') && (o.lists || []).length ? kvRow(id === 'lumu' ? 'Incidents' : 'Lists', h('ul', { class: 'plain-list' }, o.lists.map(l => h('li', {}, l.missed ? alertIcon('Missed its download') : null,
                 `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} ${l.kind === 'ip' ? 'server address' : 'domain'}${l.count === 1 ? '' : (l.kind === 'ip' ? 'es' : 's')} counting (History, below), checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
             : null;
         // (abuse.ch: also one of its lists that missed its download)
         const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
-        const optState = !o.on ? 'off' : bad || listBad ? 'bad' : 'on';
+        const optState = !o.on || (def.always && !o.saved) ? 'off' : bad || listBad ? 'bad' : 'on';
         return [serviceTitle(def.title, optState, SERVICE_WORDS[optState]), h('p', { class: 'sub', text: def.sub }),
             bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${def.label} is on, but it isn't working. ` }), working)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
@@ -4548,7 +4611,7 @@
                 h('ul', { class: 'benefits' }, def.benefits.map(([b, t]) => h('li', {}, h('b', { text: b }), t))),
                 h('div', { class: 'small muted', text: def.costs(o) })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
-                kvRow(def.label, o.on ? 'On' : 'Off'), kvRow('Key', keyText), kvRow('Lookups', working), quota,
+                def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow('Key', keyText), kvRow('Lookups', working), quota,
                 kvRow('Changes', 'Each needs the Google Cloud project ID, applies everywhere within 30 seconds, and is noted in Health → Activity → What admins did. The key refused is an alert: the admins are emailed.')),
                 h('div', { class: 'actions' }, sw)),
             o.available ? h('section', { class: 'card spaced' }, h('h2', { text: o.saved ? 'Replace the key' : 'Add the key' }),
@@ -4556,12 +4619,12 @@
                 def.keyNote ? h('div', { class: 'alert warning key-note', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '⏳' }), h('div', { class: 'grow', text: def.keyNote })) : null,
                 h('div', { class: 'policy-form sb-form' },
                     h('label', { class: 'project' }, h('span', { text: 'Key' }), keyInput),
-                    o.on ? null : h('label', { class: 'choice' }, turnOn, h('span', { text: `Turn ${def.label} on once the key works` })),
+                    o.on || def.always ? null : h('label', { class: 'choice' }, turnOn, h('span', { text: `Turn ${def.label} on once the key works` })),
                     h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project),
                     d.demoProjectId ? h('div', { class: 'small muted', text: `Demo mode: the project ID is ${d.demoProjectId}; any well-formed key is accepted, and nothing is sent anywhere.` }) : null,
                     h('div', { class: 'actions' }, save), err),
                 o.saved ? h('div', { class: 'spaced-top' }, h('h3', { text: 'Remove the key' }),
-                    h('div', { class: 'small muted', text: `Turns ${def.label} off and destroys every copy of the key in Secret Manager.` }),
+                    h('div', { class: 'small muted', text: `${def.always ? 'Stops the downloads' : `Turns ${def.label} off`} and destroys every copy of the key in Secret Manager.` }),
                     confirmForm('Remove the key', '/api/keys/remove', () => ({ id }), () => `The key was removed, and ${def.label} is off.`)) : null) : null,
             id === 'lumu' ? await lumuHistorySection() : null,
             h('section', { class: 'card spaced' }, h('h2', { text: 'Getting a key' }),
@@ -5061,7 +5124,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -5075,7 +5138,7 @@
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
         health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
-            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
+            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'FTC numbers']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
             ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],

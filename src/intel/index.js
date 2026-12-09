@@ -14,6 +14,7 @@ const { createApiKey } = require('./apikey');
 const { abusechFeeds, testAbusechKey, KEY_RE: ABUSECH_KEY_RE } = require('./abusech');
 const { lumuFeeds, testLumuKey, KEY_RE: LUMU_KEY_RE } = require('./lumu');
 const { createLumuHistory } = require('./lumu-history');
+const { createFtc, testFtcKey, KEY_RE: FTC_KEY_RE } = require('./ftc');
 const { createSpamhaus, KEY_RE: SPAMHAUS_KEY_RE } = require('./spamhaus');
 
 // secrets: Secret Manager for the Safe Browsing key (src/secrets.js), when install.sh set it up
@@ -26,14 +27,16 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
     const sbKey = createSafeBrowsingKey({ cfg, store, secrets, http, log });
     if (secretsFor === undefined) {
         const mk = (name) => (name ? require('../secrets').createSecrets({ name }) : null);
-        secretsFor = { spamhaus: mk(cfg.spamhausSecret), abusech: mk(cfg.abusechSecret), lumu: mk(cfg.lumuSecret) };
+        secretsFor = { spamhaus: mk(cfg.spamhausSecret), abusech: mk(cfg.abusechSecret), lumu: mk(cfg.lumuSecret), ftc: mk(cfg.ftcSecret) };
     }
     const spamhaus = createSpamhaus({ cfg, store, resolver, log });
     const keys = {
         spamhaus: createApiKey({ id: 'spamhaus', label: 'Spamhaus', store, secrets: secretsFor.spamhaus, keyRe: SPAMHAUS_KEY_RE, test: (k) => spamhaus.testKey(k), log, offline }),
         abusech: createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: secretsFor.abusech, keyRe: ABUSECH_KEY_RE, test: (k) => testAbusechKey(http, k), log, offline }),
         // (0.6.132) Lumu Defender's company key (src/intel/lumu.js)
-        lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: secretsFor.lumu || null, keyRe: LUMU_KEY_RE, test: (k) => testLumuKey(http, k), log, offline })
+        lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: secretsFor.lumu || null, keyRe: LUMU_KEY_RE, test: (k) => testLumuKey(http, k), log, offline }),
+        // (0.6.199) the FTC's Do Not Call complaints (src/intel/ftc.js): a free api.data.gov key
+        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: secretsFor.ftc || null, keyRe: FTC_KEY_RE, test: (k) => testFtcKey(http, k), log, offline, upgradeWords: 'upgrade from Cloud Shell once (bash deploy/upgrade.sh from the unzipped new version); it sets up Secret Manager for it (spruce-ftc-key).' })
     };
     spamhaus.setKey(keys.spamhaus);
     // (always made: the ownership lookups use its registry list even when the site-age checks are off)
@@ -56,6 +59,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         // the phishing lists, and abuse.ch's when it is on with a key (0.5.37), and Lumu's incidents (0.6.132)
         feeds: cfg.phishingLists ? createFeeds({ http, store, engine, log, extra: () => [...abusechFeeds({ cfg, key: keys.abusech, http }), ...lumuFeeds({ cfg, key: keys.lumu, http, history: lumuHistory })] }) : null,
         lumuHistory,
+        // (0.6.199) the numbers reported to the FTC's Do Not Call list, the last 30 days: downloaded while a key is saved
+        ftc: offline ? null : createFtc({ http, store, key: keys.ftc, log }),
         rdap: cfg.siteAge ? rdap : null,
         // (0.5.64) Whether a sender's domain is the brand its name claims, from public records (DNS, RDAP); always on.
         // (0.6.47) With WHOIS for a registrant RDAP leaves blank (port 43; the domain name only).

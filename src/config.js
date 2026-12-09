@@ -129,6 +129,7 @@ function loadConfig(env = process.env) {
         spamhausDailyMax: Math.min(100000, Math.max(1000, Math.round(num(env.SPAMHAUS_DAILY_MAX, 90000)))),
         abusech: bool(env.ABUSECH, false),
         abusechSecret: env.ABUSECH_SECRET || '',
+        ftcSecret: env.FTC_SECRET || '',   // (0.6.199) Secret Manager's secret for the FTC's api.data.gov key
         // (0.6.132) Lumu: the domains of the district's own open Lumu Defender incidents (src/intel/lumu.js), with its key.
         lumu: bool(env.LUMU, false),
         lumuSecret: env.LUMU_SECRET || '',

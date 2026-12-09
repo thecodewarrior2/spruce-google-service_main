@@ -362,7 +362,8 @@ async function buildDemo({ now = Date.now(), cfg }) {
     intel.keys = {
         spamhaus: createApiKey({ id: 'spamhaus', label: 'Spamhaus', store, secrets: memorySecrets(), keyRe: require('../intel/spamhaus').KEY_RE, test: async () => ({ ok: true }), offline: true }),
         abusech: createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: require('../intel/abusech').KEY_RE, test: async () => ({ ok: true }), offline: true }),
-        lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: memorySecrets(), keyRe: require('../intel/lumu').KEY_RE, test: async () => ({ ok: true }), offline: true })
+        lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: memorySecrets(), keyRe: require('../intel/lumu').KEY_RE, test: async () => ({ ok: true }), offline: true }),
+        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: memorySecrets(), keyRe: require('../intel/ftc').KEY_RE, test: async () => ({ ok: true }), offline: true })
     };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };
     // (0.6.170) Settings → Lumu → History in the demo: made-up incidents' domains and server addresses (documentation ranges),

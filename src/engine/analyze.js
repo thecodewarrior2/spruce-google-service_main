@@ -540,6 +540,11 @@ async function analyzeOnce(facts, ctx = {}) {
     safe(() => partnerNameInContext(signals));
     // (0.6.20) A brand's name on an established company's own domain that sends about the brand's product it runs.
     safe(() => establishedSenderInContext(E, facts, judged, signals, verified));
+    // (0.6.199) Whose number a "call this number" email gives (src/engine/phones.js): a known one (a company's own support line,
+    // or Settings → Sender lists → Known phone numbers: ctx.knownPhones) makes the callback signs count 0; one the FTC's Do
+    // Not Call complaints named (ctx.reportedPhone, src/intel/ftc.js) adds a sign.
+    safe(() => require('./phones').phoneContext(signals, { subject: facts.subject, bodyText, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
+        known: ctx.knownPhones || null, reported: ctx.reportedPhone || null }));
     const spam = safeOne(() => signsNeedingCompany(signals, facts, inside, { verified, senderAge: net.senderAge }));
     const base = { status: ctx.trusted ? 'trusted' : 'clean', reasons: [], move: false };
     const verdict = E.applyEmailSignals(base, signals) || base;

@@ -40,7 +40,9 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
        ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Spamhaus): domain and host names, with the DQS key
        ··▶ urlhaus-api / threatfox-api    OFF by default (Settings → abuse.ch): the lists' downloads, with the key
        ··▶ defender.lumu.io               OFF by default (Settings → Lumu): the district's open incidents, with the key
-                                          (keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key, spruce-lumu-key)
+       ··▶ api.ftc.gov                    Only with a key (Settings → FTC reported numbers): past days' Do Not Call complaints
+                                          (keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key, spruce-lumu-key,
+                                          spruce-ftc-key)
        ◀── Firestore blobs/feed_*         the phishing lists, gzipped, shared by every instance
 ```
 
@@ -189,7 +191,7 @@ Firestore, in your own project and region (`src/store/firestore.js`). Each docum
 | `cache` | registry dates of domains; brand-ownership answers (0.5.64); Safe Browsing's answers (0.6.54: a hash of the link address, never the address, and the verdict); (0.6.77) Spamhaus's answers and Cloudflare's site checks (a hash of the domain or host, and the answer) | 30 days (an unknown answer: 1 day); Safe Browsing: a listed link 1 day, a clean one 2 hours (kept 3 days for a re-check after an update; 0.6.139), and the quota pause (`sbpause`, until Google resets the quota); Spamhaus: an hour (6 hours for that re-check); Cloudflare: a blocked site 1 day, others 6 hours |
 | `state` | one document per setting or state: the policy changed on the dashboard (`policy-*`), the brake, the lists' health, each optional service's key metadata (never the key) and health, the re-check queue, the look-alike watch, the phishing-training rules (secret values as hashes), the last update, the weekly summary and retraining switches… (0.6.107) A large one is kept compressed in parts: `state/{name}` says how many and `state/{name}~{gen}~{i}` hold them (below) | until changed |
 
-Secrets (the Safe Browsing, Spamhaus, abuse.ch and Lumu keys) are only in Secret Manager.
+Secrets (the Safe Browsing, Spamhaus, abuse.ch, Lumu and FTC keys) are only in Secret Manager.
 
 **Shared state in parts (0.6.107).** Firestore refuses a document over 1 MiB, or one with more than 20,000 index entries,
 and indexes every field inside a map (about two entries each). The shared lists are one state each (company domains,
@@ -764,6 +766,15 @@ All off by default, each turned on on its own Settings page with a key kept in S
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's
   servers).
 - **abuse.ch**: URLhaus's 30-day export and ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses), downloaded daily like the phishing lists.
+- **FTC reported numbers** (0.6.199, `src/intel/ftc.js`): with an api.data.gov key saved, the hourly job
+  (`pipeline.js ftcStep`, up to 20 seconds a run) downloads the FTC's Do Not Call complaints of each past day
+  (`GET https://api.ftc.gov/v0/dnc-complaints?created_date=…&items_per_page=50&offset=…`), the most recent incomplete day
+  first, continuing where the last run stopped. Only valid 10-digit company numbers and their counts are kept (state
+  `ftc-YYYY-MM-DD`: `s` "number:count,…", `offset`, `done`); days older than 30 are deleted. Each instance reads the 30
+  days into memory every 3 hours; `phoneContext` (`src/engine/phones.js`) asks it for the numbers a callback email gives.
+  **Known phone numbers** (state `knownPhones`, number → { label, by, at }; `GET/POST /api/known-phones`, admins only;
+  in the settings backup's Sender lists) and the built-in `KNOWN` list make the callback signs count 0 when every number
+  an email gives is known.
 - **Lumu** (0.6.132): the district's open Lumu Defender incidents (`POST /api/secops/incidents/open`, every page), at most
   every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
   Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch

@@ -55,6 +55,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   "You sent", "You received a payment"), from the service's domain with DMARC passing: its footer says "if you don't
   recognize this payment, contact support at <number>", which is the service's own line. Requests and invoices, and
   receipts for less than a dollar (a note slipped into a few cents sent), are still judged.
+  (0.6.199) **Whose number it is:** the email's page lists the numbers it gives to call. When every one is a known number
+  (built in: a few support lines read from the companies' own sites; or Settings → Sender lists → Known phone numbers, your
+  admins' list), the "call this number" signs aren't counted: a real invoice that gives the company's own support line
+  isn't a scam. Any other number keeps them, and a number people reported to the FTC's Do Not Call list as an unwanted
+  caller in the last 30 days adds 2 (`callback-number-reported`; Settings → FTC reported numbers, with a free api.data.gov
+  key). The FTC doesn't verify complaints, so the number alone never decides.
 - (0.6.115) **The picture-only lure:** an email whose message is a dozen picture pieces and no text (filters that read
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a

@@ -10,7 +10,7 @@
 // answers were (worked out from the records as admins answer), like the records it comes from; how long it is kept
 // (answersLogDays) is a policy setting, and is in it.
 //
-// The API keys (Safe Browsing, Spamhaus, abuse.ch, Lumu) are in it only when the admin ticks it, and then only encrypted with
+// The API keys (Safe Browsing, Spamhaus, abuse.ch, Lumu, FTC) are in it only when the admin ticks it, and then only encrypted with
 // a passphrase they type (AES-256-GCM, the key from scrypt): the file never holds a key in the clear, the passphrase is
 // never kept, and without it the keys can't be read (everything else still imports).
 //
@@ -32,17 +32,17 @@ const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 // The sections, in the order the page shows them. states: the state documents a section is made of (maps of entries).
 const SECTIONS = [
     { id: 'policy', label: 'Policy', what: 'the mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from' },
-    { id: 'senders', label: 'Sender lists', what: 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept and sent to Spam, accounts that send under staff names, spam people took back, DMARC exceptions',
-        states: ['spamSenders', 'spamSendersRemoved', 'brandSenders', 'confirmedDomains', 'provenDomains', 'promoKept', 'promoSpam', 'staffNameSenders', 'spamRescued', 'dmarcExceptions'] },
+    { id: 'senders', label: 'Sender lists', what: 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept and sent to Spam, accounts that send under staff names, Known phone numbers, spam people took back, DMARC exceptions',
+        states: ['spamSenders', 'spamSendersRemoved', 'brandSenders', 'confirmedDomains', 'provenDomains', 'promoKept', 'promoSpam', 'staffNameSenders', 'spamRescued', 'dmarcExceptions', 'knownPhones'] },
     { id: 'remembered', label: 'Remembered answers', what: 'the answers kept for the same email sent again, and for its near copies', states: ['rememberedSafe', 'nearCopies'] },
     { id: 'phishTraining', label: 'Phishing training', what: 'the rules that recognize your phishing-training emails, and their link domains', states: ['phishTraining'] },
     { id: 'lookalikes', label: 'Look-alike marks', what: 'the look-alikes of your domain an admin marked (yours, harmless, a threat)' },
     { id: 'switches', label: 'Switches', what: 'the weekly summary, Link clicks, User reports, the retraining export' },
-    { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus, abuse.ch and Lumu keys, encrypted with your passphrase' }
+    { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus, abuse.ch, Lumu and FTC keys, encrypted with your passphrase' }
 ];
 const SECTION_IDS = SECTIONS.map(s => s.id);
-const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech', 'lumu'];
-const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu' };
+const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'ftc'];
+const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu', ftc: 'FTC reported numbers' };
 const SWITCHES = ['digest', 'clickLogs', 'userReports', 'trainingExport'];
 const SWITCH_LABELS = { digest: 'Weekly summary email', clickLogs: 'Link clicks', userReports: 'User reports', trainingExport: 'Retraining export' };
 
@@ -145,7 +145,7 @@ async function exportSettings({ service, store, cfg, keys = {}, by, includeKeys 
 // Each entry the file adds or changes is now checked as its page checks it; one that fails is left out (the preview and
 // the import say which, and why). Entries already here, unchanged, stay as they are. Dates are never later than now.
 const DATE_FIELDS = ['at', 'last', 'first', 'since'];
-const LIST_MAX = { dmarcExceptions: 500, confirmedDomains: 500, brandSenders: 500, staffNameSenders: 500, spamRescued: 300, promoKept: 3000 };
+const LIST_MAX = { dmarcExceptions: 500, confirmedDomains: 500, brandSenders: 500, staffNameSenders: 500, spamRescued: 300, promoKept: 3000, knownPhones: 500 };
 const ADDRESS_RE = /^[^\s@"<>]+@[a-z0-9.-]+\.[a-z]{2,63}$/;
 function entryRefusal(name, key, v, ctx) {
     const { E, P, cfg, service } = ctx;
@@ -183,6 +183,8 @@ function entryRefusal(name, key, v, ctx) {
             return null;
         }
         case 'provenDomains': return trustedDomain(k);
+        // (0.6.199) a phone number (10 digits) and its label
+        case 'knownPhones': return require('./engine/phones').normalize(k) === k ? (String(v.label || '').trim() ? null : 'it has no label') : `"${k.slice(0, 20)}" isn't a 10-digit phone number`;
         case 'staffNameSenders': case 'spamRescued': case 'promoKept': case 'spamSendersRemoved': {
             if (k.includes('@') && own(k.split('@').pop())) return 'your own addresses can\'t be on this list';
             return addressOrDomain(k);
