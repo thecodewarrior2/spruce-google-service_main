@@ -1,5 +1,5 @@
 'use strict';
-// 0.6.17: Threats → Re-checked. "Mark all as seen" takes every listing off the page (not only the banners), and each
+// 0.6.17: Mail → Re-checked. "Mark all as seen" takes every listing off the page (not only the banners), and each
 // listing has its own "Mark as seen"; something new found in one brings it back. Every record here is made up.
 const test = require('node:test');
 const assert = require('node:assert');

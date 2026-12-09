@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.201: No Threats menu: its pages are in Mail and Settings
+
+Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
+11).
+
+- The menu no longer has **Threats**. **Campaigns** and **Re-checked** are now under **Mail** (Emails, Check an email,
+  Campaigns, Re-checked, Users), and **Look-alikes** under **Settings → Protection** (Policy, Sender lists, Look-alikes).
+- The pages keep their addresses (`#/campaigns`, `#/rechecked`, `#/lookalikes`), so links in alerts, bookmarks and Today's
+  banners still open them. Moderators still see Campaigns and Re-checked; Look-alikes stays for admins.
+- On a phone, the tab bar has Today, Review, Mail, Health and More.
+- Alerts, the dashboard's own text and the docs now say "Mail → Campaigns", "Mail → Re-checked" and "Settings →
+  Look-alikes".
+
 ## 0.6.200: An outside email forwarded inside your organization keeps its sender check
 
 Changes how email is judged (checks level 135: after the update, recent delivered mail is checked again). No installation

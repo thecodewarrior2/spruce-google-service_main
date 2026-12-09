@@ -231,7 +231,7 @@ function loadConfig(env = process.env) {
         // A group whose members may use the dashboard too (read as DIRECTORY_ADMIN; groups inside it count).
         adminGroups: list(env.ADMIN_GROUP),
         // (0.6.1) Moderators: the members of this group (spruce-moderators@ORG by default, set by deploy/install.sh;
-        // off = none) may use Today, Review, Threats → Campaigns and Re-checked, Mail and Help, answer the review
+        // off = none) may use Today, Review, Mail (with Campaigns and Re-checked) and Help, answer the review
         // queue, and confirm, dismiss or search for a whole campaign; never Health, Settings, Look-alikes, the CSV
         // export, the brake, or moving back an email nobody marked a false alarm (src/server.js, MODERATOR_ROUTES).
         moderatorGroups: String(env.MODERATOR_GROUP || '').trim().toLowerCase() === 'off' ? [] : list(env.MODERATOR_GROUP),

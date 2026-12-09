@@ -148,7 +148,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 ### Gmail's logs couldn't be read (`click-logs`)
 - **When:** Settings → Link clicks is on (off by default), and Google refused the service's request for
   Gmail's logs about re-checked mail.
-- **What it means for mail:** nothing for the checks. Threats → Re-checked can't say who clicked a link in
+- **What it means for mail:** nothing for the checks. Mail → Re-checked can't say who clicked a link in
   mail found to be phishing after delivery; it still says who got it and whether it was opened.
 - **Usually:** the directory admin (`DIRECTORY_ADMIN`, which Link clicks reads the logs as) doesn't have the Reports
   privilege (Google: "not authorized to read activity records"; tick Reports on its SPRUCE group reader role), the scope `https://www.googleapis.com/auth/admin.reports.audit.readonly` isn't on the service's
@@ -202,17 +202,17 @@ Mail is still checked; one source of evidence is missing until it comes back.
 
 ### Moving a campaign is paused (`campaign-held`)
 - **When:** many copies of one campaign were moved on evidence nothing outside the email confirms.
-- **What to do:** Threats → Campaigns → open it → **Confirm phishing** (every copy to Spam) or **False alarm**
+- **What to do:** Mail → Campaigns → open it → **Confirm phishing** (every copy to Spam) or **False alarm**
   (the moved ones back to the Inbox).
 
 ### A large campaign (`campaign`)
 - **When:** many copies of one campaign were moved to Spam.
-- **What to do:** nothing needed. Threats → Campaigns lists who received it, if you want to warn them.
+- **What to do:** nothing needed. Mail → Campaigns lists who received it, if you want to warn them.
 
 ### One outside account shared with many of your people (`mass-share`)
 - **When:** the same outside account sent a document share or signature request to 10 or more of your
   people within an hour (the usual sign of an account taken over elsewhere).
-- **What to do:** if it's phishing, Threats → Campaigns → open it → **Confirm phishing** moves every copy.
+- **What to do:** if it's phishing, Mail → Campaigns → open it → **Confirm phishing** moves every copy.
 
 ### Re-checked mail (`recheck`)
 - **When:** an email already delivered to an Inbox is found to be phishing on a re-check: a phishing list
@@ -225,7 +225,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
   check on arrival would have: moved each copy still in an Inbox to Spam (enforce mode, through the
   brakes), or recorded it as "would move" (monitor mode). A copy its reader had already archived or
   deleted is left where it is.
-- **What to do:** dashboard, **Threats → Re-checked**: every copy, who got it, when it was delivered,
+- **What to do:** dashboard, **Mail → Re-checked**: every copy, who got it, when it was delivered,
   whether it had been opened, and (Settings → Link clicks on) whether a link in it was clicked. Warn the
   people who opened it; for anyone who may have typed a password, see "A link was clicked" below. "Mark as
   seen" on a card, or "Mark all as seen", takes it off that page and the banner on Today and Messages (0.6.17).
@@ -238,7 +238,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** in the Admin console, for that user: reset the password, sign them out of every session
   (Users → the user → Security), check their recent sign-ins and any mail-forwarding rule or app access
   added since (Security → Investigation tool, or Reporting → Audit and investigation). Talk to them: what
-  did they type in? Threats → Re-checked shows when they clicked.
+  did they type in? Mail → Re-checked shows when they clicked.
 
 ### A look-alike of your domain (`lookalike`)
 - **When:** the look-alike watch (0.5.36) finds a newly registered domain that imitates yours: a letter left
@@ -251,7 +251,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What it means:** someone may be preparing payroll, vendor or "the superintendent asks" fraud. From now
   on, mail from it, replies sent to it and links to it are strong signs of phishing (they move mail with the
   rules).
-- **What to do:** dashboard, **Threats → Look-alikes**: whether it has mail servers or a website, and when it
+- **What to do:** dashboard, **Settings → Look-alikes**: whether it has mail servers or a website, and when it
   was registered. If your district registered it (a defensive registration), mark it **It's ours**. Otherwise
   warn the business office and payroll; consider reporting it to the registrar, and blocking it in Gmail
   (Admin console → Apps → Gmail → Spam, phishing and malware → Blocked senders).

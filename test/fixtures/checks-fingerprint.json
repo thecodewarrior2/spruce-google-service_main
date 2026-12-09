@@ -1,5 +1,5 @@
 {
   "checksLevel": 135,
-  "fingerprint": "cfa65d578503d0b7cf7e4d8c50898f14ae8693d40ce67ff0cf31eaac9d706ad4",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "cd02fa42f23804f4ff68c75708800f26fba1c5166d2c7d01d007382e8cecfada",
+  "note": "Recorded by tools/checks-level.js --cosmetic: the menu's new places in alerts and comments (Mail → Campaigns, Mail → Re-checked, Settings → Look-alikes)"
 }

@@ -299,7 +299,7 @@ starts a sweep (`state/updateRecheck`) of the `seen` markers of the mail deliver
 queued as the queue has room (1,500 an hour at most), up to `RECHECK_AFTER_UPDATE_MAX`. Mail that arrived
 after the instance started was judged by the new version already and isn't taken. A version that changes
 only the dashboard, wording or documentation keeps the level and re-checks nothing. An email its reader archived or deleted, or one an
-admin decided on, is never moved. Threats → Re-checked lists them with who got each copy and whether they opened
+admin decided on, is never moved. Mail → Re-checked lists them with who got each copy and whether they opened
 it; with Link clicks on, Gmail's logs (Admin SDK Reports API) add who clicked a link in it.
 
 (0.6.70.) **What limits the re-checks.** The queue (`state/recheckQueue`) holds at most 3,000 emails and stays under

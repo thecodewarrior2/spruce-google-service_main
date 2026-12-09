@@ -125,7 +125,7 @@
         return Object.entries(counts).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
     }
 
-    // Threats → Campaigns: the last n days' records by campaign (the same email to many people), the most
+    // Mail → Campaigns: the last n days' records by campaign (the same email to many people), the most
     // recipients first, each with its most common reason.
     function campaigns(records, now, n) {
         const since = now - n * DAY;

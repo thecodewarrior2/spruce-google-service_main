@@ -15,7 +15,7 @@
 //                                  MODERATOR_GROUP for the review routes only (MODERATOR_ROUTES). POSTs need the
 //                                  x-requested-with: spruce-dashboard header. By page (the `api` table below):
 //     Today, Review            GET overview, pending, review; POST mark, unclear, rescan, bulk, release, resume
-//     Threats                  GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
+//     Campaigns, Re-checked    GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
 //     Mail                     GET messages, message, users, export.csv; POST check, message/context
 //     Health                   GET status, readiness, health, weights, weights.json, dmarc, reputation, activity, activity.csv;
@@ -137,8 +137,8 @@ const countItems = (list) => { const seen = new Set(); let n = 0; for (const r o
 const countCompanies = (list) => { const seen = new Set(); for (const r of list) { const c = r.promotional && r.promotional.company; if (c) seen.add(c); } return seen.size; };
 const itemCount = (Q) => ({ moved: countItems(Q.moved), suspicious: countItems(Q.suspicious), promotional: countCompanies(Q.promotional), reported: countItems(Q.reported) });
 const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.length, promotional: Q.promotional.length, reported: Q.reported.length });
-// (0.6.1) What a moderator (MODERATOR_GROUP) may use: Today, Review, Threats → Campaigns and Re-checked, Mail
-// (Messages, an email's page, Check an email, Users) and Help; the review answers: phishing, false alarm (which moves
+// (0.6.1) What a moderator (MODERATOR_GROUP) may use: Today, Review, Mail
+// (Messages, an email's page, Check an email, Campaigns, Re-checked, Users) and Help; the review answers: phishing, false alarm (which moves
 // one in Spam back to the Inbox), ignore and re-scan, one at a time or ticked together; reading an email from Gmail
 // to decide (Show the email); and confirming, dismissing or searching for a whole campaign. Never Health, Settings,
 // Look-alikes, the CSV export, the brake, or moving back an email nobody marked a false alarm.
@@ -701,7 +701,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         // Help (0.5.46): one of the docs above, as Markdown (the page renders it as text, never HTML).
         'GET /api/help': async (q) => helpDoc(String(q.get('doc') || 'howitworks')) || { error: 'There is no such help page.', status: 404 },
-        // Threats → Look-alikes (0.5.36): the watch's state and what it found; an admin's mark on one (with the
+        // Settings → Look-alikes (0.5.36): the watch's state and what it found; an admin's mark on one (with the
         // project ID: "ours" or "harmless" takes a sign away).
         'GET /api/lookalikes': async () => {
             const w = (await store.getState('lookalikeWatch')) || {};
@@ -729,7 +729,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (bad) return bad;
             return service.markLookalike(String(body.domain || ''), String(body.status || ''), admin.email);
         },
-        // Threats → Re-checked (0.5.35): the emails found after delivery, by campaign, with every copy; whether
+        // Mail → Re-checked (0.5.35): the emails found after delivery, by campaign, with every copy; whether
         // re-checking is on, and Link clicks.
         'GET /api/rechecked': async (q) => {
             const { records } = await load(q);
@@ -783,7 +783,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (!once(`user-reports-test|${admin.email}`, 10 * 1000)) return { error: 'Tested less than 10 seconds ago.', status: 429 };
             return service.testUserReports(admin.email);
         },
-        // Threats → Campaigns, Mail → Users and Mail → Messages (the newest 500 shown; the filters as the CSV's).
+        // Mail → Campaigns, Mail → Users and Mail → Messages (the newest 500 shown; the filters as the CSV's).
         'GET /api/campaigns': async (q) => { const { records } = await load(q); return { campaigns: A.campaigns(records, Date.now(), nDays(q)) }; },
         'GET /api/users': async (q) => { const { records } = await load(q); return { users: A.users(records, Date.now(), nDays(q)) }; },
         'GET /api/messages': async (q) => {

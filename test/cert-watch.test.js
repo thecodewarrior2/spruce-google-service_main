@@ -102,7 +102,7 @@ test('a daily query: new look-alikes join the watch\'s list ("found in certifica
     assert.ok(!w.found['maple-schools.vendor-madeup.example'] && !w.found['vendor-madeup.example'] && !w.found['maplesyrup-madeup.example'] && !w.found['web.app']);
     const alerts = (await t.store.listEvents(0)).filter(e => e.kind === 'lookalike');
     assert.equal(alerts.length, 1);
-    assert.match(alerts[0].text, /^A domain that imitates yours was registered: maple-schools-payroll\.example \(mail servers: yes; a website: yes; found in certificate logs: a certificate issued 2 days ago for maple-schools-payroll\.example\)\. .*Threats → Look-alikes/);
+    assert.match(alerts[0].text, /^A domain that imitates yours was registered: maple-schools-payroll\.example \(mail servers: yes; a website: yes; found in certificate logs: a certificate issued 2 days ago for maple-schools-payroll\.example\)\. .*Settings → Look-alikes/);
     // The same sign in mail as a DNS-found look-alike (the judging code is the same: only the list grew).
     const map = await t.svc.lookalikeMap();
     assert.equal(map.get('maple-schools-payroll.example'), 'strong');

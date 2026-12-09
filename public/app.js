@@ -398,7 +398,7 @@
             h('div', { class: 'grow' }, h('b', { text: `${one ? 'An email' : `${num(rc.emails)} emails`} already delivered ${one ? 'was' : 'were'} found to be phishing on a re-check.` }),
                 ` ${num(rc.people)} ${rc.people === 1 ? 'person' : 'people'} got ${one ? 'it' : 'them'}: ${num(rc.moved)} moved to Spam since, ${num(rc.opened)} opened before that`,
                 rc.clicked ? h('b', { text: `, ${num(rc.clicked)} with a link clicked` }) : null, '. The admins were sent an alert. ',
-                h('a', { href: '#/rechecked', text: 'Who got them, and what they did: Threats → Re-checked' }), '.'));
+                h('a', { href: '#/rechecked', text: 'Who got them, and what they did: Mail → Re-checked' }), '.'));
     }
     // (0.6.39) A search box over the table that follows it in the same card: hides the rows without the words.
     function searchRows(what) {
@@ -585,7 +585,7 @@
         const running = r.queued > 0 || (p && !p.endedAt);
         if (!running && !(p && p.endedAt && now - p.endedAt < 24 * 3600 * 1000)) return null;
         // (0.6.100) Stopped by an admin (Today's "Stop the re-check after the update"): the card goes; Recent activity says who
-        // stopped it and how many emails weren't checked, and Threats → Re-checked still lists what was found.
+        // stopped it and how many emails weren't checked, and Mail → Re-checked still lists what was found.
         if (!running && p.stoppedBy) return null;
         const cur = p && !p.endedAt ? p : null;      // the batch under way (a new one hasn't run yet: nothing checked)
         const done = running ? (cur ? cur.checked : 0) : p.checked, total = done + (running ? r.queued : 0);
@@ -741,7 +741,7 @@
         ], list, c => go(`#/messages?${q({ campaign: c.campaign })}`));
     }
 
-    // Threats → Campaigns (0.6.0): each campaign as a bar from its first copy to its last across the period (the
+    // Mail → Campaigns (0.6.0): each campaign as a bar from its first copy to its last across the period (the
     // newest 15), one picked out with its numbers, and every campaign in the table below.
     let pickedCampaign = null;
     async function campaigns() {
@@ -1021,7 +1021,7 @@
             h('b', {}, RECHECK_BAD.includes(r.outcome) ? alertIcon('Found after delivery') : null, ` Found on a re-check, ${when(r.at)}`),
             h('div', { text: `${why}. ${r.before === 'none' ? 'Nothing was found on arrival' : `On arrival it was ${(ACTION[r.before] || [r.before])[0].toLowerCase()}`}${typeof r.beforeScore === 'number' ? ` (score ${r.beforeScore})` : ''}. ${did}` }),
             h('div', { text: `Delivered ${when(m.receivedAt)}. Opened before the re-check: ${c && c.opened ? `yes${c.openedAt ? `, ${when(c.openedAt)}` : ''}` : r.opened ? 'yes' : 'no'}. Link clicked: ${c ? (c.clicked ? `YES${c.clickedAt ? `, ${when(c.clickedAt)}` : ''}` : `none found in Gmail's logs (checked ${when(c.checkedAt)})`) : 'not checked (Settings → Link clicks)'}.` }),
-            h('a', { class: 'small', href: '#/rechecked', text: 'Every copy: Threats → Re-checked' }));
+            h('a', { class: 'small', href: '#/rechecked', text: 'Every copy: Mail → Re-checked' }));
     }
 
     // The AI's opinion of one email: its score and where that stands against the lines that move or flag
@@ -3958,8 +3958,8 @@
         // (0.6.161) Off by default (src/intel/landing.js): the page a followed link ends on, read once as text, never run.
         { key: 'landingPage', label: 'Landing page', show: (v, d) => (v ? `On${d.followLinks === 'short' || d.followLinks === 'all' ? '' : ', but Follow links is off, so no page is read until it is on'}: after a link in an outside email is followed${d.followLinks === 'short' ? ' (short links only: only their destinations)' : ''}, the page it ends on is asked for once (one request, at most 5 seconds and 512 KB) and read as text for a few facts: a password field, a sign-in form that sends what is typed to another site, the brand it names and whether the site is that brand's, a parked or error page. Nothing on it runs, no form is sent, no cookies are kept, and nothing else on it (pictures, scripts, frames, its links) is fetched. A sign-in address (login, verify…) is read without its query string, never when its path looks like it carries a one-time code. Only those answers are kept, a day; the signs they make weigh 0 (measured on the email's page and in Health → Model health, not counted)`
             : 'Off: no page a link leads to is read (the default)') },
-        // (0.6.162) Off by default (src/intel/certlog.js): crt.sh asked once a day, a second source for Threats → Look-alikes.
-        { key: 'certWatch', label: 'Certificate logs', show: (v, d) => (v ? `On${d.lookalikeWatch ? '' : ', but the look-alike watch is off (LOOKALIKE_WATCH), so nothing is asked until it is on'}: once a day, crt.sh (a public search of the Certificate Transparency logs, where every web certificate is written when it is issued) is asked for certificates whose names contain your domain's name. A domain whose own name imitates yours joins Threats → Look-alikes, marked "found in certificate logs", with the same alert and the same sign in mail as one the DNS watch finds. Only your domain's name is sent, to crt.sh; nothing about any email`
+        // (0.6.162) Off by default (src/intel/certlog.js): crt.sh asked once a day, a second source for Settings → Look-alikes.
+        { key: 'certWatch', label: 'Certificate logs', show: (v, d) => (v ? `On${d.lookalikeWatch ? '' : ', but the look-alike watch is off (LOOKALIKE_WATCH), so nothing is asked until it is on'}: once a day, crt.sh (a public search of the Certificate Transparency logs, where every web certificate is written when it is issued) is asked for certificates whose names contain your domain's name. A domain whose own name imitates yours joins Settings → Look-alikes, marked "found in certificate logs", with the same alert and the same sign in mail as one the DNS watch finds. Only your domain's name is sent, to crt.sh; nothing about any email`
             : 'Off: only the DNS watch looks for look-alikes of your domain (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
         { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${d.suspiciousLabel ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
@@ -3993,7 +3993,7 @@
             : 'Off (the default): pictures aren\'t looked at for adult content. Adult wording is still found (the SPRUCE/Adult label)') },
         { key: 'recheck', label: 'Re-check delivered mail', pill: (v, P, d) => { const n = updateHours(P, d); return !v ? { text: 'Off', state: 'off' } : n ? { text: `On + updates (${n % 24 ? `${num(n)} h` : `${num(n / 24)} day${n === 24 ? '' : 's'}`})`, state: 'on' } : { text: 'On, not after updates', state: 'partial' }; },
             isDefault: (v, P, d) => v === true && updateHours(P, d) === 24, sourceKeys: ['recheck', 'recheckAfterUpdateHours'],
-            show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Threats → Re-checked lists what was found`
+            show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Mail → Re-checked lists what was found`
             : 'Off: mail is checked once, when it arrives (also after updates). Nothing is kept to find it again'; } },
         { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
         { key: 'timeZone', label: 'Time zone', show: (v) => `${v || 'UTC'}: the dashboard's days (the charts and daily counts), the weekly summary, and the nightly jobs` },
@@ -4405,7 +4405,7 @@
         return h('div', { class: 'renew' }, button, status);
     }
 
-    // --- Threats → Re-checked (0.5.35) -----------------------------------------------------------------
+    // --- Mail → Re-checked (0.5.35) -----------------------------------------------------------------
     // Emails already delivered and found to be phishing (or suspicious) later: when a phishing list added one
     // of their sites or senders, or on a second look an hour or a day after they arrived. One card per
     // campaign, with every copy: who got it, when, whether they had opened it, a link clicked (Link clicks),
@@ -4457,7 +4457,7 @@
         return [h('h1', { text: 'Re-checked mail' }),
             h('p', { class: 'sub', text: 'Emails already delivered to an Inbox and found later to be phishing or suspicious: when a phishing list added one of their sites or senders, when the look-alike watch found a domain imitating yours that they came from, reply to or link to (or an admin marked one a threat), after an update that changed how email is checked, or on a second look an hour and a day after they arrived. Each is checked again in full, and moved as it would have been on arrival.' }),
             h('section', { class: 'card' }, h('dl', { class: 'kv' },
-                kvRow('Re-checking', d.recheck ? `On (Settings → Policy): emails of the last ${num(d.recheckDays)} days are looked for when a phishing list adds one of their sites or senders, or a look-alike of your domain is found or marked a threat (Threats → Look-alikes); suspicious mail is looked at again an hour and a day after it arrived.` : 'Off (Settings → Policy): mail is checked once, when it arrives.'),
+                kvRow('Re-checking', d.recheck ? `On (Settings → Policy): emails of the last ${num(d.recheckDays)} days are looked for when a phishing list adds one of their sites or senders, or a look-alike of your domain is found or marked a threat (Settings → Look-alikes); suspicious mail is looked at again an hour and a day after it arrived.` : 'Off (Settings → Policy): mail is checked once, when it arrives.'),
                 d.recheck ? kvRow('After updates', d.afterUpdateHours ? `An update that changes how email is checked re-checks the mail of the last ${num(d.afterUpdateHours)} hours still in the Inbox, newest first (at most ${num(d.afterUpdateMax)}); one that only changes the dashboard, wording or documentation re-checks nothing.`
                     + (d.updateSweep ? ` Last: version ${d.updateSweep.version}, ${when(d.updateSweep.startedAt)}: ${num(d.updateSweep.queued)} emails ${d.updateSweep.doneAt ? 'checked again' : 'queued so far, more each hour'}.` : '') : 'Off: updates check nothing again (for IT: RECHECK_AFTER_UPDATE_HOURS is 0).') : null,
                 kvRow('Link clicks', h('span', {}, cl.on ? `On: Gmail's logs are read (as ${cl.admin || 'DIRECTORY_ADMIN'}) for who opened each email and clicked a link in it. ` : 'Off: whether each email had been opened comes from Gmail\'s unread mark when it was re-checked; clicks aren\'t known. ', h('a', { href: '#/clicks', text: 'Settings → Link clicks' }))),
@@ -4468,7 +4468,7 @@
             fresh.length ? null : shown, more ? h('p', {}, more) : null];
     }
 
-    // --- Threats → Look-alikes (0.5.36) -----------------------------------------------------------------
+    // --- Settings → Look-alikes (0.5.36) -----------------------------------------------------------------
     // Domains made to pass for yours, found by the look-alike watch, and an admin's mark on each.
     const changingLookalikes = new Set();   // (0.5.63) marked domains whose mark is being changed
     async function lookalikes() {
@@ -4539,7 +4539,7 @@
             benefits: [
                 ['Malware links. ', 'URLhaus lists the links spreading malware right now (fake invoices, "view document" downloads), which the phishing lists mostly don\'t cover.'],
                 ['Malware sites. ', 'ThreatFox lists domains and links of malware campaigns reported by security researchers.'],
-                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Threats → Re-checked).']],
+                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Re-checked).']],
             costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch.',
             steps: [['Sign in at ', ['abuse.ch\'s authentication portal', 'https://auth.abuse.ch/'], ' (with a Google, Microsoft, GitHub or LinkedIn account) and copy your Auth-Key from your profile.'],
                 ['Paste it below with the project ID: it is tried with abuse.ch first (one small download).']],
@@ -4551,7 +4551,7 @@
             sub: 'The domains and server addresses of your district\'s own Lumu Defender incidents (phishing, malware, command and control, DGA, mining: malicious infrastructure Lumu saw your network contact), fetched with your Lumu Defender API key, kept until an admin removes them, and matched against every email\'s links, sender and headers. Off by default.',
             benefits: [
                 ['Your own network\'s threats. ', 'A domain Lumu caught a device of yours contacting is dangerous in every email: a link to it, a sender from it, replies asked to it.'],
-                ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Threats → Re-checked), within minutes.'],
+                ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Mail → Re-checked), within minutes.'],
                 ['Within minutes. ', 'Fetched every 10 minutes while mail arrives, and at least hourly. Spam incidents and muted ones aren\'t used.'],
                 ['Kept for good. ', 'What an incident named keeps counting after the incident is closed in Lumu, until an admin removes it here (History, below). The incidents of the last 175 days, closed ones too, are looked through once.'],
                 ['In the headers too. ', 'Domains and server addresses are matched against the whole header: Reply-To, Return-Path, signatures, Message-ID and every server the email passed through.']],
@@ -5011,7 +5011,7 @@
             h('p', { class: 'sub', text: 'Who opened an email found to be phishing after it was delivered, and who clicked a link in it, from Gmail\'s own logs. Off by default.' }),
             (cl.on && hl && !hl.ok) ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: 'Link clicks is on, but Gmail\'s logs can\'t be read. ' }), hl.error)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
-                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Threats → Re-checked still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email:' }),
+                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Mail → Re-checked still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email:' }),
                 h('ul', { class: 'benefits' },
                     h('li', {}, h('b', { text: 'A link clicked. ' }), 'Whether each person clicked a link in it (or in an attachment\'s preview), and when: the people whose password may have been given away. A click found is an alert: the admins are emailed.'),
                     h('li', {}, h('b', { text: 'When it was opened. ' }), 'The time each person first opened it, not only whether it was read.')),
@@ -5140,15 +5140,15 @@
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
         helparchitecture: () => helpDocPage('architecture'), credits: creditsPage };
-    // (0.6.0) The menu on the left: Today, Review, Threats, Mail, Health, Settings, and Help at its foot. Threats,
+    // (0.6.0) The menu on the left: Today, Review, Mail, Health, Settings, and Help at its foot (0.6.201: no Threats;
+    // its Campaigns and Re-checked are in Mail, its Look-alikes in Settings → Protection).
     // Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four groups).
     // The pages keep their own addresses (#/review, #/health…), so links to them still work; an email's page
     // belongs to Mail → Messages. The classic tabs: docs/DASHBOARD-ROLLBACK.md.
     const SECTIONS = {
-        threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
-        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
+        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['users', 'Users']]]] },
         health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
-        settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
+        settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'Reported numbers']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
             ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
@@ -5156,7 +5156,7 @@
             ['helpinstall', 'Install & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'About & credits']]]] }
     };
     const pagesOf = (section) => SECTIONS[section].groups.flatMap(([, pages]) => pages);
-    // (0.6.1) What a moderator doesn't see: Health and Settings, and Threats → Look-alikes (the service refuses them too).
+    // (0.6.1) What a moderator doesn't see: Health and Settings, and Settings → Look-alikes (the service refuses them too).
     const ADMIN_ONLY_SECTIONS = ['health', 'settings'], ADMIN_ONLY_PAGES = ['lookalikes'];
     const adminOnly = (place) => ADMIN_ONLY_SECTIONS.includes(place.section) || ADMIN_ONLY_PAGES.includes(place.page);
     function applyRole() {

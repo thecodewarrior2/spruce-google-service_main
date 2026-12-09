@@ -194,8 +194,8 @@ It also looks things up (`src/intel/`; `docs/PRIVACY.md` says exactly what is se
 | **Lumu** (0.6.132): optional, off by default. An admin adds the district's Lumu Defender API key (Secret Manager) and turns it on in Settings → Lumu | nothing about email: the district's open Lumu incidents are asked for at most every 10 minutes (after Gmail's notifications, and hourly; since 0.6.170 also, once, the last 175 days' incidents, closed ones too) and their domains and server addresses matched in the service | a link to, sender from or reply asked to a domain of a phishing, malware, C2C, DGA or mining incident is dangerous; (0.6.170) a domain or server address of one anywhere in the headers (Return-Path, signatures, Message-ID, every server it passed through) counts 5; mail already delivered with it is checked again within minutes. (0.6.170) Kept after the incident closes, until an admin removes it (Settings → Lumu → History). Spam and muted incidents aren't used |
 | **FTC reported numbers** (0.6.199): optional. An admin adds a free api.data.gov key (Secret Manager) in Settings → FTC reported numbers | nothing about email: past days' Do Not Call complaints are downloaded by the hourly job; only the reported company numbers and their counts are kept (30 days) | a "call this number" email giving a number reported in the last 30 days gets 2 more points. Settings → Sender lists → Known phone numbers: numbers your admins know (a vendor's support line) never count |
 | **FCC reported numbers** (0.6.199): always on, no key | nothing about email: once a day, the business numbers named in the last 30 days of the FCC's unwanted-call complaints (one request); only the numbers and their counts are kept | a "call this number" email giving a number it names gets 2 more points (3 when the FTC's list names it too) |
-| **The look-alike watch** (0.5.36; `LOOKALIKE_WATCH`): a pass a day over look-alike names of your domains (a letter left out, swapped or replaced, other endings, `-k12`, `schools`…), Threats → Look-alikes | those names only, to Cloudflare's public resolver | a newly registered look-alike is an alert; mail from it, replies to it and links to it are strong signs (one there before the watch: a small sign; one marked as yours: none) |
-| **Certificate logs** (0.6.162; Settings → Policy → Certificate logs, `CERT_WATCH`, off by default): a second source for the look-alike watch, crt.sh's search of the public Certificate Transparency logs, once a day | your domain's name (its label, `maple-schools`) only, to crt.sh | a domain whose own name contains yours (or is one change from it) and got a web certificate joins Threats → Look-alikes, "found in certificate logs": the same alert and sign as one the DNS watch finds (a vendor's site named after you, `yours.vendor.example`, never counts) |
+| **The look-alike watch** (0.5.36; `LOOKALIKE_WATCH`): a pass a day over look-alike names of your domains (a letter left out, swapped or replaced, other endings, `-k12`, `schools`…), Settings → Look-alikes | those names only, to Cloudflare's public resolver | a newly registered look-alike is an alert; mail from it, replies to it and links to it are strong signs (one there before the watch: a small sign; one marked as yours: none) |
+| **Certificate logs** (0.6.162; Settings → Policy → Certificate logs, `CERT_WATCH`, off by default): a second source for the look-alike watch, crt.sh's search of the public Certificate Transparency logs, once a day | your domain's name (its label, `maple-schools`) only, to crt.sh | a domain whose own name contains yours (or is one change from it) and got a web certificate joins Settings → Look-alikes, "found in certificate logs": the same alert and sign as one the DNS watch finds (a vendor's site named after you, `yours.vendor.example`, never counts) |
 | **The sender's mail records** (0.6.162; always, for outside mail) | the sender's and Reply-To domains (MX), and a confirmed sender's BIMI and DMARC records, to Cloudflare's public resolver, a day per domain | measured, not counted (weight 0): a sender or Reply-To domain that can't receive mail (`sender-no-mx`); a verified brand, BIMI with a Verified Mark Certificate and DMARC at enforcement (`bimi-vmc`, evidence toward genuine). The logo and certificate are never downloaded |
 
 **Reputation check before a newsletter's link is called dangerous.** A link whose text shows a well-known
@@ -219,11 +219,11 @@ through the brakes) or recorded as "would move" (monitor mode). An email found s
 looked at again an hour and a day later (Safe Browsing or a list may know its site by then; 0.6.7: an hour later
 is looked for up to 6 hours after it arrived, a day later up to 30 hours). Never moved by a
 re-check: an email its reader already archived or deleted, or one an admin released or marked. Each is listed
-on **Threats → Re-checked**, a red banner on Today and Messages says so, and the admins get an alert.
+on **Mail → Re-checked**, a red banner on Today and Messages says so, and the admins get an alert.
 
 Since 0.5.51 two more things start a re-check:
 
-- **A look-alike of your domain** that the look-alike watch finds, or that an admin marks a threat on Threats →
+- **A look-alike of your domain** that the look-alike watch finds, or that an admin marks a threat on Settings →
   Look-alikes: the delivered mail of the last 7 days sent from it, asking for replies to it or linking to it.
   (The hashes now include the sender's domain and Reply-To domains too, never a personal mailbox provider's.)
 - **An update that changes how email is checked**: the mail delivered in the last 24 hours that is still in
@@ -238,7 +238,7 @@ Since 0.5.51 two more things start a re-check:
   earlier update's emails still waiting that are older than its own window (they no longer pile up), and Today's
   **Stop the re-check after the update** drops the update's emails still waiting; the re-checks for the phishing
   lists, look-alikes and the second look go on either way. With nothing else waiting, Today's re-check card then goes
-  (0.6.100); Recent activity says who stopped it, and Threats → Re-checked still lists what was found. (0.6.109) The stop
+  (0.6.100); Recent activity says who stopped it, and Mail → Re-checked still lists what was found. (0.6.109) The stop
   stands even when an hourly run is under way at that moment, and a later update that changes how email is checked starts
   a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check delivered mail: "On, not after updates"
   turns them off).
@@ -480,14 +480,15 @@ loading bar across the top (0.6.5), and in the bottom corner what it is doing ("
 email from Gmail…"; 0.6.12), until it is done. Every email address shown has a copy button beside
 it (0.5.72).
 
-The dashboard (0.6.0) has a menu on the left: **Today**, **Review**, **Threats**, **Mail**, **Health** and
+The dashboard (0.6.0) has a menu on the left: **Today**, **Review**, **Mail**, **Health** and
 **Settings**, with **Help** at its foot, the signed-in admin, a **theme** switcher (System follows the computer's light
 or dark setting; Light; Dark; 0.6.11, kept in that browser), and a card saying the mode (monitor or enforce) and
 where to go from it. Above the menu: the logo, S.P.R.U.C.E and Google Workspace (the domains are on Health → DMARC &
 reputation and Settings → Policy). The mode is also in the bar at the top, with the period (7, 30 or 90 days) and the live
-updates. Threats, Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four
+updates. Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four
 groups: Protection, Threat feeds, Organization, System). On a phone the menu is a drawer, and a tab bar at the
-bottom has Today, Review, Threats, Health and More. **Help** (0.5.46) shows this version's own docs (how it works,
+bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** section held Campaigns and Re-checked,
+now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs (how it works,
 the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings reference,
 costs, the architecture deep dive) and **About & credits**, with a Donate button (`DONATE_BUTTON=off` hides it).
 The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `docs/DASHBOARD-ROLLBACK.md`.
@@ -575,26 +576,6 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **In enforce mode, Phishing moves an email still in the Inbox to Spam** (the button then reads **Phishing:
     move to Spam**), with the service's `SPRUCE/Moved` and `SPRUCE/Moved/Phishing` labels (`/Spam` for Spam); Activity notes who. In monitor mode nothing is
     moved. An email no longer in the Inbox (archived, deleted) is left where it is.
-- **Threats:**
-  - **Campaigns** (a timeline since 0.6.0): the newest 15 as bars from their first copy to their last across the
-    period, colored by whether they were moved (or would be) or only suspicious; pick one to see its people,
-    moved, would move, moved back, highest AI score, top reason, first and last seen, and **Open every copy**.
-    Every campaign is in the table below; each opens the list of emails behind it, with **Confirm phishing: move
-    every copy** (optionally searching every watched mailbox for copies the service didn't record), **Spam
-    (every copy)**, **Not sure (every copy)**, **Mark safe: move every copy back** (each copy marked safe, not
-    phishing, as on its own page), and **Find other copies**.
-  - **Re-checked** (0.5.35): emails already delivered and found later to be phishing or suspicious, one
-    card per email (all its copies): why (which list added which site, or a second look), when it was first
-    delivered and re-checked, and for each person who got it: when it arrived, whether they had opened it,
-    whether they clicked a link in it (with **Settings → Link clicks** on; Gmail's logs), and what was done
-    (moved to Spam and when; would move; it had already left the Inbox). **Mark as seen** on a card, or **Mark
-    all as seen**, takes it off the page (a link shows the ones marked) and off the red banner on Today and
-    Messages, until something new is found in it (0.6.17). Answering any of its emails in any way counts as seen too,
-    and a seen listing is gone from the page 7 days later (0.6.43).
-  - **Look-alikes** (0.5.36): the look-alike watch's progress and each domain found that imitates yours
-    (when, registered, whether it has mail servers or a website, how it counts in mail), with **It's ours**, **Harmless**, **A
-    threat** and **Watch as found** (each with the project ID, noted in Activity). A new one is a red banner
-    on Today and an alert.
 - **Mail:**
   - **Emails:** search and filters (also by Message-ID), opening each email's decision. **Download
     CSV** gives the same list. The table (0.6.39) shows the email (subject and sender), who got it, what happened
@@ -604,7 +585,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     - Tick several to answer them at once: **Phishing**, **Spam**, **Mark safe** or **Not sure**, with Undo.
     - Each email opens as Review's card (0.6.92: the same card, evidence, buttons and Details as in Review, open, with
       the answer it has said under its verdict; any answer can be given or changed there, and the keys P, S, F, I work).
-      A campaign (Threats → Campaigns, Open every copy) is the same card for all its copies: Phishing and Mark safe
+      A campaign (Mail → Campaigns, Open every copy) is the same card for all its copies: Phishing and Mark safe
       decide the campaign (later copies too; with Phishing, every watched mailbox can be searched for copies not
       recorded), Spam and Not sure answer its copies; every copy is listed below. **Spam** (0.6.26: unwanted bulk mail,
       not phishing) is moved the same way as Phishing, and the retraining export says spam.
@@ -616,6 +597,21 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       that fills the search in).
   - **Check an email:** paste a reported email's original (Gmail: Show original), or an `.eml` file, to
     see what the service would decide and why. Nothing is stored, moved or counted.
+  - **Campaigns** (a timeline since 0.6.0; under Threats until 0.6.201): the newest 15 as bars from their first copy to their last across the
+    period, colored by whether they were moved (or would be) or only suspicious; pick one to see its people,
+    moved, would move, moved back, highest AI score, top reason, first and last seen, and **Open every copy**.
+    Every campaign is in the table below; each opens the list of emails behind it, with **Confirm phishing: move
+    every copy** (optionally searching every watched mailbox for copies the service didn't record), **Spam
+    (every copy)**, **Not sure (every copy)**, **Mark safe: move every copy back** (each copy marked safe, not
+    phishing, as on its own page), and **Find other copies**.
+  - **Re-checked** (0.5.35; under Threats until 0.6.201): emails already delivered and found later to be phishing or suspicious, one
+    card per email (all its copies): why (which list added which site, or a second look), when it was first
+    delivered and re-checked, and for each person who got it: when it arrived, whether they had opened it,
+    whether they clicked a link in it (with **Settings → Link clicks** on; Gmail's logs), and what was done
+    (moved to Spam and when; would move; it had already left the Inbox). **Mark as seen** on a card, or **Mark
+    all as seen**, takes it off the page (a link shows the ones marked) and off the red banner on Today and
+    Messages, until something new is found in it (0.6.17). Answering any of its emails in any way counts as seen too,
+    and a seen listing is gone from the page 7 days later (0.6.43).
   - **Users:** everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
 - **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,
@@ -734,6 +730,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **Allowlist:** the domains and addresses never moved (when Gmail's DMARC check passes for them), and the
     link domains a phishing list's listing of the whole domain doesn't flag (0.5.73), changed the same way, one
     per line. Your own domains can't be added; single addresses in them can.
+  - **Look-alikes** (0.5.36; under Threats until 0.6.201): the look-alike watch's progress and each domain found that imitates yours
+    (when, registered, whether it has mail servers or a website, how it counts in mail), with **It's ours**, **Harmless**, **A
+    threat** and **Watch as found** (each with the project ID, noted in Activity). A new one is a red banner
+    on Today and an alert.
   - **Mailboxes:** **who is checked**: the pilot (always the default: `PILOT_GROUP`, `PILOT_OU`,
     `PILOT_USERS`) or the whole domain (0.5.53: every active mailbox of `ORG_DOMAINS`, from the directory).
     Switching shows how many mailboxes each would watch, and needs a ticked box, the project ID and the
@@ -759,7 +759,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     never switches to enforce mode, lets the AI alone move staff email, turns on Skip review, changes who is checked or
     where updates come from: it lists those, to be made on their pages. Not in the file: the emails' records, Activity,
     the statistics, `deploy/settings.env` and the AI model.
-  - Each service's page (Safe Browsing, Spamhaus, abuse.ch, Lumu, Link clicks; Threats → Look-alikes) shows beside
+  - Each service's page (Safe Browsing, Spamhaus, abuse.ch, Lumu, Link clicks; Settings → Look-alikes) shows beside
     its title whether it is on: a green "Service is on", a red "Service is on, but not working", or a grey
     "Service is off" (0.5.40).
   - **Spamhaus** and **abuse.ch** (0.5.37; optional, off by default): what each adds, its key (tested, then
@@ -800,7 +800,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **About:** the version, the AI model, what is kept, and the network checks.
 - **Moderators** (0.6.1): the members of `MODERATOR_GROUP` (`spruce-moderators@` your first domain unless set in
   `deploy/settings.env`; `off` for none) review and categorize emails without being admins. They see **Today**,
-  **Review**, **Threats → Campaigns** and **Re-checked**, **Mail** (Messages, an email's page, Check an email, Users)
+  **Review**, **Mail → Campaigns** and **Re-checked**, **Mail** (Messages, an email's page, Check an email, Users)
   and **Help**. They can answer phishing, false alarm (which moves an email in Spam back to the Inbox), ignore or
   re-scan, one at a time or ticked together; read an email from Gmail to decide (**Show the email**); and confirm,
   dismiss or search for the copies of a whole campaign. They don't see **Health** or **Settings** (nor Look-alikes),

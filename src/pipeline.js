@@ -776,7 +776,7 @@ class Service {
                 ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. A sign-in address Follow links never follows (login, verify…) is read without its query string, never when its path looks like it carries a one-time code. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
                 : `${by} turned off Landing page on the dashboard (${how}): no page a link leads to is read any more.`)
             : key === 'certWatch' ? (value
-                ? `${by} turned on Certificate logs on the dashboard (${how}): ${this.cfg.lookalikeWatch ? 'once a day' : 'once the look-alike watch is on (LOOKALIKE_WATCH), once a day'}, crt.sh (a public search of the Certificate Transparency logs) is asked for new certificates whose names contain your domain's name; a domain whose own name imitates yours joins Threats → Look-alikes, marked "found in certificate logs", with the same alert and sign as one the DNS watch finds. Only your domain's name is sent, to crt.sh.`
+                ? `${by} turned on Certificate logs on the dashboard (${how}): ${this.cfg.lookalikeWatch ? 'once a day' : 'once the look-alike watch is on (LOOKALIKE_WATCH), once a day'}, crt.sh (a public search of the Certificate Transparency logs) is asked for new certificates whose names contain your domain's name; a domain whose own name imitates yours joins Settings → Look-alikes, marked "found in certificate logs", with the same alert and sign as one the DNS watch finds. Only your domain's name is sent, to crt.sh.`
                 : `${by} turned off Certificate logs on the dashboard (${how}): crt.sh isn't asked any more; the look-alikes it found stay on the list.`)
             : key === 'suspiciousLabel' ? (value
                 ? `${by} turned on the Suspicious label on the dashboard (${how}): from now on, an email that is suspicious but not moved gets the label ${this.cfg.suspiciousLabelName} in its mailbox, so its reader sees it, in monitor mode too${this.cfg.adultLabelName ? `; adult content and sextortion, moved or not, get ${this.cfg.adultLabelName}` : ''}. Nothing is moved by it.`
@@ -938,7 +938,7 @@ class Service {
         try {
             const r = await this.store.shareReach(senderHash(src.address), senderHash(user), now, MASS_SHARE);
             if (r.crossed) {
-                await this.alert('mass-share', `${src.address} (outside your organization) sent the same ${src.relay ? `${src.relay.via} share` : 'share or signature request'} to ${r.count} of your people within the hour. If it's phishing, Threats → Campaigns → open it → Confirm phishing moves every copy.`);
+                await this.alert('mass-share', `${src.address} (outside your organization) sent the same ${src.relay ? `${src.relay.via} share` : 'share or signature request'} to ${r.count} of your people within the hour. If it's phishing, Mail → Campaigns → open it → Confirm phishing moves every copy.`);
             }
             return r.count;
         } catch (e) {
@@ -1692,7 +1692,7 @@ class Service {
         if (decision.action === 'move' && !this.alerted.has(campaign.key)) {
             // (counted until the campaign's alert is sent; after that this instance writes nothing more)
             if (await this.store.campaignMoved(campaign.key, this.cfg.campaignAlertAfter, now, () => this.alerted.add(campaign.key))) {
-                await this.alert('campaign', `A large campaign: ${this.cfg.campaignAlertAfter} copies of "${campaignLabel}" moved to Spam so far (${rec.evidence} evidence). The dashboard's Threats → Campaigns page lists who received it.`, { campaign: campaign.key });
+                await this.alert('campaign', `A large campaign: ${this.cfg.campaignAlertAfter} copies of "${campaignLabel}" moved to Spam so far (${rec.evidence} evidence). The dashboard's Mail → Campaigns page lists who received it.`, { campaign: campaign.key });
             }
         }
         if (userPlaced && result.status === 'flagged') {
@@ -1821,7 +1821,7 @@ class Service {
             const h = await this.store.campaignHold(campaignKey, this.cfg.campaignHoldAfter, now, campaignLabel);
             if (h.decision === 'released' && !(cs && cs.decision === 'released') && this.releasedCovers(h, result, !!result.senderVerified)) return released(decision);
             if (h.held) {
-                if (h.first) await this.alert('campaign-held', `Moving copies of "${campaignLabel}" is paused: more than ${this.cfg.campaignHoldAfter} were moved on evidence nothing outside the email confirms, so the next ones stay in the Inbox, like any email not moved. Confirm it as phishing (every copy is moved to Spam) or dismiss it as a false alarm (the moved ones go back to the Inbox): on the dashboard, Threats → Campaigns, then open the campaign.`, { campaign: campaignKey });
+                if (h.first) await this.alert('campaign-held', `Moving copies of "${campaignLabel}" is paused: more than ${this.cfg.campaignHoldAfter} were moved on evidence nothing outside the email confirms, so the next ones stay in the Inbox, like any email not moved. Confirm it as phishing (every copy is moved to Spam) or dismiss it as a false alarm (the moved ones go back to the Inbox): on the dashboard, Mail → Campaigns, then open the campaign.`, { campaign: campaignKey });
                 return { decision: { action: 'would-move', trigger: decision.trigger, why: `${decision.why} (not moved: moving this campaign is paused after ${this.cfg.campaignHoldAfter} copies on evidence nothing outside the email confirms, until an admin confirms it or dismisses it)` }, held: 'campaign' };
             }
         }
@@ -3836,7 +3836,7 @@ class Service {
     // What the check says now is done as on arrival: moved to Spam (enforce mode, through the brakes),
     // recorded as "would move" (monitor mode), or recorded as suspicious. Never moved: an email no longer
     // in the Inbox (its reader archived, deleted or reported it), one an admin released or marked, one its
-    // reader put in the Inbox themselves. Each is on the dashboard (Threats → Re-checked) with who got it,
+    // reader put in the Inbox themselves. Each is on the dashboard (Mail → Re-checked) with who got it,
     // whether they had opened it and, with Settings → Link clicks on, what Gmail's logs say they did; the
     // admins are alerted.
     async queueRechecks(items) {
@@ -4140,7 +4140,7 @@ class Service {
         // A decision already made stands: moved or released, an admin's mark, the reader's own choice, a
         // re-check that already moved it or would; (0.6.59) promotional mail an admin kept in Review → Promotional.
         // (A copy held by a brake waits for the admins: the brake's resume on Today, or the campaign's decision
-        // on Threats → Campaigns.) Reviewed mail is never judged again, by an update's re-check or any other.
+        // on Mail → Campaigns.) Reviewed mail is never judged again, by an update's re-check or any other.
         if (before && (before.state !== 'inbox' || reviewed(before) || (before.recheck && before.recheck.outcome !== 'flag'))) return { item, outcome: 'skipped' };
         let msg;
         try { msg = await timing.timed('Gmail fetch', () => this.gmail.raw(user, id)); }
@@ -4272,10 +4272,10 @@ class Service {
             const opened = bad.filter(r => r.opened).length;
             await this.alert('recheck', `Re-checked mail: ${bad.length} ${bad.length === 1 ? 'email' : 'emails'} delivered earlier ${bad.length === 1 ? 'is' : 'are'} now found to be phishing`
                 + `${why.length ? ` (${why.join('; ')})` : ''}, from ${camps.slice(0, 3).map(c => `"${c}"`).join(', ')}${camps.length > 3 ? ` and ${camps.length - 3} more` : ''}: ${parts.join(', ')}. `
-                + `${opened ? `${opened} had been opened. ` : 'None had been opened. '}Who got them, when, and what Gmail's logs say they did: dashboard, Threats → Re-checked. More: docs/ALERTS.md, "Re-checked mail".`,
+                + `${opened ? `${opened} had been opened. ` : 'None had been opened. '}Who got them, when, and what Gmail's logs say they did: dashboard, Mail → Re-checked. More: docs/ALERTS.md, "Re-checked mail".`,
                 { rechecked: bad.length });
         }
-        if (sus.length) await this.store.addEvent({ kind: 'recheck', text: `Re-checked mail: ${sus.length} ${sus.length === 1 ? 'email' : 'emails'} delivered earlier ${sus.length === 1 ? 'is' : 'are'} now found suspicious and left in the Inbox (${[...new Set(sus.map(r => r.campaignLabel))].slice(0, 3).join(', ')}). Threats → Re-checked lists them.` });
+        if (sus.length) await this.store.addEvent({ kind: 'recheck', text: `Re-checked mail: ${sus.length} ${sus.length === 1 ? 'email' : 'emails'} delivered earlier ${sus.length === 1 ? 'is' : 'are'} now found suspicious and left in the Inbox (${[...new Set(sus.map(r => r.campaignLabel))].slice(0, 3).join(', ')}). Mail → Re-checked lists them.` });
     }
 
     // Settings → Link clicks (0.5.35; off by default): Gmail's logs (Admin SDK Reports API) read as an admin
@@ -4329,7 +4329,7 @@ class Service {
         if (failed) await this.alertDaily('click-logs', `Gmail's logs couldn't be read for re-checked mail (Settings → Link clicks, as ${reader}, DIRECTORY_ADMIN): ${failed} More: docs/ALERTS.md, "Gmail's logs couldn't be read".`);
         if (clicked.length) {
             const who = clicked.slice(0, 5).map(r => `${r.user} (an email from ${r.sender.address}${r.clickedAt ? `, at ${new Date(r.clickedAt).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''})`);
-            await this.alert('recheck-click', `A link was clicked in mail later found to be phishing: ${who.join('; ')}${clicked.length > 5 ? ` and ${clicked.length - 5} more` : ''}. Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Threats → Re-checked. More: docs/ALERTS.md, "A link was clicked".`, { clicked: clicked.length });
+            await this.alert('recheck-click', `A link was clicked in mail later found to be phishing: ${who.join('; ')}${clicked.length > 5 ? ` and ${clicked.length - 5} more` : ''}. Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Re-checked. More: docs/ALERTS.md, "A link was clicked".`, { clicked: clicked.length });
         }
         return { checked, clicked: clicked.length, error: failed };
     }
@@ -4583,7 +4583,7 @@ class Service {
         const words = (e) => `${e.domain} (mail servers: ${e.mx ? 'yes' : 'no'}; a website: ${e.web ? 'yes' : 'no'}${typeof e.ageDays === 'number' ? `; registered ${e.ageDays} day${e.ageDays === 1 ? '' : 's'} ago` : ''}`
             + `${e.source === 'ct' && e.ct ? `; found in certificate logs${e.ct.issued ? `: a certificate issued ${day(e.ct.issued)} day${day(e.ct.issued) === 1 ? '' : 's'} ago` : ''}${e.ct.names && e.ct.names[0] ? ` for ${e.ct.names[0]}` : ''}` : ''})`;
         await this.alert('lookalike', `${newly.length === 1 ? 'A domain that imitates yours was registered' : `${newly.length} domains that imitate yours were registered`}: ${newly.slice(0, 5).map(words).join('; ')}${newly.length > 5 ? ` and ${newly.length - 5} more` : ''}. `
-            + `Mail from ${newly.length === 1 ? 'it' : 'them'}, replies to ${newly.length === 1 ? 'it' : 'them'} and links to ${newly.length === 1 ? 'it' : 'them'} now count as strong signs of phishing. If the district registered ${newly.length === 1 ? 'it' : 'one'} itself, mark it so: dashboard, Threats → Look-alikes. More: docs/ALERTS.md, "A look-alike of your domain".`,
+            + `Mail from ${newly.length === 1 ? 'it' : 'them'}, replies to ${newly.length === 1 ? 'it' : 'them'} and links to ${newly.length === 1 ? 'it' : 'them'} now count as strong signs of phishing. If the district registered ${newly.length === 1 ? 'it' : 'one'} itself, mark it so: dashboard, Settings → Look-alikes. More: docs/ALERTS.md, "A look-alike of your domain".`,
             { domains: newly.map(e => e.domain).slice(0, 20) });
     }
     // (0.6.162) Settings → Policy → Certificate logs (CERT_WATCH, off by default; src/intel/certlog.js): a second source for the
