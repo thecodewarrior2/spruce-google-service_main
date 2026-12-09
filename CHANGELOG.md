@@ -24,7 +24,7 @@ Dashboard only: no change to how email is judged (checks level stays 135) and no
 
 - **Settings → Overview** (the Settings menu opens on it): each area as a tile with one line saying what it holds.
 - **Threat feeds**: Safe Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers are one page, a row each that opens to
-  that feed's own page (opened rows stay open while the page updates). Settings went from 22 pages in its menu to 12.
+  that feed's own page (opened rows stay open while the page updates). Settings went from 18 pages in its menu to 12.
 - **Joined pages**: **Staff reports & clicks** (User reports and Link clicks), **Training & Classroom** (Phishing training
   and Google Classroom) and **Backup & retraining**. Each part's title is a second-level heading, so a page has one main
   heading. An old address (#/clicks, #/classroom, #/retraining…) opens the joined page at its part.
