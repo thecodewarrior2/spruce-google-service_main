@@ -126,6 +126,8 @@ and were too low (about $14 a month for Cloud Run at 10,000 mailboxes, where it 
 
 ## Checking the real bill
 
+- **Health → Resources → Firestore reads** (0.6.194): which requests and store methods read the database, counted as
+  Firestore bills them, today and the last 7 days. The source with the largest share is where reads can be saved.
 - **Billing → Reports** in the Google Cloud console, filtered to the project, grouped by service (or by
   SKU for the detail).
 - **The budget alert** emails the billing admins at the first charge, then at half and all of

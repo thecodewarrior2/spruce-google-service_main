@@ -286,6 +286,16 @@ async function buildDemo({ now = Date.now(), cfg }) {
         await store.setState('resources-admin', { at: now, instances: { c9d0e1f2: Object.assign(inst('c9d0e1f2', false, 2 * 3600e3), { role: 'admin', revision: 'spruce-admin-00042-demo', memoryMb: 2048, heapMb: 1536,
             minutes: mins(false).map((m, k) => Object.assign(m, { slowest: [{ route: k % 3 ? 'GET /api/overview' : 'GET /api/statistics', ms: 400 + (k * 53) % 900, status: 200 }] })) }) } });
     }
+    // (0.6.194) Health → Resources → Firestore reads: a week of made-up counts by source.
+    {
+        const src = [['worker', 'POST /pubsub/push', 'getUser', 900, 900], ['worker', 'POST /pubsub/push', 'getState', 300, 300], ['admin', 'GET /api/overview', 'listRecords', 2400, 40],
+            ['admin', 'GET /api/resources', 'getState', 90, 30], ['worker', 'POST /tasks/renew', 'listUsers', 1500, 3], ['worker', '(no request: start-up or a timer)', 'getState', 2800, 2800],
+            ['admin', '(no request: start-up or a timer)', 'getState', 2900, 2900]];
+        for (let d = 6; d >= 0; d--) {
+            const day = new Date(now - d * 864e5).toISOString().slice(0, 10);
+            await store.addReadCounts(day, src.map(([role, route, method, docs, calls], i) => ({ role, route, method, docs: Math.round(docs * (0.8 + ((d * 7 + i) % 5) / 10)), calls: Math.round(calls * (0.8 + ((d * 7 + i) % 5) / 10)) })));
+        }
+    }
     // (0.6.185) Health → Cloud billing: 89 days of made-up costs, through the same summary as Google's reports.
     {
         const B = require('../billing');

@@ -219,7 +219,9 @@ the project, nothing about any email or person. Asked of Google's App Optimize A
 (0.6.146) For Health → Resources, each instance of the service keeps its own last hour of figures (CPU, memory, heap,
 delays, request counts) in the store: numbers only, nothing about any email or person. Its export (0.6.148) holds the
 same figures, with each instance's revision name and Node version. (0.6.149) The slowest requests are kept by their route
-only (method and path, with any query or ID taken out), their time and answer code.
+only (method and path, with any query or ID taken out), their time and answer code. (0.6.194) Its Firestore reads card
+keeps, for each of the last 7 days, the number of documents read by route (the same shapes) and store method name: numbers
+only.
 ## Who sees it
 
 - **The dashboard:** only through Identity-Aware Proxy, and only for the addresses in `ADMIN_EMAILS` or

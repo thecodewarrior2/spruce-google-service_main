@@ -357,3 +357,22 @@ test('0.6.107: a large shared list is kept in parts and read back whole; small a
     assert.deepEqual(await s.getState('partsTest'), { small: 1 });
     assert.equal((await s.stateSize('partsTest')).inParts, false);
 });
+
+test('0.6.194: the client\'s reads are counted by request and store method, and the day\'s totals are increments', { skip }, async () => {
+    const rc = require('../src/read-count');
+    rc.patchFirestore(require('@google-cloud/firestore'));
+    const s = rc.wrapStore(getStore());
+    rc.take();
+    await s.setState('rcTest', { a: 1 });
+    await rc.inRequest('GET /api/test', async () => { await s.getState('rcTest'); await s.mailboxSummary(); });
+    const m = rc.take();
+    assert.deepEqual(m.get('all|GET /api/test|getState'), { docs: 1, calls: 1 });
+    const ms = m.get('all|GET /api/test|mailboxSummary');
+    assert.ok(ms && ms.calls === 3, 'two counts and a query, counted: ' + JSON.stringify(ms));
+    const day = '2026-12-09', now = Date.UTC(2026, 11, 9, 12);
+    await s.addReadCounts(day, [{ role: 'worker', route: 'R', method: 'M', docs: 3, calls: 2 }]);
+    await s.addReadCounts(day, [{ role: 'worker', route: 'R', method: 'M', docs: 4, calls: 1 }]);
+    const days = await s.readCounts(2, now);
+    const row = days.find(d => d.day === day).rows.find(r => r.route === 'R');
+    assert.equal(row.docs, 7); assert.equal(row.calls, 3);
+});

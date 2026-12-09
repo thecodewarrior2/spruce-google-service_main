@@ -17,7 +17,9 @@ WORKER_AUD="https://spruce-worker-$NUMBER.$REGION.run.app"
 bad=0
 ok() { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
 no() { printf '  \033[31mFIX\033[0m  %s\n       What to do: %s\n' "$1" "$2"; bad=$((bad + 1)); }
-iap_on() { gcloud run services describe "$1" --region="$REGION" --format=json 2>/dev/null | grep -Eq '"run.googleapis.com/iap-enabled": "?true'; }
+# (0.6.194) gcloud's answer is read whole first: with pipefail, grep -q stopping at the match could cut gcloud off
+# (SIGPIPE) and the check read "off" when it was on.
+iap_on() { local j; j="$(gcloud run services describe "$1" --region="$REGION" --format=json 2>/dev/null)"; grep -Eq '"run.googleapis.com/iap-enabled": "?true' <<<"$j"; }
 
 echo "S.P.R.U.C.E Mail Protection Service in $PROJECT ($REGION)"
 [ "$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null)" = True ] && ok "A billing account is linked." \
@@ -33,13 +35,13 @@ iap_on spruce-worker && no "Identity-Aware Proxy is ON for spruce-worker: Gmail'
     || ok "Identity-Aware Proxy is off for spruce-worker."
 iap_on spruce-admin && ok "Identity-Aware Proxy is on for the dashboard (spruce-admin)." \
     || no "Identity-Aware Proxy is off for the dashboard: nobody can open it." "docs/INSTALL.md, Troubleshooting, \"Identity-Aware Proxy could not be set up from here\"."
-gcloud run services get-iam-policy spruce-worker --region="$REGION" --format=json 2>/dev/null | grep -q "serviceAccount:$SA_INVOKER" \
+grep -q "serviceAccount:$SA_INVOKER" <<<"$(gcloud run services get-iam-policy spruce-worker --region="$REGION" --format=json 2>/dev/null)" \
     && ok "spruce-invoker may call the worker." || no "spruce-invoker may not call the worker." "bash deploy/install.sh (it grants roles/run.invoker)."
 WURL="$(gcloud run services describe spruce-worker --region="$REGION" --format='value(status.url)' 2>/dev/null)"
 SUB="$(gcloud pubsub subscriptions describe gmail-spruce-push --format='value(pushConfig.pushEndpoint,pushConfig.oidcToken.serviceAccountEmail,pushConfig.oidcToken.audience)' 2>/dev/null | tr '\t' ' ')"
 [ "$SUB" = "$WURL/pubsub/push $SA_INVOKER $WORKER_AUD" ] && ok "The Pub/Sub subscription pushes to the worker, signed as spruce-invoker." \
     || no "The Pub/Sub subscription doesn't match the worker (${SUB:-missing})." "bash deploy/install.sh (step 9 sets it)."
-gcloud pubsub topics get-iam-policy gmail-spruce --format=json 2>/dev/null | grep -q 'gmail-api-push@system.gserviceaccount.com' \
+grep -q 'gmail-api-push@system.gserviceaccount.com' <<<"$(gcloud pubsub topics get-iam-policy gmail-spruce --format=json 2>/dev/null)" \
     && ok "Gmail may publish to the gmail-spruce topic." || no "Gmail may not publish to the gmail-spruce topic: no notification comes." "bash deploy/install.sh (step 5), and docs/INSTALL.md, Troubleshooting, if it fails there."
 for j in spruce-renew-watches spruce-sync-feeds; do
     st="$(gcloud scheduler jobs describe "$j" --location="$REGION" --format='value(state)' 2>/dev/null)"

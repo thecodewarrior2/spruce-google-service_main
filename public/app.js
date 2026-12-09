@@ -3332,7 +3332,30 @@
             h('p', { class: 'sub', text: 'How hard each instance of the service works: its CPU and memory against what Cloud Run gives it, and how late it answers (a blocked or hanging instance answers late). Measured inside each instance while it handles requests (Cloud Run gives CPU only then), kept for the last hour, nothing about any email.' }),
             any ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', {}, h('b', { text: 'A service is under strain.' }), h('div', { class: 'small', text: 'What to do: more memory or CPU for it (Cloud Run → the service → Edit and deploy new revision → Container: Memory, CPU), or more instances (Maximum number of instances). docs/INSTALL.md, "Resources", says which and how.' }))) : null,
-            d.services.map(card)];
+            d.services.map(card), readsCard(d.reads)];
+    }
+    // (0.6.194) Firestore reads by source (src/read-count.js): the request each read served and the store's method that
+    // read, for today and the last 7 days, the largest first.
+    function readsCard(r) {
+        if (!r) return null;
+        const head = h('h2', { text: 'Firestore reads' });
+        if (!r.week.total) return h('section', { class: 'card' }, head, h('div', { class: 'sub', text: `No reads counted yet. Each instance adds what it read every ${r.flushMinutes} minutes and when it stops.` }));
+        const SERVICE = { worker: 'Worker', admin: 'Dashboard', all: 'Service' };
+        const table = (rows) => {
+            const cols = [
+                { name: 'Service', get: (x) => SERVICE[x.role] || x.role },
+                { name: 'Request', get: (x) => h('code', { text: x.route }) },
+                { name: 'Store method', get: (x) => h('code', { class: 'nowrap', text: x.method }) },
+                { name: 'Documents', get: (x) => num(x.docs), sort: (x) => x.docs },
+                { name: 'Calls', get: (x) => num(x.calls), sort: (x) => x.calls },
+                { name: 'Share', get: (x) => pct(x.share, 1), sort: (x) => x.share }];
+            return h('div', { class: 'table-wrap row-cards' }, sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, rows.slice(0, 25).map(x => h('tr', {}, cols.map(c => cell(c, x))))))));
+        };
+        const days = r.days.map(x => `${x.day}: ${num(x.total)}`).join(' · ');
+        return h('section', { class: 'card' }, head,
+            h('div', { class: 'sub', text: `What reads the database, counted as Firestore bills it (a document read is one; a query that finds nothing is one; a count is one per 1,000 documents). "Request" is what the instance was serving; "no request" is start-up and timers (caches refreshed in the background). Added up every ${r.flushMinutes} minutes, so the last minutes aren't in yet. Only route names and numbers are kept, nothing about any email or person.` }),
+            h('h3', { text: `Today: ${num(r.today.total)} documents` }), r.today.rows.length ? table(r.today.rows) : h('p', { class: 'muted', text: 'None counted yet today.' }),
+            h('h3', { text: `Last 7 days: ${num(r.week.total)} documents` }), h('p', { class: 'small muted', text: days }), table(r.week.rows));
     }
 
     // --- Health → Cloud billing (0.6.185): this project's costs, from Google's App Optimize API (src/billing.js) ----------

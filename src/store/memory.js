@@ -205,6 +205,18 @@ class MemoryStore {
         this.state.set(name, JSON.parse(JSON.stringify(value)));
         return true;
     }
+    // (0.6.194) As the Firestore store keeps them (src/read-count.js).
+    async addReadCounts(day, rows) {
+        this.readsByDay = this.readsByDay || new Map();
+        const m = this.readsByDay.get(day) || new Map();
+        for (const r of rows) { const k = `${r.role}|${r.route}|${r.method}`; const c = m.get(k) || { role: r.role, route: r.route, method: r.method, docs: 0, calls: 0 }; c.docs += r.docs; c.calls += r.calls; m.set(k, c); }
+        this.readsByDay.set(day, m);
+    }
+    async readCounts(days = 7, nowMs = Date.now()) {
+        const out = [];
+        for (let i = 0; i < days; i++) { const day = new Date(nowMs - i * 864e5).toISOString().slice(0, 10); const m = this.readsByDay && this.readsByDay.get(day); if (m) out.push({ day, rows: [...m.values()].map(r => Object.assign({}, r)) }); }
+        return out;
+    }
     async getState(name) { return this.state.has(name) ? JSON.parse(JSON.stringify(this.state.get(name))) : null; }
     async setState(name, value) { require('./state-parts').encode(value); this.state.set(name, value === null ? null : JSON.parse(JSON.stringify(value))); }
     // (0.6.107) As the Firestore store says it (store/state-parts.js): a large list's size compressed, as it is kept there.

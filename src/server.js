@@ -1179,6 +1179,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const view = require('./resources').resourcesView(states, Date.now());
             // (0.6.148) The export: the page's figures and every instance's own minutes as stored (numbers only, nothing
             // about any email), with the version that wrote them, to look into what the page shows.
+            // (0.6.194) Firestore reads by source, the last 7 days (src/read-count.js).
+            view.reads = typeof store.readCounts === 'function' ? require('./read-count').readsView(await store.readCounts(7).catch(() => [])) : null;
             if (q.get('export') === '1') return { exported: new Date().toISOString(), version: VERSION, revision: process.env.K_REVISION || '', view, stored: states };
             return view;
         },
@@ -1528,12 +1530,15 @@ async function main() {
     // (0.6.149) Each request's route for the slowest requests: its method and its path's shape (no query; any part that
     // isn't a plain word, an ID or a file name, becomes ":x").
     const routeShape = (req) => `${req.method} ${String(req.url || '/').split('?')[0].split('/').map(p => (!p || /^[a-z][a-z-]{0,40}$/i.test(p) ? p : ':x')).join('/') || '/'}`;
-    http.createServer((req, res) => { resources.request(res, routeShape(req)); return app(req, res); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
+    const readCount = require('./read-count');
+    readCount.setRole(cfg.role);
+    readCount.start(store);
+    http.createServer((req, res) => { const shape = routeShape(req); resources.request(res, shape); return readCount.inRequest(shape, () => app(req, res)); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
     // Cloud Run stops an instance with SIGTERM and 10 seconds' grace: the counters it added up are written.
     process.on('SIGTERM', () => {
         setTimeout(() => process.exit(0), 8000).unref();
         resources.finishMinute();
-        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {})]).finally(() => process.exit(0));
+        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {}), readCount.flush(store).catch(() => {})]).finally(() => process.exit(0));
     });
 }
 

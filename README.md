@@ -620,6 +620,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     when a service is under strain (docs/INSTALL.md, "Resources", says what to do). **Export (JSON)** (0.6.148)
     downloads the page's figures and every instance's own minutes, to look into what it shows. (0.6.149) Also how busy
     the JavaScript thread was, memory outside the heap, and the slowest requests; CPU against the CPU an instance has now.
+    (0.6.194) **Firestore reads**: the documents read by each service, request and store method, today and the last 7
+    days (docs/COSTS.md).
   - **Cloud billing** (0.6.185): what this Google Cloud project costs, from Google's App Optimize API (Preview; no charge
     for it while in Preview), read once a day by the hourly job: the last 7 and 30 days, this month and last, the cost per
     day for 89 days, per product and per resource (its last 30 days; 0.6.186: the figures Google accepts), and each Cloud Run service's CPU and memory use over the last week

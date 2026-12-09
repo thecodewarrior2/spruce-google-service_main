@@ -371,6 +371,28 @@ class FirestoreStore {
     }
     // (0.6.107) A large state is kept in parts (src/store/state-parts.js): state/{name} then holds { parts, gen, … } and
     // state/{name}~{gen}~{i} the gzipped parts. A reader that meets a rewrite (a part already gone) reads again.
+    // (0.6.194) Health → Resources → Firestore reads (src/read-count.js): an instance's counts added to the day's totals
+    // (state/reads-<day>, increments: no read), and the last days' totals (one read a day). A day older than a week is
+    // deleted by the first instance to write the next day.
+    async addReadCounts(day, rows) {
+        const crypto = require('crypto');
+        const counts = {};
+        for (const r of rows) {
+            const id = crypto.createHash('sha1').update(`${r.role}|${r.route}|${r.method}`).digest('hex').slice(0, 16);
+            counts[id] = { role: r.role, route: r.route, method: r.method, docs: FieldValue.increment(r.docs), calls: FieldValue.increment(r.calls) };
+        }
+        await this.col('state').doc(`reads-${day}`).set({ day, counts }, { merge: true });
+        if (this._readsPruned !== day) {
+            this._readsPruned = day;
+            const old = new Date(Date.parse(`${day}T00:00:00Z`) - 8 * DAY).toISOString().slice(0, 10);
+            await this.col('state').doc(`reads-${old}`).delete().catch(() => {});
+        }
+    }
+    async readCounts(days = 7, nowMs = Date.now()) {
+        const ids = Array.from({ length: days }, (_, i) => `reads-${new Date(nowMs - i * DAY).toISOString().slice(0, 10)}`);
+        const docs = await this.db.getAll(...ids.map(id => this.col('state').doc(id)));
+        return docs.filter(d => d.exists).map(d => ({ day: d.data().day, rows: Object.values(d.data().counts || {}) }));
+    }
     async getState(name) {
         for (let attempt = 0; attempt < 4; attempt++) {
             const d = await this.col('state').doc(name).get();

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.194: Health → Resources → Firestore reads, by source
+
+Doesn't change how email is judged. No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Health → Resources → Firestore reads** (new card): what reads the database, so the biggest part of the bill (Firestore
+  reads were half of one district's cost) can be traced. Each instance counts the documents its reads return, as Firestore
+  bills them (a document is one; a query that finds nothing is one; a count is one per 1,000), by service, by the request it
+  was serving (its route, as the slowest requests show it) and by the store method that read. "No request" is start-up and
+  timers (caches refreshed in the background). Today and the last 7 days, the largest first, with each day's total.
+- **What it costs itself:** each instance adds its counts to the day's totals (`state/reads-<day>`, increments, no read)
+  every 10 minutes and when it stops; the page reads 7 documents. A day older than a week is deleted. Only route names,
+  method names and numbers are kept: nothing about any email or person.
+- **Fixed: `deploy/doctor.sh` could report "Identity-Aware Proxy is off for the dashboard" while it was on** (and the
+  same for its invoker and Gmail-topic checks, install.sh's worker IAP check and Settings → Update's request check):
+  with `pipefail`, `grep -q` stopping at the match could cut gcloud's answer off, and the check read as failed. Each
+  answer is now read whole before it is searched.
+
 ## 0.6.193: Labels that say what a moved email was; the empty-labels cleanup removed
 
 Doesn't change how email is judged. No installation change (`installLevel` stays 10): Settings → Update installs it.

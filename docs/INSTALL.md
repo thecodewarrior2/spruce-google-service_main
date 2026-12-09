@@ -640,6 +640,12 @@ Settings → Update keeps a memory or CPU you set this way for the worker (it ra
 1.5 GiB); `bash deploy/install.sh` sets the worker back to 1.5 GiB and the dashboard to 2 GiB, so set it again after a reinstall. Only instances that ran in the last 15 minutes are
 shown; a stopped instance (Cloud Run stops idle ones) drops off the page.
 
+**Firestore reads** (0.6.194), below the services: the documents each service read, by the request it was serving and
+the store method that read, counted as Firestore bills them, today and the last 7 days, the largest first. "No request"
+is start-up and timers (caches refreshed in the background). Each instance adds its counts every 10 minutes and when it
+stops, so the last minutes aren't in yet. The largest share is where reads (and money) can be saved; docs/COSTS.md has
+the prices.
+
 What 0.6.149 changed in the figures: CPU is measured against the CPU the instance has at that moment (Cloud Run's startup
 boost gives an instance twice its CPU for its first seconds; until 0.6.149 an instance measured its whole life against the
 boosted figure, so its CPU read half what it was). A late answer counts only as far as the instance used CPU meanwhile:

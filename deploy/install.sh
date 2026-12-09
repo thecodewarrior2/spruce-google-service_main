@@ -292,7 +292,7 @@ step "7/9 Worker (reads the pilot mailboxes; only Pub/Sub and Scheduler may call
 # Never behind Identity-Aware Proxy: Pub/Sub and Cloud Scheduler can't sign in through it, so every
 # notification and job would be refused (401) before reaching the service. (Easy to tick by mistake in the
 # console's Security tab; the dashboard, spruce-admin, keeps it.)
-if gcloud run services describe spruce-worker --region="$REGION" --format=json 2>/dev/null | grep -Eq '"run.googleapis.com/iap-enabled": "?true'; then
+if grep -Eq '"run.googleapis.com/iap-enabled": "?true' <<<"$(gcloud run services describe spruce-worker --region="$REGION" --format=json 2>/dev/null)"; then
     echo "  Identity-Aware Proxy was on for spruce-worker: Gmail's notifications and the daily jobs can't pass it."
     echo "  Turning it off there (the dashboard keeps it)."
     gcloud beta run services update spruce-worker --region="$REGION" --no-iap --quiet >/dev/null
