@@ -15,7 +15,7 @@ parentPort.on('message', async (job) => {
             return;
         }
         const content = Buffer.from(job.content.buffer, job.content.byteOffset, job.content.byteLength);
-        const calls = await decodeFile(job.kind, { name: job.name, inline: job.inline, content }, job.deadline);
+        const calls = await decodeFile(job.kind, { name: job.name, inline: job.inline, quick: !!job.quick, content }, job.deadline);
         parentPort.postMessage({ id: job.id, calls });
     } catch (e) {
         parentPort.postMessage({ id: job.id, error: String((e && e.message) || e).slice(0, 200) });

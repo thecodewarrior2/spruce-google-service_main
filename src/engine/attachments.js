@@ -90,8 +90,9 @@ async function decodeFile(kind, f, deadline) {
     const calls = [];
     const rec = { link: (...a) => calls.push(['link', a]), qr: (...a) => calls.push(['qr', a]), sign: (...a) => calls.push(['sign', a]), text: (x) => calls.push(['text', [String(x || '').slice(0, TEXT_MAX)]]) };
     if (kind === 'png' || kind === 'jpeg') {
-        const code = qrInImage(kind, f.content);
+        const code = qrInImage(kind, f.content, { quick: !!f.quick });
         if (code) rec.qr(code, f.inline ? 'a QR code in a picture in the email' : `a QR code in ${f.name}`);
+        else if (f.quick) calls.push(['glanced', []]);   // (0.6.189) only the quick look: read in full if the email turns out to need it
     } else if (kind === 'pdf') await readPdf(f, rec, deadline);
     else if (kind === 'office') readOffice(f, rec);
     return calls;
@@ -167,7 +168,7 @@ function inWorker(job, timeoutMs) {
             return;
         }
         const content = new Uint8Array(job.content);   // a copy, handed over to the worker
-        w.postMessage({ id, kind: job.kind, name: job.name, inline: job.inline, deadline: job.deadline, content }, [content.buffer]);
+        w.postMessage({ id, kind: job.kind, name: job.name, inline: job.inline, quick: !!job.quick, deadline: job.deadline, content }, [content.buffer]);
     });
 }
 const inWorkers = () => process.env.ATTACHMENTS_IN_WORKERS !== '0';
@@ -222,6 +223,98 @@ function qrIn(rgba, width, height) {
     const code = jsQR(data instanceof Uint8ClampedArray ? data : new Uint8ClampedArray(data), w, h, { inversionAttempts: 'attemptBoth' });
     return code && code.data ? String(code.data).slice(0, 4096) : null;
 }
+// (0.6.189) The quick look for a QR code (qrLikely): about a twentieth of qrIn's work. Every QR code has three finder
+// patterns, squares that read dark, light, dark, light, dark in the ratio 1:1:3:1:1 along any line through their centre,
+// at three corners of a square. The picture is scaled as qrIn scales it, made black and white by the mean of each 8-pixel
+// block's neighbourhood, and searched row by row for that ratio, confirmed down the column; the centres found are grouped,
+// and a code is likely when three of the same module size sit at the corners of a right angle (two equal sides at least 14
+// modules long, the third about 1.41 times as long). Both ways round (dark on light, light on dark), as qrIn reads them.
+// Tolerant on purpose: a false "likely" costs only the full read (qrIn), a missed code a link unchecked.
+const QUICK_BLOCK = 8;
+function qrLikely(rgba, width, height) {
+    const scale = Math.max(width, height) > LIMITS.qrSide ? LIMITS.qrSide / Math.max(width, height) : 1;
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    if (w < 21 || h < 21) return false;
+    const grey = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+        const sy = scale < 1 ? Math.min(height - 1, Math.floor(y / scale)) : y;
+        for (let x = 0; x < w; x++) {
+            const sx = scale < 1 ? Math.min(width - 1, Math.floor(x / scale)) : x, i = (sy * width + sx) * 4;
+            const a = rgba[i + 3] === undefined ? 255 : rgba[i + 3];
+            // Transparent pixels read as white (as a mail reader shows them on a white page).
+            grey[y * w + x] = ((rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) * a + 255 * 256 * (255 - a)) / (256 * 255);
+        }
+    }
+    // Each block's mean, then each block's threshold: the mean of its 5 by 5 blocks around it.
+    const bw = Math.ceil(w / QUICK_BLOCK), bh = Math.ceil(h / QUICK_BLOCK), mean = new Float32Array(bw * bh), thr = new Float32Array(bw * bh);
+    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+        let sum = 0, n = 0;
+        for (let y = by * QUICK_BLOCK; y < Math.min(h, (by + 1) * QUICK_BLOCK); y++) for (let x = bx * QUICK_BLOCK; x < Math.min(w, (bx + 1) * QUICK_BLOCK); x++) { sum += grey[y * w + x]; n++; }
+        mean[by * bw + bx] = sum / n;
+    }
+    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+        let sum = 0, n = 0;
+        for (let yy = Math.max(0, by - 2); yy <= Math.min(bh - 1, by + 2); yy++) for (let xx = Math.max(0, bx - 2); xx <= Math.min(bw - 1, bx + 2); xx++) { sum += mean[yy * bw + xx]; n++; }
+        thr[by * bw + bx] = sum / n;
+    }
+    const dark = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) dark[y * w + x] = grey[y * w + x] < thr[((y / QUICK_BLOCK) | 0) * bw + ((x / QUICK_BLOCK) | 0)] ? 1 : 0;
+    const ratioOk = (r) => {
+        const total = r[0] + r[1] + r[2] + r[3] + r[4];
+        if (total < 7) return 0;
+        const u = total / 7, t = u * 0.75;
+        return Math.abs(r[0] - u) < t && Math.abs(r[1] - u) < t && Math.abs(r[3] - u) < t && Math.abs(r[4] - u) < t && Math.abs(r[2] - 3 * u) < 2 * t ? u : 0;
+    };
+    for (const inv of [0, 1]) {
+        const on = (x, y) => (dark[y * w + x] ^ inv) === 1;
+        const centres = [];
+        const vertical = (cx, cy) => {
+            if (!on(cx, cy)) return 0;
+            let a = cy; while (a > 0 && on(cx, a - 1)) a--;
+            let b = cy; while (b < h - 1 && on(cx, b + 1)) b++;
+            let y = a - 1, l1 = 0; while (y >= 0 && !on(cx, y)) { l1++; y--; }
+            let d1 = 0; while (y >= 0 && on(cx, y)) { d1++; y--; }
+            y = b + 1; let l2 = 0; while (y < h && !on(cx, y)) { l2++; y++; }
+            let d2 = 0; while (y < h && on(cx, y)) { d2++; y++; }
+            return ratioOk([d1, l1, b - a + 1, l2, d2]) ? (a + b) / 2 : 0;
+        };
+        for (let y = 0; y < h; y++) {
+            // The runs along the row: [dark, light, dark, light, dark], each a length.
+            const runs = [];
+            let x = 0;
+            while (x < w && !on(x, y)) x++;
+            while (x < w) {
+                const d = on(x, y);
+                let n = 0; while (x < w && on(x, y) === d) { n++; x++; }
+                runs.push(n);
+                if (runs.length >= 5 && runs.length % 2 === 1) {
+                    const r = runs.slice(-5), u = ratioOk(r);
+                    if (u) {
+                        const cx = Math.round(x - r[4] - r[3] - r[2] / 2);
+                        const cy = vertical(Math.min(w - 1, Math.max(0, cx)), y);
+                        if (cy) {
+                            const near = centres.find(c => Math.abs(c.x - cx) < 2 * c.u && Math.abs(c.y - cy) < 2 * c.u && u / c.u < 1.6 && c.u / u < 1.6);
+                            if (near) { near.x = (near.x * near.n + cx) / (near.n + 1); near.y = (near.y * near.n + cy) / (near.n + 1); near.u = (near.u * near.n + u) / (near.n + 1); near.n++; }
+                            else if (centres.length < 400) centres.push({ x: cx, y: cy, u, n: 1 });
+                        }
+                    }
+                }
+            }
+        }
+        // A real finder pattern's centre square is 3 modules tall: confirmed on about as many rows (scattered noise isn't).
+        const firm = centres.filter(c => c.n >= Math.max(2, Math.floor(c.u)));
+        for (let i = 0; i < firm.length; i++) for (let j = i + 1; j < firm.length; j++) for (let k = j + 1; k < firm.length; k++) {
+            const p = [firm[i], firm[j], firm[k]], u = (p[0].u + p[1].u + p[2].u) / 3;
+            if (p.some(c => c.u / u > 1.5 || u / c.u > 1.5)) continue;
+            const d = [[0, 1], [0, 2], [1, 2]].map(([a, b]) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y)).sort((a, b) => a - b);
+            if (d[0] < 12 * u) continue;
+            if (d[1] / d[0] > 1.25) continue;
+            const hyp = Math.hypot(d[0], d[1]);
+            if (Math.abs(d[2] - hyp) / hyp < 0.2) return true;
+        }
+    }
+    return false;
+}
 // PNG or JPEG → { width, height, data: RGBA }; jpeg-js refuses a picture over LIMITS.imagePixels itself.
 function decodeImage(kind, buf) {
     if (kind === 'png') {
@@ -238,9 +331,11 @@ function decodeImage(kind, buf) {
     if (kind === 'jpeg') return require('jpeg-js').decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: LIMITS.imagePixels / 1e6, maxMemoryUsageInMB: LIMITS.jpegMemoryMb });
     return null;
 }
-function qrInImage(kind, buf) {
+function qrInImage(kind, buf, { quick = false } = {}) {
     const img = decodeImage(kind, buf);
     if (!img || img.width * img.height > LIMITS.imagePixels) return null;
+    // (0.6.189) quick: read in full only when the quick look finds a code's three corner squares.
+    if (quick && !qrLikely(img.data, img.width, img.height)) return null;
     return qrIn(img.data, img.width, img.height);
 }
 
@@ -467,9 +562,10 @@ function readZip(f, out) {
 // to LIMITS.ocrPictures pictures (pictureText, OCR: src/engine/ocr.js), each at most TEXT_MAX characters, for the AI's next
 // input format. Never stored: only the retraining export reads them.
 const TEXT_MAX = 2000;
-// (0.6.189) inlinePictures: false leaves the pictures shown in the email (inline PNG and JPEG: logos, banners) unread for QR
-// codes, counted in deferred; analyze.js reads them when the email is only pictures, or turns out suspicious or worse.
-// Attached files (pictures, PDFs, Office files) are always read.
+// (0.6.189) inlinePictures: false gives the pictures shown in the email (inline PNG and JPEG: logos, banners) only the quick
+// look for a QR code (qrLikely); one that finds its corner squares is read in full. deferred counts those the quick look
+// passed over; analyze.js reads them all when a QR code was found, the email is only pictures, or it turns out suspicious
+// or worse. Attached files (pictures, PDFs, Office files) are always read in full.
 async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
@@ -519,7 +615,8 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
                 else found.push({ name, what: `${from}: ${code.slice(0, 80)}` });
             },
             sign(kind, weight, text) { if (!seenSigns.has(kind)) { seenSigns.add(kind); signals.push({ weight, kind, text }); found.push({ name, what: text }); } },
-            text(t) { attachmentText = addText(attachmentText, t); }
+            text(t) { attachmentText = addText(attachmentText, t); },
+            glanced() { deferred++; }
         };
         // The name, whatever is inside.
         const parts = String(f.name || '').toLowerCase().split('.');
@@ -536,7 +633,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             continue;
         }
         const kind = kindOf(f);
-        if (!inlinePictures && f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f)) { deferred++; continue; }
+        const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f);
         if (readPictures && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f) && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
             // (0.6.150) With the decodes while memory is high (OCR takes as much as one). (0.6.179) Always: a picture read for
@@ -546,15 +643,15 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         }
         try {
             const decoded = kind === 'png' || kind === 'jpeg' || kind === 'pdf' || kind === 'office';
-            const key = decoded ? memoKey(kind, `${name}|${f.inline ? 1 : 0}`, buf) : '';
+            const key = decoded ? memoKey(kind, `${name}|${f.inline ? 1 : 0}${quick ? '|q' : ''}`, buf) : '';
             const hit = decoded ? memoGet(key) : null;
             if (hit) { for (const [m, a] of hit) out[m](...a); continue; }
             if (decoded) {
                 let calls;
                 try {
                     calls = await heavy(() => (inWorkers()
-                        ? inWorker({ kind, name, inline: !!f.inline, content: buf, deadline }, Math.min(WORKER_MS, deadline - Date.now()))
-                        : decodeFile(kind, { name, inline: !!f.inline, content: buf }, deadline)));
+                        ? inWorker({ kind, name, inline: !!f.inline, quick, content: buf, deadline }, Math.min(WORKER_MS, deadline - Date.now()))
+                        : decodeFile(kind, { name, inline: !!f.inline, quick, content: buf }, deadline)));
                 } catch (e) {
                     // (0.6.102) Stopped for taking too long or too much memory: unread, and a small sign from outside.
                     if (e && e.stalled && outside) out.sign('attachment-stalled', 1, `The file ${name} took ${e.stalled === 'time' ? 'too long' : 'too much memory'} to read, so it couldn't be checked. Files are sometimes built to stall the checks.`);
@@ -572,7 +669,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, attachmentText, pictureText, slices: slices.length };
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, slices: slices.length };
 }
 // A picture's format by its first bytes ('' when it isn't one).
 function pictureKind(b) {
@@ -684,4 +781,4 @@ function pngInfo(b) {
 // (0.6.154) Registered as this module loads (0.6.153 waited for the first reader: an instance that only read pictures with
 // the picture reader reported nothing).
 try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
-module.exports = { threadMemory, readAttachments, sliceGroup, stitch, pngInfo, pictureSize, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { qrLikely, threadMemory, readAttachments, sliceGroup, stitch, pngInfo, pictureSize, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

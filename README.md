@@ -92,9 +92,9 @@ For each new Inbox message:
      holds; 0.6.176: and the reader wrote in that conversation, else the quote is read like the rest), and links in a quote or in hidden text are still
      looked up (security services, phishing lists, site age). HTML over 2 MB is read to 2 MB, and nesting past 400
      levels is flattened;
-   - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files (0.6.189: the pictures shown in the
-     email itself, such as logos and banners, only when it is only pictures or turns out suspicious or worse; attached files
-     always), links in PDFs and
+   - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files (0.6.189: every picture shown in the
+     email gets a quick look for a QR code's corner squares, and one found is read in full; the rest are read in full when the
+     email is only pictures or turns out suspicious or worse; attached files always in full), links in PDFs and
      Office files, web pages and SVG pictures sent as files (a sign-in form, a script that builds or
      redirects the page), double extensions, programs and disk images, archives or PDFs that need a password,
      documents with macros. The links found are checked like the email's own. (0.6.102) Pictures, PDFs and Office

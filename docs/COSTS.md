@@ -63,8 +63,8 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 ## What changes the bill
 
 - **(0.6.189) Cheaper to run:** the hourly job works every 3 hours outside school hours (6 AM to 6 PM on weekdays, the policy's
-  time zone); the pictures shown in an email (logos, banners) are searched for QR codes only when the email is only pictures
-  or turns out suspicious or worse; dashboard pages refresh every 60 seconds and stop after 10 idle minutes. The AI still
+  time zone); the pictures shown in an email (logos, banners) get a quick look for a QR code, read in full only when one is
+  there, or when the email is only pictures or turns out suspicious or worse; dashboard pages refresh every 60 seconds and stop after 10 idle minutes. The AI still
   reads every email it read before.
 
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the

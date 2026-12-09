@@ -27,44 +27,54 @@ test('the hourly job: every hour on school days 6 AM to 6 PM, every 3 hours othe
     now += 3 * 60 * 60 * 1000; assert.equal(await run(), 'ran', 'three hours later');
 });
 
-// (0.6.189) Pictures shown in the email (inline logos, banners) are read for QR codes only when the email is only pictures or
-// turns out suspicious or worse; attached files always.
+// (0.6.189) Pictures shown in the email (inline logos, banners) get a quick look for a QR code in every email: one whose corner
+// squares are there is read in full and its link checked. The rest are read in full only when the email turns out suspicious
+// or worse (a QR code's link can make it so; a QR code alone doesn't). Attached files are always read in full.
 const QR = require('qrcode');
+const { PNG } = require('pngjs');
 const { readMessage } = require('../src/engine/mime');
 const { analyze } = require('../src/engine/analyze');
-const { readAttachments } = require('../src/engine/attachments');
-const withPicture = async (text, { attached = false, dmarc = 'pass' } = {}) => {
-    const b = 'b_pic', png = await QR.toBuffer('https://scan-here.example/login', { width: 260, margin: 2 });
+const { readAttachments, qrLikely } = require('../src/engine/attachments');
+const { createFakeIntel } = require('../src/demo/fake-intel');
+const plainLogo = () => { const p = new PNG({ width: 240, height: 80 }); for (let i = 0; i < p.data.length; i += 4) { const x = (i / 4) % 240; p.data[i] = x < 120 ? 30 : 240; p.data[i + 1] = 90; p.data[i + 2] = 160; p.data[i + 3] = 255; } return PNG.sync.write(p); };
+const part = (b, name, buf, { attached = false, id } = {}) => [`--${b}`, `Content-Type: image/png; name="${name}"`, `Content-Disposition: ${attached ? 'attachment' : 'inline'}; filename="${name}"`,
+    `Content-ID: <${id || name}>`, 'Content-Transfer-Encoding: base64', '', buf.toString('base64').replace(/.{76}/g, '$&\r\n'), ''];
+const withPicture = async (text, { attached = false, url = 'https://scan-here.example/login' } = {}) => {
+    const b = 'b_pic', qr = await QR.toBuffer(url, { width: 260, margin: 2 });
     return readMessage(Buffer.from([
         'From: "Office Supplies" <news@supplies-shop.example>', `To: ${PAT}`, 'Subject: Our December catalog', 'Message-ID: <pic1@supplies-shop.example>',
-        `Authentication-Results: mx.google.com; dkim=${dmarc === 'pass' ? 'pass' : 'none'} header.i=@supplies-shop.example; spf=${dmarc === 'pass' ? 'pass' : 'fail'}; dmarc=${dmarc} header.from=supplies-shop.example`,
+        'Authentication-Results: mx.google.com; dkim=pass header.i=@supplies-shop.example; spf=pass; dmarc=pass header.from=supplies-shop.example',
         'MIME-Version: 1.0', `Content-Type: multipart/${attached ? 'mixed' : 'related'}; boundary="${b}"`, '',
-        `--${b}`, 'Content-Type: text/html; charset=utf-8', '', `<p>${text}</p>${attached ? '' : '<img src="cid:logo1">'}`, '',
-        `--${b}`, 'Content-Type: image/png; name="logo.png"', attached ? 'Content-Disposition: attachment; filename="logo.png"' : 'Content-Disposition: inline; filename="logo.png"',
-        'Content-ID: <logo1>', 'Content-Transfer-Encoding: base64', '', png.toString('base64').replace(/.{76}/g, '$&\r\n'), '', `--${b}--`, ''].join('\r\n')));
+        `--${b}`, 'Content-Type: text/html; charset=utf-8', '', `<p>${text}</p><img src="cid:brand">${attached ? '' : '<img src="cid:code">'}`, '',
+        ...part(b, 'brand.png', plainLogo(), { id: 'brand' }), ...part(b, 'code.png', qr, { attached, id: 'code' }), `--${b}--`, ''].join('\r\n')));
 };
-const qrFound = (r) => r.signals.some(s => s.kind === 'qr-code') || (r.links || []).some(l => /scan-here\.example/.test(l.url));
+const qrFound = (r, host = 'scan-here.example') => (r.links || []).some(l => l.url.includes(host)) || r.signals.some(s => s.kind === 'qr-code');
+const CATALOG = 'Our December catalog is here, with new desk organizers and notebooks for the new term. Scan the code to see it.';
 
-test('an inline picture: unread in an ordinary email, read in the second pass of a suspicious one; attachments always', async (t) => {
-    t.after(() => require('../src/engine/ocr').stop());   // (a short text is "only pictures": its picture is read for words)
-    const png = await QR.toBuffer('https://scan-here.example/login', { width: 260, margin: 2 });
-    const f = { name: 'logo.png', type: 'image/png', size: png.length, content: png, inline: true };
-    const off = await readAttachments([f], { inlinePictures: false });
-    assert.equal(off.deferred, 1); assert.equal(off.links.length, 0);
-    assert.ok((await readAttachments([f])).links.length, 'the default: read');
-    assert.ok((await readAttachments([Object.assign({}, f, { inline: false })], { inlinePictures: false })).links.length, 'attached: always read');
+test('the quick look: a QR code\'s corner squares, in every picture; one found is read in full', async () => {
+    const qr = await QR.toBuffer('https://scan-here.example/login', { width: 200, margin: 1 });
+    const img = PNG.sync.read(qr), logo = PNG.sync.read(plainLogo());
+    assert.equal(qrLikely(img.data, img.width, img.height), true);
+    assert.equal(qrLikely(logo.data, logo.width, logo.height), false);
+    const f = (buf, name) => ({ name, type: 'image/png', size: buf.length, content: buf, inline: true });
+    const quick = await readAttachments([f(qr, 'code.png'), f(plainLogo(), 'brand.png')], { inlinePictures: false });
+    assert.ok(quick.links.some(l => /scan-here\.example/.test(l.href)), 'the code: found by the quick look, then read');
+    assert.equal(quick.deferred, 1, 'the logo: only the quick look');
+    assert.equal((await readAttachments([f(plainLogo(), 'brand.png')])).deferred, 0, 'the default: read in full');
+});
 
+test('an ordinary email: its QR code\'s link checked, its other pictures not read again; a QR code alone raises nothing', async () => {
     const ctx = { mailbox: PAT, orgDomains: [ORG] };
-    const plain = await analyze(await withPicture('Our December catalog is here, with new desk organizers and notebooks for the new term.'), ctx);
-    assert.equal(plain.status, 'clean');
-    assert.equal(plain.picturesDeferred, 1);
-    assert.ok(!qrFound(plain), 'an ordinary email: its logo isn\'t read');
-    const all = await analyze(await withPicture('Our December catalog is here.'), Object.assign({ allPictures: true }, ctx));
-    assert.ok(qrFound(all), 'allPictures: read in the first pass');
-    const attachedFile = await analyze(await withPicture('Our December catalog is here.', { attached: true }), ctx);
+    const plain = await analyze(await withPicture(CATALOG), ctx);
+    assert.ok(qrFound(plain), 'its QR code\'s link is checked');
+    assert.equal(plain.picturesDeferred, 1, 'its logo had only the quick look: no second pass for a QR code alone');
+    const attachedFile = await analyze(await withPicture(CATALOG, { attached: true }), ctx);
     assert.ok(qrFound(attachedFile), 'an attached picture: always read');
-    const bad = await analyze(await withPicture('Your mailbox password expires today. Scan the code to verify your account immediately or lose access.', { dmarc: 'fail' }), ctx);
-    assert.ok(bad.status !== 'clean' || bad.score >= 3 || (bad.ai && bad.ai.probability >= 0.5), 'the lure reads as suspicious');
-    assert.ok(qrFound(bad), 'suspicious: its picture is read');
-    assert.equal(bad.picturesDeferred, undefined, 'the answer kept is the second pass\'s');
+});
+
+test('a QR code whose link makes the email dangerous: every picture is read again in full', async () => {
+    const r = await analyze(await withPicture(CATALOG, { url: 'https://maple-schools-payroll.example/login' }), { mailbox: PAT, orgDomains: [ORG], intel: createFakeIntel() });
+    assert.ok(qrFound(r, 'maple-schools-payroll.example'), JSON.stringify(r.signals.map(s => [s.kind, s.weight])));
+    assert.equal(r.status, 'flagged');
+    assert.equal(r.picturesDeferred, undefined, 'the answer kept is the second pass\'s, with every picture read');
 });

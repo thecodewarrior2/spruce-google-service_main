@@ -308,16 +308,21 @@ function senderVerified(facts) {
 // (Gmail's category, the unsubscribe marker, the conversation, how many of your people got it), standingDoc: the sender's
 // standing record (null: none; undefined: not read), firstSeenAt: when the address first wrote to the organization,
 // readPictures: also read the words in pictures (OCR; the retraining export) }
-// (0.6.189) The pictures shown in an email (inline logos and banners) are read for QR codes only when it is only pictures, or
-// when it turns out suspicious or worse: a first pass without them, then, for such an email, the checks again with them
-// (whose answer is the one kept). Attached files are always read. ctx.allPictures: true reads them in the first pass.
+// (0.6.189) The pictures shown in an email (inline logos and banners) get a quick look for a QR code in the first pass (one
+// that finds a code's corner squares is read in full, its link checked like the others); all of them are read in full, in a
+// second pass whose answer is the one kept, when the email turns out suspicious or worse (a QR code's link can make it so). An email
+// that is only pictures has them read in full at once, as attached files always are. ctx.allPictures: true reads them all
+// in the first pass.
 const PICTURES_AGAIN_SCORE = 3, PICTURES_AGAIN_AI = 0.5;
 async function analyze(facts, ctx = {}) {
     if (ctx.allPictures === true || ctx.readAttachments === false) return analyzeOnce(facts, ctx);
     const first = await analyzeOnce(facts, Object.assign({}, ctx, { allPictures: false }));
     if (!first.picturesDeferred) return first;
     const p = first.ai && typeof first.ai.probability === 'number' ? first.ai.probability : null;
-    const concern = first.status !== 'clean' && first.status !== 'trusted' || (Number(first.score) || 0) >= PICTURES_AGAIN_SCORE || (p !== null && p >= PICTURES_AGAIN_AI);
+    // A QR code found isn't itself a reason (its own small sign doesn't count here): its link, checked in the first pass like
+    // the others, is, when it makes the email suspicious or worse.
+    const score = (Number(first.score) || 0) - (first.signals || []).filter(x => x.kind === 'qr-code').reduce((a, x) => a + (x.weight || 0), 0);
+    const concern = first.status === 'flagged' || score >= PICTURES_AGAIN_SCORE || (p !== null && p >= PICTURES_AGAIN_AI);
     if (!concern) return first;
     return analyzeOnce(facts, Object.assign({}, ctx, { allPictures: true }));
 }

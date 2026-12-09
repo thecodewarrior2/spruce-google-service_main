@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.190: A quick look for QR codes in every picture
+
+Changes how email is judged: the checks level goes to 128, and the service checks recent delivered mail again. No
+installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Every picture shown in an email** (inline logos, banners, signatures) gets a **quick look for a QR code** again, in
+  every email (0.6.189 left them unread unless the email was suspicious): its three corner squares, which read 1:1:3:1:1
+  along any line and sit at three corners of a square (`qrLikely`, `src/engine/attachments.js`), at about a tenth of the
+  full read's work. A picture where they are found is read in full and its link checked like any other. On 847 made-up QR
+  codes (sizes, margins, error correction, colours, light on dark, inside banners, JPEG quality) it missed none that the full
+  read found.
+- **The rest are read in full**, as in 0.6.189, when the email is only pictures or turns out suspicious or worse: now flagged,
+  the rules score 3 or more without the QR code's own small sign, or the AI at 50% or more. A QR code alone doesn't do that;
+  a QR code whose link makes the email suspicious does. Attached files are always read in full.
+- Fixed before release: 0.6.189's setting for these pictures didn't reach the threads that open pictures in the service.
+
 ## 0.6.189: Cheaper to run
 
 Changes how email is judged (pictures in the email are read for QR codes less often): the checks level goes to 127, and the
