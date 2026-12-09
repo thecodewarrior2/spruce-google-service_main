@@ -101,7 +101,7 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   its score, the spam signs and Skip review never move it alone, and every rule check still reads it. A share from a
   personal account or another organization is judged as before. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
-  account (Mark safe: a school system or shared account that signs as staff). (0.6.114) The account owner's own name
+  account (Safe (false alarm): a school system or shared account that signs as staff). (0.6.114) The account owner's own name
   shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says
   which mailboxes are watched (Settings → Mailboxes).
 - **Sender:** Gmail's DMARC, SPF and DKIM results, forged or spam-flagged headers, a forged Message-ID (one claiming Gmail, Outlook, Yahoo or AOL, iCloud, Zoho, Proton,

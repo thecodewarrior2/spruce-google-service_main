@@ -148,7 +148,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 ### Gmail's logs couldn't be read (`click-logs`)
 - **When:** Settings → Link clicks is on (off by default), and Google refused the service's request for
   Gmail's logs about re-checked mail.
-- **What it means for mail:** nothing for the checks. Mail → Re-checked can't say who clicked a link in
+- **What it means for mail:** nothing for the checks. Mail → Found later can't say who clicked a link in
   mail found to be phishing after delivery; it still says who got it and whether it was opened.
 - **Usually:** the directory admin (`DIRECTORY_ADMIN`, which Link clicks reads the logs as) doesn't have the Reports
   privilege (Google: "not authorized to read activity records"; tick Reports on its SPRUCE group reader role), the scope `https://www.googleapis.com/auth/admin.reports.audit.readonly` isn't on the service's
@@ -225,7 +225,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
   check on arrival would have: moved each copy still in an Inbox to Spam (enforce mode, through the
   brakes), or recorded it as "would move" (monitor mode). A copy its reader had already archived or
   deleted is left where it is.
-- **What to do:** dashboard, **Mail → Re-checked**: every copy, who got it, when it was delivered,
+- **What to do:** dashboard, **Mail → Found later**: every copy, who got it, when it was delivered,
   whether it had been opened, and (Settings → Link clicks on) whether a link in it was clicked. Warn the
   people who opened it; for anyone who may have typed a password, see "A link was clicked" below. "Mark as
   seen" on a card, or "Mark all as seen", takes it off that page and the banner on Today and Messages (0.6.17).
@@ -238,7 +238,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** in the Admin console, for that user: reset the password, sign them out of every session
   (Users → the user → Security), check their recent sign-ins and any mail-forwarding rule or app access
   added since (Security → Investigation tool, or Reporting → Audit and investigation). Talk to them: what
-  did they type in? Mail → Re-checked shows when they clicked.
+  did they type in? Mail → Found later shows when they clicked.
 
 ### A look-alike of your domain (`lookalike`)
 - **When:** the look-alike watch (0.5.36) finds a newly registered domain that imitates yours: a letter left

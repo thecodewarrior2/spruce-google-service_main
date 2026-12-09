@@ -1026,3 +1026,32 @@ input[type="checkbox"], .choice input[type="checkbox"], .rv-pick, .switch input 
 /* (0.6.202) Review's keys turned off: no key letters shown. */
 .keys-off kbd, .keys-off .keys-list { display: none; }
 .keys-toggle { white-space: nowrap; }
+/* (0.6.203) Two layers: "Show technical details" (top bar). tech() parts show only with it on; techFold parts are folded
+   with it off and open with it on. */
+.tech-only { display: none; }
+body.details-on div.tech-only { display: block; }
+body.details-on span.tech-only { display: inline; }
+details.tech-fold { border: 1px dashed var(--axis); background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
+details.tech-fold > summary { cursor: pointer; font-weight: 600; color: var(--accent); min-height: 24px; }
+details.tech-fold[open] > summary { margin-bottom: 8px; }
+details.tech-fold > .card { margin: 0; box-shadow: none; }
+.details-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--text); font: 600 13.5px var(--font); cursor: pointer; border-radius: 10px; }
+.details-switch .sw-track { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--muted); flex: none; transition: background .15s; }
+.details-switch .sw-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.details-switch[aria-checked="true"] .sw-track { background: var(--accent); }
+.details-switch[aria-checked="true"] .sw-track::after { transform: translateX(16px); }
+@media (prefers-reduced-motion: reduce) { .details-switch .sw-track, .details-switch .sw-track::after { transition: none; } }
+.details-switch .sw-short { display: none; }
+@media (max-width: 600px) { .details-switch .sw-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .details-switch .sw-short { display: inline; } }
+/* The mode is in the menu's card on a wide screen; the badge in the top bar is for phones, where the menu is a drawer. */
+@media (min-width: 861px) { .top .mode { display: none; } }
+/* A page's own period buttons (Today's chart). */
+.period { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.period button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: 600 13.5px var(--font); cursor: pointer; }
+.period button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+/* (0.6.203) Today's "Ready for Enforce?" tile: a link, with a bar. */
+a.kpi-link { color: inherit; text-decoration: none; display: block; }
+a.kpi-link:hover { border-color: var(--accent); }
+a.kpi-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.kpi-bar { width: 100%; height: 8px; margin: 6px 0 2px; accent-color: var(--accent); }
+.need-more { margin-top: 4px; }

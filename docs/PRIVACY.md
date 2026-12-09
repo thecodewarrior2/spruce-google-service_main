@@ -175,7 +175,7 @@ And:
   subject, address, domain, date, campaign code or who answered. It is a file on the admin's computer once downloaded:
   share it only as your organization allows.
 - (0.6.164) **the answers log** (`answers/{id}`, `src/answers-log.js`), so that Health → Proposed weights can learn from
-  more answers than the records hold: for each email an admin answered Phishing, Safe or Spam (Review, Mark safe, an
+  more answers than the records hold: for each email an admin answered Phishing, Safe or Spam (Review, Safe (false alarm), an
   email's page, a campaign's answer), exactly these fields and nothing else:
   - `a`, the answer (`phishing`, `safe` or `spam`) and `at`, when it was given; (0.6.198) `tk: 1` for a Phishing answer
     given as "from a real account that was taken over";

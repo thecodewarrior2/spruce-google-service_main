@@ -170,7 +170,7 @@ For each new Inbox message:
 | A rules score of 3 or more, or an AI score of **65%** or more (`AI_SUSPICIOUS_THRESHOLD`), below what moves it | Recorded as suspicious, not moved |
 | (0.6.40) The same rules score of 3 or more from an outside sender Gmail confirmed (DMARC), with the AI under the suspicious line | Nothing: the rules alone are too weak to ask about (newsletters and notices trip them). Staff mail, a platform's notification (a share) and a link check's verdict still count |
 | (0.6.56) An **identical email an admin marked safe** (the same sender, subject, text, links and attachments, by a one-way fingerprint), Gmail confirming the sender and nothing outside the email against it; or a copy of a campaign an admin dismissed | Answered the same way: recorded as Not phishing, never moved, not listed for review (Settings → Sender lists → Remembered answers, 90 days) |
-| (0.6.159) A **near copy of an email an admin answered** (the same template with other numbers, amounts, dates or names, by a 128-bit fingerprint that keeps no text), from the **same sender organization**, Gmail confirming the sender (DMARC) on both; never mail from inside, a share, a forged or another sender. A Mark safe only when the copy has no sign the answered one didn't have (never a look-alike, a list, a dangerous link, a request for bank details, a wire or a password), leads to no new site, reply address or kind of attachment, and the AI finds it no more like phishing (Settings → Policy → Near-copy answers: all, the default; Phishing and Spam only; off) | Answered the same way: Safe as above; **Phishing or Spam: moved to Spam** (enforce mode, the brake counts it; monitor mode: "would move"). Its page says "Answered like a near-copy (N% alike) of an email answered … on … by …"; Undo within the hour; Settings → Sender lists → Remembered answers, 90 days |
+| (0.6.159) A **near copy of an email an admin answered** (the same template with other numbers, amounts, dates or names, by a 128-bit fingerprint that keeps no text), from the **same sender organization**, Gmail confirming the sender (DMARC) on both; never mail from inside, a share, a forged or another sender. A Safe (false alarm) only when the copy has no sign the answered one didn't have (never a look-alike, a list, a dangerous link, a request for bank details, a wire or a password), leads to no new site, reply address or kind of attachment, and the AI finds it no more like phishing (Settings → Policy → Near-copy answers: all, the default; Phishing and Spam only; off) | Answered the same way: Safe as above; **Phishing or Spam: moved to Spam** (enforce mode, the brake counts it; monitor mode: "would move"). Its page says "Answered like a near-copy (N% alike) of an email answered … on … by …"; Undo within the hour; Settings → Sender lists → Remembered answers, 90 days |
 | (0.6.158) **Adult content** (explicit sexual wording or an adult site's promotion: one explicit phrase, or two weaker terms together) or **sextortion** (a claimed compromising recording, a payment demand and a deadline or threat), from an outside sender, Gmail confirming it or not, promotional or not | **Move to Spam**: adult content as spam, sextortion as phishing (extortion); `MOVE_ON_RULES`, monitor mode and the brakes apply. From inside: recorded as suspicious, never moved for this alone |
 | (0.6.52) **Promotional**: Gmail put it in its Promotions category, or the sender signed a one-click unsubscribe (bulk senders must add one to marketing mail), or (0.6.55) the AI's spam answer is 90% or more (0.6.156: not from a correspondent: a sender with at least 5 clean emails over 30 days writing to Gmail's Primary tab, with no unsubscribe header; 0.6.157: nor from a person's own mailbox at a personal mail provider, iCloud or Gmail, writing to Primary with no unsubscribe header to at most 50 people here); from an outside sender Gmail verified (DMARC), and nothing else found | Never moved for that: listed in **Review → Promotional** for an admin to answer once per company (Spam, or Keep); in enforce mode labeled `SPRUCE/Promotional` |
 | Allowlisted sender, DMARC passing | Nothing |
@@ -219,7 +219,7 @@ through the brakes) or recorded as "would move" (monitor mode). An email found s
 looked at again an hour and a day later (Safe Browsing or a list may know its site by then; 0.6.7: an hour later
 is looked for up to 6 hours after it arrived, a day later up to 30 hours). Never moved by a
 re-check: an email its reader already archived or deleted, or one an admin released or marked. Each is listed
-on **Mail → Re-checked**, a red banner on Today and Messages says so, and the admins get an alert.
+on **Mail → Found later**, a red banner on Today and Messages says so, and the admins get an alert.
 
 Since 0.5.51 two more things start a re-check:
 
@@ -238,7 +238,7 @@ Since 0.5.51 two more things start a re-check:
   earlier update's emails still waiting that are older than its own window (they no longer pile up), and Today's
   **Stop the re-check after the update** drops the update's emails still waiting; the re-checks for the phishing
   lists, look-alikes and the second look go on either way. With nothing else waiting, Today's re-check card then goes
-  (0.6.100); Recent activity says who stopped it, and Mail → Re-checked still lists what was found. (0.6.109) The stop
+  (0.6.100); Recent activity says who stopped it, and Mail → Found later still lists what was found. (0.6.109) The stop
   stands even when an hourly run is under way at that moment, and a later update that changes how email is checked starts
   a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check delivered mail: "On, not after updates"
   turns them off).
@@ -287,7 +287,7 @@ as a colleague, writes like this; Gmail lets anyone change the name a reader see
 checked the same way. Names are compared loosely (order, case, accents, titles such as Dr. or Mrs., suffixes, initials and
 brackets don't count), and the directory's aliases count as their owner's. Quiet for: the owner's own name; a name that is
 nobody's (a nickname, a role, a group's name); an address that isn't a person's (a group, an alias the directory doesn't
-list, a system account whose directory name is no person's name); two staff with the same name. **Mark safe** on such an
+list, a system account whose directory name is no person's name); two staff with the same name. **Safe (false alarm)** on such an
 email allows its account (a school system, a merge tool or a shared office account that signs as staff): Settings → Sender
 lists → **Accounts that send under staff names** lists them, Undo takes it back, and Remove checks it again. The AI isn't
 told (it doesn't read who sent inside mail).
@@ -332,7 +332,7 @@ the email goes to **Review → Reported** within the hour (read from Google's Al
 `apps.alerts`, and install.sh 0.6.60 or later, which turns on the Alert Center API). Each reported email of a watched
 mailbox is listed there whatever the checks made of it, even from a Trusted sender (an account can be taken over); an
 email the checks had let through is read and checked again and recorded. Phishing or Spam confirms the report and
-trains the AI; Mark safe records a false report. Nothing is moved: Gmail already moved it to the reader's Spam folder.
+trains the AI; Safe (false alarm) records a false report. Nothing is moved: Gmail already moved it to the reader's Spam folder.
 The tab's count is in the browser tab's title. (0.6.61) The tab is shown only while User reports is on, or while
 reports from before still wait.
 
@@ -484,20 +484,26 @@ The dashboard (0.6.0) has a menu on the left: **Today**, **Review**, **Mail**, *
 **Settings**, with **Help** at its foot, the signed-in admin, a **theme** switcher (System follows the computer's light
 or dark setting; Light; Dark; 0.6.11, kept in that browser), and a card saying the mode (monitor or enforce) and
 where to go from it. Above the menu: the logo, S.P.R.U.C.E and Google Workspace (the domains are on Health → DMARC &
-reputation and Settings → Policy). The mode is also in the bar at the top, with the period (7, 30 or 90 days) and the live
-updates. Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four
+reputation and Settings → Policy). The bar at the top has the period (7, 30 or 90 days), the live updates and
+(0.6.203) **Show technical details**: off by default and kept in that browser, it shows the scores, thresholds, timings,
+breakdowns and settings tables behind each page (folded sections open, the extra lines appear); off, each page says what
+happened and what to do in plain words. (The mode is in the bar on a phone only; on a computer it is in the menu's card.) Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four
 groups: Protection, Threat feeds, Organization, System). On a phone the menu is a drawer, and a tab bar at the
-bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** section held Campaigns and Re-checked,
+bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** section held Campaigns and Found later (then Re-checked),
 now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs (how it works,
 the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings reference,
 costs, the architecture deep dive) and **About & credits**, with a Donate button (`DONATE_BUTTON=off` hides it).
 The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `docs/DASHBOARD-ROLLBACK.md`.
 
-- **Today:** first **Needs attention**, one list of what needs an admin, each with its button: moving paused by
+- **Today:** first **Needs you** (0.6.203; was Needs attention), one list of what needs an admin, each a short title, one
+  line and one button (the rest with technical details): moving paused by
   the brake (resume, moving the held emails or not), campaigns paused for your decision, a phishing list that
-  missed its download, phishing found after it was delivered, new look-alikes of your domain, and the emails
-  waiting for review. Then emails checked, moved and moved back (by admins and by users); users affected;
-  campaigns; moves per day by trigger; top reasons; largest campaigns; recent activity. The daily chart (0.5.45)
+  missed its download, phishing found after it was delivered, new look-alikes of your domain, Sender-list domains that
+  changed, and the emails waiting for review. Then four tiles: **Emails checked**; **Would be moved** (monitor mode) or
+  **Moved to Spam** (enforce); **People affected**; and, for admins in monitor mode, **Ready for Enforce?** with how many of
+  its checks pass (otherwise **Campaigns**). The breakdowns (by trigger, moved back by whom, suspicious only) are with
+  technical details. Then **Last N days** (the period chosen beside the chart); **Why mail was flagged**; largest
+  campaigns; recent activity; and the re-check of delivered mail in one line, its full card folded below. The daily chart (0.5.45)
   shows every email checked behind the emails moved (or, in monitor mode, that would be moved), each colored by
   what triggered it: rules + AI, the AI score alone, the rules alone, an admin's confirmation; **Zoom in to the
   moved ones** fits the scale to them. In monitor mode the big number says how many would move by each trigger.
@@ -509,7 +515,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   Suspicious tab is gone: suspicious emails that weren't moved are still recorded and looked at again an hour and a day
   later (and moved if they then should be), but not listed or counted as waiting, and they get no Suspicious label.
   (0.6.76) An email **sender standing** kept from being moved waits there even then.
-  The keys P (Phishing), S (Spam), F (Mark safe), I (Not sure), N (Skip) and R (Check again) answer the open email.
+  The keys P (Phishing), S (Spam), F (Safe (false alarm)), I (Not sure), N (Skip) and R (Check again) answer the open email.
   (0.6.202) **Keyboard shortcuts: on/off**, beside the list of keys, turns them off in this browser (for speech input, or
   anyone who presses a key by mistake); off hides the key letters too.
 - **Sender standing** (0.6.76; Settings → Policy, **show only** by default): fewer false alarms on companies' own mail
@@ -528,8 +534,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **Filter** (0.6.44): search by sender, domain or subject; filter by the sender check, the AI score and the kind;
     **Tick all shown**, then answer them at once. Each row shows its sender check, and ⌕ shows only that sender's mail.
   - **The same four answers everywhere** (0.6.39: Review, an email's page, Mail's ticked emails, a campaign's
-    box): **Phishing**, **Spam**, **Mark safe** and **Not sure**. When an answer moves the email in enforce mode,
-    the button says so ("Phishing: move to the Spam folder", "Mark safe: move back to the Inbox"). **Spam**
+    box): **Phishing**, **Spam**, **Safe (false alarm)** and **Not sure**. When an answer moves the email in enforce mode,
+    the button says so ("Phishing: move to the Spam folder", "Safe (false alarm): move back to the Inbox"). **Spam**
     offers "also send future mail from this sender straight to Spam", ticked by default for admins. (0.6.198) Under an
     email from a sender Gmail confirmed, or one of your own people: **"With Phishing: from a real account that was taken
     over"**. The answer is Phishing in every way; the email is also counted apart in Health → Combined score (the sender
@@ -542,7 +548,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     undo for an hour): the earlier answer comes back, the email goes back where it was, and a sender the answer
     added to Spam senders or Brand senders is taken off again. One step only.
   - Each row shows the AI score, the subject, the sender, how many copies and people, when it arrived and its
-    heaviest sign, with quick **Phishing**, **Spam**, **Mark safe** and **Not sure** buttons for the clear
+    heaviest sign, with quick **Phishing**, **Spam**, **Safe (false alarm)** and **Not sure** buttons for the clear
     cases. Tick several to answer them all at once (more than 50 asks first).
   - **Open one** to weigh the evidence (0.6.42: each sign is a heat box holding its points, which add up to the rules
     score; its color, pale yellow to red, or blue for safe, is how strong it is): who sent it to whom (the first two, **…show more** for everyone), where
@@ -550,7 +556,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (each weak, medium or strong), and, with the signs that point to phishing, the sentences that pushed the AI's score up most (0.6.144). Under the evidence, a note says when the
     sender check (DMARC) neither passed nor failed (no result from Gmail, a "none" policy, another result such as
     temperror): it is not counted either way (0.6.4). Its answers, with their keys:
-    - **P Phishing**; **S Spam**; **F Mark safe** (0.6.59; was "Not phishing"): an email in Spam goes back to the Inbox too (0.6.1); **I Not sure** (0.5.60): for an email that is
+    - **P Phishing**; **S Spam**; **F Safe (false alarm)** (0.6.59; was "Not phishing"): an email in Spam goes back to the Inbox too (0.6.1); **I Not sure** (0.5.60): for an email that is
       neither clearly phishing nor clearly safe, such as an outside request for access to a form, where only the
       reader can tell. It is left as it is (still in the Inbox, with its Suspicious label), counts as reviewed so it
       leaves the queue, is never used for retraining, and the later checks and the re-check after an update leave
@@ -585,10 +591,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (with "in enforce mode" for an old move while the service is in monitor mode now), where it is now, its scores
     and when; every column sorts. On a phone each email is a card. An email found to be phishing after it was
     delivered has a red mark and "found later".
-    - Tick several to answer them at once: **Phishing**, **Spam**, **Mark safe** or **Not sure**, with Undo.
+    - Tick several to answer them at once: **Phishing**, **Spam**, **Safe (false alarm)** or **Not sure**, with Undo.
     - Each email opens as Review's card (0.6.92: the same card, evidence, buttons and Details as in Review, open, with
       the answer it has said under its verdict; any answer can be given or changed there, and the keys P, S, F, I work).
-      A campaign (Mail → Campaigns, Open every copy) is the same card for all its copies: Phishing and Mark safe
+      A campaign (Mail → Campaigns, Open every copy) is the same card for all its copies: Phishing and Safe (false alarm)
       decide the campaign (later copies too; with Phishing, every watched mailbox can be searched for copies not
       recorded), Spam and Not sure answer its copies; every copy is listed below. **Spam** (0.6.26: unwanted bulk mail,
       not phishing) is moved the same way as Phishing, and the retraining export says spam.
@@ -605,9 +611,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     moved, would move, moved back, highest AI score, top reason, first and last seen, and **Open every copy**.
     Every campaign is in the table below; each opens the list of emails behind it, with **Confirm phishing: move
     every copy** (optionally searching every watched mailbox for copies the service didn't record), **Spam
-    (every copy)**, **Not sure (every copy)**, **Mark safe: move every copy back** (each copy marked safe, not
+    (every copy)**, **Not sure (every copy)**, **Safe (false alarm): move every copy back** (each copy marked safe, not
     phishing, as on its own page), and **Find other copies**.
-  - **Re-checked** (0.5.35; under Threats until 0.6.201): emails already delivered and found later to be phishing or suspicious, one
+  - **Found later** (0.5.35; called Re-checked until 0.6.203; under Threats until 0.6.201): emails already delivered and found later to be phishing or suspicious, one
     card per email (all its copies): why (which list added which site, or a second look), when it was first
     delivered and re-checked, and for each person who got it: when it arrived, whether they had opened it,
     whether they clicked a link in it (with **Settings → Link clicks** on; Gmail's logs), and what was done
@@ -615,7 +621,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     all as seen**, takes it off the page (a link shows the ones marked) and off the red banner on Today and
     Messages, until something new is found in it (0.6.17). Answering any of its emails in any way counts as seen too,
     and a seen listing is gone from the page 7 days later (0.6.43).
-  - **Users:** everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
+  - **People** (called Users until 0.6.203): everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
 - **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,
   `admin.google.com/ac/moderation`) in a new window. Google's Admin console can't be shown inside another page, so it

@@ -3836,7 +3836,7 @@ class Service {
     // What the check says now is done as on arrival: moved to Spam (enforce mode, through the brakes),
     // recorded as "would move" (monitor mode), or recorded as suspicious. Never moved: an email no longer
     // in the Inbox (its reader archived, deleted or reported it), one an admin released or marked, one its
-    // reader put in the Inbox themselves. Each is on the dashboard (Mail → Re-checked) with who got it,
+    // reader put in the Inbox themselves. Each is on the dashboard (Mail → Found later) with who got it,
     // whether they had opened it and, with Settings → Link clicks on, what Gmail's logs say they did; the
     // admins are alerted.
     async queueRechecks(items) {
@@ -4272,10 +4272,10 @@ class Service {
             const opened = bad.filter(r => r.opened).length;
             await this.alert('recheck', `Re-checked mail: ${bad.length} ${bad.length === 1 ? 'email' : 'emails'} delivered earlier ${bad.length === 1 ? 'is' : 'are'} now found to be phishing`
                 + `${why.length ? ` (${why.join('; ')})` : ''}, from ${camps.slice(0, 3).map(c => `"${c}"`).join(', ')}${camps.length > 3 ? ` and ${camps.length - 3} more` : ''}: ${parts.join(', ')}. `
-                + `${opened ? `${opened} had been opened. ` : 'None had been opened. '}Who got them, when, and what Gmail's logs say they did: dashboard, Mail → Re-checked. More: docs/ALERTS.md, "Re-checked mail".`,
+                + `${opened ? `${opened} had been opened. ` : 'None had been opened. '}Who got them, when, and what Gmail's logs say they did: dashboard, Mail → Found later. More: docs/ALERTS.md, "Re-checked mail".`,
                 { rechecked: bad.length });
         }
-        if (sus.length) await this.store.addEvent({ kind: 'recheck', text: `Re-checked mail: ${sus.length} ${sus.length === 1 ? 'email' : 'emails'} delivered earlier ${sus.length === 1 ? 'is' : 'are'} now found suspicious and left in the Inbox (${[...new Set(sus.map(r => r.campaignLabel))].slice(0, 3).join(', ')}). Mail → Re-checked lists them.` });
+        if (sus.length) await this.store.addEvent({ kind: 'recheck', text: `Re-checked mail: ${sus.length} ${sus.length === 1 ? 'email' : 'emails'} delivered earlier ${sus.length === 1 ? 'is' : 'are'} now found suspicious and left in the Inbox (${[...new Set(sus.map(r => r.campaignLabel))].slice(0, 3).join(', ')}). Mail → Found later lists them.` });
     }
 
     // Settings → Link clicks (0.5.35; off by default): Gmail's logs (Admin SDK Reports API) read as an admin
@@ -4329,7 +4329,7 @@ class Service {
         if (failed) await this.alertDaily('click-logs', `Gmail's logs couldn't be read for re-checked mail (Settings → Link clicks, as ${reader}, DIRECTORY_ADMIN): ${failed} More: docs/ALERTS.md, "Gmail's logs couldn't be read".`);
         if (clicked.length) {
             const who = clicked.slice(0, 5).map(r => `${r.user} (an email from ${r.sender.address}${r.clickedAt ? `, at ${new Date(r.clickedAt).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''})`);
-            await this.alert('recheck-click', `A link was clicked in mail later found to be phishing: ${who.join('; ')}${clicked.length > 5 ? ` and ${clicked.length - 5} more` : ''}. Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Re-checked. More: docs/ALERTS.md, "A link was clicked".`, { clicked: clicked.length });
+            await this.alert('recheck-click', `A link was clicked in mail later found to be phishing: ${who.join('; ')}${clicked.length > 5 ? ` and ${clicked.length - 5} more` : ''}. Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Found later. More: docs/ALERTS.md, "A link was clicked".`, { clicked: clicked.length });
         }
         return { checked, clicked: clicked.length, error: failed };
     }

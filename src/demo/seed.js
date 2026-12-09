@@ -534,8 +534,8 @@ async function seedRechecked({ store, staff, intel, raws, cfg, now, r }) {
     }
     await store.setState('clickLogs', { on: true, admin: `it.director@${ORG}`, by: `it.director@${ORG}`, at: now - 20 * DAY });
     await store.setState('clickLogsHealth', { at: at + 3 * 3600e3, ok: true, error: null, checked: recips.length });
-    store.events.push({ at, kind: 'recheck', alert: true, text: `Re-checked mail: ${recips.length} emails delivered earlier are now found to be phishing (${list} listed ${site}), from "${first.campaignLabel}": ${recips.length - 1} moved to Spam, 1 had already left the Inbox. ${opened.size} had been opened. Who got them, when, and what Gmail's logs say they did: dashboard, Mail → Re-checked. More: docs/ALERTS.md, "Re-checked mail".` },
-        { at: at + 3 * 3600e3, kind: 'recheck-click', alert: true, text: `A link was clicked in mail later found to be phishing: ${recips[clickedOne]} (an email from notices@paystub-viewer.example). Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Re-checked. More: docs/ALERTS.md, "A link was clicked".` });
+    store.events.push({ at, kind: 'recheck', alert: true, text: `Re-checked mail: ${recips.length} emails delivered earlier are now found to be phishing (${list} listed ${site}), from "${first.campaignLabel}": ${recips.length - 1} moved to Spam, 1 had already left the Inbox. ${opened.size} had been opened. Who got them, when, and what Gmail's logs say they did: dashboard, Mail → Found later. More: docs/ALERTS.md, "Re-checked mail".` },
+        { at: at + 3 * 3600e3, kind: 'recheck-click', alert: true, text: `A link was clicked in mail later found to be phishing: ${recips[clickedOne]} (an email from notices@paystub-viewer.example). Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Found later. More: docs/ALERTS.md, "A link was clicked".` });
 }
 
 // A made-up day of an admin's Gmail log (Settings → Link clicks's Test in demo mode), as the Reports API gives it.

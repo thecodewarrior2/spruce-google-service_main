@@ -90,9 +90,9 @@ Health → Readiness and Help → Costs: everyone's mail is checked in the curre
 
 ### Link clicks (optional, off by default)
 
-For each email found to be phishing **after** it was delivered (Mail → Re-checked, 0.5.35), the service can
+For each email found to be phishing **after** it was delivered (Mail → Found later, 0.5.35), the service can
 read Gmail's own logs to tell who opened it and who **clicked a link** in it: the people whose password may
-have been given away. Not needed to run the service; without it, Mail → Re-checked still says who got each
+have been given away. Not needed to run the service; without it, Mail → Found later still says who got each
 email and whether it had been opened.
 
 1. Your Google Workspace edition must have Gmail log events (Admin console → Reporting → Audit and
@@ -306,10 +306,10 @@ When it finishes, it prints the **dashboard address**.
   Removed members stop being watched.
 - **Monitor for two to three weeks.**
   - Open the *Would be moved* emails: **Review**.
-  - Use **Mark safe**, **Phishing** or **Spam** (keys **F**, **P** and **S**); **Undo** in the message after each answer takes it back.
+  - Use **Safe (false alarm)**, **Phishing** or **Spam** (keys **F**, **P** and **S**); **Undo** in the message after each answer takes it back.
   - Optional (off by default): **Settings → Policy → Suspicious label** puts the Gmail label
     `SPRUCE/Suspicious` on those emails, so their readers see them, in monitor mode too; nothing is moved by it.
-  - **Mail → Re-checked** lists mail found to be phishing after it was delivered (a list added its site
+  - **Mail → Found later** lists mail found to be phishing after it was delivered (a list added its site
     later): in monitor mode it is recorded as "would move", like any email.
   - Also go through **Review → Suspicious, not moved** now and then: phishing among them is what the
     move rules miss. In enforce mode, **P** there moves the email to Spam. (Settings → Policy → **Ignore suspicious**,

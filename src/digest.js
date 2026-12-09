@@ -52,7 +52,7 @@ function buildDigest(records, stats, events, ctx) {
         '',
         waiting.length ? `Waiting for you: ${waiting.join('; ')}.` : 'Nothing is waiting for you.',
         top.length ? ['', 'Largest campaigns:', ...top.map(c => `  - ${c.label} (${plural(c.messages, 'copy', 'copies')}, ${n(c.moved)} moved)`)] : null,
-        !enforce && ctx.readiness ? ['', `Ready for enforce mode? ${ctx.readiness.checks.filter(c => c.ok).length} of ${ctx.readiness.checks.length} checks are green${ctx.readiness.ready ? ': ready.' : '.'}`] : null,
+        !enforce && ctx.readiness ? ['', `Ready for Enforce? ${ctx.readiness.checks.filter(c => c.ok).length} of ${ctx.readiness.checks.length} checks are green${ctx.readiness.ready ? ': ready.' : '.'}`] : null,
         '',
         ctx.dashboardUrl ? `The dashboard: ${ctx.dashboardUrl}` : null,
         'You get this because the weekly summary is on (Settings in the dashboard), for its admins. Turn it off there.'

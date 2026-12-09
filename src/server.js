@@ -729,7 +729,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (bad) return bad;
             return service.markLookalike(String(body.domain || ''), String(body.status || ''), admin.email);
         },
-        // Mail → Re-checked (0.5.35): the emails found after delivery, by campaign, with every copy; whether
+        // Mail → Found later (0.5.35): the emails found after delivery, by campaign, with every copy; whether
         // re-checking is on, and Link clicks.
         'GET /api/rechecked': async (q) => {
             const { records } = await load(q);
@@ -1386,7 +1386,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (admin && service.adminNotice) await service.adminNotice('export', `${admin.email} downloaded ${events.length} Activity entr${events.length === 1 ? 'y' : 'ies'} as CSV (last ${days} days${q.get('kind') || q.get('q') ? ', filtered' : ''}).`);
             return { csv: A.activityCsv(events), filename: `spruce-activity-${A.dayOf(Date.now())}.csv` };
         },
-        // Health → Readiness: "Ready for enforce mode?" (aggregate.js readiness).
+        // Health → Readiness: "Ready for Enforce?" (aggregate.js readiness).
         'GET /api/readiness': async (q) => {
             const { records } = await load(q);
             const mb = await mailboxes();

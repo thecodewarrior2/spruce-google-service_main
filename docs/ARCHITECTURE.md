@@ -101,7 +101,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    asks at most 8 ownership lookups, within 12 seconds. Gmail's verification line gives no result when it doesn't read
    cleanly (a comment or quoted string left open, a method twice). A campaign dismissal covers no platform notification,
    a personal mail provider's sender only by the dismissed copies' own addresses, and no copy whose link list isn't
-   whole; Mark safe answers only waiting copies whose sender Gmail confirmed, with no strong evidence.
+   whole; Safe (false alarm) answers only waiting copies whose sender Gmail confirmed, with no strong evidence.
 5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
@@ -133,14 +133,14 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    nothing confirming it from outside, no forged or spam headers, no list, no look-alike or imitation sign, DMARC passing
    for the sender, not a platform's notification), from an outside, non-free-mail sender domain with standing
    (`standingFor`: 30 days or more of clean mail on 5 days or more, 10 clean emails or more, and no Phishing answer; or an
-   admin's Mark safe after any Phishing answer), whose email matches the domain's profile (the signing (DKIM) and SPF
+   admin's Safe (false alarm) after any Phishing answer), whose email matches the domain's profile (the signing (DKIM) and SPF
    domains, the Reply-To domains, the link domains, attachments or none, as one-way hashes). On: a suspicious email isn't
    flagged (counted `standingCleared`), one the AI alone would move is flagged instead, with `standing.applied: 'review'`
    (`standingHeld`; Review → Suspicious lists it even with Ignore suspicious on). Show: the decision stands and its why
    says what standing would have done (`standingWouldClear`, `standingWouldReview`). The record keeps the note
    (`standing`: the sender's key, the email's profile, the standing found). Clean mail (decision none or promotional,
    DMARC passing, outside) adds to its domain's history and profile (`learnStanding`, added up per sender and day and
-   written with the day's counters); Mark safe on an email with a standing note gives its sender standing and its profile,
+   written with the day's counters); Safe (false alarm) on an email with a standing note gives its sender standing and its profile,
    Phishing ends it (`standingAnswer`); Undo puts back what was there. The re-checks apply it the same way.
 9. **The brakes** (`brakes`, below) may hold a move: an admin's decision on the campaign, the campaign
    pause on weak evidence (not for a sender an admin put on Spam senders, 0.6.63), the domain-wide brake. (0.6.63)
@@ -163,7 +163,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
 | Group | What it reads | Signs (weights) | Where |
 |---|---|---|---|
 | History from Gmail (0.6.98) | For an outside, DMARC-verified sender the service doesn't know (new, or first seen in the learning period): `users.messages.list` searches in the reader's mailbox (`from:` older than 1 day, 30 days, 1 year; `in:sent to:`), one result each, 2.5 s at most | Rules: `firstTime` from Gmail's answer; AI: `history` from it where the service's is missing, too new or "first" | `mailbox-history.js` (cache: memory 1 h, store `cache/mbhist|<sender hash>` 30 days known, 1 day unknown) |
-| Staff names (0.6.94) | Mail from inside (DMARC passing) signed with another directory person's name; a share for a person inside | 3; quiet for the owner's name, unknown names and addresses, same-name staff, accounts in state `staffNameSenders` (Mark safe adds, Undo and Settings remove) | `staff-names.js insideNameSigns` (directory: `colleagueNames` → `staffDirectory`, names hashed, aliases read) |
+| Staff names (0.6.94) | Mail from inside (DMARC passing) signed with another directory person's name; a share for a person inside | 3; quiet for the owner's name, unknown names and addresses, same-name staff, accounts in state `staffNameSenders` (Safe (false alarm) adds, Undo and Settings remove) | `staff-names.js insideNameSigns` (directory: `colleagueNames` → `staffDirectory`, names hashed, aliases read) |
 | Headers | Gmail's DMARC, SPF and DKIM results; forged or spam headers (a Message-ID claiming a big mail provider with none of its signature, own headers or delivery record: Gmail, Outlook, Yahoo, iCloud since 0.6.56; AOL/Verizon/AT&T, Zoho, Proton, GMX/web.de/mail.com, Yandex, Mail.ru, Fastmail, Xfinity since 0.6.93; not on mail with List-Id, List-Post, Resent-* or Newsgroups); (0.6.91) a Message-ID Gmail wrote itself (`…SMTPIN_ADDED_MISSING` or `…SMTPIN_ADDED_BROKEN@mx.google.com`: none, or a broken one, from the sender) | DMARC failing, a forged inside address, spam headers (2 to 5); a Gmail-written Message-ID 0.5, outside mail only, not among the AI's mail checks nor Skip review's | `headerAnomalies`, `insideSpoofSigns`, `googleAddedIdSigns` |
 | The sender's name | the display name against the address | a brand's name on another address (5; 3 when public records show an established company; none when that company passes DMARC and every link goes back to its own domain, 0.6.20), your own address in the name, a colleague's name from outside when the email claims to be from inside (3, 0.5.43; 2 when a personal email account is the only reason, 0.6.23; 1 then when the reader has written back in the conversation or the organization has written to the address, 0.6.99) | `nameAddressSigns`, `colleagueInContext`, `establishedSenderInContext` |
 | The other address lines | Reply-To, Cc, To | replies to an outside address under a colleague's name (3), a colleague copied in at an outside (1) or look-alike (3) address; since 0.6.19 only together with another warning sign | `colleagueLineSigns`, `signsNeedingCompany` |
@@ -189,7 +189,7 @@ Firestore, in your own project and region (`src/store/firestore.js`). Each docum
 | `records` | each email moved, would move or suspicious (above); an admin's or user's decisions; re-checks | `RETENTION_DAYS` |
 | `stats` | the day's counters: checked, moved, would move, suspicious, moved back, training emails, errors | kept |
 | `senders` | a 64-bit hash of each sender address and when it was first seen | kept |
-| `standing` | (0.6.76) each outside sender domain's standing, under a one-way hash: when it first and last mailed, on how many days, how many clean emails, its profile (one-way hashes of its signing, SPF, Reply-To and link domains; attachments or none), an admin's Mark safe or Phishing answer (who, when) | 400 days after its last email |
+| `standing` | (0.6.76) each outside sender domain's standing, under a one-way hash: when it first and last mailed, on how many days, how many clean emails, its profile (one-way hashes of its signing, SPF, Reply-To and link domains; attachments or none), an admin's Safe (false alarm) or Phishing answer (who, when) | 400 days after its last email |
 | `campaigns` | the campaign pause and an admin's decision on a campaign | `RETENTION_DAYS` |
 | `moveCounts` | the brake's hourly counters; the mass-share counters | 2 days |
 | `events` | Activity: alerts, admins' actions, errors | `AUDIT_DAYS` |
@@ -299,7 +299,7 @@ starts a sweep (`state/updateRecheck`) of the `seen` markers of the mail deliver
 queued as the queue has room (1,500 an hour at most), up to `RECHECK_AFTER_UPDATE_MAX`. Mail that arrived
 after the instance started was judged by the new version already and isn't taken. A version that changes
 only the dashboard, wording or documentation keeps the level and re-checks nothing. An email its reader archived or deleted, or one an
-admin decided on, is never moved. Mail → Re-checked lists them with who got each copy and whether they opened
+admin decided on, is never moved. Mail → Found later lists them with who got each copy and whether they opened
 it; with Link clicks on, Gmail's logs (Admin SDK Reports API) add who clicked a link in it.
 
 (0.6.70.) **What limits the re-checks.** The queue (`state/recheckQueue`) holds at most 3,000 emails and stays under
@@ -442,7 +442,7 @@ SimHash of its words (32 hex digits: the subject's words and each pair of neighb
 counted once, every word with a digit made one placeholder, month and weekday names another, the reader's names and a
 greeting's name taken out) and up to 24 8-digit hashes of where it leads (each link's registrable domain, each Reply-To
 domain, each attachment's extension). The AI model gives only its answers (`logits`, `spam_logits`), no embedding, and the
-model files are never changed here, so the fingerprint is the service's own. An admin's Mark safe, Phishing or Spam
+model files are never changed here, so the fingerprint is the service's own. An admin's Safe (false alarm), Phishing or Spam
 (`mark`, not `noRemember`) on a verified outside email (not inside, Classroom or a share, not a platform's notification)
 keeps it (`rememberNear`, state `nearCopies`: "h:organization" → { org, h, x, sg, ai, a, by, at, last, hits, key, sender,
 label, was }; `sg` the sign kinds it had, `ai` the AI's score; 90 days; at most 40 per sender organization and 2,000 in
@@ -451,7 +451,7 @@ answer counts), and answers the near copies of its campaign still waiting for re
 domain of the From address, or the address itself at a free-mail provider. `autoAnswerOf` asks `nearAnswerOf` after the
 identical and campaign answers: the closest kept answer of the email's sender organization agreeing on 96 of the 128 bits
 or more (75%; made-up near copies agreed on 97 or more, other emails of the same sender on 82 or fewer), Gmail confirming
-the sender. A kept Mark safe answers only when `nearSafeBlock` finds nothing: no strong evidence, dangerous link, spam
+the sender. A kept Safe (false alarm) answers only when `nearSafeBlock` finds nothing: no strong evidence, dangerous link, spam
 trigger, incomplete link list or adult content; no sign kind the answered email didn't have, and none of the kinds a Mark
 safe never carries (look-alikes, lists, blocked senders, `high-risk-request`: new bank details, a wire, a password…); no
 new `x` hash; an AI score at most 15 points above the answered email's. A kept Phishing or Spam answer makes the email
@@ -461,7 +461,7 @@ repeats), `autoAnswered: { kind: 'near', at, answer, alike, answeredAt, answered
 hour puts it back in Review, and in the Inbox if it was moved); counted as `nearCopyAnswered` (and Health → Statistics'
 "Of those, answered like a near-copy"). A re-check gives the same answers (Phishing and Spam as another copy's answer,
 `answeredFrom: 'a near copy'`). Settings → Policy → Near-copy answers (`nearCopyAnswers`, `NEAR_COPY_ANSWERS`: `all`,
-`not-safe`, `off`). Settings → Sender lists → Remembered answers lists them (a Mark safe kept both ways is one row; Remove
+`not-safe`, `off`). Settings → Sender lists → Remembered answers lists them (a Safe (false alarm) kept both ways is one row; Remove
 forgets both); Undo of the admin's answer forgets them.
 
 ## Spam learning
@@ -694,7 +694,7 @@ followed): its own address, read as a sign-in address.
 - **Signs, measured:** `landing-password-not-brand` (a password field under a brand's name on a site that isn't the brand's)
   and `landing-signin-form-elsewhere` (a sign-in page whose form sends to another site), weight 0, added after the verdict
   (`landingSigns`): shown on the email, counted in Health → Model health, Signs on false alarms and Proposed weights (as the
-  route signs of 0.6.145: `/^(route|landing)-/`), never in a near copy's carried Mark safe (`near-copy.js signKindsOf`).
+  route signs of 0.6.145: `/^(route|landing)-/`), never in a near copy's carried Safe (false alarm) (`near-copy.js signKindsOf`).
   No email is judged differently: the checks level stays.
 
 ## The sender's mail records
@@ -720,7 +720,7 @@ unknown after that):
   domain exists but can't receive mail; one sign naming both; not for a domain that doesn't exist, which the engine's
   `sender-domain-missing` already counts) and `bimi-vmc` (a certificate and DMARC at enforcement). Shown on the email,
   counted in Health → Model health, Signs on false alarms and Proposed weights (the measured kinds:
-  `/^(route-|landing-|bimi-vmc$|sender-no-mx$)/`), never in a near copy's carried Mark safe (`near-copy.js signKindsOf`).
+  `/^(route-|landing-|bimi-vmc$|sender-no-mx$)/`), never in a near copy's carried Safe (false alarm) (`near-copy.js signKindsOf`).
 - **On the record:** `mailRecords` (`cleanMailRecords`: `{ sender: { domain, mail, why }, replyTo: [..], bimi: { domain, record,
   vmc, dmarc, enforced } }`; the email's page shows it), and `aiFacts5.senderMx`. No email is judged differently: the
   checks level stays (analyze.js's plumbing recorded as cosmetic).

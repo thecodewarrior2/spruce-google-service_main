@@ -122,7 +122,7 @@
         card.textContent = '';
         card.append(...[(mode === 'enforce'
             ? [h('b', { text: 'Enforce mode' }), 'Mail the policy flags is moved to Spam. The brake stops all moving if too much moves in an hour.', isModerator() ? null : [h('br'), h('a', { href: '#/settings', text: 'The policy' })]]
-            : [h('b', { text: 'Monitor mode' }), 'Nothing is moved: emails the policy would move are only recorded, so you can measure false alarms first.', isModerator() ? null : [h('br'), h('a', { href: '#/readiness', text: 'Ready for enforce mode?' })]])].flat(Infinity).filter(Boolean));
+            : [h('b', { text: 'Monitor mode' }), 'Nothing is moved: emails the policy would move are only recorded, so you can measure false alarms first.', isModerator() ? null : [h('br'), h('a', { href: '#/readiness', text: 'Ready for Enforce?' })]])].flat(Infinity).filter(Boolean));
     }
 
     // (0.6.5) The loading bar: anything the person started (an action, a page, a download) that takes more than
@@ -398,7 +398,7 @@
             h('div', { class: 'grow' }, h('b', { text: `${one ? 'An email' : `${num(rc.emails)} emails`} already delivered ${one ? 'was' : 'were'} found to be phishing on a re-check.` }),
                 ` ${num(rc.people)} ${rc.people === 1 ? 'person' : 'people'} got ${one ? 'it' : 'them'}: ${num(rc.moved)} moved to Spam since, ${num(rc.opened)} opened before that`,
                 rc.clicked ? h('b', { text: `, ${num(rc.clicked)} with a link clicked` }) : null, '. The admins were sent an alert. ',
-                h('a', { href: '#/rechecked', text: 'Who got them, and what they did: Mail → Re-checked' }), '.'));
+                h('a', { href: '#/rechecked', text: 'Who got them, and what they did: Mail → Found later' }), '.'));
     }
     // (0.6.39) A search box over the table that follows it in the same card: hides the rows without the words.
     function searchRows(what) {
@@ -411,6 +411,34 @@
             count.textContent = q ? `${num(shown)} of ${num(total)} match` : '';
         });
         return h('div', { class: 'list-tools' }, input, count);
+    }
+    // (0.6.203) Two layers on every page: the plain one for everyone, and the technical detail (scores, thresholds, timings,
+    // settings.env names, IDs) for those who want it. "Show technical details" in the top bar, off by default and kept in this
+    // browser, opens every techFold and shows every tech() part. Nothing is removed: with it off, the detail is one click away.
+    let detailsOn = false;
+    try { detailsOn = localStorage.getItem('spruce.details') === 'on'; } catch (e) { /* not kept */ }
+    function showDetails() {
+        document.body.classList.toggle('details-on', detailsOn);
+        const b = $('#detailsToggle'); if (b) b.setAttribute('aria-checked', String(detailsOn));
+        for (const d of document.querySelectorAll('details.tech-fold')) d.open = detailsOn;
+    }
+    // A folded part: its summary always shows; open when technical details are on.
+    const techFold = (summary, ...kids) => { const d = h('details', { class: 'tech-fold' }, h('summary', {}, summary), ...kids); d.open = detailsOn; return d; };
+    // A part shown only with technical details on (a span inside a sentence, a div otherwise).
+    const tech = (...kids) => h('div', { class: 'tech-only' }, ...kids);
+    const techSpan = (...kids) => h('span', { class: 'tech-only' }, ...kids);
+    // (0.6.203) The period (7, 30 or 90 days, within how long records are kept): from the top bar, or from a page's own buttons.
+    function setDays(n) {
+        days = Number(n);
+        try { localStorage.setItem('spruce.days', String(days)); } catch (e) { /* not kept */ }
+        for (const b of document.querySelectorAll('.range')) b.setAttribute('aria-pressed', String(Number(b.dataset.days) === days));
+        pendingAt = 0; pendingSeen = false; refreshPending(); render();   // (0.6.50) the count follows the period
+    }
+    // A page's own period buttons (Today's chart): the same choices as the top bar's.
+    function periodButtons() {
+        const offered = [...document.querySelectorAll('.top .range')].filter(b => !b.hidden).map(b => Number(b.dataset.days));
+        return h('div', { class: 'period', role: 'group', 'aria-label': 'Period' }, (offered.length ? offered : [7, 30, 90]).map(n =>
+            h('button', { type: 'button', class: 'range-in', 'aria-pressed': String(n === days), onclick: () => setDays(n) }, `${n} days`)));
     }
     // (0.6.39) A page's long introduction: its first sentence, and the rest folded under "How this works".
     const foldedIntros = new Set();
@@ -467,7 +495,9 @@
         // (0.6.0) What needs an admin, as one list (it was a banner each): the brake, paused campaigns, a phishing list
         // that missed its download, phishing found after delivery, new look-alikes of your domain, and the review queue.
         const need = [];
-        const item = (tone, title, body, actions) => need.push({ tone, title, body, actions });
+        // (0.6.203) Each: a plain title, one short line, at most one action; what more there is to say (more) with technical details.
+        const item = (tone, title, body, actions, more) => need.push({ tone, title, body, actions, more });
+        const readyP = isModerator() || d.mode === 'enforce' ? null : api(`/api/readiness?days=${days}`).then(x => x.readiness).catch(() => null);
         const link = (href, text) => h('a', { class: 'btn', href, text });
         // A brake that is on (the domain-wide one; (0.6.63) spam's own, which stops only spam), with its two Resume buttons.
         const brakeItem = (b, spam) => {
@@ -475,68 +505,81 @@
             const resume = (moveHeld) => postButton('/api/resume', () => ({ moveHeld, spam }), (o) => (moveHeld && o.held && !o.held.monitor ? `${what} resumed: ${num(o.held.moved)} moved to Spam${o.held.left ? `; ${num(o.held.left)} to go, press again` : ''}.` : `${what} resumed.`),
                 moveHeld ? `Resume ${what.toLowerCase()}, and move the ${num(held)} ${mail} the brake left in the Inbox to Spam now?` : `Resume ${what.toLowerCase()}, and leave those emails in the Inbox?`);
             item(spam ? 'warning' : 'critical', spam ? 'Moving spam is paused (spam brake).' : 'Moving is paused (brake).',
-                spam ? `${num(b.moves)} emails were moved as spam within an hour (spam's own limit is ${num(b.limit || b.moves)}). Phishing is still moved as usual. Since then, ${num(held)} spam emails were left in the Inbox; resuming can move them now${isModerator() ? ' (an administrator resumes it)' : ''}.`
-                    : `${num(b.moves)} emails were moved within an hour (the limit is ${num(b.limit || b.moves)}). Since then, ${num(held)} emails that would have been moved were left in the Inbox, like any other email; resuming can move them now${isModerator() ? ' (an administrator resumes it)' : ''}.`,
-                isModerator() ? null : [h('button', { class: 'btn primary', type: 'button', onclick: resume(true) }, `Resume, and move those ${num(held)} to Spam`), h('button', { class: 'btn', type: 'button', onclick: resume(false) }, 'Resume, and leave them in the Inbox')]);
+                `${num(held)} ${mail} were left in the Inbox since. ${isModerator() ? 'An administrator resumes it.' : 'Resume, and choose what happens to them.'}`,
+                isModerator() ? null : [h('button', { class: 'btn primary', type: 'button', onclick: resume(true) }, `Resume, and move those ${num(held)} to Spam`), h('button', { class: 'btn', type: 'button', onclick: resume(false) }, 'Resume, and leave them in the Inbox')],
+                spam ? `${num(b.moves)} emails were moved as spam within an hour (spam's own limit is ${num(b.limit || b.moves)}). Phishing is still moved as usual.`
+                    : `${num(b.moves)} emails were moved within an hour (the limit is ${num(b.limit || b.moves)}). Emails that would have been moved since were left in the Inbox, like any other email.`);
         };
         if (d.brake) brakeItem(d.brake, false);
         if (d.spamBrake) brakeItem(d.spamBrake, true);
-        if (d.heldCampaigns && d.heldCampaigns.length) item('warning', `Moving is paused for ${d.heldCampaigns.length} campaign${d.heldCampaigns.length === 1 ? '' : 's'}, waiting for your decision.`,
-            ['Many copies were moved on evidence nothing outside the email confirms, so its other copies are left in the Inbox, like any email not moved. Open one to confirm it as phishing (every copy is moved to Spam) or dismiss it as a false alarm (the moved ones go back to the Inbox).',
-                h('ul', { class: 'held-list' }, d.heldCampaigns.slice(0, 5).map(c => h('li', {}, h('a', { href: `#/messages?${q({ campaign: c.campaign })}`, text: c.label }), ` (${num(c.held)} left in the Inbox)`)))], null);
+        if (d.heldCampaigns && d.heldCampaigns.length) item('warning', `${d.heldCampaigns.length === 1 ? 'A campaign waits' : `${num(d.heldCampaigns.length)} campaigns wait`} for your decision.`,
+            ['Open one: confirm it as phishing, or dismiss it as a false alarm.',
+                h('ul', { class: 'held-list' }, d.heldCampaigns.slice(0, 5).map(c => h('li', {}, h('a', { href: `#/messages?${q({ campaign: c.campaign })}`, text: c.label }), ` (${num(c.held)} left in the Inbox)`)))], null,
+            'Many copies were moved on evidence nothing outside the email confirms, so its other copies are left in the Inbox, like any email not moved. Confirming moves every copy to Spam; dismissing moves the moved ones back to the Inbox.');
         // A phishing list that missed its download (0.5.22): until it downloads again; the details on About.
         if (d.missedLists && d.missedLists.length) {
             const ml = d.missedLists, one = ml.length === 1;
-            item('critical', `${one ? 'A phishing list' : `${num(ml.length)} phishing lists`} missed ${one ? 'its' : 'their'} download: ${ml.map(l => l.name).join(', ')}.`,
-                `The checks still use ${one ? 'its' : 'their'} previous copy, and ${one ? 'it is' : 'they are'} tried again every 3 hours; the admins were sent an alert.`, isModerator() ? null : link('#/about?show=lists', 'Details, and Download the lists again'));
+            item('critical', `${one ? 'A phishing list' : `${num(ml.length)} phishing lists`} didn't download: ${ml.map(l => l.name).join(', ')}.`,
+                `The service still works, with ${one ? 'its' : 'their'} last copy.`, isModerator() ? null : link('#/about?show=lists', 'Details'),
+                `${one ? 'It is' : 'They are'} tried again every 3 hours; the admins were sent an alert.`);
         }
         if (d.rechecked) {
             const rc = d.rechecked, one = rc.emails === 1;
-            item('critical', `${one ? 'An email' : `${num(rc.emails)} emails`} already delivered ${one ? 'was' : 'were'} found to be phishing on a re-check.`,
-                [`${num(rc.people)} ${rc.people === 1 ? 'person' : 'people'} got ${one ? 'it' : 'them'}: ${num(rc.moved)} moved to Spam since, ${num(rc.opened)} opened before that`, rc.clicked ? h('b', { text: `, ${num(rc.clicked)} with a link clicked` }) : null, '. The admins were sent an alert.'],
-                link('#/rechecked', 'Who got them, and what they did'));
+            item('critical', `${one ? 'A delivered email' : `${num(rc.emails)} delivered emails`} turned out to be phishing.`,
+                [`${num(rc.people)} ${rc.people === 1 ? 'person' : 'people'} got ${one ? 'it' : 'them'}.`, rc.clicked ? [' ', h('b', { text: `${num(rc.clicked)} ${rc.clicked === 1 ? 'person' : 'people'} clicked a link.` })] : null],
+                h('a', { class: 'btn primary', href: '#/rechecked', text: 'See who got them' }),
+                `Found on a re-check: ${num(rc.moved)} moved to Spam since, ${num(rc.opened)} opened before that. The admins were sent an alert.`);
         }
         // New look-alikes of your domain, until an admin marks them (0.5.36).
-        if (d.lookalikes && d.lookalikes.length) item('critical', `${d.lookalikes.length === 1 ? 'A domain that imitates yours was' : `${num(d.lookalikes.length)} domains that imitate yours were`} registered: ${d.lookalikes.slice(0, 5).join(', ')}${d.lookalikes.length > 5 ? '…' : ''}.`,
-            'Mail from them counts as a strong sign of phishing. The admins were sent an alert.', isModerator() ? null : link('#/lookalikes', 'Details, and marking one as the district\'s own'));
+        if (d.lookalikes && d.lookalikes.length) {
+            const one = d.lookalikes.length === 1, names = `${d.lookalikes.slice(0, 5).join(', ')}${d.lookalikes.length > 5 ? '…' : ''}`;
+            item('critical', one ? 'A fake copy of your domain was registered.' : `${num(d.lookalikes.length)} fake copies of your domain were registered.`,
+                `${names} ${one ? 'looks' : 'look'} like yours.`, isModerator() ? null : link('#/lookalikes', 'Look at it'),
+                'Mail from them counts as a strong sign of phishing. The admins were sent an alert. If one is the district\'s own, mark it so there.');
+        }
         // (0.6.30) Allow-list domains the 30-day check flagged, until an admin answers.
         if (d.allowReview && d.allowReview.length) {
-            const ar = d.allowReview, sus = ar.filter(x => x.suspended).length;
-            item(sus ? 'critical' : 'warning', `${ar.length === 1 ? `${ar[0].domain} on your Sender lists needs` : `${num(ar.length)} domains on your Sender lists need`} review${sus ? ` (${num(sus)} suspended)` : ''}.`,
-                `The 30-day check found a change in ${ar.length === 1 ? 'its' : 'their'} registration or reputation: ${ar.length === 1 ? 'it' : 'each'} may have lapsed and been registered by someone else, or been sold. ${sus ? 'A suspended one isn\'t trusted until you answer. ' : ''}The admins were emailed.`,
-                isModerator() ? null : link('#/allowlist', 'Review it'));
+            const ar = d.allowReview, sus = ar.filter(x => x.suspended).length, one = ar.length === 1;
+            item(sus ? 'critical' : 'warning', one ? `${ar[0].domain} on your Sender lists changed.` : `${num(ar.length)} domains on your Sender lists changed.`,
+                `Check ${one ? 'it is' : 'they are'} still safe to trust.${sus ? ` ${num(sus)} ${sus === 1 ? 'is' : 'are'} suspended until you answer.` : ''}`,
+                isModerator() ? null : link('#/allowlist', 'Check them'),
+                `The 30-day check found a change in ${one ? 'its' : 'their'} registration or reputation: ${one ? 'it' : 'each'} may have lapsed and been registered by someone else, or been sold. The admins were emailed.`);
         }
-        if (unreviewed) item('info', `${num(unreviewed)} item${unreviewed === 1 ? '' : 's'} ${unreviewed === 1 ? 'waits' : 'wait'} for review.`, 'Copies of one email are answered together. Every answer helps measure false alarms before enforce mode, and retraining.', h('a', { class: 'btn primary', href: '#/review', text: 'Start reviewing' }));
-        const hour = new Date().getHours();
-        const urgent = need.filter(n => n.tone !== 'info').length;
+        if (unreviewed) item('info', `${num(unreviewed)} ${unreviewed === 1 ? 'email waits' : 'emails wait'} for your answer.`, 'Each answer teaches the service what a false alarm looks like.',
+            h('a', { class: 'btn primary', href: '#/review', text: 'Start reviewing' }), 'Copies of one email count once and are answered together. The answers measure false alarms before enforce mode, and go into retraining.');
+        const hour = new Date().getHours(), n = need.length;
         out.push(h('header', { class: 'hello' },
             h('div', { class: 'hello-date', text: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) }),
-            h('h1', { text: `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}. ${urgent ? `${num(urgent)} thing${urgent === 1 ? ' needs' : 's need'} you${unreviewed ? `, and ${num(unreviewed)} item${unreviewed === 1 ? ' waits' : 's wait'} for an answer` : ''}.` : unreviewed ? `${num(unreviewed)} item${unreviewed === 1 ? ' waits' : 's wait'} for an answer.` : 'All clear.'}` })));
-        if (need.length) out.push(h('section', { class: 'card attention', 'aria-labelledby': 'needs-title' }, h('h2', { id: 'needs-title', text: 'Needs attention' }),
-            need.map(n => h('div', { class: `need ${n.tone}`, role: n.tone === 'critical' ? 'alert' : null },
-                h('span', { class: 'need-icon', 'aria-hidden': 'true', text: n.tone === 'info' ? num(unreviewed) : '!' }),
-                h('div', { class: 'need-text' }, h('b', { text: n.title }), h('div', { class: 'need-body' }, n.body)),
-                n.actions ? h('div', { class: 'need-actions' }, n.actions) : null))));
+            h('h1', { text: `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}. ${n ? `${num(n)} thing${n === 1 ? ' needs' : 's need'} you.` : 'All clear.'}` }),
+            h('p', { class: 'sub', text: d.mode === 'enforce' ? 'Your mail is being checked, and mail the policy flags is moved to Spam.' : 'Your mail is being checked. In monitor mode nothing is moved yet, only recorded.' })));
+        if (n) out.push(h('section', { class: 'card attention', 'aria-labelledby': 'needs-title' }, h('h2', { id: 'needs-title', text: 'Needs you' }),
+            need.map(x => h('div', { class: `need ${x.tone}`, role: x.tone === 'critical' ? 'alert' : null },
+                h('span', { class: 'need-icon', 'aria-hidden': 'true', text: x.tone === 'info' ? num(unreviewed) : '!' }),
+                h('div', { class: 'need-text' }, h('b', { text: x.title }), h('div', { class: 'need-body' }, x.body), x.more ? tech(h('div', { class: 'need-more small muted' }, x.more)) : null),
+                x.actions ? h('div', { class: 'need-actions' }, x.actions) : null))));
         else out.push(h('div', { class: 'alert good', role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '✓' }),
-            h('div', { class: 'grow' }, h('b', { text: 'Nothing needs you right now.' }), ' No paused moving, no list behind, nothing found after delivery, and the review queue is empty.')));
-        const movedBack = `${num(sm.released)} moved back (${pct(sm.releaseRate, 1)}): ${num(sm.released - (sm.userReleased || 0))} by admins, ${num(sm.userReleased || 0)} by users`;
+            h('div', { class: 'grow' }, h('b', { text: 'Nothing needs you right now.' }), ' No paused moving, no list behind, nothing found after delivery, and every email has an answer.')));
+        // The four numbers, in words people use; the breakdowns with technical details.
+        const movedBack = `${num(sm.released)} moved back (${pct(sm.releaseRate, 1)}): ${num(sm.released - (sm.userReleased || 0))} by admins, ${num(sm.userReleased || 0)} by their readers`;
         const wb = sm.wouldMoveBy || {};
-        // (0.6.39) Each count says what it covers: these are this period's emails (the Review tab counts those still to answer).
-        const hero = d.mode === 'enforce' ? { label: `Moved to the Spam folder, last ${days} days`, value: sm.moved, note: movedBack }
-            : { label: `Would be moved, last ${days} days`, value: sm.wouldMove, note: `monitor mode, nothing moved: ${num(wb['rules+ai'] || 0)} by rules + AI, ${num(wb.ai || 0)} by the AI score alone, ${num(wb.rules || 0)} by the rules alone${wb.spam ? `, ${num(wb.spam)} as spam` : ''}` };
+        const rd = readyP ? await readyP : null;
+        const okChecks = rd ? rd.checks.filter(c => c.ok).length : 0;
+        const ready = rd ? h('a', { class: 'card kpi kpi-link', href: '#/readiness' }, h('div', { class: 'label', text: 'Ready for Enforce?' }),
+            h('div', { class: 'value', text: `${num(okChecks)} of ${num(rd.checks.length)}` }),
+            h('progress', { class: 'kpi-bar', max: String(rd.checks.length), value: String(okChecks), 'aria-label': `${num(okChecks)} of ${num(rd.checks.length)} checks pass` }),
+            h('div', { class: 'note', text: rd.ready ? 'Every check passes.' : 'checks pass' })) : kpi('Campaigns', num(sm.campaigns), 'the same email to many people');
         out.push(h('div', { class: 'grid kpis' },
-            h('div', { class: 'card kpi hero' }, h('div', { class: 'label', text: hero.label }), h('div', { class: 'value', text: num(hero.value) }), h('div', { class: 'note', text: hero.note })),
             kpi('Emails checked', compact(sm.scanned), `last ${days} days`),
-            kpi('Users affected', num(sm.usersAffected), 'had mail moved or recorded'),
-            kpi('Campaigns', num(sm.campaigns), 'same sender and subject')),
-            h('div', { class: 'kpi-strip' },
+            d.mode === 'enforce' ? kpi('Moved to Spam', num(sm.moved), `last ${days} days`) : kpi('Would be moved', num(sm.wouldMove), 'to Spam, if enforce mode were on'),
+            kpi('People affected', num(sm.usersAffected), 'got a flagged email'),
+            ready),
+            tech(h('div', { class: 'kpi-strip' },
+                d.mode === 'enforce' ? h('span', {}, movedBack) : h('span', {}, `Would be moved: ${num(wb['rules+ai'] || 0)} by rules + AI, ${num(wb.ai || 0)} by the AI score alone, ${num(wb.rules || 0)} by the rules alone${wb.spam ? `, ${num(wb.spam)} as spam` : ''}`),
                 h('span', {}, h('b', { text: num(d.mode === 'enforce' ? sm.wouldMove : sm.moved) }), ` ${d.mode === 'enforce' ? 'recorded, not moved (monitor phase or brake)' : 'moved'}${d.mode !== 'enforce' && sm.moved ? ` · ${movedBack}` : ''}`),
                 h('span', {}, h('b', { text: num(sm.flagged) }), ' suspicious only, below the move rules'),
+                h('span', {}, h('b', { text: num(sm.campaigns) }), ' campaigns (same sender and subject)'),
                 // (0.6.158) Adult content and sextortion, counted apart (they are also in the counts above).
-                sm.adult ? h('a', { href: '#/messages?action=adult', title: 'Adult content and sextortion: moved from outside, left for review from inside' }, h('b', { text: num(sm.adult) }), ' adult content') : null));
-        // (0.6.70) Re-checking delivered mail: while it runs (or for a day after), how many emails and mailboxes, how far it got.
-        const rc = recheckCard(d.recheck, d.mode);
-        if (rc) out.push(rc);
+                sm.adult ? h('a', { href: '#/messages?action=adult', title: 'Adult content and sextortion: moved from outside, left for review from inside' }, h('b', { text: num(sm.adult) }), ' adult content') : null)));
         // Trend (0.5.45): the emails checked behind, on the same scale; Zoom in fits the axis to the moved ones.
         let zoom = false;
         try { zoom = localStorage.getItem('spruce.trendZoom') === 'on'; } catch (e) { /* not kept */ }
@@ -560,32 +603,44 @@
         });
         // How much each trigger adds (moved or would move), in words.
         const bt = sm.byTrigger || {}, totalBy = (bt['rules+ai'] || 0) + (bt.ai || 0) + (bt.rules || 0) + (bt.spam || 0);
-        const share = (n) => (totalBy ? ` (${pct(n / totalBy)})` : '');
+        const share = (x) => (totalBy ? ` (${pct(x / totalBy)})` : '');
         const triggerNote = totalBy ? h('p', { class: 'small muted trigger-note', text: `In these ${days} days, of ${num(totalBy)} emails moved or that would be moved: ${num(bt['rules+ai'] || 0)} by the rules and the AI together${share(bt['rules+ai'] || 0)}, ${num(bt.ai || 0)} by the AI score alone${share(bt.ai || 0)} (the AI score alone moves an email at ${pct(d.aiThreshold || 0.9)}), and ${num(bt.rules || 0)} by the rules alone${share(bt.rules || 0)}${bt.spam ? `; ${num(bt.spam)} were spam (list or marketing mail padded with hidden text, nothing else suspicious)${share(bt.spam)}` : ''}.` }) : null;
         out.push(h('div', { class: 'grid two' },
-            h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', { text: 'Emails checked and moved per day' }),
-                h('div', { class: 'sub', text: `Behind: every email checked. In front: the emails moved${d.mode === 'enforce' ? '' : ', or in monitor mode that would be moved,'} by what triggered it. On one scale the moved ones are a small share: zoom in to see them. Hover a day for its numbers.` })),
-                h('div', { class: 'chart-actions' }, zoomBtn, toggle)), legend([CHECKED_SERIES, ...TREND_SERIES]), chartBox, triggerNote),
-            h('section', { class: 'card' }, h('h2', { text: 'Top reasons' }), h('div', { class: 'sub', text: 'Signs found in moved and would-move emails.' }),
-                d.topReasons.length ? hbars(d.topReasons.map(r => ({ name: r.reason, value: r.count }))) : h('div', { class: 'empty', text: 'Nothing moved in this period.' }))));
+            h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', { text: `Last ${days} days` }),
+                h('div', { class: 'sub', text: `Emails checked, and those ${d.mode === 'enforce' ? 'moved' : 'that would be moved'} to Spam. Hover a day for its numbers.` })),
+                periodButtons()), h('div', { class: 'chart-actions' }, zoomBtn, toggle), legend([CHECKED_SERIES, ...TREND_SERIES]), chartBox,
+                tech(h('p', { class: 'small muted', text: `Behind: every email checked. In front: the emails moved${d.mode === 'enforce' ? '' : ', or in monitor mode that would be moved,'} by what triggered it. On one scale the moved ones are a small share: zoom in to see them.` }), triggerNote)),
+            h('section', { class: 'card' }, h('h2', { text: 'Why mail was flagged' }), h('div', { class: 'sub', text: 'The signs found most in moved and would-move emails.' }),
+                d.topReasons.length ? hbars(d.topReasons.map(r => ({ name: r.reason, value: r.count }))) : h('div', { class: 'empty', text: 'Nothing flagged in this period.' }))));
         out.push(h('div', { class: 'grid two' },
             h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', { text: 'Largest campaigns' }), h('div', { class: 'sub', text: 'The same email sent to many people.' })), h('a', { href: '#/campaigns', text: 'All campaigns' })),
-                campaignTable(d.campaigns)),
+                campaignTable(d.campaigns, true, d.mode)),
             h('section', { class: 'card' }, h('h2', { text: 'Recent activity' }), h('div', { class: 'sub', text: 'Alerts, emails moved back, and changes, last 7 days.' }),
                 d.alerts.length ? h('ul', { class: 'events' }, d.alerts.map(a => h('li', {}, h('time', { text: when(a.at) }), a.text))) : h('div', { class: 'empty', text: 'Nothing new.' }))));
+        // (0.6.70) Re-checking delivered mail: one line; the whole card (runs, timings, errors) folded, open with technical details.
+        const rc = recheckCard(d.recheck, d.mode);
+        if (rc) out.push(techFold(recheckLine(d.recheck), rc));
         return out;
     }
     // (0.6.70) Today's "Re-checking delivered mail" card (GET /api/overview recheck; pipeline.js recheckStatus): shown while
     // emails wait to be checked again, and for a day after the last batch finished.
     const RECHECK_WHY = { update: 'an update changed how email is checked', lists: 'the phishing lists added sites or senders', lookalike: 'look-alike domains of yours',
         later: 'suspicious emails an hour and a day old' };
+    // (0.6.203) The re-check in one line, for the fold's summary.
+    function recheckLine(r) {
+        const p = r.progress, running = r.queued > 0 || (p && !p.endedAt), cur = p && !p.endedAt ? p : null;
+        if (!running) return `Last re-check of delivered mail: finished ${when(p.endedAt)}, ${num(p.checked)} emails.`;
+        const done = cur ? cur.checked : 0, total = done + r.queued, perHour = cur ? (cur.perHour || (cur.lastRun ? cur.lastRun.checked : 0)) : 0;
+        const hoursLeft = perHour ? Math.ceil(r.queued / perHour) : 0;
+        return `Re-checking delivered mail: ${pct(total ? Math.min(1, done / total) : 1)} done${!hoursLeft ? '' : hoursLeft <= 1 ? ', the rest within the hour' : hoursLeft < 48 ? `, about ${num(hoursLeft)} hours left` : `, about ${num(Math.round(hoursLeft / 24))} days left`}.`;
+    }
     function recheckCard(r, mode) {
         if (!r || !r.on) return null;
         const p = r.progress, now = Date.now();
         const running = r.queued > 0 || (p && !p.endedAt);
         if (!running && !(p && p.endedAt && now - p.endedAt < 24 * 3600 * 1000)) return null;
         // (0.6.100) Stopped by an admin (Today's "Stop the re-check after the update"): the card goes; Recent activity says who
-        // stopped it and how many emails weren't checked, and Mail → Re-checked still lists what was found.
+        // stopped it and how many emails weren't checked, and Mail → Found later still lists what was found.
         if (!running && p.stoppedBy) return null;
         const cur = p && !p.endedAt ? p : null;      // the batch under way (a new one hasn't run yet: nothing checked)
         const done = running ? (cur ? cur.checked : 0) : p.checked, total = done + (running ? r.queued : 0);
@@ -674,7 +729,7 @@
     }
     // A campaign's state and an admin's decisions for every copy (Messages, filtered to a campaign).
     // (0.6.39) The same four answers as anywhere else, for every copy (the last 90 days). Phishing ("confirm": later copies
-    // are moved too) and Mark safe ("dismiss": moved copies back, later ones not moved) decide the campaign; Spam and Not sure
+    // are moved too) and Safe (false alarm) ("dismiss": moved copies back, later ones not moved) decide the campaign; Spam and Not sure
     // answer its copies, with Undo, until it is decided. (0.6.92) Shown as Review's card: the same evidence, details and
     // buttons, for every copy; the campaign's own state and choices under the buttons. list: the campaign's copies (Mail's rows).
     async function campaignCard(key, list) {
@@ -686,7 +741,7 @@
         const enforce = (mode || currentMode) === 'enforce';
         const status = c.decision === 'confirmed' ? `Marked Phishing by ${c.decidedBy}: every copy is ${enforce ? 'moved to the Spam folder' : 'marked'}, and later copies too.`
             : c.decision === 'released' ? `Marked safe by ${c.decidedBy}: its copies went back to the Inbox, and later copies aren't moved.`
-            : c.held ? `Moving is paused: ${num(c.held)} copies were left in the Inbox, because more than ${num(c.holdAfter)} were moved on weaker evidence (only the email itself looked bad). Mark it Phishing or Mark safe.`
+            : c.held ? `Moving is paused: ${num(c.held)} copies were left in the Inbox, because more than ${num(c.holdAfter)} were moved on weaker evidence (only the email itself looked bad). Mark it Phishing or Safe (false alarm).`
             : `${num(c.copies)} copies: ${num(c.moved)} in the Spam folder, ${num(c.recorded)} in the Inbox, ${num(c.released)} moved back.`;
         const search = h('input', { type: 'checkbox', checked: true });
         const found = (f) => (f ? `; ${num(f.found)} more found in ${num(f.searched)} of ${num(f.of)} mailboxes${f.moved ? `, ${num(f.moved)} moved` : ''}` : '');
@@ -711,7 +766,7 @@
                 : `Marked Phishing: every copy${o.moved && !o.moved.monitor && o.moved.moved ? `, ${num(o.moved.moved)} moved to the Spam folder` : ''}${found(o.found)}.`);
             render(); pendingAt = 0; refreshPending();
         });
-        // The card's answers, for every copy: Phishing and Mark safe decide the campaign; Spam and Not sure answer its copies.
+        // The card's answers, for every copy: Phishing and Safe (false alarm) decide the campaign; Spam and Not sure answer its copies.
         const act = (groups, action) => (action === 'phishing' || action === 'false-alarm' ? decide(action) : answerAll(action));
         const extra = h('div', { class: `campaign-state${c.held && !c.decision ? ' held' : ''}` },
             h('div', { class: 'small' }, h('b', { text: 'Every copy: ' }), status),
@@ -727,7 +782,14 @@
     }
     const kpi = (label, value, note) => h('div', { class: 'card kpi' }, h('div', { class: 'label', text: label }), h('div', { class: 'value', text: value }), note ? h('div', { class: 'note', text: note }) : null);
 
-    function campaignTable(list) {
+    // (0.6.203) short (Today's card): campaign, people, moved or would move (by mode), top reason, so it fits its half.
+    function campaignTable(list, short, mode) {
+        if (short) return clickTable([
+            { name: 'Campaign', cls: 'trunc', get: c => h('div', {}, h('div', { text: c.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: c.senderDomain })) },
+            { name: 'People', num: true, get: c => num(c.recipients) },
+            mode === 'enforce' ? { name: 'Moved', num: true, get: c => num(c.moved) } : { name: 'Moved or would move', num: true, get: c => num((c.moved || 0) + (c.wouldMove || 0)) },
+            { name: 'Why', get: c => c.topReason }
+        ], list, c => go(`#/messages?${q({ campaign: c.campaign })}`));
         return clickTable([
             { name: 'Campaign', cls: 'trunc', get: c => h('div', {}, h('div', { text: c.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: c.senderDomain })) },
             { name: 'People', num: true, get: c => num(c.recipients) },
@@ -807,7 +869,7 @@
 
     async function users() {
         const d = await api(`/api/users?days=${days}`);
-        return [h('h1', { text: 'Users' }), h('p', { class: 'sub', text: 'Everyone who had mail moved, would have had mail moved, or got suspicious mail in this period.' }),
+        return [h('h1', { text: 'People' }), h('p', { class: 'sub', text: 'Everyone who had mail moved, would have had mail moved, or got suspicious mail in this period.' }),
             h('section', { class: 'card' }, searchRows('users'), clickTable([
                 { name: 'User', get: u => u.user },
                 { name: 'Moved', num: true, get: u => num(u.moved) },
@@ -824,7 +886,7 @@
         const d = await api(`/api/messages?days=${days}&${q(filt)}`);
         const search = h('input', { type: 'search', placeholder: 'Search sender, recipient, subject or Message-ID', value: filt.q, 'aria-label': 'Search' });
         // (0.6.83) And what an admin answered: confirmed phishing, spam, or safe.
-        const ANSWERED_FILTERS = { 'answered-phishing': 'Admin confirmed phishing', 'answered-spam': 'Admin confirmed spam', 'answered-safe': 'Admin confirmed safe (Mark safe)' };
+        const ANSWERED_FILTERS = { 'answered-phishing': 'Admin confirmed phishing', 'answered-spam': 'Admin confirmed spam', 'answered-safe': 'Admin confirmed safe (a false alarm)' };
         // (0.6.158) And by category: adult content (sextortion included), or sextortion alone.
         const CATEGORY_FILTERS = { adult: 'Adult content (sextortion included)', sextortion: 'Sextortion' };
         const action = h('select', { 'aria-label': 'Action' }, h('option', { value: '', text: 'Any action' }), Object.entries(ACTION).map(([k, [l]]) => h('option', { value: k, text: l, selected: filt.action === k })),
@@ -1021,7 +1083,7 @@
             h('b', {}, RECHECK_BAD.includes(r.outcome) ? alertIcon('Found after delivery') : null, ` Found on a re-check, ${when(r.at)}`),
             h('div', { text: `${why}. ${r.before === 'none' ? 'Nothing was found on arrival' : `On arrival it was ${(ACTION[r.before] || [r.before])[0].toLowerCase()}`}${typeof r.beforeScore === 'number' ? ` (score ${r.beforeScore})` : ''}. ${did}` }),
             h('div', { text: `Delivered ${when(m.receivedAt)}. Opened before the re-check: ${c && c.opened ? `yes${c.openedAt ? `, ${when(c.openedAt)}` : ''}` : r.opened ? 'yes' : 'no'}. Link clicked: ${c ? (c.clicked ? `YES${c.clickedAt ? `, ${when(c.clickedAt)}` : ''}` : `none found in Gmail's logs (checked ${when(c.checkedAt)})`) : 'not checked (Settings → Link clicks)'}.` }),
-            h('a', { class: 'small', href: '#/rechecked', text: 'Every copy: Mail → Re-checked' }));
+            h('a', { class: 'small', href: '#/rechecked', text: 'Every copy: Mail → Found later' }));
     }
 
     // The AI's opinion of one email: its score and where that stands against the lines that move or flag
@@ -1516,7 +1578,7 @@
         const leftText = `Left out: ${num(left.spam)} Spam answer${left.spam === 1 ? '' : 's'} (spam isn't phishing), ${num(left.auto)} answered by themselves (remembered answers, near copies, a dismissed campaign), ${num(left.notSure)} Not sure, ${num(left.readerOnly)} moved back by their readers with no admin answer, and ${num(left.copies)} other copies of an email already counted.`;
         if (!p.enough) {
             return [head, h('div', { class: 'grid kpis' }, kpi('Answered Phishing', num(p.phishing), `at least ${p.minimums.perAnswer} needed`), kpi('Answered Safe', num(p.safe), `at least ${p.minimums.perAnswer} needed`)),
-                h('section', { class: 'card' }, h('h2', { text: 'Not enough answers yet' }), h('p', { text: p.why }), h('p', { class: 'small muted', text: `Answer emails in Review (Phishing, Spam or Mark safe): each one helps. ${leftText}` })), foot];
+                h('section', { class: 'card' }, h('h2', { text: 'Not enough answers yet' }), h('p', { text: p.why }), h('p', { class: 'small muted', text: `Answer emails in Review (Phishing, Spam or Safe (false alarm)): each one helps. ${leftText}` })), foot];
         }
         const e = p.effect, change = (a, b) => (b === a ? '0' : `${b > a ? '+' : '−'}${num(Math.abs(b - a))}`);
         const effectRows = [
@@ -1819,6 +1881,9 @@
         const allowed = ((d.policy && d.policy.allowDomains && d.policy.allowDomains.value) || d.allowDomains || []).length;
         const addresses = d.policy && d.policy.allowAddresses ? d.policy.allowAddresses.value.length : d.allowAddresses;
         const card = policyCard(d, POLICY_ROWS, 'Every setting', 'Each change needs the Google Cloud project ID, applies within 30 seconds, and is noted in Health → Activity → What admins did. When deploy/settings.env says something else, deploy/install.sh (and upgrade.sh) asks which to keep, and writes the answer into settings.env.');
+        // (0.6.203) Every setting, folded (open with technical details); a mode or line chosen above opens it at its row.
+        const policyFold = techFold('Every setting, in one table', card);
+        const openRow = card.openRow; card.openRow = (...a) => { policyFold.open = true; return openRow(...a); };
         const P = d.policy || {};
         const val = (k) => ((P[k] || {}).value !== undefined ? P[k].value : d[k]);
         const mode = val('mode'), move = val('aiThreshold'), sus = val('aiSuspicious');
@@ -1840,7 +1905,7 @@
                     scale, labels,
                     d.projectKnown ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => card.openRow('aiSuspicious') }, 'Change the suspicious line'), h('button', { class: 'btn', type: 'button', onclick: () => card.openRow('aiThreshold') }, 'Change the move line')) : null)),
             skipReviewCard(d),
-            card,
+            policyFold,
             h('section', { class: 'card spaced' }, h('h2', { text: 'How it decides' }), h('dl', { class: 'kv' },
                 kvRow('Moved: sender outside', d.moveOnRules ? `either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (a rules score of 5 or more). The AI score needs no rule, link check or other sign to agree.`
                     : `when the AI scores ${pct(d.aiThreshold)} or more (moving on the rule checks is off: the rules alone don't move mail).`),
@@ -1900,7 +1965,7 @@
     const promoKeptCard = () => promoCompanyCard({ api: '/api/promotional-kept', title: 'Promotional senders kept', byHead: 'Kept by',
         sub: 'Companies whose promotional mail an admin chose to keep (Review → Promotional → Keep). Each is the sender\'s own domain, never the platform it sends through.',
         removed: (c) => `${c}'s promotional mail is listed in Review again.` });
-    // (0.6.94) Accounts in your domains an admin allowed to send under other staff members' names (a Mark safe on such an email).
+    // (0.6.94) Accounts in your domains an admin allowed to send under other staff members' names (a Safe (false alarm) on such an email).
     const staffSendersCard = () => promoCompanyCard({ api: '/api/staff-name-senders', title: 'Accounts that send under staff names', byHead: 'Allowed by', nameHead: 'Account', empty: 'No account yet.',
         sub: 'Accounts in your domains whose mail is signed with other staff members\' names on purpose: a school system, a merge tool or a shared office account. An admin marked such an email safe, so their mail isn\'t checked for another staff member\'s name. Remove one to check it again.',
         removed: (c) => `${c}'s mail is checked for another staff member's name again.` });
@@ -2743,7 +2808,7 @@
     async function readiness() {
         const { readiness: r } = await api(`/api/readiness?days=${days}`);
         const todo = r.checks.filter(c => !c.ok).length;
-        return [h('h1', { text: 'Ready for enforce mode?' }),
+        return [h('h1', { text: 'Ready for Enforce?' }),
             h('p', { class: 'sub', text: r.mode === 'enforce' ? 'Enforce mode is on. The checks still show how the policy is doing.'
                 : `What monitor mode has shown in the last ${days} days. When every check is green: set MODE=enforce in deploy/settings.env and run deploy/install.sh (docs/INSTALL.md, step 7).` }),
             h('div', { class: `alert ${r.ready ? 'good' : 'warning'}`, role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: r.ready ? '✅' : '⏳' }),
@@ -2829,7 +2894,7 @@
     const ANSWER = {
         phishing: { label: 'Phishing', moved: 'Phishing: move to the Spam folder', cls: 'phish', help: 'A scam or an attack: it tries to trick the reader.' },
         spam: { label: 'Spam', moved: 'Spam: move to the Spam folder', cls: '', help: 'Unwanted bulk mail (ads, newsletters nobody asked for, political mail): annoying, not dangerous.' },
-        'false-alarm': { label: 'Mark safe', moved: 'Mark safe: move back to the Inbox', cls: 'safe', help: 'Not phishing or spam: a genuine email, nothing wrong with it.' },
+        'false-alarm': { label: 'Safe (false alarm)', moved: 'Safe (false alarm): move back to the Inbox', cls: 'safe', help: 'Not phishing or spam: a genuine email, nothing wrong with it.' },
         unclear: { label: 'Not sure', moved: 'Not sure', cls: '', help: 'You can\'t tell: it is left as it is, and not used to train the AI.' }
     };
     const answerLabel = (action, moves) => (moves ? ANSWER[action].moved : ANSWER[action].label);
@@ -3126,11 +3191,11 @@
             h('div', {}, h('h1', { text: 'Review' }),
                 h('p', { class: 'sub' }, st.groups.length ? [`${num(emails(st))} ${Q.what} in `, h('b', { text: `${num(st.groups.length)} item${st.groups.length === 1 ? '' : 's'}` }), `, last ${days} days, ${Q.order}. One answer covers every copy of an email. Open one to weigh the evidence.`] : `Every email in this tab from the last ${days} days has an answer.`)),
             // (0.6.39) What an answer moves, said once above the list (the quick buttons are short).
-            h('span', { class: 'mode-note', text: st.mode !== 'enforce' ? 'Monitor mode: answers move nothing' : 'Enforce mode: Phishing and Spam move emails to the Spam folder; Mark safe moves them back to the Inbox. Each answer can be undone.' })),
+            h('span', { class: 'mode-note', text: st.mode !== 'enforce' ? 'Monitor mode: answers move nothing' : 'Enforce mode: Phishing and Spam move emails to the Spam folder; Safe (false alarm) moves them back to the Inbox. Each answer can be undone.' })),
             h('div', { class: 'review-tools' },
                 reviewTabs(queue, left),
-                h('span', { class: 'keys-hint' }, h('span', { class: 'keys-list' }, h('kbd', { text: 'P' }), ' phishing ', h('kbd', { text: 'S' }), ' spam ', h('kbd', { text: 'F' }), ' mark safe ', h('kbd', { text: 'I' }), ' not sure ', h('kbd', { text: 'N' }), ' skip ', h('kbd', { text: 'R' }), ' check again', ' (the open email) '), keysToggle())),
-            queue === 'reported' ? h('p', { class: 'sub', text: 'Reported: someone clicked Gmail\'s own "Report phishing" on it (Settings → User reports). Gmail already moved it out of their Inbox, so no answer here moves it: Phishing or Spam confirms the report (and trains the AI); Mark safe records a false report and leaves the email where its reader put it (tell them if they need it back). The why says what the checks had made of it.' }) : null,
+                h('span', { class: 'keys-hint' }, h('span', { class: 'keys-list' }, h('kbd', { text: 'P' }), ' phishing ', h('kbd', { text: 'S' }), ' spam ', h('kbd', { text: 'F' }), ' safe (false alarm) ', h('kbd', { text: 'I' }), ' not sure ', h('kbd', { text: 'N' }), ' skip ', h('kbd', { text: 'R' }), ' check again', ' (the open email) '), keysToggle())),
+            queue === 'reported' ? h('p', { class: 'sub', text: 'Reported: someone clicked Gmail\'s own "Report phishing" on it (Settings → User reports). Gmail already moved it out of their Inbox, so no answer here moves it: Phishing or Spam confirms the report (and trains the AI); Safe (false alarm) records a false report and leaves the email where its reader put it (tell them if they need it back). The why says what the checks had made of it.' }) : null,
             queue === 'suspicious' ? h('p', { class: 'sub', text: 'Suspicious: the checks found signs (a rules score of 3 or more; from a sender Gmail confirmed, only when the AI agrees) or the AI scored it at least the suspicious line, but not enough to move it, so it is still in the Inbox. Marking them is the best way to see what the move rules miss, and what retraining needs (Health → Model health).' }) : null];
         if (!st.groups.length) {
             return [...head, h('div', { class: 'alert good', role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '✓' }),
@@ -3387,7 +3452,7 @@
                         h('span', { class: `svc-state ${st}` }, h('span', { class: 'dot', 'aria-hidden': 'true' }), c.ok === true ? 'Working' : c.ok === false ? 'Problem' : 'Not checked'));
                 }))),
                 h('div', { class: 'status-side' },
-                    r ? h('section', { class: 'card' }, h('h2', { text: r.mode === 'enforce' ? 'Enforce mode is on' : 'Ready for enforce mode?' }),
+                    r ? h('section', { class: 'card' }, h('h2', { text: r.mode === 'enforce' ? 'Enforce mode is on' : 'Ready for Enforce?' }),
                         h('div', { class: 'sub', text: `${num(passed)} of ${num(r.checks.length)} checks pass, last ${days} days.` }),
                         h('ul', { class: 'checks' }, r.checks.map(c => h('li', { class: c.ok ? 'ok' : 'todo' },
                             h('span', { class: 'mark', 'aria-hidden': 'true', text: c.ok ? '✓' : '!' }), h('span', { class: 'sr-only', text: c.ok ? 'Done: ' : 'To look at: ' }), h('span', { text: c.text })))),
@@ -3395,8 +3460,10 @@
                     md ? h('section', { class: 'card' }, h('h2', { text: 'AI model' }), h('dl', { class: 'kv' },
                         kvRow('In use', md.current || md.model || 'unknown'),
                         kvRow('Reviewed', `${num(md.reviewed)} (${num(md.confirmed)} phishing)`),
-                        kvRow('False alarms', md.reviewed ? `${num(md.falseAlarms)}, ${pct(md.falseAlarms / md.reviewed, 1)} of reviewed` : num(md.falseAlarms)),
+                        kvRow('AI false alarms', md.reviewed ? `${num(md.falseAlarms)}, ${pct(md.falseAlarms / md.reviewed, 1)} of reviewed` : num(md.falseAlarms)),
                         kvRow('Moves at', pct(md.threshold))),
+                        // (0.6.203) Not the readiness figure beside it ("Moves that were false alarms"): every reviewed email, moved or not.
+                        h('p', { class: 'small muted', text: 'AI false alarms: every email of the period answered as a false alarm (Safe, or moved back), moved or not. Ready for Enforce counts only the moved and would-move ones.' }),
                         h('a', { class: 'btn spaced-btn', href: '#/health' }, 'Model health')) : null))];
     }
 
@@ -3993,7 +4060,7 @@
         { key: 'nearCopyAnswers', label: 'Near-copy answers', show: (v) => {
             const what = 'A near copy is the same email written again with other numbers, amounts, dates or names (an invoice, a statement), from the same sender organization, Gmail confirming the sender (DMARC) on both: never a forged sender, another sender, mail from inside, or a share. Only a 128-bit fingerprint of its words is kept (no text), for 90 days (Settings → Sender lists → Remembered answers, Remove). An email answered this way says so on its page, and its answer can be undone like any answer.';
             return v === 'off' ? 'Off: an answer covers only identical copies (and a dismissed campaign)'
-                : v === 'not-safe' ? `Phishing and Spam only: a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); Mark safe covers only identical copies. ${what}`
+                : v === 'not-safe' ? `Phishing and Spam only: a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); Safe (false alarm) covers only identical copies. ${what}`
                 : `All answers (the default): a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); a near copy of an email marked safe is marked safe only when it has no sign the answered one didn't have (never a look-alike, a phishing list, a dangerous link, a request for bank details, a wire or a password), leads to no new site, reply address or kind of attachment, and the AI finds it no more like phishing. ${what}`;
         } },
         // (0.6.191) One setting for both re-checks (the keys stay two: recheck, recheckAfterUpdateHours): Off, On, or On and after
@@ -4008,7 +4075,7 @@
             : 'Off (the default): pictures aren\'t looked at for adult content. Adult wording is still found (the SPRUCE/Adult label)') },
         { key: 'recheck', label: 'Re-check delivered mail', pill: (v, P, d) => { const n = updateHours(P, d); return !v ? { text: 'Off', state: 'off' } : n ? { text: `On + updates (${n % 24 ? `${num(n)} h` : `${num(n / 24)} day${n === 24 ? '' : 's'}`})`, state: 'on' } : { text: 'On, not after updates', state: 'partial' }; },
             isDefault: (v, P, d) => v === true && updateHours(P, d) === 24, sourceKeys: ['recheck', 'recheckAfterUpdateHours'],
-            show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Mail → Re-checked lists what was found`
+            show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Mail → Found later lists what was found`
             : 'Off: mail is checked once, when it arrives (also after updates). Nothing is kept to find it again'; } },
         { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
         { key: 'timeZone', label: 'Time zone', show: (v) => `${v || 'UTC'}: the dashboard's days (the charts and daily counts), the weekly summary, and the nightly jobs` },
@@ -4190,13 +4257,13 @@
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-sender-standing', value: v, checked: (value || 'show') === v }), h('span', { text: label }));
             const choices = h('div', { class: 'choices' }, radio('show', 'Show only: record and show what it would change, change nothing (the default)'), radio('on', 'On: where only the AI objects, a sender with standing isn\'t marked suspicious, and goes to Review instead of being moved'), radio('off', 'Off: don\'t use or learn sender standing'));
             read = () => choices.querySelector('input:checked').value;
-            extra = [choices, h('div', { class: 'small muted', text: 'Standing is learned from clean mail whose DMARC check passed, and from Mark safe answers, and kept as one-way hashes only (no addresses, no content). Free-mail domains and your own never get it. A Phishing answer on any of a sender\'s emails ends it; Undo of that answer gives it back.' })];
+            extra = [choices, h('div', { class: 'small muted', text: 'Standing is learned from clean mail whose DMARC check passed, and from Safe (false alarm) answers, and kept as one-way hashes only (no addresses, no content). Free-mail domains and your own never get it. A Phishing answer on any of a sender\'s emails ends it; Undo of that answer gives it back.' })];
         } else if (key === 'nearCopyAnswers') {
             // (0.6.159) Three choices; all answers is the default.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-near-copy', value: v, checked: (value || 'all') === v }), h('span', { text: label }));
-            const choices = h('div', { class: 'choices' }, radio('all', 'All answers: Mark safe, Phishing and Spam carry to near copies (the default)'), radio('not-safe', 'Phishing and Spam only: Mark safe covers only identical copies'), radio('off', 'Off: an answer covers only identical copies'));
+            const choices = h('div', { class: 'choices' }, radio('all', 'All answers: Safe (false alarm), Phishing and Spam carry to near copies (the default)'), radio('not-safe', 'Phishing and Spam only: Safe (false alarm) covers only identical copies'), radio('off', 'Off: an answer covers only identical copies'));
             read = () => choices.querySelector('input:checked').value;
-            extra = [choices, h('div', { class: 'small muted', text: 'Only from the same sender organization, with Gmail\'s DMARC check passing on both emails; never mail from inside, a share, or a forged sender. A carried Mark safe never overrides strong evidence, a dangerous link, a look-alike, a request for bank details, a wire or a password, a new link site, reply address or attachment kind, or a much higher AI score. A carried Phishing or Spam answer moves the email only in enforce mode, and the brake counts it. The answers kept stay listed under Remembered answers either way.' })];
+            extra = [choices, h('div', { class: 'small muted', text: 'Only from the same sender organization, with Gmail\'s DMARC check passing on both emails; never mail from inside, a share, or a forged sender. A carried Safe (false alarm) never overrides strong evidence, a dangerous link, a look-alike, a request for bank details, a wire or a password, a new link site, reply address or attachment kind, or a much higher AI score. A carried Phishing or Spam answer moves the email only in enforce mode, and the brake counts it. The answers kept stay listed under Remembered answers either way.' })];
         } else if (key === 'ignoreSuspicious') {
             // (0.6.75) Off by default; moves nothing, only what Review lists.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-ignore-suspicious', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
@@ -4420,7 +4487,7 @@
         return h('div', { class: 'renew' }, button, status);
     }
 
-    // --- Mail → Re-checked (0.5.35) -----------------------------------------------------------------
+    // --- Mail → Found later (0.5.35) -----------------------------------------------------------------
     // Emails already delivered and found to be phishing (or suspicious) later: when a phishing list added one
     // of their sites or senders, or on a second look an hour or a day after they arrived. One card per
     // campaign, with every copy: who got it, when, whether they had opened it, a link clicked (Link clicks),
@@ -4469,7 +4536,7 @@
         const shown = h('div', {}, fresh.map(group));
         const more = seenGroups.length ? h('button', { class: 'linkbtn', type: 'button', text: `Show the ${num(seenGroups.length)} seen (answered or marked seen; each clears 7 days later)` }) : null;
         if (more) more.addEventListener('click', () => { more.remove(); seenGroups.forEach(g => shown.appendChild(group(g))); });
-        return [h('h1', { text: 'Re-checked mail' }),
+        return [h('h1', { text: 'Found later' }),
             h('p', { class: 'sub', text: 'Emails already delivered to an Inbox and found later to be phishing or suspicious: when a phishing list added one of their sites or senders, when the look-alike watch found a domain imitating yours that they came from, reply to or link to (or an admin marked one a threat), after an update that changed how email is checked, or on a second look an hour and a day after they arrived. Each is checked again in full, and moved as it would have been on arrival.' }),
             h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Re-checking', d.recheck ? `On (Settings → Policy): emails of the last ${num(d.recheckDays)} days are looked for when a phishing list adds one of their sites or senders, or a look-alike of your domain is found or marked a threat (Settings → Look-alikes); suspicious mail is looked at again an hour and a day after it arrived.` : 'Off (Settings → Policy): mail is checked once, when it arrives.'),
@@ -4554,7 +4621,7 @@
             benefits: [
                 ['Malware links. ', 'URLhaus lists the links spreading malware right now (fake invoices, "view document" downloads), which the phishing lists mostly don\'t cover.'],
                 ['Malware sites. ', 'ThreatFox lists domains and links of malware campaigns reported by security researchers.'],
-                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Re-checked).']],
+                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Found later).']],
             costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch.',
             steps: [['Sign in at ', ['abuse.ch\'s authentication portal', 'https://auth.abuse.ch/'], ' (with a Google, Microsoft, GitHub or LinkedIn account) and copy your Auth-Key from your profile.'],
                 ['Paste it below with the project ID: it is tried with abuse.ch first (one small download).']],
@@ -4566,7 +4633,7 @@
             sub: 'The domains and server addresses of your district\'s own Lumu Defender incidents (phishing, malware, command and control, DGA, mining: malicious infrastructure Lumu saw your network contact), fetched with your Lumu Defender API key, kept until an admin removes them, and matched against every email\'s links, sender and headers. Off by default.',
             benefits: [
                 ['Your own network\'s threats. ', 'A domain Lumu caught a device of yours contacting is dangerous in every email: a link to it, a sender from it, replies asked to it.'],
-                ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Mail → Re-checked), within minutes.'],
+                ['The email behind a click. ', 'When someone clicks a phishing link and Lumu catches the contact, the same email is found and checked again in every mailbox (Mail → Found later), within minutes.'],
                 ['Within minutes. ', 'Fetched every 10 minutes while mail arrives, and at least hourly. Spam incidents and muted ones aren\'t used.'],
                 ['Kept for good. ', 'What an incident named keeps counting after the incident is closed in Lumu, until an admin removes it here (History, below). The incidents of the last 175 days, closed ones too, are looked through once.'],
                 ['In the headers too. ', 'Domains and server addresses are matched against the whole header: Reply-To, Return-Path, signatures, Message-ID and every server the email passed through.']],
@@ -5026,7 +5093,7 @@
             h('p', { class: 'sub', text: 'Who opened an email found to be phishing after it was delivered, and who clicked a link in it, from Gmail\'s own logs. Off by default.' }),
             (cl.on && hl && !hl.ok) ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: 'Link clicks is on, but Gmail\'s logs can\'t be read. ' }), hl.error)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
-                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Mail → Re-checked still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email:' }),
+                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Mail → Found later still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email:' }),
                 h('ul', { class: 'benefits' },
                     h('li', {}, h('b', { text: 'A link clicked. ' }), 'Whether each person clicked a link in it (or in an attachment\'s preview), and when: the people whose password may have been given away. A click found is an alert: the admins are emailed.'),
                     h('li', {}, h('b', { text: 'When it was opened. ' }), 'The time each person first opened it, not only whether it was read.')),
@@ -5078,7 +5145,7 @@
                 h('ul', { class: 'benefits' },
                     h('li', {}, h('b', { text: 'No new button. ' }), 'People use the "Report phishing" Gmail already has (the ⋮ menu of an open email). Gmail moves the email to their Spam folder and tells Google, as always.'),
                     h('li', {}, h('b', { text: 'Every report, reviewed. ' }), 'Google raises a "User reported phishing" alert in its Alert Center. Every hour the service reads the new ones and puts each reported email of a mailbox it checks in Review → Reported, with what the checks made of it (an email the checks had let through is read and checked again, and recorded).'),
-                    h('li', {}, h('b', { text: 'Your answer counts as usual. ' }), 'Phishing or Spam confirms it and trains the AI; Mark safe records a false report. Nothing is moved by a report or its answer: Gmail already moved it.')),
+                    h('li', {}, h('b', { text: 'Your answer counts as usual. ' }), 'Phishing or Spam confirms it and trains the AI; Safe (false alarm) records a false report. Nothing is moved by a report or its answer: Gmail already moved it.')),
                 h('div', { class: 'small muted', text: 'The Alert Center can take a few minutes to raise an alert, and the service reads it at the next hourly run. Only the reported emails\' Message-IDs and recipients are read from the alerts.' })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
                 kvRow('User reports', status),
@@ -5149,7 +5216,7 @@
     }
 
     // --- Routing ---------------------------------------------------------------------------------
-    const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
+    const PERIOD_PAGES = new Set(['review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
     const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
@@ -5161,8 +5228,8 @@
     // The pages keep their own addresses (#/review, #/health…), so links to them still work; an email's page
     // belongs to Mail → Messages. The classic tabs: docs/DASHBOARD-ROLLBACK.md.
     const SECTIONS = {
-        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'Reported numbers']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
@@ -5275,13 +5342,20 @@
         render({ quiet: true });
     }
     async function boot() {
-        for (const b of document.querySelectorAll('.range')) b.addEventListener('click', () => { days = Number(b.dataset.days); try { localStorage.setItem('spruce.days', String(days)); } catch (e) { /* not kept */ } pendingAt = 0; pendingSeen = false; refreshPending(); render(); });   // (0.6.50) the count follows the period
+        for (const b of document.querySelectorAll('.range')) b.addEventListener('click', () => setDays(b.dataset.days));
         if (MEMORY) document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (a) { e.preventDefault(); go(a.getAttribute('href')); } });
         else window.addEventListener('hashchange', render);
         window.addEventListener('scroll', hideTip, { passive: true });
         for (const b of document.querySelectorAll('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice));
         showTheme();
         showKeys();
+        showDetails();
+        if ($('#detailsToggle')) $('#detailsToggle').addEventListener('click', () => {
+            detailsOn = !detailsOn;
+            try { localStorage.setItem('spruce.details', detailsOn ? 'on' : 'off'); } catch (e) { /* not kept */ }
+            showDetails();
+            render({ quiet: true });
+        });
         // Following the system: its change redraws the charts in the new colors.
         if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const redraw = () => { if (themeNow() === 'system') render({ quiet: true }); }; if (mq.addEventListener) mq.addEventListener('change', redraw); }
         for (const b of [$('#menuBtn'), $('#moreBtn')]) if (b) b.addEventListener('click', () => setDrawer(!$('#sidebar').classList.contains('open')));

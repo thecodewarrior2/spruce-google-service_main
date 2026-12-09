@@ -519,7 +519,7 @@
         return [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
     }
 
-    // "Ready for enforce mode?": what monitor mode has shown, as checks. ctx: { now, days, mode,
+    // "Ready for Enforce?": what monitor mode has shown, as checks. ctx: { now, days, mode,
     // installedAt, brakeLimit, holdAfter, watched, lastNotification, quietHours, renew: { at, code } }.
     function readiness(records, ctx) {
         const since = ctx.now - ctx.days * DAY;
@@ -542,8 +542,8 @@
         const checks = [
             { id: 'time', ok: monitorDays >= 14, text: `${monitorDays} days since the install (two weeks or more is enough to see a range of mail).` },
             { id: 'reviewed', ok: would.length > 0 && reviewed.length >= Math.min(50, Math.ceil(would.length * 0.8)),
-              text: would.length ? `${reviewed.length} of ${would.length} "would move" emails reviewed (Mark false alarm or Confirm phishing). Review at least 80% of them, or 50.` : 'No email would have been moved yet: wait for more mail, or send the test email (docs/INSTALL.md, step 6).' },
-            { id: 'falseAlarms', ok: rate !== null && rate <= 0.05, text: rate === null ? 'No reviewed emails yet, so no false-alarm rate.' : `${falseAlarms.length} false alarms among the reviewed (${Math.round(rate * 1000) / 10}%). At most 5% is a good start; Health → Model health shows which kind of move they were.` },
+              text: would.length ? `${reviewed.length} of ${would.length} "would move" emails reviewed (Safe (false alarm) or Phishing). Review at least 80% of them, or 50.` : 'No email would have been moved yet: wait for more mail, or send the test email (docs/INSTALL.md, step 6).' },
+            { id: 'falseAlarms', ok: rate !== null && rate <= 0.05, text: rate === null ? 'No reviewed emails yet, so no false-alarm rate.' : `Moves that were false alarms: ${falseAlarms.length} of the reviewed (${Math.round(rate * 1000) / 10}%). At most 5% is a good start; Health → Model health shows which kind of move they were.` },
             { id: 'staff', ok: staffUnverified.length === 0, text: staffUnverified.length ? `${staffUnverified.length} emails from a staff address didn't pass DMARC and weren't confirmed as phishing: check they are forged, not your own staff's mail.` : 'No staff address failed DMARC (or each one was confirmed as phishing).' },
             { id: 'brake', ok: peak < ctx.brakeLimit, text: `At most ${peak} emails would have been moved in one hour; the brake stops at ${ctx.brakeLimit}.` },
             { id: 'notifications', ok: quietFor !== null && quietFor < ctx.quietHours * 3600 * 1000, text: quietFor === null ? 'No notification from Gmail yet.' : `Gmail's last notification: ${Math.round(quietFor / 60000)} minutes ago, for ${ctx.watched} watched mailboxes.` },

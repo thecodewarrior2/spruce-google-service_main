@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.203: Plain words first, technical details on request; Today rebuilt
+
+Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
+11). Alerts, the digest and the readiness check use the new names too.
+
+- **Show technical details**, a switch in the top bar (off by default, kept in this browser): on, the scores, thresholds,
+  timings, breakdowns and settings tables behind each page show; off, a page says what happened and what to do. Folded
+  sections ("details") open with it.
+- **Today**: **Needs you** (was Needs attention) gives each item a short title, one line and one button; what more there
+  is to say is with technical details. Four tiles in plain words: Emails checked; Would be moved (monitor) or Moved to
+  Spam (enforce); People affected; and for admins in monitor mode **Ready for Enforce?** with how many of its checks pass
+  and a bar (otherwise Campaigns). The breakdowns under them are with technical details. The chart is **Last N days**, with
+  the period's buttons beside it; Top reasons is **Why mail was flagged**; the largest campaigns show four columns, so the
+  table fits its half. The re-check of delivered mail is one line, its card folded.
+- **The top bar**: the mode is no longer shown twice on a computer (it stays in the menu's card; on a phone, in the bar).
+- **Words**: Mark safe is **Safe (false alarm)**; Mail → Re-checked is **Mail → Found later**; Mail → Users is **Mail →
+  People**; Ready for enforce mode? is **Ready for Enforce?** (the menu's mode card keeps its link). On Status, the AI model's
+  False alarms is **AI false alarms**, with a line saying what it counts, and the readiness check says **Moves that were
+  false alarms**: they were two numbers with one name.
+- **Settings → Policy**: the table of every setting is folded (open with technical details); choosing a mode or a line
+  above it opens it at its row.
+
 ## 0.6.202: Accessibility: readable tags, larger checkboxes, Review's keys can be turned off
 
 Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
