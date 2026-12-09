@@ -239,8 +239,9 @@ test('the hourly health check: alerts once a day when Gmail has gone quiet, or w
     assert.equal(cfg.quietHours, 12);
     // The phishing lists: tried at most once a day (the hourly job runs the health check each time).
     svc.intel = { feeds: { sync: async () => ({ feeds: ['downloaded'] }), status: async () => [] } };
-    assert.deepEqual((await svc.syncFeeds()).feeds, ['downloaded']);
-    assert.equal((await svc.syncFeeds()).skipped, 'checked within the day');
+    // (force: past the quiet hours' skip, which the clock decides: now is the real time plus 5 days and 13 hours)
+    assert.deepEqual((await svc.syncFeeds({ force: true })).feeds, ['downloaded']);
+    assert.equal((await svc.syncFeeds({ force: true })).skipped, 'checked within the day');
 });
 
 test('0.6.63: spam has its own brake: a spam blast stops only spam, never phishing; an admin\'s Spam senders skip the campaign hold, learned ones don\'t', async () => {
