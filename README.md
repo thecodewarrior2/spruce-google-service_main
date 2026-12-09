@@ -662,6 +662,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (the answer, its date, the signs' kinds and points, the scores, the kind of sender, a one-way campaign code and the
     version; no text, address or domain: docs/PRIVACY.md). Longer gives steadier weights, but older answers may describe
     tricks no longer used. The page says how many days and answers it rests on.
+  - **Combined score** (0.6.195, a preview that decides nothing): one judgment that weighs the rules, the AI and whether
+    an email acts like its sender normally does (a known sender suddenly linking to a site it never used, a new Reply-To,
+    many of your people at once: how a taken-over account of a school you deal with looks), shown beside today's verdicts
+    on answered emails, on every recorded email and on a sample of ordinary mail (docs/HOW-IT-DECIDES.md,
+    "The combined score"). `COMBINED_SCORE=off` turns it off.
     (0.6.167) **Download JSON** saves the proposal and the answered emails it rests on, one row each (Phishing or Safe,
     the signs' kinds and points, the rule score, the AI score and the kind of sender; no text, subject, address, domain,
     date or who answered), so the maintainer can review the proposal and try other weights on the same answers.

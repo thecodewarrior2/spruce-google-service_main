@@ -180,6 +180,38 @@ answers. It is a proposal: nothing about how email is judged changes until the m
 version. (0.6.164) It learns from the answers of the last 90 days by default (Settings → Policy → Answers kept for
 Proposed weights, 35 to 365 days), kept as short entries without any of the email's text.
 
+## The combined score (0.6.195, a preview that decides nothing)
+
+Today the rules and the AI each decide on their own and the stronger one wins: the AI's score alone moves an email, and
+so does a single rule sign. On one district's answered emails that made the AI the largest source of false alarms (mostly
+mail from companies Gmail confirmed, where it scores newsletters high and real phishing from genuine accounts low), while
+a single clue such as a hidden decoy link moved more genuine mail than phishing. The **combined score**
+(`src/combined.js`) is one judgment instead, worked out beside every verdict and shown on **Health → Combined score**;
+it decides nothing until a later version turns it on, after the comparison has been looked at.
+
+It adds evidence from three questions:
+
+1. **Who is the sender?** Its kind sets the starting point: a company Gmail confirmed (DMARC), a personal account, a
+   sender Gmail couldn't confirm, or inside the organization. "From outside" and "a first email" are this context, not
+   points of their own.
+2. **What did the rules find?** Proof decides alone, as today: a sender on a threat list, a look-alike of your domain or
+   of a company you deal with, your Lumu incidents. Every other sign is a clue, and related clues count once (a sender and
+   its link on the same Spamhaus list are one fact).
+3. **Does it act like its sender?** For a sender with clean mail before (its standing profile), what is new this time:
+   links to a site it never used, a new Reply-To, a first attachment, another signing domain or mail service, many of
+   your people at once. A neighboring district's account taken over passes every sender check; this is where it shows.
+
+The AI's score counts as far as it can be trusted there: fully for senders Gmail couldn't confirm (it reads those well)
+and for a known sender whose mail changed, hardly for a known sender writing the way it always does, and a low score
+counts only a little against (it scores much real phishing from genuine accounts near 0). Suspicious from 1, moved from
+3; mail from inside is never moved on the AI or a change alone. The numbers are starting values, set so that on one
+district's answered emails it flagged almost all the phishing today's checks flag, moved more of it, and moved far fewer
+genuine emails; they change only in a later version, on what the page shows.
+
+The page compares it with today's verdicts on the emails your admins answered, on every recorded email, and on the mail
+today's checks leave alone: of that, one email in 20 is kept as numbers only, and every one the combined score would flag
+with its mailbox, Gmail's message id and the sender's domain (docs/PRIVACY.md), so what it would add can be looked up.
+
 ## What can still change the outcome
 
 After the map gives its answer, a few safeguards can soften or hold it. None of them can make a forged sender look real:

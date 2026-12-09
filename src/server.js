@@ -800,6 +800,15 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (src/dashboard/weights.js): nothing that judges email reads it. Worked out from the dashboard's copy of the records
         // when a page asks and the kept one is a day old (or the AI lines changed since), or at once with Work it out again;
         // kept in state weightsProposal. Admins only (moderators never see Health).
+        // (0.6.195) Health → Combined score: where the combined score in preview would decide differently (src/combined.js,
+        // src/dashboard/combined-view.js). The records kept and the sample of the rest (14 documents at most).
+        'GET /api/combined': async (q) => {
+            const days = Math.min(35, Math.max(1, Number(q.get('days')) || 14));
+            const now = Date.now();
+            const records = await cache.list(now - days * A.DAY);
+            const rows = typeof store.shadowRows === 'function' ? await store.shadowRows(days, now).catch(() => []) : [];
+            return Object.assign(require('./dashboard/combined-view').view(records, rows, { now, days }), { setting: cfg.combinedScore });
+        },
         'GET /api/weights': async () => weightsProposal(false),
         'POST /api/weights': async (q, body, admin) => weightsProposal(true, admin.email),
         // (0.6.167) Health → Proposed weights → Download JSON: the proposal and the answered emails it rests on, one row each
@@ -1533,12 +1542,15 @@ async function main() {
     const readCount = require('./read-count');
     readCount.setRole(cfg.role);
     readCount.start(store);
+    // (0.6.195) The combined score's sample of unrecorded mail, written every 10 minutes (src/combined.js).
+    const combined = require('./combined');
+    combined.start(store);
     http.createServer((req, res) => { const shape = routeShape(req); resources.request(res, shape); return readCount.inRequest(shape, () => app(req, res)); }).listen(cfg.port, () => console.log(`Listening on ${cfg.port} (${cfg.role}, ${cfg.mode} mode).`));
     // Cloud Run stops an instance with SIGTERM and 10 seconds' grace: the counters it added up are written.
     process.on('SIGTERM', () => {
         setTimeout(() => process.exit(0), 8000).unref();
         resources.finishMinute();
-        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {}), readCount.flush(store).catch(() => {})]).finally(() => process.exit(0));
+        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {}), readCount.flush(store).catch(() => {}), combined.flush(store).catch(() => {})]).finally(() => process.exit(0));
     });
 }
 

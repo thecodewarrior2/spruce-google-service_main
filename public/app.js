@@ -1418,6 +1418,67 @@
             d.landing && d.landing.on ? h('p', { class: 'small muted' }, `Landing pages read today: ${num(d.landing.today || 0)}${d.landing.follow === 'off' ? ' (Follow links is off, so none are read)' : ''}. Their signs (landing …) weigh 0 and are counted in Signs on false alarms. `, h('a', { href: '#/settings', text: 'Settings → Policy → Landing page' })) : null,
             h('p', { class: 'small muted' }, 'The signs\' points as your answers would set them (a proposal): ', h('a', { href: '#/weights', text: 'Health → Proposed weights' }), '. Examples for retraining the AI model: ', h('a', { href: '#/trainingexport', text: 'Health → Retraining examples' }), '.')];
     }
+    // (0.6.195) Health → Combined score: the combined score in preview (src/combined.js) beside today's verdicts. Judges nothing.
+    async function combinedPage() {
+        const days = Number(new URLSearchParams((location.hash.split('?')[1] || '')).get('days')) || 14;
+        const d = await api(`/api/combined?days=${days}`);
+        const WORDS = { move: 'Moved / would move', suspicious: 'Suspicious', none: 'Left alone' };
+        const CH = { links: 'links to a site it never used', reply: 'a new Reply-To', attach: 'a first attachment', dkim: 'another signing domain', via: 'another mail service', fanout: 'sent to 10+ of your people', fanoutWide: 'sent to 30+ of your people' };
+        const KIND = { company: 'company Gmail confirmed', personal: 'personal account', unconfirmed: 'sender Gmail couldn\'t confirm', inside: 'inside' };
+        const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Combined score (preview)' }),
+                h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/combined?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === d.days ? '' : null, text: String(n) }))))),
+            h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
+                h('div', { class: 'grow' }, h('b', { text: 'A preview: it decides nothing. ' }), 'Every email is still judged by today\'s checks. This page shows what one combined judgment would do instead, so you can compare before anyone turns it on.')),
+            h('p', { class: 'sub', text: 'Today the rules and the AI each decide on their own, and the stronger one wins. The combined score weighs them together with a third question: does this email act like its sender normally does? A known sender suddenly linking to a site it never used, adding a Reply-To or writing to many of your people at once is how a taken-over account looks, even when every sender check passes. The AI counts fully where it reads well (senders Gmail couldn\'t confirm, and a known sender whose mail changed) and hardly at all for a known sender writing the way it always does.' })];
+        if (d.setting === 'off') return [...head, h('p', { class: 'muted', text: 'It is turned off (COMBINED_SCORE=off).' })];
+        if (!d.withShadow) return [...head, h('section', { class: 'card' }, h('p', { text: `No email has a combined score yet: it is worked out from this version on. ${num(d.recorded)} email${d.recorded === 1 ? '' : 's'} recorded in the last ${d.days} days were judged before it.` }))];
+        const a = d.answered;
+        const row = (name, o, good) => h('tr', {}, h('td', { text: name }), h('td', { text: num(o.n) }),
+            h('td', { text: `${num(o.movedToday)} → ${num(o.movedCombined)}` }), h('td', { text: `${num(o.flaggedToday)} → ${num(o.flaggedCombined)}` }),
+            h('td', { class: 'small', text: `${num(o.newlyFlagged)} newly flagged, ${num(o.noLongerFlagged)} no longer` }));
+        const answeredCard = h('section', { class: 'card' }, h('h2', { text: 'On the emails your admins answered' }),
+            h('p', { class: 'sub', text: 'Who is right: fewer Safe emails flagged and moved is better; fewer Phishing emails flagged or moved is worse. "Flagged" is moved or suspicious.' }),
+            a.phishing.n + a.safe.n + a.spam.n ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Answer', 'Emails', 'Moved: today → combined', 'Flagged: today → combined', 'Changed'].map(t => h('th', { text: t })))),
+                h('tbody', {}, row('Phishing', a.phishing), row('Safe (false alarms)', a.safe), row('Spam', a.spam)))) : h('p', { class: 'muted', text: 'No email with a combined score has been answered yet.' }));
+        const m = d.matrix;
+        const matrixCard = h('section', { class: 'card' }, h('h2', { text: `Every email recorded (${num(d.withShadow)})` }),
+            h('p', { class: 'sub', text: 'Rows: today\'s verdict. Columns: the combined score\'s. The diagonal is where they agree.' }),
+            h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Today \\ combined' }), ['move', 'suspicious', 'none'].map(v => h('th', { text: WORDS[v] })))),
+                h('tbody', {}, ['move', 'suspicious', 'none'].map(t => h('tr', {}, h('th', { text: WORDS[t] }), ['move', 'suspicious', 'none'].map(v => h('td', { class: t === v ? 'muted' : null, text: num(m[t][v]) }))))))));
+        const u = d.unrecorded;
+        const unrecCard = h('section', { class: 'card' }, h('h2', { text: 'On the mail today\'s checks leave alone' }),
+            h('p', { class: 'sub', text: `Nothing is recorded about an ordinary email, so a sample is kept as numbers only: one in ${u.sampleEvery}, and every one the combined score would flag (with its mailbox, Gmail's message id and the sender's domain, to look it up). This is what it would add that today\'s checks don\'t catch, and what new false alarms would cost.` }),
+            u.sampled ? h('p', { text: `${num(u.sampled)} sampled: per 1,000 such emails it would flag ${u.flagsPer1000} as suspicious and move ${u.movesPer1000}.` }) : h('p', { class: 'muted', text: 'No sample yet (written every 10 minutes).' }),
+            u.extra.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Day', 'Mailbox', 'Sender', 'Combined', 'Why'].map(t => h('th', { text: t })))),
+                h('tbody', {}, u.extra.map(x => h('tr', {}, h('td', { 'data-label': 'Day', text: x.day }), h('td', { 'data-label': 'Mailbox', text: x.user }), h('td', { 'data-label': 'Sender', text: x.sender }),
+                    h('td', { 'data-label': 'Combined', text: `${WORDS[x.verdict]} (${x.L})` }),
+                    h('td', { 'data-label': 'Why', class: 'small', text: [KIND[x.kind] || x.kind, typeof x.ai === 'number' ? `AI ${Math.round(x.ai * 100)}%` : '', ...x.changes.map(c => CH[c] || c), ...Object.keys(x.groups)].filter(Boolean).join(' · ') }))))))
+                : h('p', { class: 'muted', text: 'None it would flag so far.' }));
+        const ch = Object.entries(d.changes).sort((x, y) => y[1].all - x[1].all);
+        const changeCard = h('section', { class: 'card' }, h('h2', { text: 'Changes from a sender\'s usual mail' }),
+            ch.length ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['What changed', 'Emails', 'Answered Phishing', 'Answered Safe'].map(t => h('th', { text: t })))),
+                h('tbody', {}, ch.map(([k, v]) => h('tr', {}, h('td', { text: CH[k] || k }), h('td', { text: num(v.all) }), h('td', { text: num(v.phishing) }), h('td', { text: num(v.safe) }))))))
+                : h('p', { class: 'muted', text: 'No recorded email from a known sender changed its usual way of mailing.' }));
+        const diffCard = h('section', { class: 'card' }, h('h2', { text: `Where they disagree (${num(d.differCount)})` }),
+            h('p', { class: 'sub', text: `Answered emails first${d.differCount > 30 ? '; the first 30 shown' : ''}. "Score" is the combined evidence: suspicious from 1, moved from 3.` }),
+            d.differ.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Sender', 'Today', 'Combined', 'Answer', 'Score', 'Why'].map(t => h('th', { text: t })))),
+                h('tbody', {}, d.differ.slice(0, 30).map(x => h('tr', {}, h('td', { 'data-label': 'Sender' }, h('a', { href: `#/message?${q({ key: x.key })}`, text: x.sender || '(open)' })),
+                    h('td', { 'data-label': 'Today', text: WORDS[x.today] }), h('td', { 'data-label': 'Combined', text: WORDS[x.combined] }), h('td', { 'data-label': 'Answer', text: x.answer || '–' }),
+                    h('td', { 'data-label': 'Score', text: String(x.L) }),
+                    h('td', { 'data-label': 'Why', class: 'small', text: [KIND[x.kind] || x.kind, `sender ${x.parts.prior}`, `rules ${x.parts.clues}`, `AI ${x.parts.ai}${typeof x.ai === 'number' ? ` (${Math.round(x.ai * 100)}%)` : ''}`, x.parts.change ? `change ${x.parts.change}` : '', ...x.changes.map(c => CH[c] || c), ...x.proof].filter(Boolean).join(' · ') }))))))
+                : h('p', { class: 'muted', text: 'They agree on every email.' }));
+        const v = d.values;
+        const how = h('details', { class: 'card' }, h('summary', { text: 'How it is worked out (starting values)' }),
+            h('ul', { class: 'small' },
+                h('li', { text: `Start by sender: ${Object.entries(v.prior).map(([k, x]) => `${KIND[k] || k} ${x}`).join(', ')}; a first email from the address adds a little.` }),
+                h('li', { text: `Proof decides alone (a sender on a threat list, a look-alike of your domain or a company you deal with, your Lumu incidents). Every other sign is a clue: related clues count once, each point ${v.cluePerPoint}.` }),
+                h('li', { text: `The AI: its evidence times how far it is trusted here: ${Object.entries(v.aiTrust).map(([k, x]) => `${k} ${x}`).join(', ')}. A low AI score counts at most a little against.` }),
+                h('li', { text: `Change from the sender's usual mail: ${Object.entries(v.change).map(([k, x]) => `${CH[k] || k} +${x}`).join(', ')}; an answer in a conversation the reader wrote in counts against.` }),
+                h('li', { text: `Suspicious from ${v.suspiciousAt}, moved from ${v.moveAt}. Mail from inside is never moved on the AI or a change alone.` }),
+                h('li', { text: 'These are starting values, not findings: they change only in a later version, on what this page shows.' })));
+        return [...head, answeredCard, matrixCard, unrecCard, changeCard, diffCard, how];
+    }
+
     // (0.6.160) Health → Proposed weights: the rule signs' points as the admins' answers would set them (src/dashboard/weights.js).
     // A proposal only: nothing that judges email reads it; a later version, made by the maintainer, may apply new weights.
     const weightLabel = (k) => (/^other:/.test(k) ? `${k.slice(6)} (signs without a name)` : String(k).replace(/-/g, ' '));
@@ -4964,7 +5025,7 @@
 
     // --- Routing ---------------------------------------------------------------------------------
     const PERIOD_PAGES = new Set(['overview', 'review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -4976,7 +5037,7 @@
     const SECTIONS = {
         threats: { label: 'Threats', groups: [[null, [['campaigns', 'Campaigns'], ['rechecked', 'Re-checked'], ['lookalikes', 'Look-alikes']]]] },
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
+        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
             ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],

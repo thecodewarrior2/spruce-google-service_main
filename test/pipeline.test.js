@@ -803,3 +803,24 @@ test('a mailbox another watch of this Google Cloud project holds: stopped and wa
     assert.equal(r3.failed, 1);
     assert.match(store.events.filter(e => e.kind === 'error').pop().text, /Only one user push notification client allowed/);
 });
+
+test('0.6.195: the combined score in preview is kept beside the verdict and changes nothing; clean mail goes to the sample', async (t) => {
+    t.after(() => require('../src/engine/ocr').stop());
+    const C = require('../src/combined');
+    C.take();
+    const { store, gmail, svc } = await setup({});
+    await store.putUser(USER, { historyId: '1' });
+    gmail.history = { ids: ['m1', 'm2'], historyId: '2' };
+    await svc.handleNotification({ emailAddress: USER, historyId: '2' });
+    const rec = await store.getRecord(`${USER}|m1`);
+    assert.equal(rec.action, 'would-move', 'today\'s verdict as before');
+    assert.ok(rec.shadow && ['move', 'suspicious', 'none'].includes(rec.shadow.verdict), JSON.stringify(rec.shadow));
+    assert.equal(typeof rec.shadow.L, 'number');
+    // COMBINED_SCORE=off: none kept.
+    const off = await setup({ COMBINED_SCORE: 'off' });
+    await off.store.putUser(USER, { historyId: '1' });
+    off.gmail.history = { ids: ['m1'], historyId: '2' };
+    await off.svc.handleNotification({ emailAddress: USER, historyId: '2' });
+    assert.equal((await off.store.getRecord(`${USER}|m1`)).shadow, undefined);
+    C.take();
+});

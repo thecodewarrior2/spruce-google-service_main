@@ -71,6 +71,9 @@ function slimmer() {
             ai: r.arrival.ai && typeof r.arrival.ai.probability === 'number' ? Object.freeze({ probability: r.arrival.ai.probability, model: I(r.arrival.ai.model) }) : null,
             ver: r.arrival.ver ? verOf(r.arrival.ver, I) : undefined }) : undefined,
         classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined,
+        // (0.6.195) The combined score in preview (src/combined.js): Health → Combined score.
+        shadow: r.shadow && r.shadow.verdict ? Object.freeze({ verdict: I(r.shadow.verdict), L: r.shadow.L, kind: I(r.shadow.kind), ai: r.shadow.ai,
+            parts: Object.freeze(Object.assign({}, r.shadow.parts)), changes: Object.freeze((r.shadow.changes || []).map(I)), proof: Object.freeze((r.shadow.proof || []).map(I)) }) : undefined,
         // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): an email an admin answered keeps every sign that
         // counts, as its kind and points only (the signals above keep only those of 2 points or more), so the proposal can
         // weigh the 1-point signs too. A sign without a kind is kept as the dashboard's group for it.

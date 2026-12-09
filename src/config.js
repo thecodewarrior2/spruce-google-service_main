@@ -149,6 +149,9 @@ function loadConfig(env = process.env) {
         ignoreSuspicious: bool(env.IGNORE_SUSPICIOUS, false),
         // (0.6.76) Sender standing (src/standing.js; a policy setting): off, show (the default: recorded and shown on the
         // dashboard, nothing changes) or on (only where the AI alone objects: suspicious → not flagged, moved → Review).
+        // (0.6.195) The combined score in preview (src/combined.js, Health → Combined score): 'show' (default) works it out
+        // beside every verdict and keeps it; 'off' doesn't. It never decides anything (no 'on' yet).
+        combinedScore: String(env.COMBINED_SCORE || '').toLowerCase() === 'off' ? 'off' : 'show',
         senderStanding: ['off', 'show', 'on'].includes(String(env.SENDER_STANDING || '').toLowerCase()) ? String(env.SENDER_STANDING).toLowerCase() : 'show',
         // (0.6.159) Near-copy answers (src/near-copy.js; a policy setting): all (the default: an admin's Mark safe, Phishing or
         // Spam also answers the near copies of the email from the same sender organization, Gmail confirming it on both),

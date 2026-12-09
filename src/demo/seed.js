@@ -383,6 +383,26 @@ async function buildDemo({ now = Date.now(), cfg }) {
         intel.lumuHistory = createLumuHistory({ store });
     }
     intel.threats.enabled = { cloudflare: true, get safeBrowsing() { return !!cfg.safeBrowsing; } };
+    // (0.6.195) Health → Combined score: the records seeded by hand get theirs from their signs and AI score, and a week of
+    // made-up sample rows of mail nothing was recorded about, one of them a known school's account taken over.
+    {
+        const C = require('../combined');
+        for (const rec of await store.listRecords({ sinceMs: 0 })) {
+            if (rec.shadow) continue;
+            const kind = rec.inside ? 'inside' : rec.auth && rec.auth.dmarc === 'pass' ? 'company' : 'unconfirmed';
+            await store.updateRecord(rec.key, { shadow: C.judge({ signals: rec.signals || [], ai: rec.ai && typeof rec.ai.probability === 'number' ? rec.ai.probability : null, kind, ctx: rec.aiContext || null }) });
+        }
+        for (let d = 6; d >= 0; d--) {
+            const day = new Date(now - d * DAY).toISOString().slice(0, 10);
+            const rows = Array.from({ length: 60 }, (_, i) => ({ id: `demo-${d}-${i}`, k: ['company', 'company', 'personal', 'unconfirmed'][i % 4], a: Math.round(((i * 37) % 100) / 100 * 100) / 100,
+                L: -1 + (i % 7) / 10, v: 'none', t: i % 5 ? 'none' : 'promo', ch: [], g: {}, s: 1 }));
+            if (d === 1) rows.push({ id: 'demo-takeover', k: 'company', a: 0.99, L: 3.6, v: 'move', t: 'none', ch: ['links', 'fanoutWide'], g: {}, s: 0,
+                u: staff[2], m: 'demo-takeover-1', d: 'oakvale-schools.example' });
+            if (d === 3) rows.push({ id: 'demo-new-reply', k: 'company', a: 0.81, L: 1.4, v: 'suspicious', t: 'none', ch: ['reply'], g: {}, s: 1,
+                u: staff[4], m: 'demo-new-reply-1', d: 'tallpine-furniture.example' });
+            await store.addShadowRows(day, rows);
+        }
+    }
     return { store, staff, intel, raws };
 }
 

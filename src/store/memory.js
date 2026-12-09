@@ -212,6 +212,18 @@ class MemoryStore {
         for (const r of rows) { const k = `${r.role}|${r.route}|${r.method}`; const c = m.get(k) || { role: r.role, route: r.route, method: r.method, docs: 0, calls: 0 }; c.docs += r.docs; c.calls += r.calls; m.set(k, c); }
         this.readsByDay.set(day, m);
     }
+    // (0.6.195) As the Firestore store keeps them (src/combined.js).
+    async addShadowRows(day, rows) {
+        this.shadowByDay = this.shadowByDay || new Map();
+        const l = this.shadowByDay.get(day) || [];
+        for (const r of rows) if (!l.some(x => x.id === r.id)) l.push(JSON.parse(JSON.stringify(r)));
+        this.shadowByDay.set(day, l);
+    }
+    async shadowRows(days = 14, nowMs = Date.now()) {
+        const out = [];
+        for (let i = 0; i < days; i++) { const day = new Date(nowMs - i * 864e5).toISOString().slice(0, 10); const l = this.shadowByDay && this.shadowByDay.get(day); if (l) out.push({ day, rows: l.map(r => Object.assign({}, r)) }); }
+        return out;
+    }
     async readCounts(days = 7, nowMs = Date.now()) {
         const out = [];
         for (let i = 0; i < days; i++) { const day = new Date(nowMs - i * 864e5).toISOString().slice(0, 10); const m = this.readsByDay && this.readsByDay.get(day); if (m) out.push({ day, rows: [...m.values()].map(r => Object.assign({}, r)) }); }

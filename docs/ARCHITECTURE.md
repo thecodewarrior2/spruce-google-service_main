@@ -510,6 +510,16 @@ automatic answer; on arrival and on a re-check); `mark` takes it off a false ala
 `filterRecords` action `adult` or `sextortion` (`CATEGORY`), `verdictKind` returns the kind first, and `statistics`'
 Volume metrics `adult` and `sextortion`.
 
+## The combined score (preview)
+
+(0.6.195) `src/combined.js` `judge` weighs the sender's kind, the rules' proof and grouped clues, the change from the
+sender's usual mail (the context facts' history breaks, how many of your people got it, a conversation the reader wrote
+in) and the AI's log-odds times a trust that depends on those, into one score. `pipeline.recordOf` keeps it on every
+record (`rec.shadow`); `noteShadow` puts one unrecorded email in 20, and every one it would flag, in a buffer written every
+10 minutes to `state/shadow-<day>` (`store.addShadowRows`, array union, no read; a day older than 35 days is deleted).
+`GET /api/combined` (`src/dashboard/combined-view.js`) compares it with today's verdicts. It judges nothing (no checks
+level), and `COMBINED_SCORE=off` turns it off.
+
 ## Proposed weights
 
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out

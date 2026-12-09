@@ -1,0 +1,75 @@
+'use strict';
+// (0.6.195) The combined score in preview (src/combined.js): rules, the sender's usual mail and the AI weighed together.
+const test = require('node:test');
+const assert = require('node:assert');
+const C = require('../src/combined');
+const { MemoryStore } = require('../src/store/memory');
+const view = require('../src/dashboard/combined-view');
+
+const known = (breaks = [], extra = {}) => Object.assign({ history: { days: 200, emails: 80, activeDays: 60, safe: false, phish: false, breaks }, recipients: 1, thread: { reply: false } }, extra);
+
+test('a known school\'s account taken over: every sender check passes, but its mail changed and the AI reads a lure', () => {
+    const j = C.judge({ signals: [{ kind: 'outside-org', weight: 1 }], ai: 0.99, kind: 'company', ctx: known(['links'], { recipients: 40 }) });
+    assert.equal(j.verdict, 'move', JSON.stringify(j));
+    assert.deepEqual(j.changes, ['links', 'fanoutWide']);
+    // The same school's usual newsletter, which the AI also scores high: left alone.
+    const usual = C.judge({ signals: [{ kind: 'outside-org', weight: 1 }], ai: 0.99, kind: 'company', ctx: known([], { unsubscribe: 'listed', recipients: 40 }) });
+    assert.equal(usual.verdict, 'none', JSON.stringify(usual));
+});
+
+test('the AI reads senders Gmail couldn\'t confirm well: it moves them; a low score proves little', () => {
+    assert.equal(C.judge({ ai: 0.999, kind: 'unconfirmed' }).verdict, 'move');
+    const j = C.judge({ signals: [{ kind: 'dangerous-links', weight: 3 }], ai: 0.001, kind: 'unconfirmed' });
+    assert.equal(j.parts.ai, -0.5);
+    assert.equal(j.verdict, 'suspicious');
+});
+
+test('proof decides alone; related clues count once; outside and first email are context, not points', () => {
+    assert.equal(C.judge({ signals: [{ kind: 'sender-domain-listed', weight: 5 }], kind: 'company' }).verdict, 'move');
+    const twice = C.judge({ signals: [{ kind: 'sender-domain-spam', weight: 2 }, { kind: 'spamhaus-spam-link', weight: 2 }], kind: 'company' });
+    assert.equal(twice.parts.clues, 2, 'one Spamhaus fact, not two');
+    const ctx = C.judge({ signals: [{ kind: 'outside-org', weight: 1 }, { kind: 'first-time', weight: 1.5 }], kind: 'company' });
+    assert.equal(ctx.parts.clues, 0); assert.equal(ctx.verdict, 'none');
+    assert.equal(C.groupOf({ text: 'It fails DMARC.' }), 'signature');
+});
+
+test('inside the organization: never moved on the AI or a change alone', () => {
+    const j = C.judge({ ai: 0.999, kind: 'company', inside: true, ctx: known(['links', 'reply']) });
+    assert.notEqual(j.verdict, 'move');
+    assert.equal(C.judge({ signals: [{ kind: 'sender-domain-blocked', weight: 5 }], inside: true }).verdict, 'move');
+});
+
+test('a reply in a conversation the reader wrote in counts against', () => {
+    const j = C.judge({ ai: 0.9, kind: 'personal', ctx: { thread: { reply: true, readerWrote: true } } });
+    assert.equal(j.parts.thread, -1);
+});
+
+test('the sample: one in SAMPLE_EVERY of the unrecorded, every one it would flag with where to find it; written to the day', async () => {
+    C.take();
+    const none = C.judge({ kind: 'company' }), flag = C.judge({ ai: 0.999, kind: 'unconfirmed' });
+    assert.equal(C.noteUnrecorded(none, { action: 'none', random: () => 0.5 }), false);
+    assert.equal(C.noteUnrecorded(none, { action: 'none', random: () => 0 }), true);
+    assert.equal(C.noteUnrecorded(flag, { action: 'none', user: 'pat@maple-schools.example', messageId: 'm1', senderDomain: 'oakvale-schools.example', random: () => 0.9 }), true);
+    const store = new MemoryStore();
+    const now = Date.UTC(2026, 11, 9, 12);
+    assert.equal(await C.flush(store, now), 2);
+    const days = await store.shadowRows(1, now);
+    const rows = days[0].rows;
+    assert.equal(rows.find(r => r.v === 'none').u, undefined, 'a sampled ordinary email keeps no mailbox or sender');
+    assert.deepEqual([rows.find(r => r.v === 'move').u, rows.find(r => r.v === 'move').s], ['pat@maple-schools.example', 0]);
+});
+
+test('the page: answered emails today and combined, the disagreements, and the sample per 1,000', () => {
+    const now = Date.UTC(2026, 11, 9, 12);
+    const rec = (i, action, answer, shadow) => Object.assign({ key: `k${i}`, processedAt: now - 3600e3, receivedAt: now - 3600e3, action, sender: { domain: 'oakvale-schools.example' }, shadow },
+        answer === 'safe' ? { markedBy: 'admin', falseAlarm: true } : answer === 'phishing' ? { markedBy: 'admin', falseAlarm: false } : {});
+    const v = view.view([rec(1, 'would-move', 'safe', { verdict: 'none', L: 0, parts: {}, changes: [] }), rec(2, 'flag', 'phishing', { verdict: 'move', L: 4, parts: {}, changes: ['links'] }),
+        rec(3, 'flag', null, { verdict: 'suspicious', L: 1.2, parts: {}, changes: [] }), rec(4, 'flag', null, null)],
+        [{ day: '2026-12-09', rows: [{ id: 'a', v: 'none', s: 1 }, { id: 'b', v: 'suspicious', s: 1, u: 'x', d: 'y' }, { id: 'c', v: 'move', s: 0, u: 'x', d: 'z' }] }], { now, days: 7 });
+    assert.equal(v.withShadow, 3);
+    assert.deepEqual([v.answered.safe.movedToday, v.answered.safe.movedCombined, v.answered.phishing.newlyMoved], [1, 0, 1]);
+    assert.equal(v.differCount, 2);
+    assert.equal(v.differ[0].answer !== null, true, 'answered first');
+    assert.deepEqual([v.unrecorded.sampled, v.unrecorded.flagsPer1000, v.unrecorded.extra.length], [2, 500, 2]);
+    assert.deepEqual(v.changes.links, { all: 1, phishing: 1, safe: 0 });
+});

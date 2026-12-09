@@ -35,6 +35,7 @@ const StaffNames = require('./staff-names');
 const { MailboxHistory, newSender } = require('./mailbox-history');
 const ST = require('./standing');
 const CF = require('./context-facts');
+const Combined = require('./combined');
 const timing = require('./timing');
 const RQ = require('./review-queues');
 
@@ -1509,7 +1510,10 @@ class Service {
             if (learned) decision = learned.action === 'move' && await this.brakeOn(now) ? Object.assign({}, learned, { action: 'would-move', why: `${learned.why}; the brake is on, so it was left in the Inbox` }) : learned;
         }
         if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.learnStanding(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('sender standing:', e));
-        if (decision.action === 'none') return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability }, msg, facts, result);
+        if (decision.action === 'none') {
+            this.noteShadow(user, msg, facts, result, 'none');
+            return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability }, msg, facts, result);
+        }
         const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
         const campaign = campaignOf(senderDomain, facts.subject, user);
         const campaignLabel = this.cfg.storeSubjects ? campaign.label : senderDomain;
@@ -1531,6 +1535,7 @@ class Service {
             const st = await this.applyStanding(facts, result, decision, { relay: !!relay, now }).catch((e) => { this.log.error('sender standing:', e); return { decision, note: null }; });
             decision = st.decision; standingNote = st.note;
             if (decision.action === 'none') {
+                this.noteShadow(user, msg, facts, result, 'none');
                 await this.count(day, 'standingCleared');
                 return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability, standing: 'clear' }, msg, facts, result);
             }
@@ -1604,6 +1609,16 @@ class Service {
         return out;
     }
 
+    // (0.6.195) The combined score in preview (src/combined.js), for an email nothing is recorded about: one in
+    // Combined.SAMPLE_EVERY kept as numbers, and every one it would flag or move (written every 10 minutes). Never in the way.
+    noteShadow(user, msg, facts, result, action) {
+        if (this.cfg.combinedScore === 'off') return;
+        try {
+            const sh = Combined.shadowOf(result, facts, spruce.load());
+            Combined.noteUnrecorded(sh, { action, user, messageId: msg.id, senderDomain: (String(facts.senderAddress || '').split('@')[1] || '').toLowerCase() });
+        } catch (e) { this.log.error('combined score:', e); }
+    }
+
     // An email's record (judge, and recheckMessage since 0.5.35): what the dashboard shows and keeps.
     recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held = null, state, userPlaced = false, labeled = false }) {
         return {
@@ -1652,6 +1667,8 @@ class Service {
             // (0.6.162) The sender's mail records (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
             ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}),
             ...(result.nearPrint ? { nearPrint: result.nearPrint } : {}),
+            // (0.6.195) The combined score in preview (src/combined.js): what it would decide, beside the verdict. Judges nothing.
+            ...(this.cfg.combinedScore !== 'off' ? (() => { const sh = Combined.shadowOf(result, facts, spruce.load()); return sh ? { shadow: sh } : {}; })() : {}),
             ...(decision.autoAnswer ? autoAnswerFields(decision.autoAnswer, now) : {})
         };
     }

@@ -45,6 +45,7 @@ const ALREADY_EXISTS = 6;   // (gRPC status: create() on a document that exists)
 const clean = (v) => { if (!v || !('expireAt' in v)) return v; const { expireAt, ...rest } = v; return rest; };
 const shuffled = (n) => { const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+const SHADOW_KEEP_DAYS = 35;
 class FirestoreStore {
     constructor(cfg) {
         this.db = new Firestore({ databaseId: cfg.firestoreDatabase, ignoreUndefinedProperties: true });
@@ -387,6 +388,23 @@ class FirestoreStore {
             const old = new Date(Date.parse(`${day}T00:00:00Z`) - 8 * DAY).toISOString().slice(0, 10);
             await this.col('state').doc(`reads-${old}`).delete().catch(() => {});
         }
+    }
+    // (0.6.195) Health → Combined score (src/combined.js): the sample of mail nothing was recorded about, as rows of numbers,
+    // one document a day (state/shadow-<day>), added to (no read). A day older than SHADOW_KEEP_DAYS is deleted by the first
+    // instance to write the next day.
+    async addShadowRows(day, rows) {
+        if (!rows.length) return;
+        await this.col('state').doc(`shadow-${day}`).set({ day, rows: FieldValue.arrayUnion(...rows) }, { merge: true });
+        if (this._shadowPruned !== day) {
+            this._shadowPruned = day;
+            const old = new Date(Date.parse(`${day}T00:00:00Z`) - (SHADOW_KEEP_DAYS + 1) * DAY).toISOString().slice(0, 10);
+            await this.col('state').doc(`shadow-${old}`).delete().catch(() => {});
+        }
+    }
+    async shadowRows(days = 14, nowMs = Date.now()) {
+        const ids = Array.from({ length: days }, (_, i) => `shadow-${new Date(nowMs - i * DAY).toISOString().slice(0, 10)}`);
+        const docs = await this.db.getAll(...ids.map(id => this.col('state').doc(id)));
+        return docs.filter(d => d.exists).map(d => ({ day: d.data().day, rows: d.data().rows || [] }));
     }
     async readCounts(days = 7, nowMs = Date.now()) {
         const ids = Array.from({ length: days }, (_, i) => `reads-${new Date(nowMs - i * DAY).toISOString().slice(0, 10)}`);

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.195: The combined score, in preview (Health → Combined score)
+
+Doesn't change how email is judged (no checks-level raise): it is worked out beside every verdict and shown, never used.
+No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **One judgment instead of two** (`src/combined.js`): the rules, the AI and a new question, whether the email acts like
+  its sender normally does, weighed together. A known sender suddenly linking to a site it never used, adding a Reply-To,
+  attaching a first file or writing to many of your people at once is how a taken-over account of a neighboring school
+  looks, even when every sender check passes; with the AI reading a lure, that is moved. The same AI score on that
+  sender's usual mail counts hardly at all (the AI's largest source of false alarms). Proof (threat lists, look-alikes of
+  your domain or of companies you deal with, your Lumu incidents) still decides alone; other signs are clues, and related
+  clues count once; "from outside" and "first email" are context, not points. Mail from inside is never moved on the AI or
+  a change alone.
+- **Health → Combined score**: today's verdict beside the combined one on the emails your admins answered (Phishing:
+  caught or lost; Safe: false alarms dropped or added), on every recorded email, and on a sample of the mail today's
+  checks leave alone (one in 20 as numbers only, and every one it would flag, with its mailbox, message id and sender's
+  domain to look it up: docs/PRIVACY.md), with the changes from senders' usual mail and the emails where they disagree.
+- Starting values, set on one district's answered emails: it flagged almost all the phishing today's checks flag and moved
+  more of it, while moving far fewer genuine emails. They change only in a later version, on what the page shows.
+  `COMBINED_SCORE=off` turns the preview off. Each instance writes its sample every 10 minutes (one write, no read).
+
 ## 0.6.194: Health → Resources → Firestore reads, by source
 
 Doesn't change how email is judged. No installation change (`installLevel` stays 10): Settings → Update installs it.

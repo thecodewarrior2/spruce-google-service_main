@@ -222,6 +222,11 @@ same figures, with each instance's revision name and Node version. (0.6.149) The
 only (method and path, with any query or ID taken out), their time and answer code. (0.6.194) Its Firestore reads card
 keeps, for each of the last 7 days, the number of documents read by route (the same shapes) and store method name: numbers
 only.
+(0.6.195) For Health → Combined score, each recorded email keeps the combined score worked out beside its verdict
+(numbers, the sender's kind and short change codes). Of the mail nothing is recorded about, one email in 20 is kept as a
+row of numbers only (the sender's kind, the AI score, the score, short change codes), and every one the combined score
+would flag also keeps its mailbox, Gmail's message id and the sender's domain, as a record would, so an admin can look it
+up; no subject, text or address of the sender. Kept 35 days.
 ## Who sees it
 
 - **The dashboard:** only through Identity-Aware Proxy, and only for the addresses in `ADMIN_EMAILS` or
