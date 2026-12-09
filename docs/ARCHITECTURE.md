@@ -222,7 +222,11 @@ Sender lists' test (`senderListTest`, kept while the lists are the same: its `si
 the record cache replaces a changed record, so it is classified again. The counts are taken without building Review's
 items (`itemCount`, the same numbers as `itemCounts`), and the record cache sorts its records once per change
 (`RecordCache.list`), not on every call. The dashboard instance works it out as it starts (`app.warm`, a second after it listens), so the first person
-to look doesn't wait for 90 days of records to be read.
+to look doesn't wait for 90 days of records to be read. (0.6.197) That first read took 20 to 50 seconds on one district's
+new instances: one query for the start period, then a second for the older days Review's counts ask for. Now a first read
+asked for from further back reads the whole period at once (`refresh(force, firstSince)`), and `readAll` splits any
+period of more than two days into up to 8 periods read at the same time (`readRange` each, `SLICES`). The instance's log
+says how many records it read and how long it took ("dashboard: read N records (D days) in S s").
 
 ## The hourly job
 

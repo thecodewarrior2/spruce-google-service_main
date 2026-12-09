@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.197: The dashboard opens faster on a new instance
+
+Doesn't change how email is judged (no checks-level raise). No installation change (`installLevel` stays 10).
+
+- On a newly started dashboard instance, Review's counts and Campaigns waited 20 to 50 seconds for the records to be read:
+  one large query for the last 32 days, then a second one for the older days Review's counts look at. Now the whole period
+  is read at once, split into up to 8 periods read at the same time. The same number of records is read (no extra
+  Firestore cost).
+- The dashboard's log says how many records the first read found and how long it took, to compare after the update.
+
 ## 0.6.196: Combined score: Spam apart, no move on one clue; Proposed weights: today's points, the policy's way, ordinary mail
 
 Doesn't change how email is judged (no checks-level raise): both pages only show. No installation change (`installLevel`

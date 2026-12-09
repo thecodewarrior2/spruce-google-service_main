@@ -59,10 +59,11 @@ test('the dashboard\'s copy of the records: the last 32 days first, older ones w
     let now = Date.UTC(2026, 9, 1, 12);
     for (let d = 0; d < 100; d++) await store.saveRecord({ key: `k${d}`, user: `reader@${ORG}`, processedAt: now - d * DAY - 1000, action: 'flag' });
     const reads = [];
-    const listRecords = store.listRecords.bind(store);
-    store.listRecords = async (o) => { reads.push([Math.round((now - o.sinceMs) / DAY), o.untilMs === Number.MAX_SAFE_INTEGER ? null : Math.round((now - o.untilMs) / DAY)]); return listRecords(o); };
     let keep = 92;
     const cache = new RecordCache(store, { keepDays: () => keep, refreshMs: 1000, now: () => now });
+    // (0.6.197: each read is one readAll, itself up to 8 periods read at the same time)
+    const readAll = cache.readAll.bind(cache);
+    cache.readAll = async (since, until = Number.MAX_SAFE_INTEGER) => { reads.push([Math.round((now - since) / DAY), until === Number.MAX_SAFE_INTEGER ? null : Math.round((now - until) / DAY)]); return readAll(since, until); };
     // The Overview (30 days, from the midnight before): read once, 32 days.
     assert.equal((await cache.list(now - 31 * DAY)).length, 31);
     assert.deepEqual(reads, [[32, null]]);
@@ -96,4 +97,25 @@ test('the dashboard\'s copy of the records: the last 32 days first, older ones w
     await cache.list(now - 31 * DAY);
     assert.ok(!cache.byKey.has('k80'));
     assert.equal((await cache.list(now - 90 * DAY)).find(r => r.key === 'k80').action, 'move');
+});
+
+test('0.6.197: a cold copy asked for 90 days reads them at once, in periods read at the same time, each record once and newest first', async () => {
+    const store = new MemoryStore();
+    const now = Date.UTC(2026, 9, 1, 12);
+    for (let d = 0; d < 100; d++) await store.saveRecord({ key: `k${d}`, user: `reader@${ORG}`, processedAt: now - d * DAY - 1000, action: 'flag' });
+    let queries = 0;
+    const listRecords = store.listRecords.bind(store);
+    store.listRecords = async (o) => { queries++; return listRecords(o); };
+    const cache = new RecordCache(store, { keepDays: () => 92, refreshMs: 1000, now: () => now });
+    let reads = 0;
+    const readAll = cache.readAll.bind(cache);
+    cache.readAll = async (...a) => { reads++; return readAll(...a); };
+    const got = await cache.list(now - 90 * DAY);
+    assert.equal(got.length, 90);
+    assert.equal(reads, 1, 'one read, not 32 days and then the rest');
+    assert.ok(queries > 1 && queries <= 8, String(queries));
+    assert.ok(got.every((r, i) => !i || got[i - 1].processedAt >= r.processedAt), 'newest first');
+    const rows = await readAll(now - 90 * DAY);
+    assert.equal(new Set(rows.map(r => r.key)).size, rows.length, 'no record twice');
+    assert.equal(rows.length, 90);
 });

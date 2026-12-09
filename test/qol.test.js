@@ -154,6 +154,8 @@ test('the dashboard\'s record cache: one full read, then only what changed', asy
     const week = now - 7 * 24 * 3600 * 1000;   // (within the 32 days read first: test/retention.test.js has the longer periods)
     await store.saveRecord({ key: 'a', processedAt: now - 1000, action: 'flag' });
     assert.equal((await cache.list(week)).length, 1);
+    const firstRead = full;   // (0.6.197: one full read, in up to 8 periods read at the same time)
+    assert.ok(firstRead >= 1 && firstRead <= 8, String(firstRead));
     await store.saveRecord({ key: 'b', processedAt: now, action: 'move' });
     assert.equal((await cache.list(week)).length, 1, 'within refreshMs: the copy');
     now += 2000;
@@ -162,7 +164,7 @@ test('the dashboard\'s record cache: one full read, then only what changed', asy
     await store.updateRecord('a', { action: 'move' });
     cache.stale();
     assert.equal((await cache.list(week)).find(r => r.key === 'a').action, 'move', 'changed records too');
-    assert.equal(full, 1, 'read in full once'); assert.ok(changed >= 2);
+    assert.equal(full, firstRead, 'read in full once'); assert.ok(changed >= 2);
 });
 
 // (0.6.7) More than a page of changes within the overlap minute (a campaign to most of a district, a campaign released):

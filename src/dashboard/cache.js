@@ -16,6 +16,9 @@ const OVERLAP_MS = 60 * 1000;
 // same 5,000 records every 15 s, the newer ones never.
 const CHANGED_PAGE = 5000, CHANGED_PAGES = 20;
 const PAGE = 10000;                       // records read at a time when the cache starts
+// (0.6.197) A first read of more than a day or two is split into SLICES periods read at the same time: one query of a
+// month of a district's records took 20 to 50 seconds on a new instance (Review's counts and Campaigns waited for it).
+const SLICES = 8, SLICE_MIN_MS = 2 * DAY;
 const OLDER_KEPT_MS = 60 * 60 * 1000;     // records older than startDays, kept this long after a page last used them
 const INTERNED = 200000;                  // distinct strings shared between records (then started again)
 
@@ -86,7 +89,8 @@ const categoryOf = (x) => require('./aggregate').signalCategory(x);
 class RecordCache {
     // keepDays: how far back records are kept (a number, or a function for a setting that can change:
     // Settings → Policy, how long records are kept). startDays: what the first use reads.
-    constructor(store, { keepDays = 90, startDays = 32, refreshMs = 30000, now = () => Date.now() } = {}) {
+    constructor(store, { keepDays = 90, startDays = 32, refreshMs = 30000, now = () => Date.now(), log = null } = {}) {
+        this.log = log;
         this.store = store; this.keepDays = keepDays; this.startMs = startDays * DAY; this.refreshMs = refreshMs; this.now = now;
         this.byKey = new Map(); this.cursor = 0; this.loadedAt = 0; this.loading = null; this.slim = slimmer();
         this.from = Infinity;     // every record processed since this is held (Infinity: none read yet)
@@ -98,8 +102,19 @@ class RecordCache {
         this.sorted = null; this.sortedVersion = -1;
     }
     get keepMs() { return (typeof this.keepDays === 'function' ? this.keepDays() : this.keepDays) * DAY; }
-    // Every record processed from sinceMs to before untilMs, PAGE at a time (newest first).
+    // (0.6.197) Every record processed from sinceMs to before untilMs, in up to SLICES periods read at the same time
+    // (newest first, as readRange).
     async readAll(sinceMs, untilMs = Number.MAX_SAFE_INTEGER) {
+        const end = Math.min(untilMs, this.now() + 60 * 1000);
+        const n = Math.max(1, Math.min(SLICES, Math.floor((end - sinceMs) / SLICE_MIN_MS)));
+        if (n <= 1 || !(end > sinceMs)) return this.readRange(sinceMs, untilMs);
+        const step = (end - sinceMs) / n, bounds = [];
+        for (let i = 0; i < n; i++) bounds.push([Math.floor(sinceMs + i * step), i === n - 1 ? untilMs : Math.floor(sinceMs + (i + 1) * step)]);
+        const parts = await Promise.all(bounds.map(([a, b]) => this.readRange(a, b)));
+        return parts.reverse().flat();
+    }
+    // Every record processed from sinceMs to before untilMs, PAGE at a time (newest first).
+    async readRange(sinceMs, untilMs = Number.MAX_SAFE_INTEGER) {
         const rows = [];
         let until = untilMs;
         for (;;) {
@@ -126,15 +141,19 @@ class RecordCache {
     }
     // The first use reads the start period whole; each later one only the records changed since the newest
     // change seen (cursor), at most every refreshMs. Concurrent calls share one read (loading).
-    async refresh(force = false) {
+    // (0.6.197) firstSince: a first read asked for from further back than the start period (Review's counts read 90 days)
+    // reads it all at once, instead of the start period and then the rest.
+    async refresh(force = false, firstSince = null) {
         if (this.loading) return this.loading;
         if (!force && this.loadedAt && this.now() - this.loadedAt < this.refreshMs) return;
         this.loading = (async () => {
             const first = !this.loadedAt;
             const at = this.now(), keepMs = this.keepMs;
-            const from = at - Math.min(this.startMs, keepMs);
+            const from = Math.min(at - Math.min(this.startMs, keepMs), firstSince !== null ? Math.max(firstSince, at - keepMs) : Infinity);
+            const t0 = Date.now();
             const rows = first ? await this.readAll(from)
                 : await this.readChanged(this.cursor - OVERLAP_MS);
+            if (first && this.log) this.log(`dashboard: read ${rows.length} records (${Math.round((at - from) / DAY)} days) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
             if (first) this.from = from;
             if (rows.length) this.version++;
             for (const r of rows) {
@@ -172,7 +191,9 @@ class RecordCache {
     // Records processed since sinceMs (within the retention period), newest first (as store.listRecords):
     // the cache's own (frozen) slim records, not copies: the pages only read them.
     async list(sinceMs = 0, limit = Infinity) {
-        await this.refresh();
+        // (marked used before the read: a first read that reaches past the start period keeps what it read)
+        if (sinceMs < this.now() - this.startMs) this.olderUsedAt = this.now();
+        await this.refresh(false, this.loadedAt ? null : sinceMs);
         const at = this.now(), s = Math.max(sinceMs, at - this.keepMs);
         if (s < at - this.startMs) this.olderUsedAt = at;
         if (s < this.from) await this.extend(s);

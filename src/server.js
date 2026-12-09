@@ -225,7 +225,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // The dashboard's copy of the records (src/dashboard/cache.js): the last 32 days at first, older records
     // when a page shows them (Last 90 days, plus the day before that `load` reads: 92), never past how long
     // records are kept (RETENTION_DAYS, or Settings → Policy: the copy forgets them too).
-    const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35) });
+    const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35), log: cfg.demo ? null : (m) => console.log(m) });
     const events = new EventCache(store);   // (0.6.7) Activity's events, read once and then only the new ones
     // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): the kept proposal while it is less than a day old and
     // was worked out with today's AI lines; otherwise worked out again from every record kept (one at a time: concurrent
