@@ -56,3 +56,17 @@ test('0.6.204: Mail → Emails shows 50 to a page', () => {
     assert.match(msgs, /\], shown, m =>/, 'the table shows the page, not every email');
     assert.doesNotMatch(msgs, /\{ name: 'Now'/);
 });
+
+test('0.6.205: Settings opens on an overview; the threat feeds and the small pages are joined; old addresses still work', () => {
+    assert.match(html, /href="#\/setup" data-tab="settings"/);
+    assert.doesNotMatch(html, /admin\.google\.com\/ac\/moderation/, 'Google quarantine is in Mail\'s menu');
+    assert.match(js, /\['https:\/\/admin\.google\.com\/ac\/moderation', 'Google quarantine'\]/);
+    for (const old of ['safebrowsing', 'spamhaus', 'abusech', 'lumu', 'ftc']) assert.match(js, new RegExp(`${old}: \\(\\) => feedsPage\\('${old}'\\)`), old);
+    for (const [old, page] of [['clicks', 'staffReportsPage'], ['userreports', 'staffReportsPage'], ['classroom', 'trainingClassroomPage'], ['phishtraining', 'trainingClassroomPage'], ['retraining', 'backupRetrainingPage']]) {
+        assert.match(js, new RegExp(`${old}: \\(\\) => ${page}\\('${old}'\\)`), old);
+    }
+    assert.match(js, /\['Service', \[\['status'/);
+    assert.match(js, /\['Accuracy', \[\['readiness'/);
+    assert.match(js, /\['Advanced tuning', \[\['weights'/);
+    assert.match(js, /x\.replaceWith\(demote\(x\)\)/, 'one h1 to a joined page');
+});

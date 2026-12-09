@@ -5244,24 +5244,104 @@
     }
 
     // --- Routing ---------------------------------------------------------------------------------
+    // (0.6.205) Pages put together: each part is its own page as before, its title a heading. fold: each part a row that
+    // opens when asked for (Threat feeds), and stays open while the page is redrawn; show: the part an old address named.
+    const joinedOpen = new Set();
+    async function partNodes(fn) {
+        const nodes = [].concat(await fn(new URLSearchParams())).flat(Infinity).filter(Boolean);
+        // One h1 to a page: each part's own title (at its top, or inside its header) becomes a heading of the second level.
+        const demote = (el) => { const h2 = h('h2', { class: 'join-title' }); h2.append(...el.childNodes); return h2; };
+        return nodes.map(n => {
+            if (n.tagName === 'H1') return demote(n);
+            if (n.querySelectorAll) for (const x of n.querySelectorAll('h1')) x.replaceWith(demote(x));
+            return n;
+        });
+    }
+    async function joinedPage(title, sub, parts, { fold = false, show = null } = {}) {
+        if (show) joinedOpen.add(show);
+        const out = [h('h1', { text: title }), h('p', { class: 'sub', text: sub })];
+        for (const [key, label, line, fn] of parts) {
+            if (!fold) { out.push(h('section', { class: 'join-part', id: `part-${key}` }, await partNodes(fn))); continue; }
+            const body = h('div', { class: 'join-body' });
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: line })), body);
+            let loaded = false;
+            const load = async () => {
+                if (loaded) return;
+                loaded = true;
+                body.replaceChildren(h('p', { class: 'small muted', text: 'Loading…' }));
+                try { body.replaceChildren(...await partNodes(fn)); } catch (e) { loaded = false; body.replaceChildren(h('div', { class: 'alert critical', role: 'alert' }, `Couldn't load it: ${e.message}`)); }
+            };
+            row.addEventListener('toggle', () => { if (row.open) { joinedOpen.add(key); load(); } else joinedOpen.delete(key); });
+            if (joinedOpen.has(key)) { row.open = true; await load(); }
+            out.push(row);
+        }
+        if (show) setTimeout(() => { const el = document.getElementById(`part-${show}`); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
+        return out;
+    }
+    const FEEDS = [['safebrowsing', 'Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', safeBrowsingPage],
+        ['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage],
+        ['abusech', 'abuse.ch', 'Lists of sites that spread malware.', abusechPage],
+        ['lumu', 'Lumu', 'Catches a click on a phishing link, and finds the email behind it.', () => optionalPage('lumu')],
+        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc')]];
+    const feedsPage = (show) => joinedPage('Threat feeds', 'Outside lists the checks use. Open one to see whether it is on, how it is doing, and to change it.', FEEDS, { fold: true, show });
+    const staffReportsPage = (show) => joinedPage('Staff reports & clicks', 'What your people report with Gmail\'s own "Report phishing", and the links they click in mail found to be phishing.',
+        [['userreports', '', '', userReportsPage], ['clicks', '', '', clicksPage]], { show });
+    const trainingClassroomPage = (show) => joinedPage('Training & Classroom', 'Phishing-training mail your district sends, and Google Classroom\'s own notices.',
+        [['phishtraining', '', '', phishTrainingPage], ['classroom', '', '', classroomPage]], { show });
+    const backupRetrainingPage = (show) => joinedPage('Backup & retraining', 'Every setting in one file to keep or move, and the examples that help retrain the AI.',
+        [['backup', '', '', backupPage], ['retraining', '', '', retraining]], { show });
+    // (0.6.205) Settings → Overview: each setting area as a tile, in a line, with where to change it.
+    async function setupPage() {
+        const d = await settingsData();
+        const P = d.policy || {}, val = (k) => ((P[k] || {}).value !== undefined ? P[k].value : d[k]);
+        const trusted = ((P.allowDomains && P.allowDomains.value) || d.allowDomains || []).length;
+        const tile = (href, title, line) => h('a', { class: 'card setup-tile', href }, h('h2', { text: title }), h('p', { class: 'small', text: line }));
+        const group = (title, tiles) => h('section', { 'aria-label': title }, h('h2', { class: 'setup-group', text: title }), h('div', { class: 'setup-grid' }, tiles));
+        return [h('h1', { text: 'Settings' }), h('p', { class: 'sub', text: 'What the service does, and who and what it trusts. Pick an area.' }),
+            group('Protection', [
+                tile('#/settings', 'Policy', `${val('mode') === 'enforce' ? 'Enforce: flagged mail is moved to Spam.' : 'Monitor: nothing is moved, only recorded.'} The AI alone moves mail at ${pct(val('aiThreshold'))}.`),
+                tile('#/allowlist', 'Sender lists', `Trusted senders (${num(trusted)} domain${trusted === 1 ? '' : 's'}), spam senders, DMARC exceptions and the other lists.`),
+                tile('#/lookalikes', 'Look-alikes', 'Domains made to look like yours, and the ones that are really yours.'),
+                tile('#/feeds', 'Threat feeds', 'Safe Browsing, Spamhaus, abuse.ch, Lumu and reported numbers.')]),
+            group('Organization', [
+                tile('#/mailboxes', 'Mailboxes', 'Whose mail is checked.'),
+                tile('#/summary', 'Weekly summary', 'The email the admins get each week.'),
+                tile('#/staffreports', 'Staff reports & clicks', 'What your people report, and the phishing links they click.'),
+                tile('#/training', 'Training & Classroom', 'Phishing-training mail, and Google Classroom.')]),
+            group('System', [
+                tile('#/backup', 'Backup & retraining', 'Keep every setting in one file; help retrain the AI.'),
+                tile('#/update', 'Update', 'Install a newer version.'),
+                tile('#/about', 'About', 'The version, the lists, and the model.')])];
+    }
     const PERIOD_PAGES = new Set(['review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES0 = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
         helparchitecture: () => helpDocPage('architecture'), credits: creditsPage };
+    // (0.6.205) The joined pages; the old addresses of their parts open them at that part.
+    const ROUTES = Object.assign(ROUTES0, { setup: setupPage, feeds: (p) => feedsPage(p.get('open')),
+        safebrowsing: () => feedsPage('safebrowsing'), spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'),
+        staffreports: () => staffReportsPage(null), userreports: () => staffReportsPage('userreports'), clicks: () => staffReportsPage('clicks'),
+        training: () => trainingClassroomPage(null), phishtraining: () => trainingClassroomPage('phishtraining'), classroom: () => trainingClassroomPage('classroom'),
+        backup: () => backupRetrainingPage(null), retraining: () => backupRetrainingPage('retraining') });
     // (0.6.0) The menu on the left: Today, Review, Mail, Health, Settings, and Help at its foot (0.6.201: no Threats;
     // its Campaigns and Re-checked are in Mail, its Look-alikes in Settings → Protection).
     // Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four groups).
     // The pages keep their own addresses (#/review, #/health…), so links to them still work; an email's page
     // belongs to Mail → Messages. The classic tabs: docs/DASHBOARD-ROLLBACK.md.
     const SECTIONS = {
-        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People']]]] },
-        health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
-        settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes']]],
-            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'Reported numbers']]],
-            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
-            ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
+        // (0.6.205) Google quarantine (Google's own Admin console page) is with the mail, not a section of its own.
+        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People'], ['https://admin.google.com/ac/moderation', 'Google quarantine']]]] },
+        // (0.6.205) In three groups: is it working, is it right, and the tuning few need.
+        health: { label: 'Health', groups: [['Service', [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['activity', 'Activity']]],
+            ['Accuracy', [['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation']]],
+            ['Advanced tuning', [['weights', 'Proposed weights'], ['combined', 'Combined score'], ['trainingexport', 'Retraining examples']]]] },
+        // (0.6.205) An overview first; the five threat feeds on one page; small pages that belong together, together.
+        settings: { label: 'Settings', groups: [[null, [['setup', 'Overview']]],
+            ['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes'], ['feeds', 'Threat feeds']]],
+            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['staffreports', 'Staff reports & clicks'], ['training', 'Training & Classroom']]],
+            ['System', [['backup', 'Backup & retraining'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
             ['helpinstall', 'Install & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'About & credits']]]] }
     };
@@ -5274,7 +5354,8 @@
         for (const a of document.querySelectorAll('.nav a, .tabbar a')) if (ADMIN_ONLY_SECTIONS.includes(a.dataset.tab)) a.hidden = mod;
         document.body.classList.toggle('moderator', mod);
     }
-    const PAGE_OF = { message: 'messages' };
+    // (0.6.205) The pages that are now a part of another: their old addresses open that page at that part.
+    const PAGE_OF = { message: 'messages', safebrowsing: 'feeds', spamhaus: 'feeds', abusech: 'feeds', lumu: 'feeds', ftc: 'feeds', clicks: 'staffreports', userreports: 'staffreports', phishtraining: 'training', classroom: 'training', retraining: 'backup' };
     function placeOf(name) {
         const page = PAGE_OF[name] || name;
         const section = Object.keys(SECTIONS).find(k => pagesOf(k).some(([p]) => p === page));
@@ -5284,7 +5365,9 @@
         const s = SECTIONS[section];
         const menu = h('nav', { class: 'side', 'aria-label': s.label },
             s.groups.map(([title, pages]) => [title ? h('div', { class: 'side-group', text: title }) : null,
-                pages.filter(([p]) => !(isModerator() && ADMIN_ONLY_PAGES.includes(p))).map(([p, label]) => h('a', { href: `#/${p}`, 'data-page': p, 'aria-current': p === page ? 'page' : null, text: label }))]));
+                pages.filter(([p]) => !(isModerator() && ADMIN_ONLY_PAGES.includes(p))).map(([p, label]) => (/^https:/.test(p)
+                    ? h('a', { href: p, class: 'side-external', target: '_blank', rel: 'noopener noreferrer' }, label, h('span', { 'aria-hidden': 'true', text: ' ↗' }), h('span', { class: 'sr-only', text: ' (opens Google\'s Admin console in a new window)' }))
+                    : h('a', { href: `#/${p}`, 'data-page': p, 'aria-current': p === page ? 'page' : null, text: label })))]));
         return h('div', { class: 'with-side' }, menu, h('div', { class: 'side-page' }, nodes));
     }
     // The phone's menu: a drawer over the page (the menu button, or More in the tab bar), closed by a choice,

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.205: Fewer, clearer menus: a Settings overview, one Threat feeds page, Health in three groups
+
+Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
+11). Every page is still there; the old addresses still work.
+
+- **Settings → Overview** (the Settings menu opens on it): each area as a tile with one line saying what it holds.
+- **Threat feeds**: Safe Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers are one page, a row each that opens to
+  that feed's own page (opened rows stay open while the page updates). Settings went from 22 pages in its menu to 12.
+- **Joined pages**: **Staff reports & clicks** (User reports and Link clicks), **Training & Classroom** (Phishing training
+  and Google Classroom) and **Backup & retraining**. Each part's title is a second-level heading, so a page has one main
+  heading. An old address (#/clicks, #/classroom, #/retraining…) opens the joined page at its part.
+- **Health** in three groups: Service, Accuracy and Advanced tuning.
+- **Google quarantine** (Google's Admin console page) moved from the main menu to the end of Mail's.
+
 ## 0.6.204: Review answers an email open; Mail → Emails in pages of 50
 
 Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays

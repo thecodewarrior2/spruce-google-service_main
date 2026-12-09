@@ -1074,3 +1074,19 @@ a.kpi-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px
 .msg-table .what-happened { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .msg-table .what-happened .pill { white-space: normal; }
 .msg-table td.trunc { min-width: 220px; }
+/* (0.6.205) Settings → Overview's tiles, joined pages and the Threat feeds rows. */
+.setup-group { font-size: 15px; margin: 22px 0 10px; color: var(--text-2); }
+.setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+a.setup-tile { display: block; color: inherit; text-decoration: none; padding: 16px 18px; }
+a.setup-tile h2 { font-size: 16px; margin: 0 0 4px; color: var(--accent); }
+a.setup-tile p { margin: 0; color: var(--text-2); }
+a.setup-tile:hover { border-color: var(--accent); }
+a.setup-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.join-part + .join-part { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--border); }
+.join-title { font-size: 22px; margin: 0 0 4px; }
+details.join-row { padding: 0; margin: 0 0 10px; }
+details.join-row > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 14px 18px; cursor: pointer; min-height: 44px; }
+details.join-row > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.join-name { font-weight: 650; font-size: 15.5px; }
+.join-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
+.side-external { display: flex; }

@@ -487,8 +487,16 @@ where to go from it. Above the menu: the logo, S.P.R.U.C.E and Google Workspace 
 reputation and Settings → Policy). The bar at the top has the period (7, 30 or 90 days), the live updates and
 (0.6.203) **Show technical details**: off by default and kept in that browser, it shows the scores, thresholds, timings,
 breakdowns and settings tables behind each page (folded sections open, the extra lines appear); off, each page says what
-happened and what to do in plain words. (The mode is in the bar on a phone only; on a computer it is in the menu's card.) Mail, Health, Settings and Help each have their pages in a menu beside the page (Settings' in four
-groups: Protection, Threat feeds, Organization, System). On a phone the menu is a drawer, and a tab bar at the
+happened and what to do in plain words. (The mode is in the bar on a phone only; on a computer it is in the menu's card.) Mail, Health, Settings and Help each have their pages in a menu beside the page.
+(0.6.205) **Mail** ends with **Google quarantine** (Google's Admin console, in a new window; it was in the main menu).
+**Health** is in three groups: **Service** (Service status, Resources, Cloud billing, Activity), **Accuracy** (Ready for
+Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,
+Retraining examples). **Settings** opens on an **Overview**: each area as a tile with one line saying what it holds (the
+mode and the AI's move line on Policy's). Then **Protection** (Policy, Sender lists, Look-alikes, **Threat feeds**: Safe
+Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers on one page, each a row that opens to its own settings),
+**Organization** (Mailboxes, Weekly summary, **Staff reports & clicks**: User reports and Link clicks; **Training &
+Classroom**: Phishing training and Google Classroom) and **System** (**Backup & retraining**, Update, About). The old
+addresses (#/safebrowsing, #/clicks, #/retraining…) open the joined page at that part. On a phone the menu is a drawer, and a tab bar at the
 bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** section held Campaigns and Found later (then Re-checked),
 now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs (how it works,
 the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings reference,
