@@ -84,3 +84,15 @@ test('0.6.206: the DMARC exception in Review: for moderators too, no project ID,
 test('0.6.206: Google quarantine\'s screen-reader text stays inside the phone menu\'s scroller', () => {
     assert.match(css, /\.side-external\s*\{\s*position:\s*relative/);
 });
+
+test('0.6.207: side menus: each group is a labelled panel, its name a title bar, its pages rows with an arrow', () => {
+    const side = js.slice(js.indexOf('function withSideMenu'), js.indexOf('function withSideMenu') + 1600);
+    assert.match(side, /class: 'side-grp', role: title \? 'group' : null, 'aria-labelledby': hid/, 'a group named by its title');
+    assert.match(side, /class: 'side-group', id: hid/);
+    assert.match(css, /\.side-grp\s*\{[^}]*border:[^}]*border-radius/, 'a panel');
+    assert.match(css, /\.side-group\s*\{[^}]*background:\s*var\(--surface-2\)/, 'the name is a title bar');
+    assert.doesNotMatch(css.match(/\.side-group\s*\{[^}]*\}/)[0], /uppercase/, 'not small capitals like before');
+    assert.match(css, /\.side a:not\(\.side-external\)::after\s*\{[^}]*content/, 'rows have an arrow');
+    assert.match(css, /\.side a\[aria-current="page"\]\s*\{[^}]*inset 3px 0 0 var\(--accent\)/);
+    assert.match(css, /@media[^{]*860px[\s\S]*\.side-grp\s*\{\s*display:\s*contents/, 'phones keep the sideways row');
+});

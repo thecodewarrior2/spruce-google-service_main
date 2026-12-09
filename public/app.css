@@ -111,12 +111,15 @@ button { font: inherit; }
 
 /* Threats, Mail, Health, Settings and Help: their pages in a menu beside the page (a row of buttons on a phone). */
 .with-side { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
-.side { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 70px; }
-.side-group { font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 14px 12px 4px; }
-.side-group:first-child { margin-top: 2px; }
-.side a { padding: 8px 12px; border-radius: 9px; color: var(--text-2); text-decoration: none; font-weight: 500; }
-.side a:hover { background: var(--surface-2); color: var(--text); }
-.side a[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 650; }
+.side { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 70px; }
+.side-grp { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.side-group { font-size: 13px; font-weight: 650; color: var(--text-2); padding: 10px 14px 8px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.side a { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 40px; padding: 9px 14px; color: var(--text); text-decoration: none; font-weight: 500; border-top: 1px solid var(--border); }
+.side-grp > a:first-child, .side-group + a { border-top: 0; }
+.side a:not(.side-external)::after { content: '\203A'; color: var(--muted); font-size: 18px; line-height: 1; }
+.side a:hover { background: var(--surface-2); }
+.side a:focus-visible { outline-offset: -3px; }
+.side a[aria-current="page"] { background: var(--accent-soft); font-weight: 650; box-shadow: inset 3px 0 0 var(--accent); }
 .side-page { min-width: 0; }
 
 @media (max-width: 860px) {
@@ -132,9 +135,11 @@ button { font: inherit; }
   body { padding-bottom: 72px; }
   .with-side { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .side { flex-direction: row; position: static; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+  .side-grp { display: contents; }
   .side-group { display: none; }
-  .side a { border: 1px solid var(--border); padding: 6px 12px; white-space: nowrap; }
-  .side a[aria-current="page"] { border-color: var(--accent); }
+  .side a { border: 1px solid var(--border); border-radius: 9px; min-height: 0; padding: 6px 12px; white-space: nowrap; }
+  .side a::after { display: none; }
+  .side a[aria-current="page"] { border-color: var(--accent); box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
 

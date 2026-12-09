@@ -5388,10 +5388,10 @@
     function withSideMenu(section, page, nodes) {
         const s = SECTIONS[section];
         const menu = h('nav', { class: 'side', 'aria-label': s.label },
-            s.groups.map(([title, pages]) => [title ? h('div', { class: 'side-group', text: title }) : null,
+            s.groups.map(([title, pages], gi) => { const hid = title ? `side-${section}-${gi}` : null; return h('div', { class: 'side-grp', role: title ? 'group' : null, 'aria-labelledby': hid }, title ? h('div', { class: 'side-group', id: hid, text: title }) : null,
                 pages.filter(([p]) => !(isModerator() && ADMIN_ONLY_PAGES.includes(p))).map(([p, label]) => (/^https:/.test(p)
                     ? h('a', { href: p, class: 'side-external', target: '_blank', rel: 'noopener noreferrer' }, label, h('span', { 'aria-hidden': 'true', text: ' ↗' }), h('span', { class: 'sr-only', text: ' (opens Google\'s Admin console in a new window)' }))
-                    : h('a', { href: `#/${p}`, 'data-page': p, 'aria-current': p === page ? 'page' : null, text: label })))]));
+                    : h('a', { href: `#/${p}`, 'data-page': p, 'aria-current': p === page ? 'page' : null, text: label })))); }));
         return h('div', { class: 'with-side' }, menu, h('div', { class: 'side-page' }, nodes));
     }
     // The phone's menu: a drawer over the page (the menu button, or More in the tab bar), closed by a choice,

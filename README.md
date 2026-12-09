@@ -490,7 +490,9 @@ where to go from it. Above the menu: the logo, S.P.R.U.C.E and Google Workspace 
 reputation and Settings → Policy). The bar at the top has the period (7, 30 or 90 days), the live updates and
 (0.6.203) **Show technical details**: off by default and kept in that browser, it shows the scores, thresholds, timings,
 breakdowns and settings tables behind each page (folded sections open, the extra lines appear); off, each page says what
-happened and what to do in plain words. (The mode is in the bar on a phone only; on a computer it is in the menu's card.) Mail, Health, Settings and Help each have their pages in a menu beside the page.
+happened and what to do in plain words. (The mode is in the bar on a phone only; on a computer it is in the menu's card.) Mail, Health, Settings and Help each have their pages in a menu beside the page
+(0.6.207: each group of it a panel, its name the panel's title bar, its pages rows with a › arrow, the page you are on
+shaded with a bar on its left edge).
 (0.6.205) **Mail** ends with **Google quarantine** (Google's Admin console, in a new window; it was in the main menu).
 **Health** is in three groups: **Service** (Service status, Resources, Cloud billing, Activity), **Accuracy** (Ready for
 Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,

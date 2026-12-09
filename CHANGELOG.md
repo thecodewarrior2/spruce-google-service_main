@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.207: Side menus: the group names no longer look like links
+
+Dashboard only: no change to how email is judged (checks level stays 135); no installation change (`installLevel` stays 11).
+
+- **Each group of a side menu (Mail, Health, Settings, Help) is a panel**: its name is the panel's title bar, in plain
+  case on a shaded band, and the pages are rows under it, each with a › arrow. Before, a group name in small capitals
+  sat in the list like one more item, and people clicked it.
+- **The page you are on** is shaded and marked with a bar on its left edge, as well as being bolder.
+- For screen readers each panel is a group named by its title. On a phone the menu stays the row of buttons that scrolls
+  sideways.
+
 ## 0.6.206: Moderators can make a DMARC exception; who made each, and from which email, is on record
 
 No change to how email is judged: an exception works as before (checks level stays 135); no installation change
