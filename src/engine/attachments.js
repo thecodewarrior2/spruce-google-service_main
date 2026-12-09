@@ -28,6 +28,7 @@ const LIMITS = {
     htmlBytes: 2 * 1024 * 1024,
     budgetMs: 10000,
     ocrPictures: 2,                // (0.6.85) pictures read for words per email (readPictures: the retraining export)
+    ocrPicturesFull: 6,            // (0.6.191) with the full picture check (pictureChecks: 'full')
     ocrMs: 4000,
     // (0.6.115) An email whose message is one picture cut into pieces (inline pictures of one width, stacked): put back
     // together and read for words as one picture, when there are at least sliceMin pieces, at most slicePixels in all.
@@ -566,10 +567,10 @@ const TEXT_MAX = 2000;
 // look for a QR code (qrLikely); one that finds its corner squares is read in full. deferred counts those the quick look
 // passed over; analyze.js reads them all when a QR code was found, the email is only pictures, or it turns out suspicious
 // or worse. Attached files (pictures, PDFs, Office files) are always read in full.
-async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true } = {}) {
+async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
-    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', ocrRead = 0;
+    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0;
     const sliceFiles = new Set();
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
     // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
@@ -593,6 +594,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         });
         if (words !== null) {
             pictureText = addText(pictureText, words);
+            pictureTextAi = addText(pictureTextAi, words);
             // (0.6.179) Counted as one read; its pieces aren't read one by one as well (sliceFiles). It took the whole budget, so
             // blank strips kept another picture (the lure) from being read.
             ocrRead++;
@@ -634,12 +636,16 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         }
         const kind = kindOf(f);
         const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f);
-        if (readPictures && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f) && ocrRead < LIMITS.ocrPictures && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
+        if (readPictures && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f) && ocrRead < ocrMax && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
             // (0.6.150) With the decodes while memory is high (OCR takes as much as one). (0.6.179) Always: a picture read for
             // words took about 220 MB beside two decodes, with no watch on its memory.
             const read = () => require('./ocr').textIn(buf, { timeoutMs: Math.min(LIMITS.ocrMs, deadline - Date.now()) });
-            pictureText = addText(pictureText, await heavy(read));
+            const words = await heavy(read);
+            pictureText = addText(pictureText, words);
+            // (0.6.191) The AI is given the words of the first LIMITS.ocrPictures pictures only, as before, also when the
+            // full picture check (pictureChecks: 'full') reads more of them for the other checks.
+            if (ocrRead <= LIMITS.ocrPictures) pictureTextAi = addText(pictureTextAi, words);
         }
         try {
             const decoded = kind === 'png' || kind === 'jpeg' || kind === 'pdf' || kind === 'office';
@@ -669,7 +675,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, slices: slices.length };
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length };
 }
 // A picture's format by its first bytes ('' when it isn't one).
 function pictureKind(b) {

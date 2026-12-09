@@ -94,7 +94,8 @@ For each new Inbox message:
      levels is flattened;
    - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files (0.6.189: every picture shown in the
      email gets a quick look for a QR code's corner squares, and one found is read in full; the rest are read in full when the
-     email is only pictures or turns out suspicious or worse; attached files always in full), links in PDFs and
+     email is only pictures or turns out suspicious or worse; attached files always in full; 0.6.191: Settings → Policy →
+     Picture checks, Full, reads every picture in full and the words in up to 6 pictures an email every time), links in PDFs and
      Office files, web pages and SVG pictures sent as files (a sign-in form, a script that builds or
      redirects the page), double extensions, programs and disk images, archives or PDFs that need a password,
      documents with macros. The links found are checked like the email's own. (0.6.102) Pictures, PDFs and Office
@@ -220,7 +221,8 @@ Since 0.5.51 two more things start a re-check:
   over the next hourly runs. Only an update that changes the checks does this (a rule, a sign, the AI model,
   how the lists are matched, what the policy does with a score: `checksLevel` in `package.json` raised); one
   that changes only the dashboard, wording, documentation or installation re-checks nothing. Health →
-  Activity says when it starts. (0.6.95) **How far back** is a Policy setting (Settings → Policy → Re-check after an update: off, 6
+  Activity says when it starts. (0.6.95) **How far back** is a Policy setting (Settings → Policy → Re-check delivered mail, since 0.6.191 one
+  setting with the re-checks themselves: off, on but not after updates, or on and after updates looking back 6
   or 12 hours, 1, 2 or 3 days; `RECHECK_AFTER_UPDATE_HOURS` its default): each email is downloaded from Gmail again and
   the hourly job checks about 500 an hour, so a day of a large district's mail takes days. A new update drops an
   earlier update's emails still waiting that are older than its own window (they no longer pile up), and Today's
@@ -228,8 +230,8 @@ Since 0.5.51 two more things start a re-check:
   lists, look-alikes and the second look go on either way. With nothing else waiting, Today's re-check card then goes
   (0.6.100); Recent activity says who stopped it, and Threats → Re-checked still lists what was found. (0.6.109) The stop
   stands even when an hourly run is under way at that moment, and a later update that changes how email is checked starts
-  a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check after an update: Off turns them
-  off).
+  a new re-check of its own, counted from its start on Today (Settings → Policy → Re-check delivered mail: "On, not after updates"
+  turns them off).
 
 A lookup that fails leaves an email "not checked", never "safe". Links are **not** followed unless an admin chooses so in
 **Settings → Policy → Follow links** (0.6.111, off by default), and the service then follows them itself (no outside

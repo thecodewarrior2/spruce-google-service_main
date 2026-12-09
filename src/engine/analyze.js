@@ -314,8 +314,19 @@ function senderVerified(facts) {
 // that is only pictures has them read in full at once, as attached files always are. ctx.allPictures: true reads them all
 // in the first pass.
 const PICTURES_AGAIN_SCORE = 3, PICTURES_AGAIN_AI = 0.5;
+const LIMITS_OCR_FULL = require('./attachments').LIMITS.ocrPicturesFull;
+// (0.6.191) The body scam and high-risk request signs of the words read in pictures, those the text didn't already give.
+function pictureWordSigns(E, bodyText, pictureText) {
+    const words = String(pictureText || '').trim();
+    if (!words) return [];
+    const have = new Set([...E.bodyScamSigns(bodyText), ...E.highRiskRequestSigns(bodyText)].map(x => x.kind || x.text));
+    return [...E.bodyScamSigns(words), ...E.highRiskRequestSigns(words)].filter(x => !have.has(x.kind || x.text))
+        .map(x => Object.assign({}, x, { text: `${x.text} (in a picture)` }));
+}
 async function analyze(facts, ctx = {}) {
     if (ctx.allPictures === true || ctx.readAttachments === false) return analyzeOnce(facts, ctx);
+    // (0.6.191) The full picture check (Policy → Picture checks): every picture read in full and for words, in one pass.
+    if (ctx.pictureChecks === 'full') return analyzeOnce(facts, Object.assign({}, ctx, { allPictures: true }));
     const first = await analyzeOnce(facts, Object.assign({}, ctx, { allPictures: false }));
     if (!first.picturesDeferred) return first;
     const p = first.ai && typeof first.ai.probability === 'number' ? first.ai.probability : null;
@@ -376,9 +387,14 @@ async function analyzeOnce(facts, ctx = {}) {
     const quotedChars = String(facts.quotedText || '').replace(/\s+/g, '').length;
     const pictureOnly = quotedChars < 60 && ((facts.layout || []).includes('images only')
         || (String(facts.visibleText || '').replace(/\s+/g, '').length < 60 && (facts.attachmentFiles || []).some(a => /^image\/(png|jpe?g)/i.test(String(a.type || '')))));
-    const readPictures = !!ctx.readPictures || (modelFormat >= 4 && pictureOnly && !(inside && !ctx.aiInside));
+    const aiPictures = !!ctx.readPictures || (modelFormat >= 4 && pictureOnly && !(inside && !ctx.aiInside));
+    // (0.6.191) The full picture check reads the words in every email's pictures (up to LIMITS.ocrPicturesFull) for the
+    // checks below; the AI is still given them only where it was before (aiPictures), so its input doesn't change.
+    const fullPictures = ctx.pictureChecks === 'full';
+    const readPictures = aiPictures || fullPictures;
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
-        : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
+        : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false,
+            ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}) }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
     // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
@@ -459,6 +475,9 @@ async function analyzeOnce(facts, ctx = {}) {
         // pieces as one picture, so the callback and other checks see its words).
         ...safe(() => (inside || relay ? [] : pictureTrickSigns(E, facts, att, { mailbox, verified, thread: realThread }))),
         ...safe(() => E.highRiskRequestSigns(bodyText)),
+        // (0.6.191) With the full picture check, the scam and request checks read the words in the pictures too (a lure written
+        // as a picture); a sign the text already gave isn't given twice.
+        ...safe(() => (fullPictures ? pictureWordSigns(E, bodyText, att.pictureText) : [])),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
         ...safe(() => (relay ? [] : fakeReplySigns(facts, { threadSize: ctx.threadSize == null ? null : Number(ctx.threadSize), outside: !inside, firstTime: !!ctx.firstTime }))),
@@ -598,7 +617,7 @@ async function analyzeOnce(facts, ctx = {}) {
         if (!out.route) out.route = signals.filter(x => x && /^(route-|dkim-)/.test(String(x.kind || ''))).map(x => x.kind);
         return CF.cleanContext(out);
     });
-    aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: att.attachmentText || '', pictureText: att.pictureText || '' } : {});
+    aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: att.attachmentText || '', pictureText: aiPictures ? (att.pictureTextAi != null ? att.pictureTextAi : att.pictureText) || '' : '' } : {});
     // (0.6.88) A platform's notification proven by Gmail (DMARC passing for the platform's own domain: notifications.js), whose
     // name claims the platform's company ("Adobe Acrobat Sign" from adobesign.com): the domain is that company's, for the AI.
     if (relay && aiFacts.identity && aiFacts.identity.brand && aiFacts.identity.owner !== 'yes') {

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.191: Picture checks, quick or full; one re-check setting
+
+Changes how email is judged when Picture checks is set to Full (the checks level goes to 129, and the service checks recent
+delivered mail again). No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Settings → Policy → Picture checks** (`pictureChecks`, `PICTURE_CHECKS`): **Quick**, the default, is 0.6.190's way (a
+  quick look for QR codes in every picture, everything read in full only when the email is only pictures or turns out
+  suspicious or worse). **Full** reads every picture in full for QR codes every time, and the words in up to 6 pictures an
+  email (OCR, `LIMITS.ocrPicturesFull`): the scam and high-risk request checks read them too (a sign found only there says
+  "(in a picture)"), as do the callback and adult checks. The AI is given the words of pictures only where it was before
+  (an email that is only pictures, its first 2 pictures), so its input doesn't change. Full costs more computer time.
+- **Settings → Policy → Re-check delivered mail** is one setting: Off; On, not after updates; or On and after updates,
+  looking back 6 or 12 hours, 1 (the default), 2 or 3 days. Before, "Re-check after an update" was a second row that did
+  nothing while re-checks were off. The two keys (`recheck`, `recheckAfterUpdateHours`) and their settings.env names stay.
+
 ## 0.6.190: A quick look for QR codes in every picture
 
 Changes how email is judged: the checks level goes to 128, and the service checks recent delivered mail again. No

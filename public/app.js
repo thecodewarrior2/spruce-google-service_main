@@ -3776,6 +3776,7 @@
             case 'mode': return v === 'enforce' ? { text: 'Enforce', state: 'on' } : { text: 'Monitor', state: 'partial' };
             case 'followLinks': return v === 'all' ? { text: 'All links', state: 'on' } : v === 'short' ? { text: 'Short links', state: 'partial' } : { text: 'Off', state: 'off' };
             case 'senderStanding': return v === 'on' ? { text: 'On', state: 'on' } : v === 'off' ? { text: 'Off', state: 'off' } : { text: 'Show only', state: 'partial' };
+            case 'pictureChecks': return v === 'full' ? { text: 'Full', state: 'on' } : { text: 'Quick', state: 'partial' };
             case 'nearCopyAnswers': return v === 'off' ? { text: 'Off', state: 'off' } : v === 'not-safe' ? { text: 'Phishing and Spam', state: 'partial' } : { text: 'All answers', state: 'on' };
             case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
             case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
@@ -3827,11 +3828,16 @@
                 : v === 'not-safe' ? `Phishing and Spam only: a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); Mark safe covers only identical copies. ${what}`
                 : `All answers (the default): a near copy of an email answered Phishing or Spam is answered the same way (moved to Spam in enforce mode, with the brake); a near copy of an email marked safe is marked safe only when it has no sign the answered one didn't have (never a look-alike, a phishing list, a dangerous link, a request for bank details, a wire or a password), leads to no new site, reply address or kind of attachment, and the AI finds it no more like phishing. ${what}`;
         } },
-        { key: 'recheck', label: 'Re-check delivered mail', show: (v, d) => (v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${d.recheckAfterUpdateHours ? `, and the mail of the last ${num(d.recheckAfterUpdateHours)} hours still in the Inbox after an update that changes how email is checked (not one that only changes the dashboard or wording)` : ''}. Threats → Re-checked lists what was found`
-            : 'Off: mail is checked once, when it arrives. Nothing is kept to find it again') },
-        // (0.6.95) How far back the re-check after an update goes: each update that changes how email is checked looks at the
-        // mail of that many hours still in the Inbox again.
-        { key: 'recheckAfterUpdateHours', label: 'Re-check after an update', show: (v) => (Number(v) ? `The mail delivered in the last ${(Number(v) === 24 ? 'day' : Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} days`)} that is still in the Inbox is checked again after an update that changes how email is checked (at most 5,000 emails an update; about 500 an hour)` : 'Off: an update that changes how email is checked doesn\'t look at delivered mail again (the phishing lists\' and look-alikes\' re-checks go on)') },
+        // (0.6.191) One setting for both re-checks (the keys stay two: recheck, recheckAfterUpdateHours): Off, On, or On and after
+        // updates looking that far back.
+        // (0.6.191) Picture checks: quick (QR codes first) or full (every picture read for QR codes and words).
+        { key: 'pictureChecks', label: 'Picture checks', show: (v) => (v === 'full'
+            ? 'Full: every picture in every email is read in full for QR codes (their links checked like the email\'s own), and the words in up to 6 pictures an email are read for the scam and request checks (a lure written as a picture). Takes more computer time: Cloud Run costs more'
+            : 'Quick (the default): the pictures shown in an email get a quick look for a QR code\'s corner squares; a picture that has them is read and its link checked. All of them are read in full only when the email turns out suspicious or worse, or is only pictures (their words only then)') },
+        { key: 'recheck', label: 'Re-check delivered mail', pill: (v, P, d) => { const n = updateHours(P, d); return !v ? { text: 'Off', state: 'off' } : n ? { text: `On + updates (${n % 24 ? `${num(n)} h` : `${num(n / 24)} day${n === 24 ? '' : 's'}`})`, state: 'on' } : { text: 'On, not after updates', state: 'partial' }; },
+            isDefault: (v, P, d) => v === true && updateHours(P, d) === 24, sourceKeys: ['recheck', 'recheckAfterUpdateHours'],
+            show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Threats → Re-checked lists what was found`
+            : 'Off: mail is checked once, when it arrives (also after updates). Nothing is kept to find it again'; } },
         { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
         { key: 'timeZone', label: 'Time zone', show: (v) => `${v || 'UTC'}: the dashboard's days (the charts and daily counts), the weekly summary, and the nightly jobs` },
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` },
@@ -3839,7 +3845,9 @@
         { key: 'answersLogDays', label: 'Answers kept for Proposed weights', show: (v) => `${num(v)} days: for each email an admin answers Phishing, Safe or Spam, a short entry is kept ${num(v)} days after the answer, so Health → Proposed weights can learn from more answers than the records hold. It keeps only the answer, its date, the signs' kinds and points, the scores, the kind of sender and a one-way code for the campaign: no subject, address, domain or words of the email. Longer gives steadier weights; but older answers may describe tricks no longer used` }
     ];
     // Each setting's default, and how the page names it when it is in force (0.6.0).
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'], answersLogDays: [90, 'Default'] };
+    // (0.6.191) The re-check after an update's hours as set (the policy's value), not as in force (0 while re-checks are off).
+    const updateHours = (P, d) => { const p = (P || {}).recheckAfterUpdateHours; const v = p && p.value !== undefined ? p.value : d.recheckAfterUpdateHoursSet !== undefined ? d.recheckAfterUpdateHoursSet : d.recheckAfterUpdateHours; return Number(v) || 0; };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], pictureChecks: ['quick', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'], answersLogDays: [90, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -3852,13 +3860,13 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', pictureChecks: 'PICTURE_CHECKS', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' || key === 'answersLogDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'pictureChecks' ? (v === 'full' ? 'full' : 'quick') : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' || key === 'answersLogDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
@@ -3868,6 +3876,7 @@
             if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage' || key === 'certWatch') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
+            if (key === 'pictureChecks') return p.env === 'full' ? `Full in the services' environment (${ENV_NAME[key]}).` : `Quick: the default (${ENV_NAME[key]}).`;
             if (key === 'nearCopyAnswers') return !p.env || p.env === 'all' ? `All answers: the default (${ENV_NAME[key]}).` : `${p.env === 'off' ? 'Off' : 'Phishing and Spam only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'followLinks') return !p.env || p.env === 'off' ? `Off: the default (${ENV_NAME[key]}).` : `${p.env === 'all' ? 'All links' : 'Short links only'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'allowLinkDomains') return (p.env || []).length ? `From the services' environment (${ENV_NAME[key]}).` : 'None: the default. Added here.';
@@ -3884,19 +3893,19 @@
                 for (const b of box.querySelectorAll('button[aria-expanded]')) b.setAttribute('aria-expanded', 'false');
                 if (openKey === r.key) { openKey = null; return; }
                 openKey = r.key; button.setAttribute('aria-expanded', 'true');
-                slot.append(policyForm(r.key, value, d, () => { openKey = null; slot.textContent = ''; button.setAttribute('aria-expanded', 'false'); }));
+                slot.append(policyForm(r.key, value, d, P, () => { openKey = null; slot.textContent = ''; button.setAttribute('aria-expanded', 'false'); }));
                 const first = slot.querySelector('input, select'); if (first) first.focus();
             });
             buttons[r.key] = button;
             // (0.6.0) On or off at a glance, and whether it is the default (the safe one, for the mode, the AI alone and the brake).
             // (0.6.112) Every row says its current value at a glance, the same way: On (filled), Off (grey), part-way (amber,
             // e.g. Sender standing's "Show only"), or a value (outlined: a level, a time zone).
-            const pv = pillOf(r.key, value);
+            const pv = r.pill ? r.pill(value, P, d) : pillOf(r.key, value);
             const flag = pv ? h('span', { class: `pol-pill ${pv.state}`, text: pv.text, title: pv.state === 'on' ? 'On' : pv.state === 'off' ? 'Off' : pv.state === 'partial' ? 'Partly on' : 'Current value' }) : null;
-            const dflt = Object.prototype.hasOwnProperty.call(POLICY_DEFAULTS, r.key) && POLICY_DEFAULTS[r.key][0] === value ? h('span', { class: 'safe-badge', text: POLICY_DEFAULTS[r.key][1] }) : null;
+            const dflt = (r.isDefault ? r.isDefault(value, P, d) : Object.prototype.hasOwnProperty.call(POLICY_DEFAULTS, r.key) && POLICY_DEFAULTS[r.key][0] === value) ? h('span', { class: 'safe-badge', text: POLICY_DEFAULTS[r.key][1] }) : null;
             return h('div', { class: 'policy-row' },
                 h('div', { class: 'policy-head' }, h('div', { class: 'policy-label' }, h('div', { text: r.label }), flag || dflt ? h('div', { class: 'pol-badges' }, flag, dflt) : null),
-                    h('div', { class: 'policy-value' }, (() => { const v = r.show(value, d); return v instanceof Node ? v : h('div', { text: v }); })(), h('div', { class: 'small muted', text: source(r.key) })),
+                    h('div', { class: 'policy-value' }, (() => { const v = r.show(value, d, P); return v instanceof Node ? v : h('div', { text: v }); })(), h('div', { class: 'small muted', text: (r.sourceKeys || [r.key]).map(source).join(' ') })),
                     d.projectKnown ? button : null),
                 slot);
         });
@@ -3911,12 +3920,13 @@
             if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } };
         return box;
     }
-    function policyForm(key, value, d, close) {
+    function policyForm(key, value, d, P, close) {
+        P = P || {};
         const err = h('div', { class: 'policy-error', role: 'alert' });
         const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
         const save = h('button', { class: 'btn primary', type: 'button' }, 'Save');
         const cancel = h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel');
-        let read = () => value, extra = [], agreeBox = null;
+        let read = () => value, extra = [], agreeBox = null, twoKeys = null;
         const update = () => { save.disabled = !project.value.trim() || (agreeBox && !agreeBox.hidden && !agreeBox.querySelector('input').checked); };
         if (key === 'mode') {
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-mode', value: v, checked: v === value }), h('span', { text: label }));
@@ -4020,18 +4030,24 @@
             const choices = h('div', { class: 'choices' }, radio(false, 'Off: suspicious emails that weren\'t moved are listed in Review → Suspicious (the default)'), radio(true, 'On: they are recorded but not listed: no Suspicious tab in Review'));
             read = () => choices.querySelector('input:checked').value === 'on';
             extra = [choices, h('div', { class: 'small muted', text: 'Only emails that are suspicious but not moved are ignored: they stay in the Inbox, are still looked at again an hour and a day after they arrived (and moved if they then should be), and still count on Today and in the weekly summary. They get no Suspicious label while this is on. Emails moved, or that would be moved, are reviewed as before. Turning it off lists them again, the ones from while it was on too.' })];
+        } else if (key === 'pictureChecks') {
+            // (0.6.191) Two choices; quick is the default.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-picture-checks', value: v, checked: (value || 'quick') === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio('quick', 'Quick: a quick look for QR codes in every picture; everything read only when the email is suspicious or worse (the default)'), radio('full', 'Full: every picture read for QR codes and words, every time'));
+            read = () => choices.querySelector('input:checked').value;
+            extra = [choices, h('div', { class: 'small muted', text: 'Files attached to an email (not shown in it) are read in full either way. The AI is given the same input either way. Full reads up to 6 pictures an email for words, in the email\'s own time (a few seconds each); pictures the email only links to are never fetched.' })];
         } else if (key === 'recheck') {
-            // (0.5.35) On by default; follows the mode and the brake like any move.
-            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-recheck', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
-            const choices = h('div', { class: 'choices' }, radio(true, 'On: delivered mail is checked again when a phishing list adds one of its sites or senders, when a look-alike of your domain is found or marked a threat, and after an update that changes how email is checked (the default)'), radio(false, 'Off: mail is checked once, when it arrives'));
-            read = () => choices.querySelector('input:checked').value === 'on';
-            extra = [choices, h('div', { class: 'small muted', text: `Each email left in the Inbox keeps short one-way hashes of its link sites, its sender, and its sender's and Reply-To domains (never readable, never shown) for ${num(d.recheckDays || 7)} days of looking (RECHECK_DAYS): a list's new entry or a look-alike found or marked a threat finds the emails that have it. Suspicious mail is also looked at again an hour and a day after it arrived. After an update that changes how email is checked${d.recheckAfterUpdateHours ? `, the mail of the last ${num(d.recheckAfterUpdateHours)} hours still in the Inbox is checked again, newest first (for IT: RECHECK_AFTER_UPDATE_HOURS); an update that only changes the dashboard, wording or documentation checks nothing again` : ' (turned off: nothing is checked again after updates)'}. A re-check is a full check, with the mode and the brake as on arrival; an email its reader already archived or deleted, or one an admin released or marked, is never moved. Turning it off keeps no more hashes.` })];
-        } else if (key === 'recheckAfterUpdateHours') {
-            // (0.6.95) Off, or how far back; a shorter window ends an update's re-check sooner.
-            const radio = (hours, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-update-recheck', value: String(hours), checked: Number(value) === hours }), h('span', { text: label }));
-            const choices = h('div', { class: 'choices' }, radio(0, 'Off'), radio(6, 'The last 6 hours'), radio(12, 'The last 12 hours'), radio(24, 'The last day (the default)'), radio(48, 'The last 2 days'), radio(72, 'The last 3 days'));
-            read = () => Number((choices.querySelector('input:checked') || {}).value || 0);
-            extra = [choices, h('div', { class: 'small muted', text: 'Each email is downloaded from Gmail again (a few seconds each), and the hourly job checks about 500 an hour, so a day of a district\'s mail can take several days. The re-checks when a phishing list adds a site or a look-alike is found don\'t depend on this. Today can also stop an update\'s re-check that is under way.' })];
+            // (0.5.35) On by default; follows the mode and the brake like any move. (0.6.191) With the re-check after an update
+            // (0.6.95: how far back; a shorter window ends an update's re-check sooner) as one choice.
+            const hoursNow = updateHours(P, d), pick = !value ? 'off' : String(hoursNow);
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-recheck', value: v, checked: pick === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio('off', 'Off: mail is checked once, when it arrives'),
+                radio('0', 'On, not after updates: when a phishing list adds one of its sites or senders, and when a look-alike of your domain is found or marked a threat'),
+                radio('6', 'On, and after an update: the last 6 hours'), radio('12', 'On, and after an update: the last 12 hours'),
+                radio('24', 'On, and after an update: the last day (the default)'), radio('48', 'On, and after an update: the last 2 days'), radio('72', 'On, and after an update: the last 3 days'));
+            read = () => { const v = choices.querySelector('input:checked').value; return v === 'off' ? { recheck: false } : { recheck: true, hours: Number(v) }; };
+            twoKeys = (v) => [['recheck', v.recheck], ...(v.recheck && v.hours !== hoursNow ? [['recheckAfterUpdateHours', v.hours]] : [])];
+            extra = [choices, h('div', { class: 'small muted', text: `Each email left in the Inbox keeps short one-way hashes of its link sites, its sender, and its sender's and Reply-To domains (never readable, never shown) for ${num(d.recheckDays || 7)} days of looking (RECHECK_DAYS): a list's new entry or a look-alike found or marked a threat finds the emails that have it. Suspicious mail is also looked at again an hour and a day after it arrived. After an update that changes how email is checked, the mail of the chosen hours still in the Inbox is checked again, newest first (for IT: RECHECK_AFTER_UPDATE_HOURS); an update that only changes the dashboard, wording or documentation checks nothing again. Each email is downloaded from Gmail again (a few seconds each), and the hourly job checks about 500 an hour, so a day of a district's mail can take several days; Today can stop an update's re-check that is under way. A re-check is a full check, with the mode and the brake as on arrival; an email its reader already archived or deleted, or one an admin released or marked, is never moved. Turning it off keeps no more hashes.` })];
         } else if (key === 'brakePerHour') {
             const auto = h('input', { type: 'radio', name: 'policy-brake', value: 'auto', checked: !value });
             const fixed = h('input', { type: 'radio', name: 'policy-brake', value: 'fixed', checked: !!value });
@@ -4089,7 +4105,12 @@
         save.addEventListener('click', async () => {
             err.textContent = ''; save.disabled = true; acting++; const bt = busyStart();
             try {
-                const out = await api('/api/policy', { method: 'POST', body: { key, value: read(), projectId: project.value, agree: !!(agreeBox && agreeBox.querySelector('input').checked) } });
+                // (0.6.191) A setting kept as two keys (Re-check delivered mail) is saved one key after the other.
+                let out = null;
+                for (const [k, v] of twoKeys ? twoKeys(read()) : [[key, read()]]) {
+                    const o = await api('/api/policy', { method: 'POST', body: { key: k, value: v, projectId: project.value, agree: !!(agreeBox && agreeBox.querySelector('input').checked) } });
+                    out = !out || (o.changed && !o.changed.unchanged) ? o : out;
+                }
                 toast(out.changed && out.changed.unchanged ? 'That is already the setting: nothing changed.' : 'Changed. It applies everywhere within 30 seconds.');
                 if (key === 'retentionDays' && out.changed) { fitRanges(out.changed.value); $('#foot').textContent = $('#foot').textContent.replace(/deleted after \d+ days/, `deleted after ${out.changed.value} days`); }
                 close(); render();

@@ -160,6 +160,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   like any other. The other pictures are read in full only when the email is only pictures, or turns out suspicious or worse
   (flagged, the rules score 3 or more without the QR code's own small sign, or the AI at 50% or more): the checks then run
   again with them, and that answer is kept. A QR code alone doesn't do that; its link can. Attached files are always read in full.
+  (0.6.191) Settings → Policy → Picture checks, **Full** (`PICTURE_CHECKS=full`): every picture is read in full every time, and
+  the words in up to 6 pictures an email are read (OCR) for the scam and request checks, the callback check and the adult
+  check; a sign found only in a picture's words says "(in a picture)". The AI is given the words of pictures only where it
+  was before (an email that is only pictures, the first 2), so its input doesn't change.
 - **History and shares:** the first email from an address to anyone in your organization counts a little. A Drive or
   DocuSign share is judged by the person who shared it, and one outside account sharing with many of your people within
   an hour raises an alert.

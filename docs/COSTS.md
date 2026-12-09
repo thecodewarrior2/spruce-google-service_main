@@ -66,6 +66,8 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   time zone); the pictures shown in an email (logos, banners) get a quick look for a QR code, read in full only when one is
   there, or when the email is only pictures or turns out suspicious or worse; dashboard pages refresh every 60 seconds and stop after 10 idle minutes. The AI still
   reads every email it read before.
+- **(0.6.191) Picture checks, Full** (Settings → Policy) costs more: every picture of every email is decoded in full, and up
+  to 6 an email are read for words (a few seconds of computer time each). Quick, the default, is the cheaper one above.
 
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the
   only US region that does. The region is chosen at install and can't be changed later: a district
