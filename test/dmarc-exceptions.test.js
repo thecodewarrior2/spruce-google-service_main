@@ -106,3 +106,26 @@ test('0.6.131: by hand, the proof found on the newest recorded email from the ad
     assert.deepEqual([r.pin.kind, r.from], ['spf', 'record']);
     assert.equal((await svc.dmarcExceptionList())[0].from, 'record');
 });
+
+test('0.6.206: who made it, as what, and from which email; one a moderator made waits for an admin, who keeps it', async () => {
+    const svc = make();
+    const MOD = `office.madeup@${ORG}`;
+    const first = await judged(svc);
+    const added = await svc.addDmarcException(first.key, MOD, { role: 'moderator' });
+    assert.equal(added.address, FROM);
+    const [e] = await svc.dmarcExceptionList();
+    assert.equal(e.by, MOD); assert.equal(e.byRole, 'moderator'); assert.equal(e.toCheck, true);
+    assert.deepEqual(e.email, { key: first.key, subject: first.rec.subject }, 'the email it was made from');
+    const ev = (await svc.store.listEvents(0)).find(x => x.address === FROM);
+    assert.equal(ev.by, MOD); assert.equal(ev.role, 'moderator'); assert.ok(ev.at);
+    assert.match(ev.text, new RegExp(`${MOD} \\(moderator\\) made a DMARC exception for ${FROM}, from the email "${first.rec.subject}"`));
+    assert.match(ev.text, /asked on Today/);
+    const kept = await svc.keepDmarcException(FROM, ADMIN);
+    assert.equal(kept.list[0].toCheck, false); assert.equal(kept.list[0].checkedBy, ADMIN);
+    assert.ok((await svc.store.listEvents(0)).some(x => x.text === `${ADMIN} kept the DMARC exception for ${FROM} that ${MOD} (moderator) made.`));
+    // An admin's own needs nobody's look.
+    const other = make(); const r = await judged(other);
+    await other.addDmarcException(r.key, ADMIN);
+    assert.equal((await other.dmarcExceptionList())[0].toCheck, false);
+    assert.equal((await other.dmarcExceptionList())[0].byRole, 'admin');
+});

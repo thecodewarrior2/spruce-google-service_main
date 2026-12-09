@@ -2324,7 +2324,9 @@ class Service {
     }
     async dmarcExceptionList() {
         const all = (await this.store.getState('dmarcExceptions')) || {};
-        return Object.entries(all).map(([address, v]) => ({ address, kind: v.pin && v.pin.kind, domain: v.pin && v.pin.domain, shared: !!v.shared, by: v.by, at: v.at, from: v.from || 'email' }))
+        // (0.6.206) Who made it (and as what), from which email, and whether an admin has looked at one a moderator made.
+        return Object.entries(all).map(([address, v]) => ({ address, kind: v.pin && v.pin.kind, domain: v.pin && v.pin.domain, shared: !!v.shared, by: v.by, at: v.at, from: v.from || 'email',
+            byRole: v.byRole || 'admin', email: v.email || null, toCheck: v.byRole === 'moderator' && !v.checkedBy, checkedBy: v.checkedBy || null, checkedAt: v.checkedAt || null }))
             .sort((x, y) => (y.at || 0) - (x.at || 0));
     }
     // What an exception made from this record would be, or why none can be: { pin } or { error }.
@@ -2341,18 +2343,21 @@ class Service {
         if (!pin) return { error: rec.auth && (rec.auth.dkim === 'pass' || rec.auth.spf === 'pass') ? 'This email was recorded before 0.6.130, which keeps what proved it: use Check again on it first.' : 'Nothing in this email proves where it came from (no DKIM signature or SPF check passed), so an exception would let anyone use this address. Ask the sender to set up DKIM or SPF for it.' };
         return { pin };
     }
-    async addDmarcException(key, by) {
+    // (0.6.206) role: 'admin' or 'moderator' (who made it, for the audit and the admins' Today); one a moderator made waits on
+    // Today until an admin keeps or removes it.
+    async addDmarcException(key, by, { role = 'admin' } = {}) {
         const rec = await this.store.getRecord(key);
         const plan = this.dmarcExceptionPlan(rec);
         if (plan.error) return { error: plan.error, status: 400 };
         const addr = String(rec.sender.address).toLowerCase();
         const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});
         if (!all[addr] && Object.keys(all).length >= DMARC_EXCEPTIONS_MAX) return { error: `The list is full (${DMARC_EXCEPTIONS_MAX} addresses): remove some first.`, status: 409 };
-        all[addr] = { pin: { kind: plan.pin.kind, domain: plan.pin.domain }, shared: plan.pin.shared, by, at: this.now() };
+        const email = { key, subject: rec.subject ? String(rec.subject).slice(0, 200) : null };
+        all[addr] = { pin: { kind: plan.pin.kind, domain: plan.pin.domain }, shared: plan.pin.shared, by, byRole: role === 'moderator' ? 'moderator' : 'admin', email, at: this.now() };
         await this.store.setState('dmarcExceptions', all);
         this._dmarcExc = null;
         const proof = plan.pin.kind === 'dkim' ? `a DKIM signature by ${plan.pin.domain}` : `SPF passing for ${plan.pin.domain}`;
-        await this.store.addEvent({ kind: 'settings', text: `${by} made a DMARC exception for ${addr}: its mail that fails Gmail's DMARC check but carries ${proof} counts as verified; every other check still runs${plan.pin.shared ? `. ${plan.pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}.` });
+        await this.store.addEvent({ kind: 'settings', by, role: all[addr].byRole, address: addr, email, text: `${by} (${all[addr].byRole}) made a DMARC exception for ${addr}, from the email${email.subject ? ` "${email.subject}"` : ''} (Review): its mail that fails Gmail's DMARC check but carries ${proof} counts as verified; every other check still runs${plan.pin.shared ? `. ${plan.pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}${all[addr].byRole === 'moderator' ? '. An administrator is asked on Today to keep or remove it' : ''}.` });
         return { ok: true, address: addr, pin: plan.pin, list: await this.dmarcExceptionList() };
     }
     // (0.6.131) Why an address can't have an exception (your own domains, a personal mail provider, a platform's notification
@@ -2405,6 +2410,17 @@ class Service {
         const proofText = pin.kind === 'dkim' ? `a DKIM signature by ${pin.domain}` : `SPF passing for ${pin.domain}`;
         await this.store.addEvent({ kind: 'settings', text: `${by} made a DMARC exception for ${addr} on Sender lists (its proof ${from === 'typed' ? 'typed by hand' : 'taken from a recorded email'}): its mail that fails Gmail's DMARC check but carries ${proofText} counts as verified; every other check still runs${pin.shared ? `. ${pin.domain} is a shared sending service (anyone with an account there can produce that proof), so it never makes the address a Trusted sender` : ''}.` });
         return { ok: true, address: addr, pin, from, list: await this.dmarcExceptionList() };
+    }
+    // (0.6.206) An admin keeps an exception a moderator made: it leaves Today; who kept it, and when, is noted.
+    async keepDmarcException(address, by) {
+        const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});
+        const a = String(address || '').toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(all, a)) return { error: 'That address has no DMARC exception.', status: 404 };
+        all[a] = Object.assign({}, all[a], { checkedBy: by, checkedAt: this.now() });
+        await this.store.setState('dmarcExceptions', all);
+        this._dmarcExc = null;
+        await this.store.addEvent({ kind: 'settings', by, role: 'admin', address: a, text: `${by} kept the DMARC exception for ${a} that ${all[a].by} (${all[a].byRole || 'admin'}) made.` });
+        return { ok: true, list: await this.dmarcExceptionList() };
     }
     async removeDmarcException(address, by) {
         const all = Object.assign({}, (await this.store.getState('dmarcExceptions')) || {});

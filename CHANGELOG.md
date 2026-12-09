@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.206: Moderators can make a DMARC exception; who made each, and from which email, is on record
+
+No change to how email is judged: an exception works as before (checks level stays 135); no installation change
+(`installLevel` stays 11).
+
+- **From an email in Review, by an admin or a moderator, without the project ID** (moderators don't know it): the warning and
+  "I understand" stay. A typed exception on Sender lists, keeping and removing stay with admins (typed: still with the
+  project ID).
+- **The record**: Activity → What admins did says who made it, as administrator or moderator, when, for which address and
+  from which email (its subject); the exception keeps the same.
+- **The admins are asked**: one a moderator made is on Today → Needs you, with **Keep it** and **Look at it**, until an admin
+  keeps or removes it (both are noted in Activity too).
+- **Settings → Sender lists → DMARC exceptions** shows, for each: made by (and as what), when, from the email (it opens
+  it), who kept it, and **Keep it** beside one waiting.
+
 ## 0.6.205: Fewer, clearer menus: a Settings overview, one Threat feeds page, Health in three groups
 
 Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays

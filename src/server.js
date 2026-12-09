@@ -145,7 +145,9 @@ const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.le
 const MODERATOR_ROUTES = new Set(['GET /api/session', 'GET /api/overview', 'GET /api/pending', 'GET /api/review', 'GET /api/message', 'GET /api/messages',
     'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/help', 'GET /api/remembered',
     'POST /api/mark', 'POST /api/unclear', 'POST /api/undo', 'POST /api/campaign/answer', 'POST /api/rescan', 'POST /api/check', 'POST /api/bulk',
-    'POST /api/campaign/confirm', 'POST /api/campaign/release', 'POST /api/campaign/find', 'POST /api/message/context']);
+    'POST /api/campaign/confirm', 'POST /api/campaign/release', 'POST /api/campaign/find', 'POST /api/message/context',
+    // (0.6.206) A DMARC exception made from an email in Review (adding only: the handler refuses a moderator anything else).
+    'GET /api/dmarc-exception-plan', 'POST /api/dmarc-exceptions']);
 const MODERATOR_BULK = ['false-alarm', 'phishing', 'spam', 'unclear'];
 function moderatorMay(route, action) {
     if (!MODERATOR_ROUTES.has(route)) return false;
@@ -651,6 +653,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                      lookalikes: Object.values(((await store.getState('lookalikeWatch')) || {}).found || {}).filter(e => e.status === 'new' && !e.gone).map(e => e.domain),
                      // (0.6.30) Allow-list domains the 30-day check flagged: the overview's banner.
                      allowReview: Object.entries(((await store.getState('allowWatch')) || {}).domains || {}).filter(([, v]) => v && v.review).map(([d, v]) => ({ domain: d, suspended: !!v.review.suspended })),
+                     // (0.6.206) DMARC exceptions a moderator made that no admin has kept or removed yet: the admins' Today.
+                     dmarcToCheck: service.dmarcExceptionList ? (await service.dmarcExceptionList()).filter(e => e.toCheck).map(e => ({ address: e.address, by: e.by, at: e.at, subject: e.email && e.email.subject })) : [],
                      // (0.6.70) Re-checking delivered mail: what waits and how far it got (pipeline.js recheckStatus), read at most every 15 s.
                      recheck: service.recheckStatus ? await shortLived('recheck-status', 15000, () => service.recheckStatus()) : null };
         },
@@ -1018,18 +1022,26 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         'POST /api/spam-senders': async (q, body, admin) => (body.remove ? service.removeSpamSender(String(body.key || ''), admin.email) : service.addSpamSender(String(body.sender || ''), admin.email, { from: 'page' })),
         // (0.6.130) DMARC exceptions: one exact address whose mail fails DMARC, pinned to the DKIM or SPF proof its email carried.
-        // Admins only (not moderators: not in MODERATOR_ROUTES). Adding one needs the warning ticked and the project ID.
+        // Adding one needs the warning ticked. (0.6.206) From an email (Review): admins and moderators, without the project ID
+        // (moderators don't know it); the event says who, as what, and from which email, and one a moderator made waits on
+        // the admins' Today until one keeps or removes it. Typed by hand (Sender lists), removing and keeping: admins only,
+        // typed by hand still with the project ID.
         'GET /api/dmarc-exceptions': async () => ({ list: await service.dmarcExceptionList() }),
         'GET /api/dmarc-exception-plan': async (q) => service.dmarcExceptionPlan(await service.store.getRecord(String(q.get('key') || ''))),
         // (0.6.131) The proof recorded for an address (Sender lists' typed entry looks it up before asking for anything).
         'GET /api/dmarc-exception-find': async (q) => service.dmarcProofFromRecords(String(q.get('address') || ''), await cache.list(Date.now() - 35 * A.DAY)),
         'POST /api/dmarc-exceptions': async (q, body, admin) => {
+            const mod = admin.role === 'moderator';
+            if (mod && (body.remove || body.keep || body.address)) return { error: 'Moderators can make a DMARC exception from an email in Review; keeping, removing or typing one is for administrators.', status: 403 };
             if (body.remove) return service.removeDmarcException(String(body.address || ''), admin.email);
+            if (body.keep) return service.keepDmarcException(String(body.address || ''), admin.email);
             if (body.understood !== true) return { error: 'Tick that you understand what a DMARC exception does first.', status: 400 };
-            const bad = await projectCheck(admin, body, 'a DMARC exception'); if (bad) return bad;
             // (0.6.131) Typed on the page: an address, and its proof typed (kind, domain) or taken from a recorded email.
-            if (body.address) return service.addDmarcExceptionByHand(String(body.address), { kind: body.kind, domain: body.domain }, admin.email, await cache.list(Date.now() - 35 * A.DAY));
-            return service.addDmarcException(String(body.key || ''), admin.email);
+            if (body.address) {
+                const bad = await projectCheck(admin, body, 'a DMARC exception'); if (bad) return bad;
+                return service.addDmarcExceptionByHand(String(body.address), { kind: body.kind, domain: body.domain }, admin.email, await cache.list(Date.now() - 35 * A.DAY));
+            }
+            return service.addDmarcException(String(body.key || ''), admin.email, { role: mod ? 'moderator' : 'admin' });
         },
         // (0.6.49) Company domains: proven by public records (read-only), and confirmed by an admin from a registry's own page.
         'GET /api/company-domains': async () => service.companyDomainList(),

@@ -70,3 +70,13 @@ test('0.6.205: Settings opens on an overview; the threat feeds and the small pag
     assert.match(js, /\['Advanced tuning', \[\['weights'/);
     assert.match(js, /x\.replaceWith\(demote\(x\)\)/, 'one h1 to a joined page');
 });
+
+test('0.6.206: the DMARC exception in Review: for moderators too, no project ID, and the admins asked on Today', () => {
+    const opt = js.slice(js.indexOf('const dmarcExceptionOpt = (m) => {'), js.indexOf('const spamSenderBox = (whose)'));
+    assert.doesNotMatch(opt, /isModerator\(\) \|\| !m/, 'not hidden from moderators');
+    assert.doesNotMatch(opt, /projectId|project ID/, 'no project ID');
+    assert.match(opt, /understood\.checked/, 'still "I understand"');
+    assert.match(js, /isModerator\(\) \? \(m\.inside \|\| m\.classroomInside \|\| m\.platformNote \? null : dmarcExceptionOpt\(m\)\)/);
+    assert.match(js, /d\.dmarcToCheck && d\.dmarcToCheck\.length/);
+    assert.match(js, /\['Address', 'Proof it needs', 'Made by', 'When', 'From the email', ''\]/);
+});

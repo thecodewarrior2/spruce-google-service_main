@@ -71,6 +71,14 @@ test('the service refuses a moderator whatever the page shows, and says the role
         assert.equal((await call('POST', '/api/release', { key })).status, 403);
         assert.equal((await call('POST', '/api/bulk', { keys: [key], action: 'release' })).status, 403, 'moving back is not an answer');
         assert.equal((await call('POST', '/api/policy', { key: 'mode', value: 'enforce', projectId: 'demo-project' })).status, 403);
+        // (0.6.206) A DMARC exception: made from an email, yes (no project ID); kept, removed or typed by hand, never.
+        assert.equal(moderatorMay('POST /api/dmarc-exceptions'), true); assert.equal(moderatorMay('GET /api/dmarc-exception-plan'), true);
+        assert.equal(moderatorMay('GET /api/dmarc-exceptions'), false, 'the list is on Settings');
+        for (const body of [{ address: 'alerts@vendor-madeup.example', remove: true }, { address: 'alerts@vendor-madeup.example', keep: true }, { address: 'alerts@vendor-madeup.example', understood: true, kind: 'dkim', domain: 'vendor-madeup.example' }]) {
+            assert.equal((await call('POST', '/api/dmarc-exceptions', body)).status, 403, JSON.stringify(body));
+        }
+        const fromEmail = await call('POST', '/api/dmarc-exceptions', { key, understood: true });
+        assert.notEqual(fromEmail.status, 403, 'from an email: allowed (this one may have no proof to pin to)');
         const marked = await call('POST', '/api/bulk', { keys: [key], action: 'unclear' });
         assert.equal(marked.status, 200); assert.equal(marked.body.done, 1);
         assert.equal((await store.getRecord(key)).markedBy, 'demo-moderator@example.org', 'Activity and the record name the moderator');

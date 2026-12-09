@@ -387,7 +387,12 @@ not on `SHARED_SENDING`, then SPF's). Records keep the proof (`auth.dkimDomains`
 `readMessage` in the pipeline goes through `withDmarcException`: an email from that exact address whose DMARC didn't pass but
 whose proof holds (`pinHolds`) gets `auth.dmarc = 'pass'` and `auth.dmarcException` (`was`, the pin, `shared`), so every
 check treats it as verified. Trusted senders never apply through a shared pin (`viaSharedException` at each `allowedNow`).
-The server's `POST /api/dmarc-exceptions` needs `understood` and the project ID (`projectCheck`); admins only.
+The server's `POST /api/dmarc-exceptions` needs `understood`. (0.6.206.) From a record (`key`): admins and moderators (it and
+`GET /api/dmarc-exception-plan` are in `MODERATOR_ROUTES`), no project ID; `addDmarcException(key, by, { role })` keeps `byRole`
+and `email: { key, subject }` in the entry, and the event (`kind: 'settings'`) carries `by`, `role`, `address` and `email`. One a
+moderator made is `toCheck` in `dmarcExceptionList` (and in `/api/overview`'s `dmarcToCheck`, the admins' Today) until
+`keepDmarcException` (`keep: true`; `checkedBy`, `checkedAt`) or removal. Typed by hand (`address`), `keep` and `remove`:
+admins only, typed still with the project ID (`projectCheck`).
 (0.6.131.) Typed on Sender lists: `addDmarcExceptionByHand(address, { kind, domain })`, its proof typed or, without one, taken
 from the newest recent record from that address that kept it (`dmarcProofFromRecords`, also `GET /api/dmarc-exception-find`);
 the same refusals (`dmarcAddressRefusal`), never without a proof. The entry keeps `from: 'typed' | 'record'`.

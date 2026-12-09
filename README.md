@@ -312,7 +312,10 @@ couldn't verify, Review says why it isn't added by itself (its From address may 
 with a Spam answer, the sender goes on the list for its **unverified mail only** ("Unverified mail to Spam"), so a forged copy of
 a real sender's address never sends that sender's verified mail to Spam), (0.6.130) **DMARC exceptions** (one exact address whose
 mail fails Gmail's DMARC check, made deliberately from one of its emails, or (0.6.131) typed on Sender lists with its proof found
-on a recorded email or typed from Gmail's "Show original", with a warning and the project ID, pinned to the DKIM
+on a recorded email or typed from Gmail's "Show original", with a warning (typed: and the project ID; 0.6.206: made from an
+email in Review, by an admin or a moderator, without it; Activity notes who, as what, when and from which email, and one a
+moderator made waits on the admins' Today, **Keep it** or remove it on Sender lists, whose table shows who made each, when and
+from which email), pinned to the DKIM
 signature or SPF domain that email carried: its later mail with that proof counts as verified, a forged copy doesn't, and every
 other check still runs; one on a shared sending service never makes the address a Trusted sender, and (0.6.171) never carries
 a remembered, campaign or near-copy answer to its mail), brand senders your reviewers
@@ -824,10 +827,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **About:** the version, the AI model, what is kept, and the network checks.
 - **Moderators** (0.6.1): the members of `MODERATOR_GROUP` (`spruce-moderators@` your first domain unless set in
   `deploy/settings.env`; `off` for none) review and categorize emails without being admins. They see **Today**,
-  **Review**, **Mail → Campaigns** and **Re-checked**, **Mail** (Messages, an email's page, Check an email, Users)
+  **Review**, **Mail → Campaigns** and **Found later**, **Mail** (Emails, an email's page, Check an email, People)
   and **Help**. They can answer phishing, false alarm (which moves an email in Spam back to the Inbox), ignore or
   re-scan, one at a time or ticked together; read an email from Gmail to decide (**Show the email**); and confirm,
-  dismiss or search for the copies of a whole campaign. They don't see **Health** or **Settings** (nor Look-alikes),
+  dismiss or search for the copies of a whole campaign. (0.6.206) They can make a **DMARC exception** from an email in Review
+  (no project ID; the admins are asked on Today to keep or remove it). They don't see **Health** or **Settings** (nor Look-alikes),
   and can't resume the brake, download the CSV, or move an email back without marking it a false alarm. The service
   refuses those to them whatever the page shows. Activity names who answered, and notes a moderator's
   sign-in "as a moderator". Someone in both groups is an admin.

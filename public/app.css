@@ -1090,3 +1090,4 @@ details.join-row > summary:focus-visible { outline: 3px solid var(--accent); out
 .join-name { font-weight: 650; font-size: 15.5px; }
 .join-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
 .side-external { display: flex; }
+.btn-stack { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }

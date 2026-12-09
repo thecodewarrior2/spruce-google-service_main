@@ -240,6 +240,11 @@ async function buildDemo({ now = Date.now(), cfg }) {
         ['c'.repeat(32)]: { sender: 'no-reply@transaction.madeup-warehouse.example', label: '[EXTERNAL] Shipped: your order of household supplies is on its way', by: `it.director@${ORG}`, at: now - 6 * DAY, last: now - 6 * DAY, hits: 0, key: null }
     });
     // (0.6.61) User reports is on in the demo, so Review shows its Reported tab (it is hidden while the setting is off).
+    // (0.6.206) A DMARC exception a moderator made from an email in Review (made up), waiting on Today for an admin.
+    await store.setState('dmarcExceptions', { 'alerts@busroutes-madeup.example': { pin: { kind: 'dkim', domain: 'notify.busroute-mailer-madeup.example' }, shared: false,
+        by: `office.madeup@${ORG}`, byRole: 'moderator', email: { key: null, subject: 'Route change for stop 12' }, at: now - 5 * 3600e3 } });
+    await store.addEvent({ at: now - 5 * 3600e3, kind: 'settings', by: `office.madeup@${ORG}`, role: 'moderator', address: 'alerts@busroutes-madeup.example',
+        text: `office.madeup@${ORG} (moderator) made a DMARC exception for alerts@busroutes-madeup.example, from the email "Route change for stop 12" (Review): its mail that fails Gmail's DMARC check but carries a DKIM signature by notify.busroute-mailer-madeup.example counts as verified; every other check still runs. An administrator is asked on Today to keep or remove it.` });
     await store.setState('userReports', { on: true, admin: `spruce-directory@${ORG}`, by: `it.helpdesk@${ORG}`, at: now - 20 * DAY, cursor: now - 3600e3 });
     // (0.6.60) Reported by their readers with Gmail's Report phishing (Settings → User reports): the pay-statement lure the
     // AI scored low (made by seedRechecked; phish-tiny 0.29.0: 9%, 0.30.0: 78%, suspicious, under the move line; 0.31.0: 96%), reported by two of the people who got it; waiting in Review → Reported.
