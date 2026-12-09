@@ -509,6 +509,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   Suspicious tab is gone: suspicious emails that weren't moved are still recorded and looked at again an hour and a day
   later (and moved if they then should be), but not listed or counted as waiting, and they get no Suspicious label.
   (0.6.76) An email **sender standing** kept from being moved waits there even then.
+  The keys P (Phishing), S (Spam), F (Mark safe), I (Not sure), N (Skip) and R (Check again) answer the open email.
+  (0.6.202) **Keyboard shortcuts: on/off**, beside the list of keys, turns them off in this browser (for speech input, or
+  anyone who presses a key by mistake); off hides the key letters too.
 - **Sender standing** (0.6.76; Settings → Policy, **show only** by default): fewer false alarms on companies' own mail
   without a list of brands. Where the AI's score is the only thing that objects to an email from an outside sender whose
   DMARC check passed, and the sender has standing (it has mailed you for 30 days or more, on 5 days or more, 10 emails or

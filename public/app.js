@@ -2767,6 +2767,21 @@
     // queue, never used for retraining), N skip (stays in the queue, undecided), R re-scan. Several items can be
     // ticked and answered together. In enforce mode, Phishing also moves an email still in the Inbox to Spam.
     let reviewStates = {}, reviewKeys = null;
+    // (0.6.202) Review's one-letter keys can be turned off (WCAG 2.1.4: speech input or a stray key must not answer an email).
+    // On by default, kept in this browser; off hides the key letters too.
+    let keysOn = true;
+    try { keysOn = localStorage.getItem('spruce.keys') !== 'off'; } catch (e) { /* not kept */ }
+    const showKeys = () => document.body.classList.toggle('keys-off', !keysOn);
+    const keysToggle = () => {
+        const b = h('button', { class: 'linkbtn keys-toggle', type: 'button', 'aria-pressed': String(keysOn) }, keysOn ? 'Keyboard shortcuts: on' : 'Keyboard shortcuts: off');
+        b.addEventListener('click', () => {
+            keysOn = !keysOn;
+            try { localStorage.setItem('spruce.keys', keysOn ? 'on' : 'off'); } catch (e) { /* not kept */ }
+            showKeys();
+            b.setAttribute('aria-pressed', String(keysOn)); b.textContent = keysOn ? 'Keyboard shortcuts: on' : 'Keyboard shortcuts: off';
+        });
+        return b;
+    };
     // (0.6.70) Emails answered anywhere (an email's own page, which Re-checked and Messages open; Mail's selection; a
     // campaign's box; a Spam answer's other emails from the same address) leave Review's kept lists at once. Before, Review
     // kept showing them until Look again: it reads its list once and keeps it while it is answered.
@@ -3114,7 +3129,7 @@
             h('span', { class: 'mode-note', text: st.mode !== 'enforce' ? 'Monitor mode: answers move nothing' : 'Enforce mode: Phishing and Spam move emails to the Spam folder; Mark safe moves them back to the Inbox. Each answer can be undone.' })),
             h('div', { class: 'review-tools' },
                 reviewTabs(queue, left),
-                h('span', { class: 'keys-hint' }, h('kbd', { text: 'P' }), ' phishing ', h('kbd', { text: 'S' }), ' spam ', h('kbd', { text: 'F' }), ' mark safe ', h('kbd', { text: 'I' }), ' not sure ', h('kbd', { text: 'N' }), ' skip ', h('kbd', { text: 'R' }), ' check again', ' (the open email)')),
+                h('span', { class: 'keys-hint' }, h('span', { class: 'keys-list' }, h('kbd', { text: 'P' }), ' phishing ', h('kbd', { text: 'S' }), ' spam ', h('kbd', { text: 'F' }), ' mark safe ', h('kbd', { text: 'I' }), ' not sure ', h('kbd', { text: 'N' }), ' skip ', h('kbd', { text: 'R' }), ' check again', ' (the open email) '), keysToggle())),
             queue === 'reported' ? h('p', { class: 'sub', text: 'Reported: someone clicked Gmail\'s own "Report phishing" on it (Settings → User reports). Gmail already moved it out of their Inbox, so no answer here moves it: Phishing or Spam confirms the report (and trains the AI); Mark safe records a false report and leaves the email where its reader put it (tell them if they need it back). The why says what the checks had made of it.' }) : null,
             queue === 'suspicious' ? h('p', { class: 'sub', text: 'Suspicious: the checks found signs (a rules score of 3 or more; from a sender Gmail confirmed, only when the AI agrees) or the AI scored it at least the suspicious line, but not enough to move it, so it is still in the Inbox. Marking them is the best way to see what the move rules miss, and what retraining needs (Health → Model health).' }) : null];
         if (!st.groups.length) {
@@ -5266,6 +5281,7 @@
         window.addEventListener('scroll', hideTip, { passive: true });
         for (const b of document.querySelectorAll('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice));
         showTheme();
+        showKeys();
         // Following the system: its change redraws the charts in the new colors.
         if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const redraw = () => { if (themeNow() === 'system') render({ quiet: true }); }; if (mq.addEventListener) mq.addEventListener('change', redraw); }
         for (const b of [$('#menuBtn'), $('#moreBtn')]) if (b) b.addEventListener('click', () => setDrawer(!$('#sidebar').classList.contains('open')));
@@ -5273,7 +5289,7 @@
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#sidebar') && $('#sidebar').classList.contains('open')) setDrawer(false); });
         // The review queue's keys (not while typing, nor with Ctrl, Alt or Cmd).
         document.addEventListener('keydown', (e) => {
-            if (!reviewKeys || !/^#\/?(review|message)/.test(currentHash()) || e.ctrlKey || e.metaKey || e.altKey || acting || popupOpen()) return;
+            if (!keysOn || !reviewKeys || !/^#\/?(review|message)/.test(currentHash()) || e.ctrlKey || e.metaKey || e.altKey || acting || popupOpen()) return;
             // (0.6.39) A ticked box keeps the keys working (only typing in a field stops them).
             if (e.target && (/^(TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && !/^(checkbox|radio)$/.test(e.target.type)))) return;
             const f = reviewKeys[String(e.key).toLowerCase()];

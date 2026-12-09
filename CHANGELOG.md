@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.202: Accessibility: readable tags, larger checkboxes, Review's keys can be turned off
+
+Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
+11).
+
+- **Contrast** (WCAG 1.4.3): the small tags and labels (Phishing, Adult, Promotional, Needs review, Kept, Remembered,
+  Brand, Company and Spam, the service badges on the threat-feed pages) failed 4.5:1 in light or dark mode, the lowest at
+  1.97:1. Their text is now their color mixed with the page's text color, and an automated check (axe-core, WCAG 2.2 AA) of
+  15 pages finds no failure in either theme. A chosen filter chip in dark mode is drawn in the accent's own ink (it was
+  white on light green, 2.17:1).
+- **Checkboxes** are 20 px (they were the browser's 13 px), in the accent color (WCAG 2.5.8).
+- **Review's keys can be turned off** (WCAG 2.1.4): **Keyboard shortcuts: on/off**, beside the list of keys, is kept in this
+  browser. Off, no key answers an email and the key letters are hidden. On a phone, where the list of keys is hidden, the
+  switch still shows.
+- **Text is at least 12.5 px**: the tags, labels, menu group names, counts, pills, the theme switch and the timeline's ticks
+  were 10 to 12 px.
+
 ## 0.6.201: No Threats menu: its pages are in Mail and Settings
 
 Dashboard only: no change to how email is judged (checks level stays 135) and no installation change (`installLevel` stays
