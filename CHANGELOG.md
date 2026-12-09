@@ -2,7 +2,7 @@
 
 ## 0.6.199: Whose phone number a "call this number" email gives: known numbers and the FTC's reported numbers
 
-Changes how email is judged (checks level 133: after the update, recent delivered mail is checked again). Installation
+Changes how email is judged (checks level 134: after the update, recent delivered mail is checked again). Installation
 change (`installLevel` 11: run `bash deploy/upgrade.sh` from Cloud Shell once; it makes the secret `spruce-ftc-key`).
 
 - The "call this number" checks now look at the number itself. The email's page lists the numbers the email gives.
@@ -18,10 +18,13 @@ change (`installLevel` 11: run `bash deploy/upgrade.sh` from Cloud Shell once; i
   email, mail from inside, a sender Gmail couldn't confirm, or a number reported to the FTC; local numbers are never learned
   (they may be someone's own phone: an admin adds them). Listed in Settings → Sender lists → Known phone numbers with Remove;
   Undo, or a Phishing or Spam answer on that company's email giving the number, takes it off. Included in the settings backup.
-- **FTC reported numbers** (Settings → Threat feeds → FTC numbers): with a free api.data.gov key (Secret Manager), the
-  hourly job downloads the FTC's Do Not Call complaints of the last 30 days and keeps only the reported company numbers and
-  how often each was reported. A callback email giving one of them gets a sign worth 2 (`callback-number-reported`). Nothing
-  from any email is sent to the FTC. The complaints aren't verified, so the number alone never decides.
+- **Reported phone numbers** (Settings → Threat feeds → Reported numbers): the business numbers named in the last 30 days
+  of complaints about unwanted calls. The FCC's unwanted-call complaints are downloaded once a day without a key (one
+  request, about 150 KB, already counted per number); the FTC's Do Not Call complaints with a free api.data.gov key (Secret
+  Manager), page by page by the hourly job. Only the numbers and how often each was named are kept, never the complaints'
+  other details. A callback email giving one of them gets a sign worth 2, or 3 when both lists name it
+  (`callback-number-reported`). Nothing from any email is sent to either. The complaints aren't verified, so the number
+  alone never decides.
 
 ## 0.6.198: An answer for a real account that was taken over; Proposed weights fits each level of a sign
 

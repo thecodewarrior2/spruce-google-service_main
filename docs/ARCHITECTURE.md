@@ -40,7 +40,8 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
        ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Spamhaus): domain and host names, with the DQS key
        ··▶ urlhaus-api / threatfox-api    OFF by default (Settings → abuse.ch): the lists' downloads, with the key
        ··▶ defender.lumu.io               OFF by default (Settings → Lumu): the district's open incidents, with the key
-       ··▶ api.ftc.gov                    Only with a key (Settings → FTC reported numbers): past days' Do Not Call complaints
+       ──▶ opendata.fcc.gov               Once a day, no key: the numbers in the last 30 days' unwanted-call complaints, counted
+       ··▶ api.ftc.gov                    Only with a key (Settings → Reported numbers): past days' Do Not Call complaints
                                           (keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key, spruce-lumu-key,
                                           spruce-ftc-key)
        ◀── Firestore blobs/feed_*         the phishing lists, gzipped, shared by every instance
@@ -772,6 +773,10 @@ All off by default, each turned on on its own Settings page with a key kept in S
   first, continuing where the last run stopped. Only valid 10-digit company numbers and their counts are kept (state
   `ftc-YYYY-MM-DD`: `s` "number:count,…", `offset`, `done`); days older than 30 are deleted. Each instance reads the 30
   days into memory every 3 hours; `phoneContext` (`src/engine/phones.js`) asks it for the numbers a callback email gives.
+  **FCC reported numbers** (0.6.199, `src/intel/fcc.js`): once a day (20 hours; a failure 3 hours later), one request to
+  the FCC's open data (`vakf-fz8e`, `$select=advertiser_business_phone_number, count(*)`, `$group` by number, issue dates
+  of the last 30 days), kept as `fccNumbers` (`s` "number:count,…", at most 20,000 numbers; about 70 KB); read into memory
+  every 3 hours. `pipeline.js reportedLookup` gives the callback check both lists: { ftc, fcc, count, days }.
   **Known phone numbers** (state `knownPhones`, number → { label, by, at }; `GET/POST /api/known-phones`, admins only;
   in the settings backup's Sender lists) and the built-in `KNOWN` list make the callback signs count 0 when every number
   an email gives is known. **Learned numbers** (state `learnedPhones`, "number@domain" → { number, domain, by, at, key };

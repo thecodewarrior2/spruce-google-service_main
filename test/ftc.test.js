@@ -73,5 +73,5 @@ test('a callback email giving a reported number gets the sign (analyze)', () => 
     const signals = [{ weight: 3, kind: 'callback-order', text: 'It asks you to call a phone number about an order you didn\'t place.' }];
     phoneContext(signals, { subject: 'Your order', bodyText: 'Call 202-555-0111 to cancel.', reported: (n) => (n === '2025550111' ? { count: 4, days: 30 } : null) });
     const s = signals.find(x => x.kind === 'callback-number-reported');
-    assert.ok(s && s.weight === 2 && /4 times in the last 30 days/.test(s.text));
+    assert.ok(s && s.weight === 2 && /to the FTC 4 times .* in the last 30 days/.test(s.text));
 });

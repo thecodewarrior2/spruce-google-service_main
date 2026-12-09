@@ -4564,14 +4564,14 @@
         },
         // (0.6.199) The FTC's Do Not Call complaints: numbers reported as unwanted callers (src/intel/ftc.js)
         ftc: {
-            title: 'FTC reported numbers', label: 'FTC reported numbers', always: true,
-            sub: 'The business phone numbers people reported to the FTC\'s Do Not Call list in the last 30 days, downloaded from the FTC\'s own API with a free api.data.gov key. A "call this number" email that gives one of them gets a warning sign.',
+            title: 'Reported phone numbers', label: 'FTC reported numbers', always: true,
+            sub: 'The business phone numbers people reported as unwanted callers in the last 30 days: the FCC\'s unwanted-call complaints (downloaded once a day, no key needed) and, with a free api.data.gov key, the FTC\'s Do Not Call complaints. A "call this number" email that gives one of them gets a warning sign (2 points, 3 when both lists name it).',
             benefits: [
                 ['Scam call centers. ', 'The "your order is confirmed, call us to cancel" emails give a number that is new each week; the same numbers are often reported by people they called.'],
                 ['Only the numbers. ', 'Each day\'s complaints are downloaded once; only the company numbers and how often each was reported are kept, never the other details (the caller\'s city and state, the subject).'],
                 ['Never your mail. ', 'Nothing from any email is sent to the FTC: the numbers are matched here, from the downloaded list.'],
-                ['Unverified. ', 'The FTC doesn\'t check the complaints, so a reported number adds a sign (2 points), never a verdict on its own. Your Known phone numbers (Settings → Sender lists) are never counted.']],
-            costs: () => 'Costs: none (the key is free; api.data.gov allows about 1,000 requests an hour, and the hourly job uses a few dozen). The last 30 days fill in over the first days; after that each new day is downloaded within a few hours.',
+                ['Unverified. ', 'Neither the FTC nor the FCC checks the complaints, and people sometimes name a real company\'s number that a scammer used. So a reported number adds a sign, never a verdict on its own; your Known phone numbers (Settings → Sender lists) are never counted.']],
+            costs: () => 'Costs: none. The FCC\'s list is one small download a day (about 150 KB), without a key. The FTC\'s key is free; api.data.gov allows about 1,000 requests an hour, and the hourly job uses a few dozen. The FTC\'s last 30 days fill in over the first days; after that each new day is downloaded within a few hours.',
             steps: [['Ask for a key at ', ['api.data.gov/signup', 'https://api.data.gov/signup/'], ' (a name and an email address; a shared mailbox of the district is fine). The key arrives by email at once.'],
                 ['Paste it above with the project ID: it is tried with the FTC\'s API first (one complaint of two days ago).'],
                 ['The Downloaded line (Status, above) shows how many of the last 30 days are complete and how many numbers they hold.']],
@@ -4584,7 +4584,7 @@
         const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
         const keyText = o.saved ? `Saved by ${o.saved.by}, ${when(o.saved.at)}. It is kept in Secret Manager and never shown here again.`
             : !o.available ? 'Can\'t be saved here yet: this installation needs bash deploy/upgrade.sh from Cloud Shell once (it sets up Secret Manager for the key).' : 'None saved.';
-        const working = def.always && !o.saved ? 'Not used: no key saved.' : !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
+        const working = def.always && !o.saved ? 'The FTC\'s list isn\'t used: no key saved (the FCC\'s is used without one).' : !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
         const bad = o.on && (!o.saved || (hl && !hl.ok)) && !(def.always && !o.saved);
         const sw = def.always ? null : o.on ? confirmForm('Turn off', '/api/policy', () => ({ key: id, value: false }), () => `${def.label} is off (within 30 seconds everywhere).`)
             : o.saved ? confirmForm('Turn on', '/api/policy', () => ({ key: id, value: true }), () => `${def.label} is on (within 30 seconds everywhere).`) : h('div', { class: 'small muted', text: 'Save a key below first.' });
@@ -4606,14 +4606,15 @@
             } catch (e) { err.textContent = e.message; ready(); }
             finally { acting--; busyEnd(bt); }
         });
-        const quota = id === 'ftc' ? (o.data ? kvRow('Downloaded', `${num(o.data.complete)} of the last ${num(o.data.days)} days complete; ${num(o.data.numbers)} reported numbers`) : null)
+        const quota = id === 'ftc' ? [o.fcc ? kvRow('FCC complaints', o.fcc.at ? `${num(o.fcc.numbers)} numbers named in the last ${num(o.fcc.days)} days, downloaded ${when(o.fcc.at)}${o.fcc.error ? `; the last try failed (${o.fcc.error}), tried again within 3 hours` : ''}` : o.fcc.error ? `Not downloaded yet: ${o.fcc.error} (tried again within 3 hours)` : 'Not downloaded yet: within the hour.') : null,
+                o.data && o.saved ? kvRow('FTC complaints', `${num(o.data.complete)} of the last ${num(o.data.days)} days complete; ${num(o.data.numbers)} reported numbers`) : null]
             : id === 'spamhaus' && o.quota ? kvRow('Lookups today', `${num(o.quota.today)} of ${num(o.quota.max)} (${o.quota.stopped ? 'stopped for the day: the rest of today\'s mail isn\'t looked up with Spamhaus' : 'the day\'s limit'}).`)
             : (id === 'abusech' || id === 'lumu') && (o.lists || []).length ? kvRow(id === 'lumu' ? 'Incidents' : 'Lists', h('ul', { class: 'plain-list' }, o.lists.map(l => h('li', {}, l.missed ? alertIcon('Missed its download') : null,
                 `${l.name}: ${l.off ? 'not used (off)' : l.error ? `last download failed (${l.error})` : l.updated ? (id === 'lumu' ? `${num(l.count)} ${l.kind === 'ip' ? 'server address' : 'domain'}${l.count === 1 ? '' : (l.kind === 'ip' ? 'es' : 's')} counting (History, below), checked ${when(Math.max(l.updated, l.lastAttempt || 0))}` : `${num(l.count)} entries, downloaded ${when(l.updated)}`) : 'not fetched yet'}`))))
             : null;
         // (abuse.ch: also one of its lists that missed its download)
         const listBad = (id === 'abusech' || id === 'lumu') && (o.lists || []).some(l => !l.off && l.missed);
-        const optState = !o.on || (def.always && !o.saved) ? 'off' : bad || listBad ? 'bad' : 'on';
+        const optState = def.always && !o.saved ? (o.fcc && o.fcc.at ? 'on' : 'off') : !o.on ? 'off' : bad || listBad ? 'bad' : 'on';
         return [serviceTitle(def.title, optState, SERVICE_WORDS[optState]), h('p', { class: 'sub', text: def.sub }),
             bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${def.label} is on, but it isn't working. ` }), working)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
@@ -4621,7 +4622,7 @@
                 h('ul', { class: 'benefits' }, def.benefits.map(([b, t]) => h('li', {}, h('b', { text: b }), t))),
                 h('div', { class: 'small muted', text: def.costs(o) })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
-                def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow('Key', keyText), kvRow('Lookups', working), quota,
+                def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow(def.always ? 'FTC key' : 'Key', keyText), kvRow(def.always ? 'FTC lookups' : 'Lookups', working), quota,
                 kvRow('Changes', 'Each needs the Google Cloud project ID, applies everywhere within 30 seconds, and is noted in Health → Activity → What admins did. The key refused is an alert: the admins are emailed.')),
                 h('div', { class: 'actions' }, sw)),
             o.available ? h('section', { class: 'card spaced' }, h('h2', { text: o.saved ? 'Replace the key' : 'Add the key' }),
@@ -5148,7 +5149,7 @@
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['users', 'Users']]]] },
         health: { label: 'Health', groups: [[null, [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['readiness', 'Ready for enforce mode?'], ['health', 'Model health'], ['weights', 'Proposed weights'], ['combined', 'Combined score'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation'], ['trainingexport', 'Retraining examples'], ['activity', 'Activity']]]] },
         settings: { label: 'Settings', groups: [['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists']]],
-            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'FTC numbers']]],
+            ['Threat feeds', [['safebrowsing', 'Safe Browsing'], ['spamhaus', 'Spamhaus'], ['abusech', 'abuse.ch'], ['lumu', 'Lumu'], ['ftc', 'Reported numbers']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['clicks', 'Link clicks'], ['userreports', 'User reports'], ['phishtraining', 'Phishing training'], ['classroom', 'Google Classroom']]],
             ['System', [['retraining', 'Retraining'], ['backup', 'Backup'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],

@@ -365,6 +365,8 @@ async function buildDemo({ now = Date.now(), cfg }) {
         lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: memorySecrets(), keyRe: require('../intel/lumu').KEY_RE, test: async () => ({ ok: true }), offline: true }),
         ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: memorySecrets(), keyRe: require('../intel/ftc').KEY_RE, test: async () => ({ ok: true }), offline: true })
     };
+    // (0.6.199) The FCC's complaints in the demo: made-up status only; nothing is downloaded, no number is named.
+    intel.fcc = { status: async () => ({ days: 30, at: now - 3 * 60 * 60 * 1000, numbers: 5476, error: null, triedAt: now - 3 * 60 * 60 * 1000 }), lookupFn: async () => () => null, step: async () => null };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };
     // (0.6.170) Settings → Lumu → History in the demo: made-up incidents' domains and server addresses (documentation ranges),
     // one still open, others closed in Lumu (still counting), one an admin removed.

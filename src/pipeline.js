@@ -955,7 +955,7 @@ class Service {
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.reportedLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
         await this.selfProof(mailbox, facts, result);
         let decision = decide(result, this.cfg, {});
@@ -1154,6 +1154,15 @@ class Service {
         if (!f) return null;
         try { return (await this.intel.keys.ftc.get()) ? await f.lookupFn() : null; } catch (e) { return null; }
     }
+    // (0.6.199) Both lists together (the FTC's with a key, the FCC's always): (number) → { ftc, fcc, days } or null.
+    async reportedLookup() {
+        const [ftc, fcc] = await Promise.all([this.ftcLookup(), (async () => { try { return this.intel && this.intel.fcc ? await this.intel.fcc.lookupFn() : null; } catch (e) { return null; } })()]);
+        if (!ftc && !fcc) return null;
+        return (n) => {
+            const a = ftc && ftc(n), b = fcc && fcc(n);
+            return a || b ? { ftc: a ? a.count : 0, fcc: b ? b.count : 0, days: (a || b).days, count: (a ? a.count : 0) + (b ? b.count : 0) } : null;
+        };
+    }
     async ftcStep({ budgetMs = 20000 } = {}) {
         const f = this.intel && this.intel.ftc;
         return f ? f.step({ budgetMs }) : null;
@@ -1182,7 +1191,7 @@ class Service {
         const P = require('./engine/phones');
         const senderDomain = ST.senderDomain(spruce.load(), { senderAddress: rec && rec.sender && rec.sender.address }, this.cfg.orgDomains);
         const platform = !!(rec && rec.sender && (isPlatformDomain(rec.sender.address) || require('./engine/callback').PAY_SERVICES.has(senderDomain || '')));
-        const { numbers } = P.learnablePhones(rec, { senderDomain, platform, reported: await this.ftcLookup() });
+        const { numbers } = P.learnablePhones(rec, { senderDomain, platform, reported: await this.reportedLookup() });
         if (!numbers.length) return [];
         const all = Object.assign({}, (await this.store.getState('learnedPhones')) || {});
         const added = [];
@@ -1352,7 +1361,7 @@ class Service {
         // them a Classroom notification scored 98% on arrival and 32% here, and the two numbers couldn't be compared.
         const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.reportedLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         const skipped = result.ai && result.ai.skipped;
         // (0.5.66) The whole email: every sentence of its visible text (the service reads at most about 20,000
         // characters of any email), not only the 8,000 the model is given; the model's own cut of a long text keeps
@@ -1405,7 +1414,7 @@ class Service {
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.reportedLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             ...(ti => ({ threadSize: ti ? ti.size : null, readerWrote: ti ? ti.readerWrote : null }))(await this.threadInfoOf(rec.user, rec.threadId, facts)) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
@@ -1549,7 +1558,7 @@ class Service {
         // enough mailbox: new), else the service's own, with its learning period.
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.reportedLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
             colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, readerWrote: threadInfo ? threadInfo.readerWrote : null, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
@@ -3637,6 +3646,8 @@ class Service {
             const budget = Math.min(20 * 1000, 60 * 1000 - (Date.now() - started));
             if (budget >= 5 * 1000) { const f = await this.ftcStep({ budgetMs: budget }); if (f && !f.skipped) out.ftc = f; }
         } catch (e) { this.log.error('FTC numbers:', e); }
+        // (0.6.199) The FCC's unwanted-call complaints: once a day, one request.
+        try { const f = this.intel && this.intel.fcc ? await this.intel.fcc.step() : null; if (f) out.fcc = f; } catch (e) { this.log.error('FCC numbers:', e); }
         // (0.6.132) Lumu's incidents, if due (a quiet hour with no mail notifications still fetches them).
         try { const l = await this.lumuStep(); if (l) out.lumu = { feeds: l.feeds, recheck: l.recheck }; } catch (e) { this.log.error('Lumu:', e); }
         // Re-checks (0.5.35): suspicious mail an hour and a day old is queued; the queue is checked within the
@@ -4863,7 +4874,7 @@ class Service {
                 // (0.6.85) The facts beyond the email as they were on arrival (the record's aiContext; an email recorded before
                 // 0.6.85: Gmail's category and the unsubscribe marker read now, the rest unknown), and the words in its
                 // documents and pictures, read now (never stored).
-                const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+                const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.reportedLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
                     // (0.6.123) Pictures read for words as on arrival (an email of pictures only), not every email's photos.
                     extraFacts: rec.aiContext || this.arrivalFacts(msg, facts, null, null), now: rec.receivedAt || this.now() });
                 // The model learns English only (an email clearly in another language is left out, and counted).

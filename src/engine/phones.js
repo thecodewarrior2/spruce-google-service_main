@@ -50,7 +50,7 @@ const shown = (n) => `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`;
 const isCallback = (s) => !!s && (/^callback-/.test(String(s.kind || '')) || (!s.kind && /phone number/i.test(String(s.text || ''))));
 
 // Changes the signals in place, once the other checks have given theirs. o: { subject, bodyText, attachmentText,
-// pictureText, known: Map(number → label) of your admins' (Settings), reported: (number) → { count } or null (the FTC's),
+// pictureText, known: Map(number → label) of your admins' (Settings), reported: (number) → { ftc, fcc, count, days } or null (the FTC's and the FCC's complaints),
 // (0.6.199) learned: Map(number → [domains]) learned from safe answers (learnablePhones), senderDomain: the sender's
 // registrable domain (src/standing.js senderDomain), verified: Gmail confirmed the sender }. A learned number is known only
 // in mail its own domain sends, confirmed: a number learned from one sender never vouches for it in anyone else's mail.
@@ -73,7 +73,11 @@ function phoneContext(signals, o = {}) {
     const reported = typeof o.reported === 'function' ? numbers.filter(n => !labelOf(n)).map(n => [n, o.reported(n)]).filter(([, r]) => r && r.count > 0) : [];
     if (reported.length) {
         const [n, r] = reported[0];
-        signals.push({ weight: 2, kind: 'callback-number-reported', text: `The number it gives to call, ${shown(n)}, was reported to the FTC as an unwanted caller ${r.count === 1 ? 'once' : `${r.count} times`} in the last ${r.days || 30} days (Do Not Call complaints).` });
+        // (r: { ftc, fcc, count, days }; a plain { count } is the FTC's.) Named in both lists: 3; in one: 2.
+        const ftc = r.ftc === undefined && r.fcc === undefined ? r.count : (r.ftc || 0), fcc = r.fcc || 0;
+        const times = (c) => (c === 1 ? 'once' : `${c} times`);
+        const where = [ftc ? `to the FTC ${times(ftc)} (Do Not Call complaints)` : '', fcc ? `to the FCC ${times(fcc)} (unwanted-call complaints)` : ''].filter(Boolean).join(' and ');
+        signals.push({ weight: ftc && fcc ? 3 : 2, kind: 'callback-number-reported', text: `The number it gives to call, ${shown(n)}, was reported as an unwanted caller ${where} in the last ${r.days || 30} days. The complaints aren't verified.` });
     }
 }
 

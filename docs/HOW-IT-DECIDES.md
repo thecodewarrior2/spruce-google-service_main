@@ -60,9 +60,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   admins' list), the "call this number" signs aren't counted: a real invoice that gives the company's own support line
   isn't a scam. Also known: a toll-free number learned from a safe answer on a "call this number" email from that company's
   own confirmed domain, and only in that domain's confirmed mail (never from personal accounts, payment services or
-  platforms, mail from inside, or a number the FTC's complaints named; local numbers never). Any other number keeps them, and a number people reported to the FTC's Do Not Call list as an unwanted
-  caller in the last 30 days adds 2 (`callback-number-reported`; Settings → FTC reported numbers, with a free api.data.gov
-  key). The FTC doesn't verify complaints, so the number alone never decides.
+  platforms, mail from inside, or a number the FTC's or FCC's complaints named; local numbers never). Any other number keeps
+  them, and a number people named as an unwanted caller in the last 30 days adds 2, or 3 when both lists name it
+  (`callback-number-reported`): the FCC's unwanted-call complaints (no key) and the FTC's Do Not Call complaints (with a free
+  api.data.gov key; Settings → Threat feeds → Reported numbers). Neither verifies complaints, and people sometimes name a
+  real company's number a scammer used, so the number alone never decides.
 - (0.6.115) **The picture-only lure:** an email whose message is a dozen picture pieces and no text (filters that read
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a

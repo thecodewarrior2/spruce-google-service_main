@@ -14,6 +14,7 @@ const { createApiKey } = require('./apikey');
 const { abusechFeeds, testAbusechKey, KEY_RE: ABUSECH_KEY_RE } = require('./abusech');
 const { lumuFeeds, testLumuKey, KEY_RE: LUMU_KEY_RE } = require('./lumu');
 const { createLumuHistory } = require('./lumu-history');
+const { createFcc } = require('./fcc');
 const { createFtc, testFtcKey, KEY_RE: FTC_KEY_RE } = require('./ftc');
 const { createSpamhaus, KEY_RE: SPAMHAUS_KEY_RE } = require('./spamhaus');
 
@@ -61,6 +62,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         lumuHistory,
         // (0.6.199) the numbers reported to the FTC's Do Not Call list, the last 30 days: downloaded while a key is saved
         ftc: offline ? null : createFtc({ http, store, key: keys.ftc, log }),
+        // (0.6.199) the numbers named in the FCC's unwanted-call complaints, the last 30 days: no key, once a day
+        fcc: offline ? null : createFcc({ http, store, log }),
         rdap: cfg.siteAge ? rdap : null,
         // (0.5.64) Whether a sender's domain is the brand its name claims, from public records (DNS, RDAP); always on.
         // (0.6.47) With WHOIS for a registrant RDAP leaves blank (port 43; the domain name only).

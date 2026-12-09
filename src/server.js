@@ -624,6 +624,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const f = apiKey('ftc');
         out.ftc = Object.assign(f ? await f.status() : { available: false, saved: null, health: null }, { on: true });
         if (service.intel && service.intel.ftc) out.ftc.data = await service.intel.ftc.status().catch(() => null);
+        if (service.intel && service.intel.fcc) out.ftc.fcc = await service.intel.fcc.status().catch(() => null);
         return out;
     };
     // The phishing lists that missed their download, for the overview: [{ id, name, missed, error, failedSince, updated }].
