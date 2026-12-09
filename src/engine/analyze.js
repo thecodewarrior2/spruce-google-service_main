@@ -315,6 +315,15 @@ function senderVerified(facts) {
 // in the first pass.
 const PICTURES_AGAIN_SCORE = 3, PICTURES_AGAIN_AI = 0.5;
 const LIMITS_OCR_FULL = require('./attachments').LIMITS.ocrPicturesFull;
+// (0.6.192) The adult-picture check's line: only a picture the model is this sure of (Porn or Hentai) counts.
+const ADULT_PICTURE_LINE = 0.9;
+function adultPictureSigns(ap, adultText) {
+    if (!ap || !(ap.score >= ADULT_PICTURE_LINE)) return [];
+    const pct = Math.round(ap.score * 100);
+    return adultText
+        ? [{ weight: 2, kind: 'adult-picture', text: `A picture in it looks like explicit adult content (${pct}%, the adult-picture check), and its words say so too` }]
+        : [{ weight: 0, kind: 'adult-picture', text: `A picture in it may be explicit adult content (${pct}%, the adult-picture check; it can be wrong, and a picture alone doesn't count)` }];
+}
 // (0.6.191) The body scam and high-risk request signs of the words read in pictures, those the text didn't already give.
 function pictureWordSigns(E, bodyText, pictureText) {
     const words = String(pictureText || '').trim();
@@ -371,6 +380,10 @@ async function analyzeOnce(facts, ctx = {}) {
         : (ctx.extraFacts && ctx.extraFacts.thread && typeof ctx.extraFacts.thread.readerWrote === 'boolean' ? ctx.extraFacts.thread.readerWrote : null);
     const realThread = Number(ctx.threadSize) >= 2 && readerWrote !== false;
     const bodyText = (relay || !realThread) && facts.quotedText ? `${facts.visibleText}\n${facts.quotedText}` : facts.visibleText;
+    // (0.6.158) Adult content or sextortion in the email's words (src/adult.js), worked out once (the adult-picture check
+    // reads it too).
+    let adultText;
+    const adultTextOf = () => (adultText !== undefined ? adultText : (adultText = safeOne(() => require('../adult').adultOf({ subject: facts.subject, text: bodyText, pictureText: att.pictureText || '', links: facts.links || [] })) || null));
     // Attachments and pictures (0.5.34): QR codes and links in them are checked like the email's own links.
     // (0.5.64) A sender's name claiming a brand whose domain list doesn't have the sender's domain ("Xoom, a PayPal
     // Service" from service.xoom.com): whose the domain is comes from public records (src/intel/ownership.js), as in
@@ -394,7 +407,7 @@ async function analyzeOnce(facts, ctx = {}) {
     const readPictures = aiPictures || fullPictures;
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
         : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false,
-            ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}) }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
+            ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}), adultPictures: ctx.adultPictures === 'on' }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
     // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
@@ -478,6 +491,9 @@ async function analyzeOnce(facts, ctx = {}) {
         // (0.6.191) With the full picture check, the scam and request checks read the words in the pictures too (a lure written
         // as a picture); a sign the text already gave isn't given twice.
         ...safe(() => (fullPictures ? pictureWordSigns(E, bodyText, att.pictureText) : [])),
+        // (0.6.192) The adult-picture check (Policy → Adult pictures, off by default): a picture alone never makes an email
+        // suspicious (a note, weight 0); with the words also saying adult content or sextortion (src/adult.js), it weighs.
+        ...safe(() => adultPictureSigns(att.adultPicture, adultTextOf())),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
         ...safe(() => (relay ? [] : fakeReplySigns(facts, { threadSize: ctx.threadSize == null ? null : Number(ctx.threadSize), outside: !inside, firstTime: !!ctx.firstTime }))),
@@ -718,7 +734,7 @@ async function analyzeOnce(facts, ctx = {}) {
         spam: spam || undefined,
         // (0.6.158) Adult content or sextortion (src/adult.js): { kind, terms } (the rules' names, never the email's words), or
         // undefined. policy.js moves it from outside the organization, whatever the sender check says; flags it from inside.
-        adult: safeOne(() => require('../adult').adultOf({ subject: facts.subject, text: bodyText, pictureText: att.pictureText || '', links: facts.links || [] })) || undefined,
+        adult: adultTextOf() || undefined,
         ai,
         language: { code: language.code, name: language.name, english: language.english },
         // Only for the retraining export (src/training.js), which takes the people out: never stored.

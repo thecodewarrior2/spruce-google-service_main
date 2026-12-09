@@ -68,6 +68,8 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   reads every email it read before.
 - **(0.6.191) Picture checks, Full** (Settings → Policy) costs more: every picture of every email is decoded in full, and up
   to 6 an email are read for words (a few seconds of computer time each). Quick, the default, is the cheaper one above.
+- **(0.6.192) Adult pictures** (off by default): up to 6 pictures an email decoded and given to a small model (a fraction of a
+  second each; each picture scored once an instance).
 
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the
   only US region that does. The region is chosen at install and can't be changed later: a district

@@ -95,7 +95,8 @@ For each new Inbox message:
    - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files (0.6.189: every picture shown in the
      email gets a quick look for a QR code's corner squares, and one found is read in full; the rest are read in full when the
      email is only pictures or turns out suspicious or worse; attached files always in full; 0.6.191: Settings → Policy →
-     Picture checks, Full, reads every picture in full and the words in up to 6 pictures an email every time), links in PDFs and
+     Picture checks, Full, reads every picture in full and the words in up to 6 pictures an email every time; 0.6.192: Adult
+     pictures, off by default, a small picture model's look for explicit pictures, never counted alone), links in PDFs and
      Office files, web pages and SVG pictures sent as files (a sign-in form, a script that builds or
      redirects the page), double extensions, programs and disk images, archives or PDFs that need a password,
      documents with macros. The links found are checked like the email's own. (0.6.102) Pictures, PDFs and Office

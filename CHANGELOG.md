@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.192: Adult pictures (off by default)
+
+Changes how email is judged when Adult pictures is on (the checks level goes to 130, and the service checks recent
+delivered mail again). No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Settings → Policy → Adult pictures** (`adultPictures`, `ADULT_PICTURES`), **off by default**: a small picture model,
+  adult-pictures 1.0.0 (nsfwjs's MobileNetV2, MIT, converted to ONNX; TinyPhishLLM's `model/adult-pictures/`, pinned in
+  `vendor/spruce/VENDOR.json` and downloaded by `tools/fetch-model.js` like phish-tiny), looks at up to 6 pictures an email
+  (`src/engine/adult-pictures.js`). Only its Porn and Hentai answers count, at 90% or more; "suggestive" never does.
+- **A picture alone never makes an email suspicious:** the `adult-picture` sign is a note (weight 0) alone, and weighs 2 only
+  when the email's words also say adult content or sextortion. The dashboard warns of its false alarms before it is turned on.
+- Nothing is sent anywhere and nothing of a picture is kept, only its score.
+
 ## 0.6.191: Picture checks, quick or full; one re-check setting
 
 Changes how email is judged when Picture checks is set to Full (the checks level goes to 129, and the service checks recent

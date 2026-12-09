@@ -29,6 +29,8 @@ const LIMITS = {
     budgetMs: 10000,
     ocrPictures: 2,                // (0.6.85) pictures read for words per email (readPictures: the retraining export)
     ocrPicturesFull: 6,            // (0.6.191) with the full picture check (pictureChecks: 'full')
+    adultPictures: 6,              // (0.6.192) pictures the adult-picture check looks at per email (adultPictures: true)
+    adultSide: 100,                // (0.6.192) …at least this wide and high (icons and pixels aren't looked at)
     ocrMs: 4000,
     // (0.6.115) An email whose message is one picture cut into pieces (inline pictures of one width, stacked): put back
     // together and read for words as one picture, when there are at least sliceMin pieces, at most slicePixels in all.
@@ -316,6 +318,25 @@ function qrLikely(rgba, width, height) {
     }
     return false;
 }
+// (0.6.192) The adult-picture check's score of one picture (0 to 1), or null when it can't be read; the same picture (a
+// logo in every newsletter) is scored once an instance (by its SHA-256, the last 500 kept).
+const adultMemo = new Map();
+function adultWorthReading(kind, buf) {
+    const d = pictureSize(kind, buf);
+    return !!d && d.width >= LIMITS.adultSide && d.height >= LIMITS.adultSide && d.width * d.height <= LIMITS.imagePixels;
+}
+async function adultScore(kind, buf) {
+    const AP = require('./adult-pictures');
+    if (!AP.available()) return null;
+    const key = require('crypto').createHash('sha256').update(buf).digest('hex');
+    if (adultMemo.has(key)) return adultMemo.get(key);
+    const score = await heavy(async () => {
+        try { const img = decodeImage(kind, buf); return img ? await AP.scoreOf(img.data, img.width, img.height) : null; } catch (e) { return null; }
+    });
+    if (adultMemo.size >= 500) adultMemo.delete(adultMemo.keys().next().value);
+    adultMemo.set(key, score);
+    return score;
+}
 // PNG or JPEG → { width, height, data: RGBA }; jpeg-js refuses a picture over LIMITS.imagePixels itself.
 function decodeImage(kind, buf) {
     if (kind === 'png') {
@@ -567,10 +588,10 @@ const TEXT_MAX = 2000;
 // look for a QR code (qrLikely); one that finds its corner squares is read in full. deferred counts those the quick look
 // passed over; analyze.js reads them all when a QR code was found, the email is only pictures, or it turns out suspicious
 // or worse. Attached files (pictures, PDFs, Office files) are always read in full.
-async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures } = {}) {
+async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures, adultPictures = false } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
-    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0;
+    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0, adultRead = 0, adultMax = 0;
     const sliceFiles = new Set();
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
     // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
@@ -636,6 +657,13 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         }
         const kind = kindOf(f);
         const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f);
+        // (0.6.192) The adult-picture check (off by default): up to LIMITS.adultPictures pictures an email, shown or attached,
+        // whatever Picture checks is set to; only the largest score is kept.
+        if (adultPictures && (kind === 'png' || kind === 'jpeg') && adultRead < LIMITS.adultPictures && deadline - Date.now() > 1000 && adultWorthReading(kind, buf)) {
+            adultRead++;
+            const score = await adultScore(kind, buf);
+            if (score !== null) adultMax = Math.max(adultMax, score);
+        }
         if (readPictures && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f) && ocrRead < ocrMax && deadline - Date.now() > 1000 && pictureWorthReading(kind, buf, LIMITS.ocrPixels)) {
             ocrRead++;
             // (0.6.150) With the decodes while memory is high (OCR takes as much as one). (0.6.179) Always: a picture read for
@@ -675,7 +703,8 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length };
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length,
+        ...(adultRead ? { adultPicture: { read: adultRead, score: adultMax } } : {}) };
 }
 // A picture's format by its first bytes ('' when it isn't one).
 function pictureKind(b) {

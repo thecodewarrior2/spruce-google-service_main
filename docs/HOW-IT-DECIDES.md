@@ -164,6 +164,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   the words in up to 6 pictures an email are read (OCR) for the scam and request checks, the callback check and the adult
   check; a sign found only in a picture's words says "(in a picture)". The AI is given the words of pictures only where it
   was before (an email that is only pictures, the first 2), so its input doesn't change.
+- **(0.6.192) Adult pictures** (Settings → Policy, off by default; `ADULT_PICTURES=on`): a small picture model
+  (`src/engine/adult-pictures.js`; the model is TinyPhishLLM's `model/adult-pictures/`, pinned like phish-tiny) looks at up to
+  6 pictures an email, shown or attached, at least 100 by 100 pixels. Only its Porn and Hentai answers count, at 90% or
+  more; "suggestive" never does. It can be wrong (much bare skin), so **a picture alone never makes an email suspicious**: the
+  `adult-picture` sign weighs 0 alone, and 2 when the email's words also say adult content or sextortion (`src/adult.js`).
 - **History and shares:** the first email from an address to anyone in your organization counts a little. A Drive or
   DocuSign share is judged by the person who shared it, and one outside account sharing with many of your people within
   an hour raises an alert.

@@ -21,7 +21,9 @@
 //   4. copies the references the tests use (committed, the same hashes in modelSource):
 //        model/reference/model-reference.json  -> test/fixtures/model-reference.json
 //        model/reference/input-format.jsonl    -> test/fixtures/model-input-format.jsonl
-//      and the model's files into vendor/spruce/models/phish-tiny/ (ignored by git), so the tests run.
+//        model/reference/adult-pictures-reference.json -> test/fixtures/adult-pictures-reference.json (0.6.192)
+//      and the model's files into vendor/spruce/models/phish-tiny/ and (0.6.192) vendor/spruce/models/adult-pictures/
+//      (ignored by git), so the tests run.
 // Then npm test, and the steps in CLAUDE.md (version, changelog, the maintainer's approval).
 const fs = require('fs');
 const path = require('path');
@@ -37,7 +39,12 @@ const FILES = [
     ['model/phish-tiny/vocab.txt', 'vendor/spruce/models/phish-tiny/vocab.txt'],
     ['model/phish-tiny/MODEL_CARD.md', 'vendor/spruce/models/phish-tiny/MODEL_CARD.md'],
     ['model/reference/model-reference.json', 'test/fixtures/model-reference.json'],
-    ['model/reference/input-format.jsonl', 'test/fixtures/model-input-format.jsonl']
+    ['model/reference/input-format.jsonl', 'test/fixtures/model-input-format.jsonl'],
+    // (0.6.192) The adult-picture model (Policy → Adult pictures), from its own folder, and its made-up reference.
+    ['model/adult-pictures/model.onnx', 'vendor/spruce/models/adult-pictures/model.onnx'],
+    ['model/adult-pictures/model.json', 'vendor/spruce/models/adult-pictures/model.json'],
+    ['model/adult-pictures/MODEL_CARD.md', 'vendor/spruce/models/adult-pictures/MODEL_CARD.md'],
+    ['model/reference/adult-pictures-reference.json', 'test/fixtures/adult-pictures-reference.json']
 ];
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const fail = (msg) => { console.error(`Not synced: ${msg}`); process.exit(1); };

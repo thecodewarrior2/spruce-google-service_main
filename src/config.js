@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks'];
+const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
 const PUSH_RAMP = [4, 8, 16, 16, 32];
 function pushRamp(v) {
     if (v === undefined || v === '') return PUSH_RAMP.slice();
@@ -154,6 +154,8 @@ function loadConfig(env = process.env) {
         // Spam also answers the near copies of the email from the same sender organization, Gmail confirming it on both),
         // not-safe (Phishing and Spam only) or off (identical copies only, as before).
         // (0.6.191) Picture checks: quick (a quick look for QR codes, all read when an email is suspicious) or full.
+        // (0.6.192) The adult-picture check: off (the default) or on.
+        adultPictures: String(env.ADULT_PICTURES || '').toLowerCase() === 'on' ? 'on' : 'off',
         pictureChecks: String(env.PICTURE_CHECKS || '').toLowerCase() === 'full' ? 'full' : 'quick',
         nearCopyAnswers: ['all', 'not-safe', 'off'].includes(String(env.NEAR_COPY_ANSWERS || '').toLowerCase()) ? String(env.NEAR_COPY_ANSWERS).toLowerCase() : 'all',
         // Delivered mail checked again (0.5.35; on by default, a policy setting): when a phishing list adds a
