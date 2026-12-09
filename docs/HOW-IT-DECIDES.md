@@ -58,7 +58,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   (0.6.199) **Whose number it is:** the email's page lists the numbers it gives to call. When every one is a known number
   (built in: a few support lines read from the companies' own sites; or Settings → Sender lists → Known phone numbers, your
   admins' list), the "call this number" signs aren't counted: a real invoice that gives the company's own support line
-  isn't a scam. Any other number keeps them, and a number people reported to the FTC's Do Not Call list as an unwanted
+  isn't a scam. Also known: a toll-free number learned from a safe answer on a "call this number" email from that company's
+  own confirmed domain, and only in that domain's confirmed mail (never from personal accounts, payment services or
+  platforms, mail from inside, or a number the FTC's complaints named; local numbers never). Any other number keeps them, and a number people reported to the FTC's Do Not Call list as an unwanted
   caller in the last 30 days adds 2 (`callback-number-reported`; Settings → FTC reported numbers, with a free api.data.gov
   key). The FTC doesn't verify complaints, so the number alone never decides.
 - (0.6.115) **The picture-only lure:** an email whose message is a dozen picture pieces and no text (filters that read

@@ -57,6 +57,10 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
 - the subject (`STORE_SUBJECTS`);
 - the time;
 - the checks' findings (the extension's short texts and weights);
+- (0.6.199) for a "call this number" email, up to 5 phone numbers it gives to call (the business line the scam asks the
+  reader to call), with the findings. Settings → Sender lists → Known phone numbers keeps the numbers your admins add (with
+  whose they are) and the toll-free numbers learned from safe answers (with the company's domain, who answered and which
+  email). Learned numbers are toll-free only, as those belong to businesses, never someone's own phone;
 - (0.6.158) for adult content or sextortion, that category and up to 5 names of the rules that matched (such as "hot
   singles" or "bitcoin"), never the email's words;
 - the flagged links;

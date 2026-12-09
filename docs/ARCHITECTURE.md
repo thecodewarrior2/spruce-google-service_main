@@ -774,7 +774,12 @@ All off by default, each turned on on its own Settings page with a key kept in S
   days into memory every 3 hours; `phoneContext` (`src/engine/phones.js`) asks it for the numbers a callback email gives.
   **Known phone numbers** (state `knownPhones`, number → { label, by, at }; `GET/POST /api/known-phones`, admins only;
   in the settings backup's Sender lists) and the built-in `KNOWN` list make the callback signs count 0 when every number
-  an email gives is known.
+  an email gives is known. **Learned numbers** (state `learnedPhones`, "number@domain" → { number, domain, by, at, key };
+  `pipeline.js learnPhones` on a safe answer, `unlearnPhonesOf` on Phishing or Spam, Undo through `undo.phones`; at most
+  1,000): `phones.js learnablePhones` allows only toll-free numbers of a `callback-numbers` sign, from an outside domain
+  with DMARC passing (`standing.js senderDomain`: no personal providers, not your own), not a platform or payment service,
+  not reported to the FTC. `phoneContext` counts one as known only when the email's sender is confirmed and its domain is
+  the one it was learned from.
 - **Lumu** (0.6.132): the district's open Lumu Defender incidents (`POST /api/secops/incidents/open`, every page), at most
   every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
   Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch

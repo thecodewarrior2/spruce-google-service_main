@@ -544,7 +544,8 @@ async function analyzeOnce(facts, ctx = {}) {
     // or Settings → Sender lists → Known phone numbers: ctx.knownPhones) makes the callback signs count 0; one the FTC's Do
     // Not Call complaints named (ctx.reportedPhone, src/intel/ftc.js) adds a sign.
     safe(() => require('./phones').phoneContext(signals, { subject: facts.subject, bodyText, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
-        known: ctx.knownPhones || null, reported: ctx.reportedPhone || null }));
+        known: ctx.knownPhones || null, reported: ctx.reportedPhone || null, learned: ctx.learnedPhones || null, verified,
+        senderDomain: ctx.learnedPhones ? require('../standing').senderDomain(E, facts, ctx.orgDomains || []) : null }));
     const spam = safeOne(() => signsNeedingCompany(signals, facts, inside, { verified, senderAge: net.senderAge }));
     const base = { status: ctx.trusted ? 'trusted' : 'clean', reasons: [], move: false };
     const verdict = E.applyEmailSignals(base, signals) || base;

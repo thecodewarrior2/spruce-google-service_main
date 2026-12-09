@@ -50,16 +50,21 @@ const shown = (n) => `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`;
 const isCallback = (s) => !!s && (/^callback-/.test(String(s.kind || '')) || (!s.kind && /phone number/i.test(String(s.text || ''))));
 
 // Changes the signals in place, once the other checks have given theirs. o: { subject, bodyText, attachmentText,
-// pictureText, known: Map(number → label) of your admins' (Settings), reported: (number) → { count } or null (the FTC's) }.
+// pictureText, known: Map(number → label) of your admins' (Settings), reported: (number) → { count } or null (the FTC's),
+// (0.6.199) learned: Map(number → [domains]) learned from safe answers (learnablePhones), senderDomain: the sender's
+// registrable domain (src/standing.js senderDomain), verified: Gmail confirmed the sender }. A learned number is known only
+// in mail its own domain sends, confirmed: a number learned from one sender never vouches for it in anyone else's mail.
 function phoneContext(signals, o = {}) {
     const calls = signals.filter(s => isCallback(s) && Number(s.weight) > 0);
     if (!calls.length) return;
     const numbers = numbersIn(`${o.subject || ''}\n${String(o.bodyText || '').slice(0, 20000)}\n${String(o.attachmentText || '').slice(0, 4000)}\n${String(o.pictureText || '').slice(0, 4000)}`);
     if (!numbers.length) return;
-    const labelOf = (n) => (o.known && typeof o.known.get === 'function' && o.known.get(n)) || KNOWN.get(n) || null;
+    const own = (n) => !!(o.verified && o.senderDomain && o.learned && typeof o.learned.get === 'function' && (o.learned.get(n) || []).includes(o.senderDomain));
+    const labelOf = (n) => (o.known && typeof o.known.get === 'function' && o.known.get(n)) || KNOWN.get(n) || (own(n) ? `${o.senderDomain}'s own, learned from a safe answer` : null);
     const known = numbers.filter(n => labelOf(n));
     // What the email asks the reader to call, for the record (an admin can add a number from the email's page).
-    signals.push({ weight: 0, kind: 'callback-numbers', phones: numbers.slice(0, 5),
+    // (next to the first callback sign: a record keeps the first 20 signs, and learning reads this one from it)
+    signals.splice(signals.indexOf(calls[0]) + 1, 0, { weight: 0, kind: 'callback-numbers', phones: numbers.slice(0, 5),
         text: `Phone number${numbers.length === 1 ? '' : 's'} it gives: ${numbers.slice(0, 5).map(n => `${shown(n)}${labelOf(n) ? ` (known: ${labelOf(n)})` : ''}`).join(', ')}.` });
     if (known.length === numbers.length) {
         for (const s of calls) { s.weight = 0; s.text = `${s.text} Not counted: the only number it gives is a known one (${known.map(n => labelOf(n)).join(', ')}): calling it reaches that company.`; }
@@ -72,4 +77,25 @@ function phoneContext(signals, o = {}) {
     }
 }
 
-module.exports = { KNOWN, normalize, numbersIn, phoneContext, isCallback, shown };
+// (0.6.199) Toll-free (800, 833, 844, 855, 866, 877, 888): a business's, never someone's own phone.
+const TOLL_FREE_RE = /^8(00|33|44|55|66|77|88)\d{7}$/;
+const tollFree = (n) => TOLL_FREE_RE.test(String(n || ''));
+
+// (0.6.199) The numbers a safe answer may teach, or [] with why not: only a "call this number" email (its callback-numbers
+// sign) from an outside company's own domain that Gmail confirmed, never a personal account, a platform or payment service
+// where someone else writes part of the email, mail from inside, or a number the FTC's complaints named; toll-free numbers
+// only (a local one may be a person's: an admin adds it to Known phone numbers). rec: the email's record;
+// o: { senderDomain, platform: the sender is a platform or payment service, reported: (number) → … or null }.
+function learnablePhones(rec, o = {}) {
+    if (!rec || rec.inside || rec.classroomInside || rec.relay || rec.platformNote) return { numbers: [], why: 'inside or forwarded' };
+    if (!(rec.auth && rec.auth.dmarc === 'pass')) return { numbers: [], why: 'sender not confirmed' };
+    if (!o.senderDomain) return { numbers: [], why: 'personal or own domain' };
+    if (o.platform) return { numbers: [], why: 'platform' };
+    const sg = (rec.signals || []).find(x => x && x.kind === 'callback-numbers' && Array.isArray(x.phones));
+    if (!sg) return { numbers: [], why: 'no number' };
+    if ((rec.signals || []).some(x => x && x.kind === 'callback-pay-note')) return { numbers: [], why: 'platform' };
+    const numbers = sg.phones.map(normalize).filter(n => n && tollFree(n) && !KNOWN.has(n) && !(typeof o.reported === 'function' && o.reported(n)));
+    return { numbers: [...new Set(numbers)].slice(0, 5), why: numbers.length ? null : 'no toll-free number' };
+}
+
+module.exports = { KNOWN, normalize, numbersIn, phoneContext, isCallback, shown, tollFree, learnablePhones };

@@ -2,7 +2,7 @@
 
 ## 0.6.199: Whose phone number a "call this number" email gives: known numbers and the FTC's reported numbers
 
-Changes how email is judged (checks level 132: after the update, recent delivered mail is checked again). Installation
+Changes how email is judged (checks level 133: after the update, recent delivered mail is checked again). Installation
 change (`installLevel` 11: run `bash deploy/upgrade.sh` from Cloud Shell once; it makes the secret `spruce-ftc-key`).
 
 - The "call this number" checks now look at the number itself. The email's page lists the numbers the email gives.
@@ -11,6 +11,13 @@ change (`installLevel` 11: run `bash deploy/upgrade.sh` from Cloud Shell once; i
   invoice with the company's own support line). A few support lines read from the companies' own websites are built in.
   On a flagged email's page, "Add to Known phone numbers" adds the number it gives, once you checked it on the company's
   own site or in your records. Admins only; included in the settings backup.
+- **Learned from safe answers:** a "call this number" email marked safe, from a company's own domain that Gmail confirmed,
+  teaches its toll-free numbers as that company's. A learned number counts only in that company's own confirmed mail, never
+  in another sender's, so a scammer can't get their number vouched for and then type it into a real PayPal or QuickBooks
+  invoice. Nothing is learned from personal accounts, payment services or platforms where someone else writes part of the
+  email, mail from inside, a sender Gmail couldn't confirm, or a number reported to the FTC; local numbers are never learned
+  (they may be someone's own phone: an admin adds them). Listed in Settings → Sender lists → Known phone numbers with Remove;
+  Undo, or a Phishing or Spam answer on that company's email giving the number, takes it off. Included in the settings backup.
 - **FTC reported numbers** (Settings → Threat feeds → FTC numbers): with a free api.data.gov key (Secret Manager), the
   hourly job downloads the FTC's Do Not Call complaints of the last 30 days and keeps only the reported company numbers and
   how often each was reported. A callback email giving one of them gets a sign worth 2 (`callback-number-reported`). Nothing

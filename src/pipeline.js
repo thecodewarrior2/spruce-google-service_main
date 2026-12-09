@@ -48,6 +48,7 @@ const SPAM_KEEP_MS = 180 * DAY, SPAM_SHARED = 3, SPAM_RESCUED_MAX = 300;
 const BRAND_SENDERS_MAX = 500;
 // (0.6.52) Promotional senders an admin chose to keep (Review → Promotional → Keep): at most this many companies.
 const PROMO_KEPT_MAX = 3000;
+const LEARNED_PHONES_MAX = 1000;   // (0.6.199) numbers learned from safe answers, at most
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
 const QUIET_EVERY_MS = 3 * HOUR, QUIET_END_HOUR = 6, QUIET_START_HOUR = 18;   // (0.6.189) the hourly job outside school hours
@@ -954,7 +955,7 @@ class Service {
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
         // Judged for the recipient in the organization, if the email names one; else for the admin.
         const mailbox = (facts.to || []).find(a => this.cfg.orgDomains.includes(a.split('@')[1])) || by;
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(mailbox), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         result.allowlistedUnverified = allowlisted && !verified;
         await this.selfProof(mailbox, facts, result);
         let decision = decide(result, this.cfg, {});
@@ -1164,7 +1165,59 @@ class Service {
     async knownPhoneList() {
         const all = (await this.store.getState('knownPhones')) || {};
         const builtIn = [...require('./engine/phones').KNOWN].map(([number, label]) => ({ number, label, builtIn: true }));
-        return { list: Object.entries(all).map(([number, v]) => ({ number, label: v.label, by: v.by, at: v.at })).sort((a, b) => (b.at || 0) - (a.at || 0)), builtIn };
+        const learned = (await this.store.getState('learnedPhones')) || {};
+        return { list: Object.entries(all).map(([number, v]) => ({ number, label: v.label, by: v.by, at: v.at })).sort((a, b) => (b.at || 0) - (a.at || 0)), builtIn,
+            learned: Object.entries(learned).map(([id, v]) => ({ id, number: v.number, domain: v.domain, by: v.by, at: v.at, key: v.key || null })).sort((a, b) => (b.at || 0) - (a.at || 0)) };
+    }
+    // (0.6.199) Numbers learned from safe answers (state learnedPhones: "number@domain" → { number, domain, by, at, key }): a
+    // "call this number" email marked safe, from an outside company's own domain Gmail confirmed, teaches its toll-free
+    // numbers as that domain's own (src/engine/phones.js learnablePhones). They count only in that domain's confirmed mail.
+    async learnedPhonesMap() {
+        if (!this._learnedPhones || this.now() - this._learnedPhones.at > 60000) this._learnedPhones = { at: this.now(), all: (await this.store.getState('learnedPhones').catch(() => null)) || {} };
+        const m = new Map();
+        for (const v of Object.values(this._learnedPhones.all)) if (v && v.number && v.domain) m.set(v.number, [...(m.get(v.number) || []), v.domain]);
+        return m;
+    }
+    async learnPhones(rec, by) {
+        const P = require('./engine/phones');
+        const senderDomain = ST.senderDomain(spruce.load(), { senderAddress: rec && rec.sender && rec.sender.address }, this.cfg.orgDomains);
+        const platform = !!(rec && rec.sender && (isPlatformDomain(rec.sender.address) || require('./engine/callback').PAY_SERVICES.has(senderDomain || '')));
+        const { numbers } = P.learnablePhones(rec, { senderDomain, platform, reported: await this.ftcLookup() });
+        if (!numbers.length) return [];
+        const all = Object.assign({}, (await this.store.getState('learnedPhones')) || {});
+        const added = [];
+        for (const n of numbers) {
+            const id = `${n}@${senderDomain}`;
+            if (all[id]) continue;
+            if (Object.keys(all).length >= LEARNED_PHONES_MAX) break;
+            all[id] = { number: n, domain: senderDomain, by, at: this.now(), key: rec.key };
+            added.push(id);
+        }
+        if (!added.length) return [];
+        await this.store.setState('learnedPhones', all);
+        this._learnedPhones = null;
+        await this.store.addEvent({ kind: 'settings', text: `${by} marked safe an email from ${senderDomain} that gives ${added.length === 1 ? 'a toll-free number' : `${added.length} toll-free numbers`} to call: learned as ${senderDomain}'s own (Settings → Sender lists → Known phone numbers).` });
+        return added;
+    }
+    // Taken off: Undo, an admin's Remove, or a Phishing or Spam answer on mail from that domain giving the number.
+    async forgetLearnedPhones(ids, by, why = '') {
+        const all = Object.assign({}, (await this.store.getState('learnedPhones')) || {});
+        const gone = (ids || []).filter(id => all[id]);
+        if (!gone.length) return { error: 'That number isn\'t on the list.', status: 404 };
+        for (const id of gone) delete all[id];
+        await this.store.setState('learnedPhones', all);
+        this._learnedPhones = null;
+        if (why) await this.store.addEvent({ kind: 'settings', text: `${by} ${why}: ${gone.map(id => id.replace('@', ' from ')).join(', ')}.` });
+        return { ok: true, removed: gone };
+    }
+    async unlearnPhonesOf(rec, by) {
+        const senderDomain = ST.senderDomain(spruce.load(), { senderAddress: rec && rec.sender && rec.sender.address }, this.cfg.orgDomains);
+        const sg = ((rec && rec.signals) || []).find(x => x && x.kind === 'callback-numbers' && Array.isArray(x.phones));
+        if (!senderDomain || !sg) return null;
+        const ids = sg.phones.map(n => `${n}@${senderDomain}`);
+        const all = (await this.store.getState('learnedPhones')) || {};
+        if (!ids.some(id => all[id])) return null;
+        return this.forgetLearnedPhones(ids, by, 'answered Phishing or Spam on an email giving a number learned from a safe answer, so it was taken off');
     }
     async addKnownPhone(number, label, by) {
         const n = require('./engine/phones').normalize(number);
@@ -1299,7 +1352,7 @@ class Service {
         // them a Classroom notification scored 98% on arrival and 32% here, and the two numbers couldn't be compared.
         const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
         const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, extraFacts: rec.aiContext || null, colleagues: await this.colleagueNames(), selfNameHash: this.selfNameHash(rec.user), classroom: await this.classroomContext(), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache });
         const skipped = result.ai && result.ai.skipped;
         // (0.5.66) The whole email: every sentence of its visible text (the service reads at most about 20,000
         // characters of any email), not only the 8,000 the model is given; the model's own cut of a long text keeps
@@ -1352,7 +1405,7 @@ class Service {
         // The sender counts as new if it was on arrival (by now it isn't, and that would change the rules'
         // score, not the model or the checks): from the arrival's signs, kept with them after a re-scan.
         const firstTime = rec.arrival ? !!rec.arrival.firstTime : (rec.signals || []).some(x => x && x.kind === 'first-time');
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel, colleagues: await this.colleagueNames(), isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(rec.user), aiInside: this.aiReadsInside(), lookalikes: await this.lookalikeMap(), brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             ...(ti => ({ threadSize: ti ? ti.size : null, readerWrote: ti ? ti.readerWrote : null }))(await this.threadInfoOf(rec.user, rec.threadId, facts)) });
         result.allowlistedUnverified = allowlisted && !verified;
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
@@ -1496,7 +1549,7 @@ class Service {
         // enough mailbox: new), else the service's own, with its learning period.
         const gmailTells = !!gmailHistory && (gmailHistory.received > 0 || gmailHistory.wrote || newSender(gmailHistory));
         const firstTime = !!who && (gmailTells ? newSender(gmailHistory) && now - first < DAY : !learning && now - first < DAY);
-        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
+        const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime, intel: this.intel,
             colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, readerWrote: threadInfo ? threadInfo.readerWrote : null, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
@@ -3174,6 +3227,10 @@ class Service {
         const standing = (falseAlarm && !noRemember) || (!falseAlarm && !spam) ? await this.standingAnswer(rec, by, falseAlarm ? 'safe' : 'phish').catch(e => { this.log.error('sender standing:', e); return null; }) : null;
         // (0.6.94) Marked safe, an email signed with another staff member's name: its account sends under staff names (a school
         // system, a merge tool, a shared office account); not checked for that again (staff-names.js).
+        // (0.6.199) Phone numbers: a safe answer teaches a company's own toll-free numbers; Phishing or Spam takes them off.
+        let phonesLearned = [];
+        if (falseAlarm && !noRemember) phonesLearned = await this.learnPhones(rec, by).catch(e => { this.log.error('learned phones:', e); return []; });
+        if (!falseAlarm) await this.unlearnPhonesOf(rec, by).catch(e => this.log.error('learned phones:', e));
         let staffSenderAdded = null;
         if (falseAlarm && !noRemember) {
             const sn = (rec.signals || []).find(x => x && x.kind === 'inside-name-mismatch' && x.address);
@@ -3201,8 +3258,8 @@ class Service {
         // (0.6.39) Undo takes back what this answer added to a list too. (0.6.129) An entry this answer only widened (verified to
         // both, or unverified to both) goes back to what it matched.
         const newSpamSender = spamSenderAdded && !spamSenderWidened && !(await this.spamSenderWas(spamSenderAdded, rec));
-        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near)
-            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}) });
+        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near || phonesLearned.length)
+            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}, phonesLearned.length ? { phones: phonesLearned } : {}) });
         // A false alarm loses the Suspicious label it was given (0.5.33).
         if (falseAlarm && rec.suspiciousLabel) {
             try { const sl = await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName, { create: false }); if (sl) await this.gmail.modify(rec.user, rec.messageId, [], [sl]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
@@ -3261,6 +3318,7 @@ class Service {
         if (u.spamSender) await this.removeSpamSender(u.spamSender, by).catch(() => {});
         if (u.spamSenderMatch) await this.restoreSpamSenderMatch(u.spamSenderMatch.key, u.spamSenderMatch.match).catch(() => {});   // (0.6.129)
         if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true }).catch(() => {});   // (0.6.94)
+        if (u.phones) await this.forgetLearnedPhones(u.phones, by).catch(() => {});   // (0.6.199)
         if (u.remembered) await this.forgetAnswer(u.remembered, by, { quiet: true }).catch(() => {});
         if (u.near) await this.forgetNear(u.near, by, { quiet: true }).catch(() => {});   // (0.6.159)
         if (u.standing) await this.standingUndo(u.standing).catch(() => {});
@@ -4805,7 +4863,7 @@ class Service {
                 // (0.6.85) The facts beyond the email as they were on arrival (the record's aiContext; an email recorded before
                 // 0.6.85: Gmail's category and the unsubscribe marker read now, the rest unknown), and the words in its
                 // documents and pictures, read now (never stored).
-                const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
+                const result = await analyze(facts, { pictureChecks: this.cfg.pictureChecks, adultPictures: this.cfg.adultPictures, staff: this.staffDirectory(), staffNameSenders: await this.staffNameSendersSet(), knownPhones: await this.knownPhonesMap(), reportedPhone: await this.ftcLookup(), learnedPhones: await this.learnedPhonesMap(), historySince: await this.historySince(), mailbox: rec.user, orgDomains: this.cfg.orgDomains, allowLinkDomains: await this.allowLinkDomainsNow(), trusted: allowlisted && verified, firstTime: false, intel: this.intel, keepAiFacts: true, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
                     // (0.6.123) Pictures read for words as on arrival (an email of pictures only), not every email's photos.
                     extraFacts: rec.aiContext || this.arrivalFacts(msg, facts, null, null), now: rec.receivedAt || this.now() });
                 // The model learns English only (an email clearly in another language is left out, and counted).

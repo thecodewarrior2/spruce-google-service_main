@@ -983,7 +983,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         'GET /api/staff-name-senders': async () => ({ list: await service.staffNameSenderList() }),
         // (0.6.199) Settings → Sender lists → Known phone numbers: add { number, label } or remove { remove: number }. Admins only.
         'GET /api/known-phones': async () => service.knownPhoneList(),
-        'POST /api/known-phones': async (q, body, admin) => (body.remove ? service.removeKnownPhone(String(body.remove), admin.email) : service.addKnownPhone(String(body.number || ''), String(body.label || ''), admin.email)),
+        'POST /api/known-phones': async (q, body, admin) => (body.forget ? service.forgetLearnedPhones([String(body.forget)], admin.email, 'removed a phone number learned from a safe answer') : body.remove ? service.removeKnownPhone(String(body.remove), admin.email) : service.addKnownPhone(String(body.number || ''), String(body.label || ''), admin.email)),
         'POST /api/staff-name-senders': async (q, body, admin) => service.removeStaffNameSender(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         'POST /api/promotional-spam': async (q, body, admin) => service.removePromoSpam(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         // (0.6.56) Remembered Not phishing answers: the list (moderators see it), and an admin removes one.

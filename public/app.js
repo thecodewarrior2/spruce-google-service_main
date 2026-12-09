@@ -1949,6 +1949,16 @@
                     h('td', {}, h('button', { class: 'btn sm', type: 'button', onclick: remove(x.number) }, 'Remove')))))))
                 : h('p', { class: 'muted', text: 'None added yet.' }),
             h('div', { class: 'actions' }, number, label, add),
+            h('h3', { text: 'Learned from safe answers' }),
+            h('p', { class: 'small muted', text: 'A "call this number" email marked safe, from a company\'s own domain that Gmail confirmed, teaches its toll-free numbers as that company\'s. Each counts only in that company\'s own confirmed mail, never in anyone else\'s. Not learned from personal accounts, payment services or platforms where someone else writes part of the email, mail from inside, or a number reported to the FTC; local numbers are never learned (add them above). Undo, a Phishing or Spam answer on that company\'s email giving the number, or Remove takes one off.' }),
+            (d.learned || []).length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Company domain', 'Learned', ''].map(t => h('th', { text: t })))),
+                h('tbody', {}, d.learned.map(x => h('tr', {}, h('td', { 'data-label': 'Number', text: phoneShown(x.number) }), h('td', { 'data-label': 'Company domain', text: x.domain }),
+                    h('td', { 'data-label': 'Learned', class: 'small' }, `${x.by || ''}${x.at ? `, ${when(x.at)}` : ''}${x.key ? ' ' : ''}`, x.key ? h('a', { href: `#/message?${q({ key: x.key })}`, text: '(the email)' }) : null),
+                    h('td', {}, h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                        if (!window.confirm(`Remove ${phoneShown(x.number)} (${x.domain})? Its "call this number" emails are counted again.`)) return;
+                        try { await api('/api/known-phones', { method: 'POST', body: { forget: x.id } }); toast('Removed.'); render(); } catch (e) { toast(e.message, { error: true }); }
+                    } }, 'Remove')))))))
+                : h('p', { class: 'muted small', text: 'None learned yet.' }),
             h('details', {}, h('summary', { class: 'small', text: `Built in (${num(d.builtIn.length)}): read from each company's own website` }),
                 h('ul', { class: 'small plain-list' }, d.builtIn.map(x => h('li', { text: `${phoneShown(x.number)}: ${x.label}` })))));
     }
