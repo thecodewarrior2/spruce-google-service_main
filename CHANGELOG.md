@@ -2,7 +2,7 @@
 
 ## 0.6.192: Adult pictures (off by default)
 
-Changes how email is judged when Adult pictures is on (the checks level goes to 130, and the service checks recent
+Changes how email is judged when Adult pictures is on (the checks level goes to 131, and the service checks recent
 delivered mail again). No installation change (`installLevel` stays 10): Settings → Update installs it.
 
 - **Settings → Policy → Adult pictures** (`adultPictures`, `ADULT_PICTURES`), **off by default**: a small picture model,
