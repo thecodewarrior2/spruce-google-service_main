@@ -80,3 +80,7 @@ test('0.6.206: the DMARC exception in Review: for moderators too, no project ID,
     assert.match(js, /d\.dmarcToCheck && d\.dmarcToCheck\.length/);
     assert.match(js, /\['Address', 'Proof it needs', 'Made by', 'When', 'From the email', ''\]/);
 });
+
+test('0.6.206: Google quarantine\'s screen-reader text stays inside the phone menu\'s scroller', () => {
+    assert.match(css, /\.side-external\s*\{\s*position:\s*relative/);
+});

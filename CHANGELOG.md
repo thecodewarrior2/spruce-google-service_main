@@ -14,6 +14,8 @@ No change to how email is judged: an exception works as before (checks level sta
   keeps or removes it (both are noted in Activity too).
 - **Settings → Sender lists → DMARC exceptions** shows, for each: made by (and as what), when, from the email (it opens
   it), who kept it, and **Keep it** beside one waiting.
+- Fixed (0.6.205): on a phone, Mail's pages were 534 px wide: Google quarantine's screen-reader text sat outside the menu's
+  sideways scroller.
 
 ## 0.6.205: Fewer, clearer menus: a Settings overview, one Threat feeds page, Health in three groups
 

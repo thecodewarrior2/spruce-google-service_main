@@ -1089,5 +1089,5 @@ details.join-row > summary { display: flex; flex-wrap: wrap; align-items: baseli
 details.join-row > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .join-name { font-weight: 650; font-size: 15.5px; }
 .join-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
-.side-external { display: flex; }
+.side-external { position: relative; }   /* keeps its screen-reader text inside the phone menu's scroller */
 .btn-stack { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
