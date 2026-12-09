@@ -1422,7 +1422,7 @@
     async function combinedPage() {
         const days = Number(new URLSearchParams((location.hash.split('?')[1] || '')).get('days')) || 14;
         const d = await api(`/api/combined?days=${days}`);
-        const WORDS = { move: 'Moved / would move', suspicious: 'Suspicious', none: 'Left alone' };
+        const WORDS = { move: 'Moved / would move', spam: 'Spam', suspicious: 'Suspicious', none: 'Left alone' };
         const CH = { links: 'links to a site it never used', reply: 'a new Reply-To', attach: 'a first attachment', dkim: 'another signing domain', via: 'another mail service', fanout: 'sent to 10+ of your people', fanoutWide: 'sent to 30+ of your people' };
         const KIND = { company: 'company Gmail confirmed', personal: 'personal account', unconfirmed: 'sender Gmail couldn\'t confirm', inside: 'inside' };
         const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Combined score (preview)' }),
@@ -1435,20 +1435,21 @@
         const a = d.answered;
         const row = (name, o, good) => h('tr', {}, h('td', { text: name }), h('td', { text: num(o.n) }),
             h('td', { text: `${num(o.movedToday)} → ${num(o.movedCombined)}` }), h('td', { text: `${num(o.flaggedToday)} → ${num(o.flaggedCombined)}` }),
+            h('td', { text: `${num(o.spamToday)} → ${num(o.spamCombined)}` }),
             h('td', { class: 'small', text: `${num(o.newlyFlagged)} newly flagged, ${num(o.noLongerFlagged)} no longer` }));
         const answeredCard = h('section', { class: 'card' }, h('h2', { text: 'On the emails your admins answered' }),
-            h('p', { class: 'sub', text: 'Who is right: fewer Safe emails flagged and moved is better; fewer Phishing emails flagged or moved is worse. "Flagged" is moved or suspicious.' }),
-            a.phishing.n + a.safe.n + a.spam.n ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Answer', 'Emails', 'Moved: today → combined', 'Flagged: today → combined', 'Changed'].map(t => h('th', { text: t })))),
+            h('p', { class: 'sub', text: 'Who is right: fewer Safe emails flagged and moved is better; fewer Phishing emails flagged or moved is worse. "Flagged" is moved or suspicious as phishing; Spam is its own outcome (moved as spam), counted apart.' }),
+            a.phishing.n + a.safe.n + a.spam.n ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Answer', 'Emails', 'Moved: today → combined', 'Flagged: today → combined', 'Spam: today → combined', 'Changed'].map(t => h('th', { text: t })))),
                 h('tbody', {}, row('Phishing', a.phishing), row('Safe (false alarms)', a.safe), row('Spam', a.spam)))) : h('p', { class: 'muted', text: 'No email with a combined score has been answered yet.' }));
         const m = d.matrix;
         const matrixCard = h('section', { class: 'card' }, h('h2', { text: `Every email recorded (${num(d.withShadow)})` }),
             h('p', { class: 'sub', text: 'Rows: today\'s verdict. Columns: the combined score\'s. The diagonal is where they agree.' }),
-            h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Today \\ combined' }), ['move', 'suspicious', 'none'].map(v => h('th', { text: WORDS[v] })))),
-                h('tbody', {}, ['move', 'suspicious', 'none'].map(t => h('tr', {}, h('th', { text: WORDS[t] }), ['move', 'suspicious', 'none'].map(v => h('td', { class: t === v ? 'muted' : null, text: num(m[t][v]) }))))))));
+            h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Today \\ combined' }), ['move', 'spam', 'suspicious', 'none'].map(v => h('th', { text: WORDS[v] })))),
+                h('tbody', {}, ['move', 'spam', 'suspicious', 'none'].map(t => h('tr', {}, h('th', { text: WORDS[t] }), ['move', 'spam', 'suspicious', 'none'].map(v => h('td', { class: t === v ? 'muted' : null, text: num(m[t][v]) }))))))));
         const u = d.unrecorded;
         const unrecCard = h('section', { class: 'card' }, h('h2', { text: 'On the mail today\'s checks leave alone' }),
             h('p', { class: 'sub', text: `Nothing is recorded about an ordinary email, so a sample is kept as numbers only: one in ${u.sampleEvery}, and every one the combined score would flag (with its mailbox, Gmail's message id and the sender's domain, to look it up). This is what it would add that today\'s checks don\'t catch, and what new false alarms would cost.` }),
-            u.sampled ? h('p', { text: `${num(u.sampled)} sampled: per 1,000 such emails it would flag ${u.flagsPer1000} as suspicious and move ${u.movesPer1000}.` }) : h('p', { class: 'muted', text: 'No sample yet (written every 10 minutes).' }),
+            u.sampled ? h('p', { text: `${num(u.sampled)} sampled: per 1,000 such emails it would flag ${u.flagsPer1000} as suspicious, move ${u.movesPer1000} and call ${u.spamPer1000 === undefined ? 0 : u.spamPer1000} spam.` }) : h('p', { class: 'muted', text: 'No sample yet (written every 10 minutes).' }),
             u.extra.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Day', 'Mailbox', 'Sender', 'Combined', 'Why'].map(t => h('th', { text: t })))),
                 h('tbody', {}, u.extra.map(x => h('tr', {}, h('td', { 'data-label': 'Day', text: x.day }), h('td', { 'data-label': 'Mailbox', text: x.user }), h('td', { 'data-label': 'Sender', text: x.sender }),
                     h('td', { 'data-label': 'Combined', text: `${WORDS[x.verdict]} (${x.L})` }),
@@ -1471,7 +1472,8 @@
         const how = h('details', { class: 'card' }, h('summary', { text: 'How it is worked out (starting values)' }),
             h('ul', { class: 'small' },
                 h('li', { text: `Start by sender: ${Object.entries(v.prior).map(([k, x]) => `${KIND[k] || k} ${x}`).join(', ')}; a first email from the address adds a little.` }),
-                h('li', { text: `Proof decides alone (a sender on a threat list, a look-alike of your domain or a company you deal with, your Lumu incidents). Every other sign is a clue: related clues count once, each point ${v.cluePerPoint}.` }),
+                h('li', { text: `Proof decides alone (a sender on a threat list, a look-alike of your domain or a company you deal with, headers a mail program writes once repeated, your Lumu incidents). Every other sign is a clue: related clues count once, each point ${v.cluePerPoint}, and one clue never moves an email alone: that needs a second, unrelated kind of evidence (another clue, the AI, or a change from the sender's usual mail).` }),
+                h('li', { text: 'Spam evidence (Spamhaus\'s spam list, a mail system\'s spam mark, a bulk tool\'s marks, padded filler, the AI\'s spam answer for a sender Gmail couldn\'t confirm) adds no phishing points: it leads to Spam when nothing points at phishing.' }),
                 h('li', { text: `The AI: its evidence times how far it is trusted here: ${Object.entries(v.aiTrust).map(([k, x]) => `${k} ${x}`).join(', ')}. A low AI score counts at most a little against.` }),
                 h('li', { text: `Change from the sender's usual mail: ${Object.entries(v.change).map(([k, x]) => `${CH[k] || k} +${x}`).join(', ')}; an answer in a conversation the reader wrote in counts against.` }),
                 h('li', { text: `Suspicious from ${v.suspiciousAt}, moved from ${v.moveAt}. Mail from inside is never moved on the AI or a change alone.` }),
@@ -1521,14 +1523,19 @@
                     { name: 'Points today', num: true, get: r => (r.currentRange ? `${pts(r.current)} (${pts(r.currentRange[0])}–${pts(r.currentRange[1])})` : pts(r.current)), sort: r => r.current },
                     { name: 'Proposed', num: true, get: r => `${pts(r.proposed)}${r.interval ? ` (${pts(r.interval[0])}–${pts(r.interval[1])})` : ''}`, sort: r => r.proposed },
                     { name: 'Change', get: r => CHANGE_WORDS[r.change] || r.change },
-                    { name: 'Answers', num: true, get: r => num(r.n), sort: r => r.n }, { name: 'Phishing', num: true, get: r => num(r.phishing), sort: r => r.phishing }, { name: 'Safe', num: true, get: r => num(r.safe), sort: r => r.safe }], p.signs)),
+                    { name: 'Answers', num: true, get: r => num(r.n), sort: r => r.n }, { name: 'Phishing', num: true, get: r => num(r.phishing), sort: r => r.phishing }, { name: 'Safe', num: true, get: r => num(r.safe), sort: r => r.safe },
+                    // (0.6.196) How often the sign is on the mail today's checks leave alone (the combined score's sample).
+                    ...(p.ordinary ? [{ name: 'On mail left alone, per 1,000', num: true, get: r => String(r.ordinaryPer1000 || 0), sort: r => r.ordinaryPer1000 || 0 }] : [])], p.signs)),
             // (0.6.168) The proposal as a whole, by its held-out effect: a warning when it would move more Safe or catch fewer Phishing.
             p.verdict && p.verdict.kind === 'worse' ? h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', { class: 'grow' }, h('b', { text: 'Not worth taking as a whole. ' }), `On held-out answers these points would ${[p.verdict.moreFalse ? 'judge more answered Safe emails unwanted' : '', p.verdict.fewerCaught ? 'catch fewer answered Phishing' : ''].filter(Boolean).join(' and ')} than today's (Expected effect below). Single signs whose interval is clearly away from today's points can still be worth changing.`)) : null,
             h('section', { class: 'card spaced' }, h('h2', { text: 'Expected effect' }),
                 h('div', { class: 'sub', text: `How the answered emails would be judged with the proposed points, compared with today's. Measured on held-out answers: each email judged with points worked out without it (${e.folds}-fold cross-validation), not on the answers the points were fitted to. Only the rule points change here; the AI lines stay as they are (${pct(p.aiSuspicious)} suspicious, ${pct(p.aiThreshold)} moved).` }),
                 dataTable([{ name: 'Answered emails', get: r => r.name }, { name: 'Today', num: true, get: r => num(r.now) }, { name: 'With the proposal', num: true, get: r => num(r.after) },
-                    { name: 'Change', num: true, get: r => change(r.now, r.after) }, { name: 'Which', get: r => r.detail }], effectRows)),
+                    { name: 'Change', num: true, get: r => change(r.now, r.after) }, { name: 'Which', get: r => r.detail }], effectRows),
+                // (0.6.196) And on the mail nobody answers: what the proposal would add there (false alarms nobody has seen yet).
+                p.ordinary ? h('p', { class: 'small', text: `On the mail today's checks leave alone (${num(p.ordinary.sampled)} sampled, one in 20, numbers only): per 1,000 such emails the proposal would flag ${p.ordinary.newlyFlagged} and move ${p.ordinary.newlyMoved} that today's points leave alone. Most of that mail is genuine, so these are mostly new false alarms.` })
+                    : h('p', { class: 'small muted', text: 'No sample of the mail today\'s checks leave alone yet (Health → Combined score keeps one): what the proposal would add to ordinary mail can\'t be measured yet.' })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'The AI\'s move line, by sender' }),
                 h('div', { class: 'sub', text: `For each kind of sender, a line that keeps false alarms (answered Safe at or above it) at today's count or fewer while catching at least as many answered Phishing as today's ${pct(p.aiThreshold)}. Chosen by ${p.folds}-fold cross-validation: in each fold, the middle of the range of such lines on the other answers, then measured on the held-out answers; the proposal is the folds' median line. The counts are the held-out ones (each fold's own line), summed over the folds. One line for everyone is all Settings → Policy has today.` }),
                 dataTable([{ name: 'Sender', get: r => r.label }, { name: 'Answers with an AI score', num: true, get: r => (r.phishing !== undefined ? `${num(r.phishing)} phishing, ${num(r.safe)} safe` : '–') },
@@ -1550,10 +1557,11 @@
             h('section', { class: 'card spaced' }, h('h2', { text: 'How it is worked out' }),
                 h('ul', { class: 'plain-list small' },
                     h('li', { text: `The answers: every email an admin answered Phishing (1) or Safe (0) in the last ${num(p.days || 0)} days, copies of one email once. The records are kept ${num(p.recordDays || 0)} days here; for older answers a short entry is kept in the answers log (only the answer, its date, the signs' kinds and points, the scores, the kind of sender and a one-way code for the campaign: no text, address or domain), as long as Settings → Policy → Answers kept for Proposed weights says. Longer gives steadier weights; but older answers may describe tricks no longer used. ${leftText}` }),
-                    h('li', { text: 'The fit: a logistic regression on each sign (there or not), the AI\'s phishing score and the kind of sender, with an L2 penalty that pulls weak evidence towards 0, and Phishing and Safe weighted equally however many of each there are.' }),
+                    h('li', { text: `The fit: a logistic regression on each sign (there or not) and the kind of sender, with an L2 penalty that pulls weak evidence towards 0, and Phishing and Safe weighted equally however many of each there are. As the policy uses them: it moves on the points or on the AI's score, never adding the two, so the points are learned on the answered emails the AI's score alone doesn't move (${num((p.aiDecided || {}).phishing || 0)} Phishing and ${num((p.aiDecided || {}).safe || 0)} Safe it moves are left out of the fit, not of the expected effect), without the AI's score beside them.` }),
+                    p.todayPoints ? h('li', { text: `Today's points: an answer keeps the points its signs had when the email was judged. A sign whose points changed since is read with its points at checks level ${p.todayPoints.level} (${num(p.todayPoints.remapped)} answered email${p.todayPoints.remapped === 1 ? '' : 's'} corrected); a sign with several levels of evidence keeps each email's own${p.todayPoints.varies.length ? ` (${p.todayPoints.varies.slice(0, 8).map(weightLabel).join(', ')})` : ''}.` }) : null,
                     h('li', { text: `The points: a sign's weight is divided by what one of today's points is worth on the same answers (${p.scale.anchor === 'today' ? `${p.scale.todayPointLogOdds} in log-odds, so one point is ${p.scale.pointsPerLogOdds} per unit of log-odds` : 'today\'s points carried almost nothing, so a fixed scale is used: 5 points = odds of 95 to 5'}). One proposed point is the same evidence as one point today, so 3 and 5 keep their meaning. Never below 0; rounded to half a point.` }),
                     h('li', { text: `The minimums: at least ${p.minimums.perAnswer} answered Phishing and ${p.minimums.perAnswer} answered Safe; a sign seen on at least ${p.minimums.perSign}; ${p.minimums.perKind} of each with an AI score for a sender kind's line.` }),
-                    h('li', { text: 'What it can\'t know: only emails the checks recorded get answered, so a sign\'s effect on mail nobody saw isn\'t measured. Read only from the records and the answers log: the signs, the AI score and the sender check, never an email\'s text.' }))),
+                    h('li', { text: 'What it can\'t know: only emails the checks recorded get answered. How often a sign is on the rest is read from the combined score\'s sample (one in 20 of the mail left alone, the signs\' kinds and points only), not from answers. Read only from the records, the answers log and that sample: never an email\'s text.' }))),
             foot];
     }
     // (0.6.137) Health → Statistics: every recorded number on one page, side by side by what judged the email (the checks

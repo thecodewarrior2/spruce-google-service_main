@@ -4,7 +4,7 @@
 // about (state/shadow-<day>). Judges nothing.
 const C = require('../combined');
 const DAY = 24 * 60 * 60 * 1000;
-const V = ['move', 'suspicious', 'none'];
+const V = ['move', 'spam', 'suspicious', 'none'];   // (0.6.196: spam, its own outcome)
 
 // The answer an admin gave: 'phishing', 'safe', 'spam', or null (none, "Not sure", or given by the service itself).
 function answerOf(r) {
@@ -20,18 +20,18 @@ function view(records, shadowDays, { now = Date.now(), days = 14 } = {}) {
     const rs = (records || []).filter(r => r && r.processedAt >= since && r.action !== 'promo');
     const withShadow = rs.filter(r => r.shadow && r.shadow.verdict);
     const matrix = Object.fromEntries(V.map(t => [t, Object.fromEntries(V.map(s => [s, 0]))]));
-    const blank = () => ({ n: 0, flaggedToday: 0, flaggedCombined: 0, movedToday: 0, movedCombined: 0, newlyFlagged: 0, noLongerFlagged: 0, newlyMoved: 0, noLongerMoved: 0 });
+    const blank = () => ({ spamToday: 0, spamCombined: 0, n: 0, flaggedToday: 0, flaggedCombined: 0, movedToday: 0, movedCombined: 0, newlyFlagged: 0, noLongerFlagged: 0, newlyMoved: 0, noLongerMoved: 0 });
     const answered = { phishing: blank(), safe: blank(), spam: blank() };
     const changes = {};
     const differ = [];
     for (const r of withShadow) {
-        const t = C.todayOf(r.action), s = r.shadow.verdict;
+        const t = C.todayOf(r.action, r.trigger), s = V.includes(r.shadow.verdict) ? r.shadow.verdict : 'none';
         matrix[t][s]++;
         const a = answerOf(r);
         for (const c of r.shadow.changes || []) { const x = changes[c] || (changes[c] = { all: 0, phishing: 0, safe: 0 }); x.all++; if (a === 'phishing' || a === 'safe') x[a]++; }
         if (a) {
             const o = answered[a];
-            o.n++; o.flaggedToday += flagged(t); o.flaggedCombined += flagged(s); o.movedToday += t === 'move'; o.movedCombined += s === 'move';
+            o.n++; o.spamToday += t === 'spam'; o.spamCombined += s === 'spam'; o.flaggedToday += flagged(t); o.flaggedCombined += flagged(s); o.movedToday += t === 'move'; o.movedCombined += s === 'move';
             o.newlyFlagged += !flagged(t) && flagged(s); o.noLongerFlagged += flagged(t) && !flagged(s); o.newlyMoved += t !== 'move' && s === 'move'; o.noLongerMoved += t === 'move' && s !== 'move';
         }
         if (t !== s) differ.push({ key: r.key, at: r.receivedAt || r.processedAt, sender: (r.sender && r.sender.domain) || '', today: t, combined: s, answer: a,
@@ -47,7 +47,7 @@ function view(records, shadowDays, { now = Date.now(), days = 14 } = {}) {
     return {
         days, recorded: rs.length, withShadow: withShadow.length, matrix, answered, changes,
         differ: differ.slice(0, 80), differCount: differ.length,
-        unrecorded: { sampled: sampled.length, sampleEvery: C.SAMPLE_EVERY, flagsPer1000: per1000('suspicious'), movesPer1000: per1000('move'), flaggedRows: rows.filter(x => x.v !== 'none').length, extra },
+        unrecorded: { sampled: sampled.length, sampleEvery: C.SAMPLE_EVERY, flagsPer1000: per1000('suspicious'), movesPer1000: per1000('move'), spamPer1000: per1000('spam'), flaggedRows: rows.filter(x => x.v !== 'none').length, extra },
         values: { moveAt: C.MOVE_AT, suspiciousAt: C.SUSPICIOUS_AT, prior: C.PRIOR, aiTrust: C.AI_TRUST, change: C.CHANGE, cluePerPoint: C.CLUE_PER_POINT, proof: [...C.PROOF], version: C.VERSION }
     };
 }

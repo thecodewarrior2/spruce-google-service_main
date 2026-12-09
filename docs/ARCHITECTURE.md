@@ -517,10 +517,18 @@ sender's usual mail (the context facts' history breaks, how many of your people 
 in) and the AI's log-odds times a trust that depends on those, into one score. `pipeline.recordOf` keeps it on every
 record (`rec.shadow`); `noteShadow` puts one unrecorded email in 20, and every one it would flag, in a buffer written every
 10 minutes to `state/shadow-<day>` (`store.addShadowRows`, array union, no read; a day older than 35 days is deleted).
-`GET /api/combined` (`src/dashboard/combined-view.js`) compares it with today's verdicts. It judges nothing (no checks
+`GET /api/combined` (`src/dashboard/combined-view.js`) compares it with today's verdicts. (0.6.196) Verdicts: move, spam
+(spam evidence, `SPAM`, only when nothing points at phishing; today's spam moves by `rec.trigger`), suspicious, none; a move
+on one clue group alone is suspicious (`single`). Sample rows also keep `sg`, the signs' kinds and points (no text), which
+`weights.js ordinaryOf` reads. It judges nothing (no checks
 level), and `COMBINED_SCORE=off` turns it off.
 
 ## Proposed weights
+
+(0.6.196) `todayPoints` reads each row with today's points (a sign one number at each checks level, `ver.checks`, takes the
+newest; one that varies keeps each row's own); the fit leaves out the rows the AI's score moves alone (`aiMoves`) and has
+no AI feature (the policy ORs them); `ordinaryOf` reads the combined score's sample (`opts.sample`) for each sign's rate
+on unflagged mail and what the proposal would add there, which also counts in `verdictOf`.
 
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
 again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row

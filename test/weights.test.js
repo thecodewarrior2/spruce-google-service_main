@@ -313,7 +313,7 @@ test('outside-org is left out of the fit and listed apart; the verdict follows t
     assert.ok(!p.signs.some(s => s.key === 'outside-org'), 'not among the proposed signs');
     assert.ok(!p.few.some(s => s.key === 'outside-org'));
     const ex = p.excluded.find(s => s.key === 'outside-org');
-    assert.ok(ex && ex.current === 1 && ex.phishing === 60, JSON.stringify(p.excluded));
+    assert.ok(ex && ex.current === 1 && ex.phishing === 60 - p.aiDecided.phishing, JSON.stringify(p.excluded));
     // The verdict follows the held-out effect: more Safe moved or flagged is "worse", whatever else it catches.
     const more = p.effect.safe.movedAfter > p.effect.safe.movedNow || p.effect.safe.flaggedAfter > p.effect.safe.flaggedNow;
     assert.equal(p.verdict.kind === 'worse', more || p.effect.phishing.flaggedAfter < p.effect.phishing.flaggedNow || p.effect.phishing.movedAfter < p.effect.phishing.movedNow);
@@ -327,4 +327,41 @@ test('the verdict: worse when more Safe would be judged unwanted or fewer Phishi
     assert.equal(W.verdictOf(e(10, 8, 30, 25, 5, 5, 9, 8)).kind, 'worse');
     assert.equal(W.verdictOf(e(10, 8, 30, 25, 5, 6, 9, 9)).kind, 'better');
     assert.equal(W.verdictOf(e(10, 10, 30, 30, 5, 5, 9, 9)).kind, 'same');
+});
+
+test('0.6.196: today\'s points: a sign whose points changed between checks levels is read at the newest; one that varies keeps its own', () => {
+    const recs = [];
+    for (let i = 0; i < 80; i++) {
+        const phish = i % 2 === 0, old = i < 40;
+        const signs = [['dup-made-up', old ? 2 : 4]];
+        if (i % 4 === 0) signs.push(['levels-made-up', i % 8 === 0 ? 2 : 5]);
+        recs.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: 0.2, extra: { ver: { app: 'x', checks: old ? 100 : 131, model: '' } } }));
+    }
+    const p = W.proposal(recs, { boot: 5 });
+    assert.equal(p.todayPoints.level, 131);
+    assert.equal(p.signs.concat(p.few).find(s => s.key === 'dup-made-up').current, 4, 'not the old 2');
+    assert.equal(p.todayPoints.remapped, 40);
+    assert.ok(p.todayPoints.varies.includes('levels-made-up'));
+});
+
+test('0.6.196: the points are learned where they decide: the emails the AI moves alone are left out of the fit, not of the effect', () => {
+    const recs = [];
+    for (let i = 0; i < 200; i++) recs.push(rec(i, i < 80 ? 'phishing' : 'safe', i < 80 && i % 2 ? [['lure-made-up', 2]] : [], { ai: i < 40 ? 0.99 : 0.2 }));
+    const p = W.proposal(recs, { boot: 5, aiThreshold: 0.9 });
+    assert.deepEqual(p.aiDecided, { phishing: 40, safe: 0 });
+    assert.equal(p.phishing, 80, 'every answered Phishing still counted');
+    assert.equal(p.effect.emails, 200);
+});
+
+test('0.6.196: on the mail today\'s checks leave alone: how often each sign is there, and what the proposal would add', () => {
+    const sample = [{ day: '2026-12-01', rows: [
+        ...Array.from({ length: 98 }, () => ({ s: 1, k: 'company', a: 0.1, sg: { 'outside-org': 1 } })),
+        { s: 1, k: 'company', a: 0.1, sg: { 'outside-org': 1, 'lure-made-up': 2 } }, { s: 1, k: 'unconfirmed', a: 0.1, sg: { 'lure-made-up': 2 } },
+        { s: 0, k: 'company', a: 0.1, sg: { 'lure-made-up': 2 } }] }];
+    const o = W.ordinaryOf(sample, new Map([['lure-made-up', 6]]), new Map(), { aiThreshold: 0.9, aiSuspicious: 0.65 });
+    assert.equal(o.sampled, 100, 'only the rows drawn at random');
+    assert.equal(o.perSign['lure-made-up'], 20);
+    assert.equal(o.flaggedNow, 0); assert.equal(o.movedAfter, 20); assert.equal(o.newlyMoved, 20);
+    assert.equal(W.ordinaryOf([], new Map(), new Map(), { aiThreshold: 0.9, aiSuspicious: 0.65 }), null);
+    assert.equal(W.verdictOf({ safe: { movedNow: 1, movedAfter: 1, flaggedNow: 1, flaggedAfter: 1 }, phishing: { movedNow: 1, movedAfter: 1, flaggedNow: 1, flaggedAfter: 1 } }, o).kind, 'worse');
 });

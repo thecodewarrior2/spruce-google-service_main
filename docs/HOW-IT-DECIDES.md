@@ -178,7 +178,11 @@ answers say each sign's points should be (a sign mostly on false alarms fewer, o
 and the kind of sender taken into account), with an interval, the answers it rests on and the expected effect on held-out
 answers. It is a proposal: nothing about how email is judged changes until the maintainer applies new weights in a later
 version. (0.6.164) It learns from the answers of the last 90 days by default (Settings → Policy → Answers kept for
-Proposed weights, 35 to 365 days), kept as short entries without any of the email's text.
+Proposed weights, 35 to 365 days), kept as short entries without any of the email's text. (0.6.196) It reads every answer
+with today's points (an answer from before a sign's points changed told it the old ones), learns the points where they
+decide (the policy moves on the points or on the AI's score, never their sum, so on the answered emails the AI's score
+doesn't move alone, without that score beside them), and counts how often each sign is on the mail today's checks leave
+alone (the combined score's sample), so that a sign common on ordinary mail isn't raised without the cost being shown.
 
 ## The combined score (0.6.195, a preview that decides nothing)
 
@@ -197,6 +201,11 @@ It adds evidence from three questions:
 2. **What did the rules find?** Proof decides alone, as today: a sender on a threat list, a look-alike of your domain or
    of a company you deal with, your Lumu incidents. Every other sign is a clue, and related clues count once (a sender and
    its link on the same Spamhaus list are one fact).
+   (0.6.196) One clue never moves an email alone: a move needs proof, two unrelated kinds of evidence (two clue groups, a
+   clue and the AI, a clue and a change from the sender's usual mail) or the AI alone where it reads well. Headers a mail
+   program writes once, repeated, count as proof (forgery). Spam evidence (Spamhaus's spam list, a mail system's spam
+   mark, a bulk tool's placeholders or home-made tool, padded filler, the AI's spam answer for a sender Gmail couldn't
+   confirm) adds no phishing points: it leads to its own outcome, Spam, when nothing points at phishing.
 3. **Does it act like its sender?** For a sender with clean mail before (its standing profile), what is new this time:
    links to a site it never used, a new Reply-To, a first attachment, another signing domain or mail service, many of
    your people at once. A neighboring district's account taken over passes every sender check; this is where it shows.

@@ -242,7 +242,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const log = typeof store.listAnswers === 'function' ? await store.listAnswers(now - logDays * A.DAY).catch((e) => { console.error('answers log:', e.message || e); return []; }) : [];
         let E = null;
         try { E = spruce.load(); } catch (e) { E = null; }
-        return { records, E, opts: { now, days: logDays, recordDays, log, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory } };
+        // (0.6.196) The combined score's sample of the mail today's checks leave alone (how often each sign is on it), and
+        // today's checks level (today's points).
+        const sample = typeof store.shadowRows === 'function' ? await store.shadowRows(35, now).catch(() => []) : [];
+        let checksLevel = null;
+        try { checksLevel = require('./checks-level').checksLevel(); } catch (e) { checksLevel = null; }
+        return { records, E, opts: { now, days: logDays, recordDays, log, sample, checksLevel, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory } };
     };
     const weightsProposal = async (force = false, by = null) => {
         const kept = await store.getState('weightsProposal').catch(() => null);

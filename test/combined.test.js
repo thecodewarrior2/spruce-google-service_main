@@ -26,8 +26,8 @@ test('the AI reads senders Gmail couldn\'t confirm well: it moves them; a low sc
 
 test('proof decides alone; related clues count once; outside and first email are context, not points', () => {
     assert.equal(C.judge({ signals: [{ kind: 'sender-domain-listed', weight: 5 }], kind: 'company' }).verdict, 'move');
-    const twice = C.judge({ signals: [{ kind: 'sender-domain-spam', weight: 2 }, { kind: 'spamhaus-spam-link', weight: 2 }], kind: 'company' });
-    assert.equal(twice.parts.clues, 2, 'one Spamhaus fact, not two');
+    const twice = C.judge({ signals: [{ kind: 'sender-domain-reported', weight: 2 }, { kind: 'reported-link', weight: 2 }], kind: 'company' });
+    assert.equal(twice.parts.clues, 2, 'one listed fact, not two');
     const ctx = C.judge({ signals: [{ kind: 'outside-org', weight: 1 }, { kind: 'first-time', weight: 1.5 }], kind: 'company' });
     assert.equal(ctx.parts.clues, 0); assert.equal(ctx.verdict, 'none');
     assert.equal(C.groupOf({ text: 'It fails DMARC.' }), 'signature');
@@ -72,4 +72,40 @@ test('the page: answered emails today and combined, the disagreements, and the s
     assert.equal(v.differ[0].answer !== null, true, 'answered first');
     assert.deepEqual([v.unrecorded.sampled, v.unrecorded.flagsPer1000, v.unrecorded.extra.length], [2, 500, 2]);
     assert.deepEqual(v.changes.links, { all: 1, phishing: 1, safe: 0 });
+});
+
+test('0.6.196: spam evidence leads to Spam, not phishing points; nothing at phishing comes first; never inside', () => {
+    const j = C.judge({ signals: [{ kind: 'sender-domain-spam', weight: 2 }, { kind: 'spamhaus-spam-link', weight: 2 }, { kind: 'spam-flag', weight: 3 }], kind: 'unconfirmed' });
+    assert.equal(j.parts.clues, 0, 'no phishing points');
+    assert.equal(j.parts.spam, 5, 'the list counts once, the bulk mark once');
+    assert.equal(j.verdict, 'spam');
+    assert.equal(C.judge({ spamRule: true, kind: 'company' }).verdict, 'spam', 'the padded-filler rule');
+    assert.equal(C.judge({ aiSpam: 0.95, kind: 'unconfirmed' }).verdict, 'spam', 'the AI\'s spam answer, unconfirmed sender');
+    assert.equal(C.judge({ aiSpam: 0.95, kind: 'company' }).verdict, 'none', 'not for a sender Gmail confirmed');
+    const phish = C.judge({ signals: [{ kind: 'spam-flag', weight: 3 }, { kind: 'sender-domain-listed', weight: 5 }], kind: 'company' });
+    assert.equal(phish.verdict, 'move', 'proof of phishing comes first');
+    assert.equal(C.judge({ signals: [{ kind: 'spam-flag', weight: 3 }], inside: true }).verdict, 'none');
+    assert.equal(C.todayOf('move', 'spam'), 'spam'); assert.equal(C.todayOf('would-move', 'rules'), 'move');
+});
+
+test('0.6.196: one clue never moves alone; with a second unrelated kind of evidence it can', () => {
+    const one = C.judge({ signals: [{ kind: 'dangerous-links', weight: 5 }], kind: 'unconfirmed' });
+    assert.equal(one.verdict, 'suspicious'); assert.equal(one.single, true);
+    const sameGroup = C.judge({ signals: [{ kind: 'dangerous-links', weight: 5 }, { kind: 'hidden-decoy-link', weight: 5 }], kind: 'unconfirmed' });
+    assert.equal(sameGroup.verdict, 'suspicious', 'two signs of one fact are still one');
+    const two = C.judge({ signals: [{ kind: 'dangerous-links', weight: 3 }, { kind: 'high-risk-request', weight: 2 }], kind: 'unconfirmed' });
+    assert.equal(two.verdict, 'move');
+    const withAi = C.judge({ signals: [{ kind: 'dangerous-links', weight: 3 }], ai: 0.9, kind: 'unconfirmed' });
+    assert.equal(withAi.verdict, 'move', 'a clue and the AI');
+    assert.equal(C.judge({ signals: [{ kind: 'duplicate-headers', weight: 4 }], kind: 'company' }).verdict, 'move', 'forged headers are proof');
+    assert.equal(C.judge({ ai: 0.999, kind: 'unconfirmed' }).verdict, 'move', 'the AI alone where it reads well');
+});
+
+test('0.6.196: the sample keeps the signs\' kinds and points (no text)', () => {
+    C.take();
+    const flag = C.judge({ ai: 0.999, kind: 'unconfirmed' });
+    C.noteUnrecorded(flag, { action: 'none', signals: [{ kind: 'qr-code', weight: 1, text: 'secret words' }, { kind: 'outside-org', weight: 1 }, { kind: 'route-x', weight: 0 }], random: () => 0 });
+    const [row] = C.take();
+    assert.deepEqual(row.sg, { 'qr-code': 1, 'outside-org': 1 });
+    assert.ok(!JSON.stringify(row).includes('secret'));
 });

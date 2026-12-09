@@ -99,7 +99,8 @@ function asRecord(e) {
     if (!e || !['phishing', 'safe', 'spam'].includes(e.a)) return null;
     return { key: `log:${e.id}`, logId: e.id, campaignHash: e.c, markedBy: 'answers log', falseAlarm: e.a === 'safe', spam: e.a === 'spam',
              answerSigns: Array.isArray(e.s) ? e.s : [], ai: typeof e.ai === 'number' ? { probability: e.ai } : null,
-             score: typeof e.sc === 'number' ? e.sc : undefined, status: e.st || '', logKind: KINDS.includes(e.kd) ? e.kd : 'unconfirmed', answeredAt: e.at, fromLog: true };
+             score: typeof e.sc === 'number' ? e.sc : undefined, status: e.st || '', logKind: KINDS.includes(e.kd) ? e.kd : 'unconfirmed', answeredAt: e.at, fromLog: true,
+             ...(e.v && typeof e.v === 'object' ? { ver: { checks: Number(e.v.checks) || 0 } } : {}) };   // (0.6.196: its checks level, for today's points)
 }
 
 // The setting: a whole number of days from MIN_DAYS to MAX_DAYS, or null.

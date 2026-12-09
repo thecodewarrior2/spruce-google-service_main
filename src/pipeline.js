@@ -1615,7 +1615,7 @@ class Service {
         if (this.cfg.combinedScore === 'off') return;
         try {
             const sh = Combined.shadowOf(result, facts, spruce.load());
-            Combined.noteUnrecorded(sh, { action, user, messageId: msg.id, senderDomain: (String(facts.senderAddress || '').split('@')[1] || '').toLowerCase() });
+            Combined.noteUnrecorded(sh, { action, user, messageId: msg.id, signals: result && result.signals, senderDomain: (String(facts.senderAddress || '').split('@')[1] || '').toLowerCase() });
         } catch (e) { this.log.error('combined score:', e); }
     }
 

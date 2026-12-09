@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.196: Combined score: Spam apart, no move on one clue; Proposed weights: today's points, the policy's way, ordinary mail
+
+Doesn't change how email is judged (no checks-level raise): both pages only show. No installation change (`installLevel`
+stays 10).
+
+- **Combined score (preview)**:
+  - Spam evidence (Spamhaus's spam list, a mail system's spam mark, a bulk tool's placeholders or home-made tool, padded
+    filler, the AI's spam answer for a sender Gmail couldn't confirm) no longer counts as phishing: it leads to its own
+    outcome, **Spam**, when nothing points at phishing. The page shows Spam beside the other verdicts.
+  - **One clue never moves an email alone.** A move needs proof, two unrelated kinds of evidence (two clue groups, a clue
+    and the AI, a clue and a change from the sender's usual mail), or the AI alone where it reads well. Headers a mail
+    program writes once, repeated, are now proof (forgery).
+  - On one district's 1,301 answered emails: genuine emails moved 281 → 177 (636 today), 9 more called spam; answered
+    phishing moved 59 → 51 plus 4 called spam (56 today), flagged 88 → 84 plus 4 spam (93 today). The 8 phishing emails
+    no longer moved stay suspicious (in Review).
+  - The sample of mail today's checks leave alone also keeps each email's signs' kinds and points (no text).
+- **Proposed weights**:
+  - **Today's points:** an answer keeps the points its signs had when it was judged, so a sign whose points changed since
+    showed (and was fitted with) the old ones. Each answer is now read with the sign's points at the newest checks level.
+  - **Learned the way the policy uses them:** the policy moves on the points or on the AI's score, never their sum, so the
+    points are learned on the answered emails the AI's score doesn't move alone, without the AI's score as evidence beside
+    them. The expected effect still counts every answered email.
+  - **The mail nobody answers:** how often each sign is on the mail today's checks leave alone (per 1,000, from the
+    combined score's sample), and how much of it the proposal would flag or move that today's points don't. More of it
+    flagged makes the proposal "not worth taking".
+
 ## 0.6.195: The combined score, in preview (Health → Combined score)
 
 Doesn't change how email is judged (no checks-level raise): it is worked out beside every verdict and shown, never used.

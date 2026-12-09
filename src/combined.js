@@ -18,6 +18,11 @@
 //      context facts give it: src/context-facts.js historyOf), what is new this time: links to a site it never used, a new
 //      Reply-To, a first attachment, another signing domain or mail service, many of your people at once. A taken-over
 //      account of a school you deal with passes every sender check; this is where it shows.
+//   (0.6.196) Spam evidence (a sender or link on Spamhaus's spam list, a mail system's spam mark, a bulk tool's
+//   placeholders or home-made tool, the padded-filler rule, the AI's spam answer) is not phishing evidence: it adds no
+//   points here and leads to its own outcome, Spam, when nothing points at phishing. And a CLUE never moves an email
+//   alone: a move needs proof, or two unrelated kinds of evidence (two clue groups, a clue and the AI, a clue and a change
+//   from the sender's usual mail), or the AI alone sure enough where it reads well.
 //   And the AI: its log-odds, weighed by how far it can be trusted here (AI_TRUST): fully for a sender Gmail couldn't
 //   confirm (it reads those well), hardly for an established sender writing the way it always does (most of its false
 //   alarms), fully again when that sender's mail changed.
@@ -27,7 +32,7 @@
 // measured on the page, not a finding: they change only in a later version, on the comparison's evidence.
 const crypto = require('crypto');
 
-const VERSION = 1;
+const VERSION = 2;
 const MOVE_AT = 3, SUSPICIOUS_AT = 1;
 const PRIOR = { inside: -3, company: -0.5, personal: -0.25, unconfirmed: 0 };
 const FIRST_EMAIL = 0.5;
@@ -44,14 +49,22 @@ const ESTABLISHED_EMAILS = 10;
 
 // Signs that decide on their own: what the email can't have by accident.
 const PROOF = new Set(['sender-domain-blocked', 'sender-domain-listed', 'scam-sender-list', 'lumu-header', 'org-domain-inside',
-    'watched-lookalike-sender', 'watched-lookalike-reply-to', 'young-lookalike-sender']);
+    'watched-lookalike-sender', 'watched-lookalike-reply-to', 'young-lookalike-sender',
+    // (0.6.196) Headers a mail program writes once, repeated: forgery, not a clue (on one district's answers, alone it was
+    // on 9 phishing emails and 3 genuine ones).
+    'duplicate-headers']);
+// (0.6.196) Spam evidence, in two groups (each counts its strongest sign once): lists, and the marks of bulk mail.
+const SPAM = { 'sender-domain-spam': 'spam-list', 'spamhaus-spam-link': 'spam-list', 'spam-flag': 'bulk', placeholders: 'bulk', 'local-tool': 'bulk' };
+const SPAM_AT = 2;                 // spam points (or the padded-filler rule, or the AI's spam answer) for the Spam outcome
+const AI_SPAM_AT = 0.9;            // the AI's spam answer, for a sender Gmail couldn't confirm (as the policy uses it)
+const AI_SOURCE_AT = 1;            // the AI's part that counts as a second kind of evidence beside a clue
 // Signs that are context, not evidence of their own.
 const CONTEXT = new Set(['outside-org', 'first-time']);
 // Related clues: one fact found several ways counts once (the group's strongest sign).
 const GROUPS = [
-    ['lists', /^(sender-domain-spam|sender-domain-reported|spamhaus-|reported-link|zrd-)/],
+    ['lists', /^(sender-domain-reported|spamhaus-(?!spam-link$)|reported-link|zrd-)/],
     ['colleague', /colleague|^inside-name-|^relay-colleague|^spoofed-inside/],
-    ['headers', /^(forged-|duplicate-headers|broken-to|local-tool|placeholders|unfilled-placeholder|markup|google-added-message-id|fake-signature)/],
+    ['headers', /^(forged-|duplicate-headers|broken-to|unfilled-placeholder|markup|google-added-message-id|fake-signature)/],
     ['signature', /^dkim-|^route-/],
     ['links', /^(dangerous-links|hidden-decoy-link|mailer-link|known-lookalike-link|watched-lookalike-link|established-typo-link|apps-script-link|qr-code)$/],
     ['callback', /^callback-|^brand-billing/],
@@ -101,9 +114,9 @@ function changesOf(ctx) {
 
 // The combined judgment of one email: { v, L, p, verdict, parts, proof, changes, clues }. signals: the rules' signs (kind,
 // weight, text); ai: the AI's phishing probability or null; ctx: the context facts (result.extraFacts / rec.aiContext).
-function judge({ signals = [], ai = null, kind = 'unconfirmed', ctx = null, inside = false } = {}) {
+function judge({ signals = [], ai = null, aiSpam = null, spamRule = false, kind = 'unconfirmed', ctx = null, inside = false } = {}) {
     const k = inside ? 'inside' : (PRIOR[kind] !== undefined ? kind : 'unconfirmed');
-    const proof = [], groups = new Map();
+    const proof = [], groups = new Map(), spamGroups = new Map();
     let firstEmail = false;
     for (const s of signals || []) {
         if (!s) continue;
@@ -111,6 +124,7 @@ function judge({ signals = [], ai = null, kind = 'unconfirmed', ctx = null, insi
         if (kk === 'first-time' && Number(s.weight) > 0) firstEmail = true;
         if (CONTEXT.has(kk) || !(Number(s.weight) > 0)) continue;
         if (PROOF.has(kk)) { proof.push(kk); continue; }
+        if (SPAM[kk]) { spamGroups.set(SPAM[kk], Math.max(spamGroups.get(SPAM[kk]) || 0, Number(s.weight))); continue; }
         const g = groupOf(s);
         groups.set(g, Math.max(groups.get(g) || 0, Number(s.weight)));
     }
@@ -131,10 +145,20 @@ function judge({ signals = [], ai = null, kind = 'unconfirmed', ctx = null, insi
     let verdict = proof.length ? 'move' : L >= MOVE_AT ? 'move' : L >= SUSPICIOUS_AT ? 'suspicious' : 'none';
     // Inside: never moved on the AI or the change alone (only proof, or the clues alone with the starting point).
     if (k === 'inside' && verdict === 'move' && !proof.length && prior + clues + thread < MOVE_AT) verdict = 'suspicious';
+    // (0.6.196) A move needs two unrelated kinds of evidence (or proof, or the AI alone at the line): one clue alone is
+    // suspicious at most, however many points it carries.
+    const sources = groups.size + (aiPart >= AI_SOURCE_AT ? 1 : 0) + (ch.evidence > 0 ? 1 : 0);
+    const single = verdict === 'move' && !proof.length && sources < 2 && aiPart < MOVE_AT;
+    if (single) verdict = 'suspicious';
+    // (0.6.196) Spam: its own outcome, only when nothing points at phishing, never for mail from inside.
+    const spamPoints = [...spamGroups.values()].reduce((a, b) => a + b, 0);
+    const aiSpamSure = typeof aiSpam === 'number' && aiSpam >= AI_SPAM_AT && k === 'unconfirmed';
+    const spam = k !== 'inside' && (spamPoints >= SPAM_AT || !!spamRule || aiSpamSure);
+    if (verdict === 'none' && spam) verdict = 'spam';
     return {
         v: VERSION, L: r1(L), p: Math.round(sigmoid(L) * 1000) / 1000, verdict, kind: k, ai: typeof ai === 'number' ? Math.round(ai * 1000) / 1000 : null,
-        parts: { prior: r1(prior), clues: r1(clues), ai: r1(aiPart), trust, change: r1(ch.evidence), thread: r1(thread) },
-        proof: proof.slice(0, 3), changes: ch.codes, groups: Object.fromEntries([...groups].slice(0, 8))
+        parts: { prior: r1(prior), clues: r1(clues), ai: r1(aiPart), trust, change: r1(ch.evidence), thread: r1(thread), spam: r1(spamPoints) },
+        proof: proof.slice(0, 3), changes: ch.codes, groups: Object.fromEntries([...groups].slice(0, 8)), single
     };
 }
 
@@ -143,18 +167,24 @@ function shadowOf(result, facts, E) {
     try {
         const isPersonal = E && typeof E.isPersonalMailDomain === 'function' ? (d) => E.isPersonalMailDomain(d) : null;
         const p = result && result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : null;
-        return judge({ signals: (result && result.signals) || [], ai: p, kind: kindOf(result, facts, isPersonal), ctx: (result && result.extraFacts) || null });
+        const q = result && result.ai && typeof result.ai.spam === 'number' ? result.ai.spam : null;
+        return judge({ signals: (result && result.signals) || [], ai: p, aiSpam: q, spamRule: !!(result && result.spam), kind: kindOf(result, facts, isPersonal), ctx: (result && result.extraFacts) || null });
     } catch (e) { return null; }
 }
 
-// Today's verdict in the same three words: 'move' (moved or "would move"), 'suspicious' (left for review) or 'none'.
-function todayOf(action) { return action === 'move' || action === 'would-move' ? 'move' : action === 'flag' ? 'suspicious' : 'none'; }
+// Today's verdict in the same words: 'move' (moved or "would move"), 'spam' (moved as spam, 0.6.196), 'suspicious' (left
+// for review) or 'none'.
+function todayOf(action, trigger) {
+    const moved = action === 'move' || action === 'would-move';
+    return moved && trigger === 'spam' ? 'spam' : moved ? 'move' : action === 'flag' ? 'suspicious' : 'none';
+}
 
 // ---- The sample of mail nothing was recorded about (numbers only) -----------------------------------------------------
 // Of the emails left alone (nothing recorded: most mail), one in SAMPLE_EVERY is kept as a row of numbers, and every one the
 // combined score would flag or move: that is the only way to see what it would add where today's checks are silent. A row:
 //   { k: sender kind, a: AI score (2 decimals) or null, L, v: its verdict, t: today's ('none' or 'promo'), ch: change codes,
-//     g: clue groups' points, f: first email }
+//     g: clue groups' points, sg: (0.6.196) the signs' kinds and points, for Health → Proposed weights (how often each
+//     sign is on mail today's checks leave alone) }
 // and, only for a row it would flag or move, where to find the email: { u: the mailbox, m: Gmail's message id, d: the
 // sender's domain }, as an email's record keeps them. Added up in memory and written every FLUSH_MS (one write, no read).
 const SAMPLE_EVERY = 20;
@@ -162,14 +192,23 @@ const FLUSH_MS = 10 * 60 * 1000;
 const MAX_PER_FLUSH = 400, MAX_PER_DAY = 1500;   // (per instance: a day's document stays far under Firestore's 1 MB)
 let buffer = [], written = { day: '', n: 0 };
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
-function noteUnrecorded(shadow, { action, user, messageId, senderDomain, random = Math.random } = {}) {
+function signsRow(signals) {
+    const out = {};
+    for (const s of signals || []) {
+        const k = s && s.kind ? String(s.kind).slice(0, 60) : '';
+        if (!k || !(Number(s.weight) > 0) || Object.keys(out).length >= 16) continue;
+        out[k] = Math.max(out[k] || 0, Number(s.weight));
+    }
+    return out;
+}
+function noteUnrecorded(shadow, { action, user, messageId, senderDomain, signals = null, random = Math.random } = {}) {
     if (!shadow) return false;
     const flags = shadow.verdict !== 'none', sampled = random() < 1 / SAMPLE_EVERY;
     if (!flags && !sampled) return false;
     if (buffer.length >= MAX_PER_FLUSH) return false;
     // s: 1 when drawn at random (the page's "per 1,000 emails" counts only these), 0 when kept only because it flags.
     const row = { id: crypto.randomBytes(5).toString('hex'), k: shadow.kind, a: typeof shadow.ai === 'number' ? Math.round(shadow.ai * 100) / 100 : null, L: shadow.L, v: shadow.verdict,
-        t: action === 'promo' ? 'promo' : 'none', ch: shadow.changes, g: shadow.groups, s: sampled ? 1 : 0 };
+        t: action === 'promo' ? 'promo' : 'none', ch: shadow.changes, g: shadow.groups, sg: signsRow(signals), s: sampled ? 1 : 0 };
     if (flags) Object.assign(row, { u: String(user || '').slice(0, 320), m: String(messageId || '').slice(0, 64), d: String(senderDomain || '').slice(0, 200) });
     buffer.push(row);
     return true;
@@ -193,5 +232,5 @@ function start(store, { log = console } = {}) {
     timer.unref();
 }
 
-module.exports = { VERSION, MOVE_AT, SUSPICIOUS_AT, PRIOR, AI_TRUST, CHANGE, CLUE_PER_POINT, PROOF, GROUPS, SAMPLE_EVERY, FLUSH_MS,
+module.exports = { SPAM, SPAM_AT, AI_SPAM_AT, signsRow, VERSION, MOVE_AT, SUSPICIOUS_AT, PRIOR, AI_TRUST, CHANGE, CLUE_PER_POINT, PROOF, GROUPS, SAMPLE_EVERY, FLUSH_MS,
     groupOf, kindOf, changesOf, judge, shadowOf, todayOf, noteUnrecorded, take, flush, start, dayOf };

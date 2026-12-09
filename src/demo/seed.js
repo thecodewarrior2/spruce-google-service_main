@@ -395,7 +395,9 @@ async function buildDemo({ now = Date.now(), cfg }) {
         for (let d = 6; d >= 0; d--) {
             const day = new Date(now - d * DAY).toISOString().slice(0, 10);
             const rows = Array.from({ length: 60 }, (_, i) => ({ id: `demo-${d}-${i}`, k: ['company', 'company', 'personal', 'unconfirmed'][i % 4], a: Math.round(((i * 37) % 100) / 100 * 100) / 100,
-                L: -1 + (i % 7) / 10, v: 'none', t: i % 5 ? 'none' : 'promo', ch: [], g: {}, s: 1 }));
+                L: -1 + (i % 7) / 10, v: 'none', t: i % 5 ? 'none' : 'promo', ch: [], g: {}, s: 1,
+                // (0.6.196) the signs' kinds and points, for Health → Proposed weights (how often each is on such mail)
+                sg: Object.assign({ 'outside-org': 1 }, i % 3 ? {} : { 'first-time': 1.5 }, i % 9 ? {} : { 'hidden-decoy-link': 5 }, i % 13 ? {} : { 'mailer-link': 1 }) }));
             if (d === 1) rows.push({ id: 'demo-takeover', k: 'company', a: 0.99, L: 3.6, v: 'move', t: 'none', ch: ['links', 'fanoutWide'], g: {}, s: 0,
                 u: staff[2], m: 'demo-takeover-1', d: 'oakvale-schools.example' });
             if (d === 3) rows.push({ id: 'demo-new-reply', k: 'company', a: 0.81, L: 1.4, v: 'suspicious', t: 'none', ch: ['reply'], g: {}, s: 1,
