@@ -321,7 +321,8 @@ When it finishes, it prints the **dashboard address**.
     the project ID and **Save** (within 30 seconds, everywhere); or
   - set `MODE=enforce` in `deploy/settings.env`, and run `bash deploy/install.sh` again.
 
-  Moved mail goes to Spam with the label `SPRUCE/Moved`. A user can always move it back, and the
+  Moved mail goes to Spam with the label `SPRUCE/Moved` and one saying what it was classified as
+  (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious`). A user can always move it back, and the
   dashboard records that.
 - **In enforce mode, the brakes** (README, "Careful by default"):
   - **Moving a campaign paused for your decision** (an alert, and a banner on Today). Many copies were

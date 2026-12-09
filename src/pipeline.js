@@ -307,6 +307,8 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // by, at }) and applies to every instance within POLICY_REFRESH_MS. It records the settings.env value it
 // replaced (env): when settings.env later has another value for the same setting (changed, then
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
+// (0.6.193) The sub-labels of SPRUCE/Moved: what a moved email was classified as.
+const MOVED_CLASSES = ['Phishing', 'Spam', 'Adult', 'Suspicious'];
 const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
@@ -1545,8 +1547,7 @@ class Service {
         let state = 'inbox';
         if (decision.action === 'move') {
             if (!alreadyMoved) {
-                const moved = await this.gmail.labelId(user, this.cfg.movedLabel);
-                await this.gmail.modify(user, msg.id, ['SPAM', moved], ['INBOX']);
+                await this.gmail.modify(user, msg.id, ['SPAM', ...await this.movedLabelIds(user, this.movedClass({ adult: result.adult && result.adult.kind, trigger: decision.trigger, status: result.status }))], ['INBOX']);
             }
             state = 'moved';
         } else if (decision.action === 'would-move' && this.cfg.monitorLabel) {
@@ -1660,7 +1661,8 @@ class Service {
     // too, as the Suspicious label. Not on an email a remembered answer or a dismissed campaign answered. Whether it was added.
     async adultLabel(user, id, result, decision) {
         if (!result || !result.adult || !this.cfg.suspiciousLabel || !this.cfg.adultLabelName) return false;
-        if (!decision || decision.autoAnswer || !['move', 'would-move', 'flag'].includes(decision.action)) return false;
+        // (0.6.193) Not on an email moved: that has SPRUCE/Moved/Adult.
+        if (!decision || decision.autoAnswer || !['would-move', 'flag'].includes(decision.action)) return false;
         try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.adultLabelName)], []); return true; }
         catch (e) { this.log.error(`adult label ${user} ${id}:`, e); return false; }
     }
@@ -2836,11 +2838,11 @@ class Service {
     // One recorded email still in the Inbox, moved to Spam because an admin decided so (the caller checks
     // enforce mode). 'moved', or 'gone' when it isn't in the Inbox any more (deleted, archived, moved by
     // the user), and then it is left where it is.
-    async moveRecord(r, by, how) {
+    async moveRecord(r, by, how, as = null) {
         let labels = null;
         try { labels = await this.gmail.labels(r.user, r.messageId); } catch (e) { if (!(e instanceof GoogleApiError && e.status === 404)) throw e; }
         if (!labels || !labels.includes('INBOX')) return 'gone';
-        await this.gmail.modify(r.user, r.messageId, ['SPAM', await this.gmail.labelId(r.user, this.cfg.movedLabel)], ['INBOX']);
+        await this.gmail.modify(r.user, r.messageId, ['SPAM', ...await this.movedLabelIds(r.user, this.movedClass(r, as))], ['INBOX']);
         const now = this.now();
         await this.store.updateRecord(r.key, { action: 'move', state: 'moved', held: null, braked: false, why: `${r.why}; moved when ${by} ${how}`, heldMovedBy: by, heldMovedAt: now });
         await this.store.incStat(this.dayOf(now), 'moved');
@@ -2998,7 +3000,7 @@ class Service {
                     const address = addressOf(m.from), domain = address.split('@')[1] || '';
                     if (campaignOf(domain, m.subject, user).key !== key || !m.labelIds.includes('INBOX')) continue;
                     out.found++;
-                    if (moving) await this.gmail.modify(user, id, ['SPAM', await this.gmail.labelId(user, this.cfg.movedLabel)], ['INBOX']);
+                    if (moving) await this.gmail.modify(user, id, ['SPAM', ...await this.movedLabelIds(user, this.movedClass(recs.find(r => r.state === 'moved') || recs[0]))], ['INBOX']);
                     const now = this.now();
                     await this.store.saveRecord({
                         key: recordKey(user, id), user, messageId: id, threadId: m.threadId || '', readHistoryId: null, rfc822MessageId: messageIdOf(m.messageId),
@@ -3018,45 +3020,23 @@ class Service {
         return out;
     }
 
-    // (0.6.119) Removing the empty labels of ours from the mailboxes, on an admin's request (Settings → Mailboxes): the
-    // SPRUCE/Moved label that a check on a retried email made in mailboxes where nothing was moved (monitor mode too). Only
-    // a label no email carries is removed; one that holds emails the service moved stays. A page of watched mailboxes at a
-    // time in the hourly runs (state/labelCleanup: { by, at, after, checked, removed, kept, failed, doneAt }).
-    async requestLabelCleanup(by) {
-        const st = await this.store.getState('labelCleanup');
-        if (st && !st.doneAt) return { error: 'The empty labels are already being removed (Settings → Mailboxes says how far it got).', status: 409 };
-        const value = { by, at: this.now(), after: '', checked: 0, removed: 0, kept: 0, failed: 0, doneAt: null };
-        await this.store.setState('labelCleanup', value);
-        await this.adminNotice('settings', `${by} asked for the empty ${this.ourLabels().join(' and ')} labels to be removed from the mailboxes: in the hourly runs, each watched mailbox's label is removed when no email carries it; one holding emails the service moved stays.`);
-        return { ok: true, cleanup: value };
+    // (0.6.193) Every moved email gets SPRUCE/Moved and a sub-label saying what it was classified as (SPRUCE/Moved/Phishing,
+    // /Spam, /Adult, /Suspicious). r: a record or { adult, trigger, status }; as: an admin's answer ('spam'|'phishing').
+    movedClass(r, as = null) {
+        if (r && r.adult) return 'Adult';
+        if (as === 'spam') return 'Spam';
+        if (as === 'phishing') return 'Phishing';
+        if (r && r.trigger === 'spam') return 'Spam';
+        return r && (r.status === 'flagged' || r.trigger === 'rules' || r.trigger === 'rules+ai' || r.trigger === 'admin') ? 'Phishing' : 'Suspicious';
     }
-    ourLabels() { return [this.cfg.movedLabel, this.cfg.releasedLabel].filter(Boolean); }
-    async labelCleanupStep({ budgetMs = 20000, pageSize = 50 } = {}) {
-        const st = await this.store.getState('labelCleanup');
-        if (!st || st.doneAt || !this.gmail || typeof this.gmail.deleteLabel !== 'function') return null;
-        const started = Date.now();
-        while (Date.now() - started < budgetMs) {
-            const page = await this.store.listWatchedPage({ after: st.after || '', prefix: '', limit: pageSize });
-            const items = (page && page.items) || [];
-            if (!items.length) { st.doneAt = this.now(); break; }
-            await pool(items, 10, async (u) => {
-                const user = String(u.email || '').toLowerCase();
-                try {
-                    for (const name of this.ourLabels()) {
-                        const id = await this.gmail.labelId(user, name, { create: false });
-                        if (!id) continue;
-                        const c = await this.gmail.labelCounts(user, id);
-                        if (c.messages === 0 && c.threads === 0) { await this.gmail.deleteLabel(user, id); st.removed++; } else st.kept++;
-                    }
-                } catch (e) { st.failed++; this.log.error(`label cleanup ${user}:`, e); }
-                st.checked++;
-            });
-            st.after = String(items[items.length - 1].email || '').toLowerCase();
-            if (!page.next) { st.doneAt = this.now(); break; }
-        }
-        await this.store.setState('labelCleanup', st);
-        if (st.doneAt) await this.adminNotice('settings', `The empty ${this.ourLabels().join(' and ')} labels were removed: ${st.removed.toLocaleString('en-US')} removed from ${st.checked.toLocaleString('en-US')} mailboxes checked; ${st.kept.toLocaleString('en-US')} kept (they hold emails the service moved)${st.failed ? `; ${st.failed} mailboxes couldn't be checked (Gmail didn't answer): ask again to try them` : ''}.`);
-        return { checked: st.checked, removed: st.removed, done: !!st.doneAt };
+    async movedLabelIds(user, cls) {
+        return [await this.gmail.labelId(user, this.cfg.movedLabel), ...(cls ? [await this.gmail.labelId(user, `${this.cfg.movedLabel}/${cls}`)] : [])];
+    }
+    // The moved label and its sub-labels that exist in this mailbox, to take off an email put back.
+    async movedLabelsOff(user) {
+        const out = [];
+        for (const n of [this.cfg.movedLabel, ...MOVED_CLASSES.map(c => `${this.cfg.movedLabel}/${c}`)]) { const id = await this.gmail.labelId(user, n, { create: false }); if (id) out.push(id); }
+        return out;
     }
 
     // Puts a moved email back in the Inbox (and records who did it).
@@ -3065,10 +3045,10 @@ class Service {
         if (!rec) return { error: 'not found' };
         if (rec.state !== 'moved') return { error: `it is ${rec.state === 'released' ? 'already back in the Inbox' : 'still in the Inbox'}` };
         const released = await this.gmail.labelId(rec.user, this.cfg.releasedLabel);
-        const moved = await this.gmail.labelId(rec.user, this.cfg.movedLabel, { create: false });
+        const moved = await this.movedLabelsOff(rec.user);
         // Noted first: the Inbox label this adds comes back in the history, and must not read as the user's.
         await this.store.updateRecord(key, { releasingAt: this.now() });
-        await this.gmail.modify(rec.user, rec.messageId, ['INBOX', released], moved ? ['SPAM', moved] : ['SPAM']);
+        await this.gmail.modify(rec.user, rec.messageId, ['INBOX', released], ['SPAM', ...moved]);
         const now = this.now();
         const out = await this.store.updateRecord(key, { state: 'released', releasedBy: by, releasedByUser: false, releasedAt: now, falseAlarm: rec.falseAlarm === null ? true : rec.falseAlarm, markedBy: rec.markedBy || by });
         await this.store.incStat(this.dayOf(now), 'released');
@@ -3184,7 +3164,7 @@ class Service {
         if (!falseAlarm && move) {
             await this.refreshPolicy();
             const as = spam ? 'spam' : 'phishing';
-            moved = this.cfg.mode !== 'enforce' ? 'monitor' : rec.state !== 'inbox' || rec.action === 'move' ? 'not-in-inbox' : await this.moveRecord(out, by, `confirmed it as ${as}`);
+            moved = this.cfg.mode !== 'enforce' ? 'monitor' : rec.state !== 'inbox' || rec.action === 'move' ? 'not-in-inbox' : await this.moveRecord(out, by, `confirmed it as ${as}`, as);
             if (moved === 'moved') {
                 out = await this.store.getRecord(key);
                 if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as} and moved it to Spam.` });
@@ -3205,8 +3185,7 @@ class Service {
         if (this.now() - (u.at || 0) > UNDO_MS) return { error: 'It is too late to undo this answer (an hour has passed): answer it again instead.', status: 409 };
         try {
             if (u.state === 'inbox' && rec.state === 'moved') {
-                const ml = await this.gmail.labelId(rec.user, this.cfg.movedLabel, { create: false });
-                await this.gmail.modify(rec.user, rec.messageId, ['INBOX'], ml ? ['SPAM', ml] : ['SPAM']);
+                await this.gmail.modify(rec.user, rec.messageId, ['INBOX'], ['SPAM', ...await this.movedLabelsOff(rec.user)]);
                 await this.store.updateRecord(key, { state: 'inbox', movedAt: null });
             } else if (u.state === 'moved' && rec.state === 'released' && rec.releasedBy === u.by) {
                 const r = await this.store.getRecord(key);
@@ -3551,11 +3530,6 @@ class Service {
             const budget = Math.min(15 * 1000, 92 * 1000 - (Date.now() - started));
             if (budget > 0) { const u = await this.followUserReports({ budgetMs: budget }); if (u) out.userReports = u; }
         } catch (e) { this.log.error('user reports:', e); }
-        // (0.6.119) The empty labels of ours, removed from the mailboxes when an admin asked.
-        try {
-            const budget = Math.min(20 * 1000, 93 * 1000 - (Date.now() - started));
-            if (budget > 0) { const c = await this.labelCleanupStep({ budgetMs: budget }); if (c) out.labelCleanup = c; }
-        } catch (e) { this.log.error('label cleanup:', e); }
         // The look-alike watch (0.5.36): the next candidates.
         try {
             const budget = Math.min(12 * 1000, 95 * 1000 - (Date.now() - started));
@@ -4094,7 +4068,7 @@ class Service {
         } else if (decision.action === 'move') { result.senderVerified = verified; ({ decision, held } = await this.brakes(decision, result, campaign.key, campaignLabel, now)); }
         let state = 'inbox';
         if (decision.action === 'move') {
-            await this.gmail.modify(user, id, ['SPAM', await this.gmail.labelId(user, this.cfg.movedLabel)], ['INBOX']);
+            await this.gmail.modify(user, id, ['SPAM', ...await this.movedLabelIds(user, this.movedClass({ adult: result.adult && result.adult.kind, trigger: answer ? (answer.spam ? 'spam' : 'admin') : decision.trigger, status: result.status }))], ['INBOX']);
             state = 'moved';
         } else if (decision.action === 'would-move' && this.cfg.monitorLabel) {
             try { await this.gmail.modify(user, id, [await this.gmail.labelId(user, this.cfg.monitorLabel)], []); } catch (e) { this.log.error(`monitor label ${user} ${id}:`, e); }

@@ -325,11 +325,12 @@ Cloud Scheduler, Cloud Build; with Settings → Link clicks on, the Admin SDK's 
 
 ## What users notice
 
-- A moved email lands in Spam with the label `SPRUCE/Moved`. One an admin moves back returns to the Inbox
+- A moved email lands in Spam with the label `SPRUCE/Moved` and one saying what it was classified as
+  (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious`). One an admin moves back returns to the Inbox
   with `SPRUCE/Moved back`. Nothing is withheld: every email reaches the mailbox, in the Inbox or in Spam.
 - A user can always move a moved email back ("Not spam"). The service sees the Inbox label come back,
   never moves that email again, and shows admins that the user took it back.
-- Monitor mode changes nothing in mailboxes (unless `MONITOR_LABEL` is set, or the Suspicious label is turned on). (0.6.119) Before 0.6.119, checking an email again after a failed try made an empty `SPRUCE/Moved` label in that mailbox, in monitor mode too; Settings → Mailboxes → Remove the empty labels takes them away.
+- Monitor mode changes nothing in mailboxes (unless `MONITOR_LABEL` is set, or the Suspicious label is turned on).
 - Consider telling staff before the pilot that suspicious mail may be moved to Spam, and who to ask.
 
 ## The credential

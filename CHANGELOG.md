@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.193: Labels that say what a moved email was; the empty-labels cleanup removed
+
+Doesn't change how email is judged. No installation change (`installLevel` stays 10): Settings → Update installs it.
+
+- **Every moved email** gets `SPRUCE/Moved` and a sub-label saying what it was classified as: `SPRUCE/Moved/Phishing`,
+  `SPRUCE/Moved/Spam`, `SPRUCE/Moved/Adult` or `SPRUCE/Moved/Suspicious` (adult content or sextortion: Adult; spam:
+  Spam; flagged by the rules or answered Phishing: Phishing; moved on weaker evidence, such as the AI alone: Suspicious).
+  Moved back, both come off. `SPRUCE/Adult` is now only on adult mail left in the Inbox (a moved one has
+  `SPRUCE/Moved/Adult`); `SPRUCE/Suspicious` stays the label of suspicious mail left in the Inbox.
+- **Settings → Mailboxes → Labels the service made** is gone, with its hourly step and API (`POST /api/labels/cleanup`):
+  the empty labels it removed (0.6.119) aren't made any more, and none are left.
+
 ## 0.6.192: Adult pictures (off by default)
 
 Changes how email is judged when Adult pictures is on (the checks level goes to 131, and the service checks recent

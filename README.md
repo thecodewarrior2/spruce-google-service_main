@@ -157,7 +157,7 @@ For each new Inbox message:
 
 | Situation | Action |
 |---|---|
-| The rules flag it (score 5+), from any sender | **Move to Spam** (label `SPRUCE/Moved`) |
+| The rules flag it (score 5+), from any sender | **Move to Spam** (labels `SPRUCE/Moved` and `SPRUCE/Moved/Phishing`) |
 | The AI scores **90%** or more (`AI_MOVE_THRESHOLD`), sender outside the organization (or a staff address without DMARC passing): the AI score alone, no rule, link check or other sign needs to agree | **Move to Spam** |
 | **Spam, not phishing** (0.6.19): list or marketing mail (an unsubscribe header or link) that hides a block of unrelated text below the message, with nothing else suspicious; not from an established sender (0.6.27: Gmail verified it and its domain is a year old or more, as real newsletters pad their emails too) | **Move to Spam** as spam (trigger "spam"; the user can take it back out) |
 | (0.6.55) **The AI's spam answer** (a model that has one: phish-tiny 0.26.0 on) is **90%** or more (`AI_MOVE_THRESHOLD`): a business's bulk marketing, from an outside sender Gmail couldn't confirm (DMARC), not in Gmail's Promotions tab, the rules clean and the phishing answer under the suspicious line | **Move to Spam** as spam, by the same rules (`MOVE_ON_RULES`, monitor mode, the brake) |
@@ -172,6 +172,11 @@ For each new Inbox message:
 | (0.6.158) **Adult content** (explicit sexual wording or an adult site's promotion: one explicit phrase, or two weaker terms together) or **sextortion** (a claimed compromising recording, a payment demand and a deadline or threat), from an outside sender, Gmail confirming it or not, promotional or not | **Move to Spam**: adult content as spam, sextortion as phishing (extortion); `MOVE_ON_RULES`, monitor mode and the brakes apply. From inside: recorded as suspicious, never moved for this alone |
 | (0.6.52) **Promotional**: Gmail put it in its Promotions category, or the sender signed a one-click unsubscribe (bulk senders must add one to marketing mail), or (0.6.55) the AI's spam answer is 90% or more (0.6.156: not from a correspondent: a sender with at least 5 clean emails over 30 days writing to Gmail's Primary tab, with no unsubscribe header; 0.6.157: nor from a person's own mailbox at a personal mail provider, iCloud or Gmail, writing to Primary with no unsubscribe header to at most 50 people here); from an outside sender Gmail verified (DMARC), and nothing else found | Never moved for that: listed in **Review → Promotional** for an admin to answer once per company (Spam, or Keep); in enforce mode labeled `SPRUCE/Promotional` |
 | Allowlisted sender, DMARC passing | Nothing |
+
+(0.6.193) **The labels on moved email:** every moved email gets `SPRUCE/Moved` and the sub-label of what it was classified as: `SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious` (adult content or
+sextortion: Adult; spam: Spam; flagged by the rules or answered Phishing: Phishing; moved on weaker evidence, such as the
+AI alone: Suspicious). Moved back, both come off and it gets `SPRUCE/Moved back`. Suspicious mail left in the Inbox gets
+`SPRUCE/Suspicious` while that label is on.
 
 It also looks things up (`src/intel/`; `docs/PRIVACY.md` says exactly what is sent where):
 
@@ -388,8 +393,8 @@ and a deadline or a threat to send it to the reader's contacts. From outside it 
 check says, promotional or not (adult content as spam, sextortion as phishing); from inside it is only flagged for review.
 Monitor mode, `MOVE_ON_RULES`, the brakes and Trusted senders work as for any move. The record keeps the category and up to
 5 names of the rules that matched, never the email's words. While the Suspicious label is on (Settings → Policy), such an
-email also gets the Gmail label `SPRUCE/Adult` (`ADULT_LABEL_NAME`, empty for none), moved or not; marked safe, it comes
-off. Today counts it, Mail → Messages filters by it (Adult content, Sextortion), and Health → Statistics counts both.
+email left in the Inbox also gets the Gmail label `SPRUCE/Adult` (`ADULT_LABEL_NAME`, empty for none); marked safe, it comes
+off. (0.6.193) A moved one has `SPRUCE/Moved/Adult` instead. Today counts it, Mail → Messages filters by it (Adult content, Sextortion), and Health → Statistics counts both.
 
 **Spam people took back** (0.6.26): when someone moves mail the service moved as spam (trigger `spam`) back out
 of Spam, that sender's spam isn't moved for them again for 6 months: a sender is its organization's domain, or the
@@ -561,7 +566,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       marked "not read by the model". Nothing is kept, and Activity notes that you looked.
   - Marking suspicious emails shows what the move rules miss, and gives the retraining export its best examples.
   - **In enforce mode, Phishing moves an email still in the Inbox to Spam** (the button then reads **Phishing:
-    move to Spam**), with the service's `SPRUCE/Moved` label; Activity notes who. In monitor mode nothing is
+    move to Spam**), with the service's `SPRUCE/Moved` and `SPRUCE/Moved/Phishing` labels (`/Spam` for Spam); Activity notes who. In monitor mode nothing is
     moved. An email no longer in the Inbox (archived, deleted) is left where it is.
 - **Threats:**
   - **Campaigns** (a timeline since 0.6.0): the newest 15 as bars from their first copy to their last across the
@@ -604,10 +609,6 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       that fills the search in).
   - **Check an email:** paste a reported email's original (Gmail: Show original), or an `.eml` file, to
     see what the service would decide and why. Nothing is stored, moved or counted.
-  - (0.6.119) **Settings → Mailboxes → Labels the service made:** before 0.6.119, checking an email again after a failed
-    try made an empty `SPRUCE/Moved` label in that mailbox, even in monitor mode. **Remove the empty labels** (with the
-    project ID) takes it away from every watched mailbox where no email carries it, a page of mailboxes in each hourly
-    run; a label holding emails the service moved stays.
   - **Users:** everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
 - **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,

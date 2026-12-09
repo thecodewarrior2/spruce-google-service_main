@@ -89,7 +89,7 @@ test('a false alarm in Spam goes back to the Inbox (Review, Messages, ticked tog
     const one = await service.mark(inSpam[0].key, true, 'mod@maple-schools.example');
     assert.equal(one.released, true);
     assert.equal(one.record.state, 'released'); assert.equal(one.record.falseAlarm, true);
-    assert.deepEqual(calls[0].slice(2), [['INBOX', `L_${cfg.releasedLabel}`], ['SPAM', `L_${cfg.movedLabel}`]]);
+    assert.deepEqual(calls[0].slice(2), [['INBOX', `L_${cfg.releasedLabel}`], ['SPAM', `L_${cfg.movedLabel}`, ...['Phishing', 'Spam', 'Adult', 'Suspicious'].map(c => `L_${cfg.movedLabel}/${c}`)]]);
     const kept = await service.mark(inInbox.key, true, 'mod@maple-schools.example');
     assert.equal(kept.released, false); assert.equal(kept.record.state, 'inbox');
     // (0.6.56) Copies identical to the first were answered with it (a remembered answer): two other emails, each of its own campaign.

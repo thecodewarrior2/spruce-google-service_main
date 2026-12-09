@@ -1,7 +1,6 @@
 'use strict';
 // 0.6.119: monitor mode changes nothing in a mailbox. A check on a retried email made the SPRUCE/Moved label (the label
-// lookup made a missing label) in every mailbox where an email was tried again, with nothing moved. And the empty labels
-// can be removed on an admin's request. Every address and email here is made up.
+// lookup made a missing label) in every mailbox where an email was tried again, with nothing moved. Every address and email here is made up.
 const test = require('node:test');
 const assert = require('node:assert');
 const { loadConfig } = require('../src/config');
@@ -40,23 +39,15 @@ test('monitor mode: an email tried again (and any other) makes no label and chan
     assert.deepEqual(modified, [], 'nothing changed in the mailbox');
 });
 
-test('the empty labels removed on an admin\'s request, a mailbox at a time; one holding moved emails kept', async () => {
-    const store = new MemoryStore();
-    for (const u of ['a', 'b', 'c']) await store.putUser(`${u}.madeup@${ORG}`, { watched: true });
-    const deleted = [];
-    const counts = { [`a.madeup@${ORG}`]: 0, [`b.madeup@${ORG}`]: 4, [`c.madeup@${ORG}`]: 0 };
-    const gmail = {
-        labelId: async (u, name, o = {}) => (name === 'SPRUCE/Moved' ? `L_${u}` : null),
-        labelCounts: async (u) => ({ messages: counts[u], threads: counts[u] }),
-        deleteLabel: async (u, id) => { deleted.push(u); }
-    };
-    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER, MODE: 'monitor' }), store, gmail, log: { error() {}, warn() {} } });
-    assert.equal(await svc.labelCleanupStep(), null, 'nothing asked: nothing done');
-    assert.ok((await svc.requestLabelCleanup(ADMIN)).ok);
-    assert.equal((await svc.requestLabelCleanup(ADMIN)).status, 409, 'once at a time');
-    const r = await svc.labelCleanupStep({ pageSize: 2 });
-    assert.deepEqual([r.checked, r.removed, r.done], [3, 2, true]);
-    assert.deepEqual(deleted.sort(), [`a.madeup@${ORG}`, `c.madeup@${ORG}`], 'the one holding moved emails kept');
-    const ev = (await store.listEvents(0)).map(e => e.text).join('\n');
-    assert.match(ev, /2 removed from 3 mailboxes checked; 1 kept/);
+// (0.6.193) Every moved email: SPRUCE/Moved and the sub-label of what it was classified as.
+test('what a moved email was classified as: its sub-label under SPRUCE/Moved', () => {
+    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
+    assert.equal(svc.movedClass({ adult: 'adult', trigger: 'spam' }), 'Adult');
+    assert.equal(svc.movedClass({ adult: 'sextortion', trigger: 'rules' }), 'Adult');
+    assert.equal(svc.movedClass({ trigger: 'spam', status: 'suspicious' }), 'Spam');
+    assert.equal(svc.movedClass({ trigger: 'rules', status: 'flagged' }), 'Phishing');
+    assert.equal(svc.movedClass({ trigger: 'rules+ai', status: 'flagged' }), 'Phishing');
+    assert.equal(svc.movedClass({ trigger: 'ai', status: 'suspicious' }), 'Suspicious', 'the AI alone');
+    assert.equal(svc.movedClass({ trigger: 'ai', status: 'suspicious' }, 'phishing'), 'Phishing', 'answered Phishing');
+    assert.equal(svc.movedClass({ trigger: 'rules', status: 'flagged' }, 'spam'), 'Spam', 'answered Spam');
 });

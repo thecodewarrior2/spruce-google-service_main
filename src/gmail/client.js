@@ -82,15 +82,6 @@ class GmailClient {
         timing.note('Gmail: the download itself (with any tries again)', Date.now() - t0);
         return { id: r.id, threadId: r.threadId, labelIds: r.labelIds || [], historyId: r.historyId ? String(r.historyId) : null, internalDate: Number(r.internalDate) || null, raw: Buffer.from(String(r.raw || ''), 'base64url') };
     }
-    // (0.6.119) How many messages and threads carry a label, and deleting one (an empty label of ours, on an admin's request).
-    async labelCounts(user, id) {
-        const r = await this.call(user, 'GET', `/labels/${encodeURIComponent(id)}`);
-        return { messages: Number(r.messagesTotal) || 0, threads: Number(r.threadsTotal) || 0 };
-    }
-    async deleteLabel(user, id) {
-        await this.call(user, 'DELETE', `/labels/${encodeURIComponent(id)}`);
-        for (const [k, v] of this.labelIds) if (k.startsWith(`${user}|`)) v.then(x => { if (x === id) this.labelIds.delete(k); }).catch(() => {});
-    }
     // A message's labels now (to check a held email is still in the Inbox before moving it).
     async labels(user, id) {
         const r = await this.call(user, 'GET', `/messages/${encodeURIComponent(id)}`, { query: { format: 'minimal' } });

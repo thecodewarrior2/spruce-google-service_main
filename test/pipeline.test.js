@@ -111,7 +111,7 @@ test('a notification: first one only starts the history; then new Inbox messages
     gmail.history = { ids: ['m1', 'm2'], historyId: '150' };
     const out = await svc.handleNotification({ emailAddress: USER, historyId: '150' });
     assert.equal(out.processed, 2);
-    assert.deepEqual(gmail.modified, [{ user: USER, id: 'm1', add: ['SPAM', 'L_SPRUCE/Moved'], remove: ['INBOX'] }]);
+    assert.deepEqual(gmail.modified, [{ user: USER, id: 'm1', add: ['SPAM', 'L_SPRUCE/Moved', 'L_SPRUCE/Moved/Phishing'], remove: ['INBOX'] }], '(0.6.193) and what it was classified as');
     const rec = await store.getRecord(`${USER}|m1`);
     assert.equal(rec.action, 'move'); assert.equal(rec.state, 'moved'); assert.equal(rec.trigger, 'rules+ai');
     assert.equal(rec.rfc822MessageId, 'a1b2c3@brt.greenpath-example.my.id', 'the Message-ID header, for Email log search');
@@ -160,7 +160,7 @@ test('release puts a moved email back in the Inbox, records who did it and count
     await svc.handleNotification({ emailAddress: USER, historyId: '2' });
     const out = await svc.release(`${USER}|m1`, 'it.admin@maple-schools.example');
     assert.equal(out.record.state, 'released'); assert.equal(out.record.releasedBy, 'it.admin@maple-schools.example'); assert.equal(out.record.falseAlarm, true);
-    assert.deepEqual(gmail.modified[1], { user: USER, id: 'm1', add: ['INBOX', 'L_SPRUCE/Moved back'], remove: ['SPAM', 'L_SPRUCE/Moved'] });
+    assert.deepEqual(gmail.modified[1], { user: USER, id: 'm1', add: ['INBOX', 'L_SPRUCE/Moved back'], remove: ['SPAM', 'L_SPRUCE/Moved', 'L_SPRUCE/Moved/Phishing', 'L_SPRUCE/Moved/Spam', 'L_SPRUCE/Moved/Adult', 'L_SPRUCE/Moved/Suspicious'] });
     assert.match((await svc.release(`${USER}|m1`, 'x')).error, /already back in the Inbox/);
     assert.equal((await svc.release('nope', 'x')).error, 'not found');
     assert.equal((await svc.mark(`${USER}|m1`, false, 'it.admin@maple-schools.example')).record.falseAlarm, false);

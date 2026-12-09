@@ -199,7 +199,7 @@ test('review, suspicious queue: Phishing moves a suspicious email still in the I
     // Phishing, with move: moved to Spam with the service's label, the record says who and why, counted, in Activity.
     let out = await svc.mark(`r@${ORG}|m0`, false, `it.head@${ORG}`, { move: true });
     assert.equal(out.moved, 'moved');
-    assert.deepEqual(modified, [{ id: 'm0', add: ['SPAM', 'L_SPRUCE/Moved'], remove: ['INBOX'] }]);
+    assert.deepEqual(modified, [{ id: 'm0', add: ['SPAM', 'L_SPRUCE/Moved', 'L_SPRUCE/Moved/Phishing'], remove: ['INBOX'] }], 'confirmed as phishing');
     assert.deepEqual([out.record.action, out.record.state, out.record.falseAlarm, out.record.markedBy, out.record.heldMovedBy], ['move', 'moved', false, `it.head@${ORG}`, `it.head@${ORG}`]);
     assert.match(out.record.why, /^suspicious, below the move rules; moved when it\.head@maple-schools\.example confirmed it as phishing$/);
     assert.equal(out.record.trigger, null, 'the AI and the rules didn\'t move it: an admin did');

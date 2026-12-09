@@ -140,7 +140,8 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    (`SPAM_BRAKE_PER_HOUR`, else the brake's number) in their own hourly counter (`moveCounts` bucket `spam|hour|resumed`),
    never the domain-wide one; over it, state `spamBrake` holds only spam (`held: 'spam-brake'`) until an admin resumes
    it (`resumeSpam`, `POST /api/resume` with `spam`). The domain-wide brake, on, still holds spam too.
-10. **It is carried out:** `messages.modify` adds `SPAM` and `SPRUCE/Moved` and takes `INBOX` off; in
+10. **It is carried out:** `messages.modify` adds `SPAM`, `SPRUCE/Moved` and (0.6.193) the sub-label of what it was classified as
+    (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult`, `/Suspicious`: `movedClass` in `src/pipeline.js`) and takes `INBOX` off; in
     monitor mode `MONITOR_LABEL` if set; for a suspicious email, the Suspicious label when that setting is on (never while Ignore suspicious is on, 0.6.75:
     then Review doesn't list suspicious emails either, `src/review-queues.js`).
 11. **It is recorded** (`records/{user|id}`), only when something happened (moved, would move, suspicious):

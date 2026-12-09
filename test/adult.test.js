@@ -159,14 +159,15 @@ test('the brake holds it like any move', () => {
 test('the SPRUCE/Adult label: only with the opt-in labels on, in monitor mode too; off again when marked safe', async () => {
     const svc = make('enforce', { SUSPICIOUS_LABEL: 'true' });
     const r = await judge(svc, PAT);
-    assert.ok(svc.modified.some(m => m.add.includes('L_SPRUCE/Adult')));
-    assert.equal((await svc.store.getRecord(r.key)).adultLabel, true);
+    // (0.6.193) Moved: SPRUCE/Moved/Adult, not SPRUCE/Adult.
+    assert.ok(svc.modified.some(m => m.add.includes('L_SPRUCE/Moved/Adult')) && !svc.modified.some(m => m.add.includes('L_SPRUCE/Adult')));
+    assert.ok(!(await svc.store.getRecord(r.key)).adultLabel);
     const mon = make('monitor', { SUSPICIOUS_LABEL: 'true' });
     await judge(mon, PAT);
     assert.ok(mon.modified.some(m => m.add.includes('L_SPRUCE/Adult')) && !moved(mon));
     const none = make('enforce', { SUSPICIOUS_LABEL: 'true', ADULT_LABEL_NAME: '' });
     await judge(none, PAT);
-    assert.ok(!none.modified.some(m => m.add.some(l => /Adult/.test(l))), "'' adds none");
+    assert.ok(!none.modified.some(m => m.add.some(l => l === 'L_SPRUCE/Adult')), "'' adds none");
     // marked safe: the label comes off
     const inside = make('enforce', { SUSPICIOUS_LABEL: 'true' });
     const f = await judge(inside, PAT, { from: `sam.testwood@${ORG}` });
