@@ -119,7 +119,7 @@ test('0.6.208: Threat feeds: each row starts with its state chip, worked out as 
     assert.match(js, /const optState = optionalState\(d, id\);/);
     const joined = js.slice(js.indexOf('async function joinedPage'), js.indexOf('const FEEDS = ['));
     assert.match(joined, /h\('summary', \{\}, stateOf \? serviceChip\(await stateOf\(states\)\) : null, h\('span', \{ class: 'join-name'/, 'first in the row');
-    assert.match(joined, /\.title-row > \.svc-badge'\)\.forEach\(b => b\.remove\(\)\)/, 'moved, not shown twice');
+    assert.match(joined, /\.title-row > \.title-state'\)\.forEach\(b => b\.remove\(\)\)/, 'moved, not shown twice (0.6.212: the chip and its phrase)');
     assert.match(js, /h\('span', \{ text: STATE_WORD\[state\] \|\| 'Off' \}\), h\('span', \{ class: 'sr-only', text: ':' \}\)/, 'the word is read out too');
 });
 

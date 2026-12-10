@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.212: What is on, at a glance
+
+Dashboard only. No change to how email is judged (checks level stays 135); no installation change (`installLevel` stays
+12), so Settings → Update can install it.
+
+- **Settings → Policy:** each folded row now names its settings with the same chips as inside (On filled green, Off grey,
+  part-way amber, a value outlined): "Moves at **90%** · Reads staff email **Off**…". Inside, each setting's current
+  value at the start of its explanation is bold.
+- **Fixed:** the Safety brake's row said **Off** when no number was set; that is the automatic brake (the safe default),
+  and the brake can't be turned off. It now says **Automatic** with the number of moves an hour, and its chip is green.
+- **Fixed:** Sender standing's row said "on" whatever it was set to; it now says Show only, On or Off.
+- **Easier to read:** a folded row's line (Policy, Threat feeds, Sender lists, Staff reports, Backup) is in the text
+  colour instead of grey: darker in light mode, and in dark mode one step below the titles.
+- **Page titles:** the status chip holds only its word (✓ On, ! Not working, – Off); what it means follows in plain text.
+- **Settings overview:** Policy, Look-alikes, Google Classroom, Google Safe Browsing, Weekly summary and Human Risk
+  Management tiles start with the same chip as their page.
+
 ## 0.6.211: Settings made consistent; threat feeds listed in full; attachment answers kept
 
 Dashboard only, plus where attachment lookups keep their answers. No change to how email is judged (checks level stays

@@ -64,3 +64,30 @@ test('0.6.211: the FTC status gives the last download, for About', async () => {
     const src = read('src/intel/ftc.js');
     assert.match(src, /return \{ days: DAYS, complete, numbers, at \};/);
 });
+
+test('0.6.212: Policy rows show their settings as chips; the automatic brake is never "Off"', () => {
+    const page = js.slice(js.indexOf('async function settings()'), js.indexOf('const FOLD_LINES'));
+    assert.match(page, /const lineChips = \(keys\) =>/);
+    assert.match(page, /brake: \[chip\(pillOf\('brakePerHour', brakeN\)\), brakeN \? ' then moving stops' : ` \$\{num\(d\.brakeLimit\)\} moves an hour now, then moving stops`\]/);
+    assert.doesNotMatch(page, /brake: [^\n]*: 'Off'/, 'no number set is the automatic brake');
+    assert.doesNotMatch(page, /onOff\(val\('senderStanding'\)\)/, 'Sender standing has three values');
+    assert.match(js, /case 'brakePerHour': return \{ text: Number\(v\) \? `\$\{num\(Number\(v\)\)\} an hour` : 'Automatic', state: 'on' \};/);
+    assert.match(js, /h\('strong', \{ class: 'policy-lead', text: `\$\{m\[1\]\}:` \}\)/, 'the value before the colon stands out');
+});
+
+test('0.6.212: row lines and title phrases in the text colour (dark: one step below the titles); title chips hold only their word', () => {
+    assert.match(css, /\.join-row > summary \.join-line\.muted \{ color: var\(--text\); \}/);
+    assert.match(css, /:root\[data-theme="dark"\] \.join-row > summary \.join-line\.muted \{ color: var\(--text-2\); \}/);
+    assert.match(css, /:root:not\(\[data-theme="light"\]\) \.join-row > summary \.join-line\.muted \{ color: var\(--text-2\); \}/);
+    assert.match(css, /:root\[data-theme="dark"\] \.title-phrase \{ color: var\(--text-2\); \}/);
+    assert.match(js, /h\('span', \{ class: 'title-state', role: 'status' \}/);
+    assert.match(js, /text \? h\('span', \{ class: 'title-phrase', text: ` \$\{text\}` \}\) : ''/);
+});
+
+test('0.6.212: the Settings overview tiles start with their page\'s chip', () => {
+    const setup = js.slice(js.indexOf('async function setupPage'), js.indexOf('const PERIOD_PAGES'));
+    for (const t of ['Look-alikes', 'Google Classroom', 'Google Safe Browsing', 'Weekly summary', 'Human Risk Management']) {
+        assert.match(setup, new RegExp(`tile\\('#/[a-z]+', '${t}', [^\\n]*(stateChip|hrm \\?)`), t);
+    }
+    assert.match(setup, /api\('\/api\/phish-training'\)\.catch\(\(\) => null\)/, 'a failed lookup only leaves the chip out');
+});

@@ -508,7 +508,8 @@ Classroom) and **System** (**Backup & retraining**, Update, About). The old addr
 records, How it decides), each a folded row that says its current values and opens to its settings; **Sender lists**,
 Staff reports & clicks and Backup & retraining are folded rows too, each with what it is for and how many entries it
 holds (Needs review stays open). One status chip everywhere: ✓ On, ! Not working or – Off. The browser tab names the
-page. On a phone the menu is a drawer, and a tab bar at the
+page. (0.6.212) Each Policy row names its settings with chips (On green, Off grey, part-way amber, a value outlined), the
+value that opens each setting's explanation is bold, and the overview's tiles start with their area's chip. On a phone the menu is a drawer, and a tab bar at the
 bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** section held Campaigns and Found later (then Re-checked),
 now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs (how it works,
 the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings reference,

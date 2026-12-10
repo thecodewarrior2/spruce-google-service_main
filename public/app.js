@@ -386,8 +386,9 @@
     function serviceTitle(title, state, text) {
         const icon = { on: '✓', bad: '!', off: '–', info: '✓' }[state] || '–';   // info (0.6.39): on, but not a protection (no green)
         return h('div', { class: 'title-row' }, h('h1', { text: title }),
-            h('span', { class: `svc-badge ${state}`, role: 'status' }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }),
-                h('b', { text: STATE_WORD[state] || 'Off' }), text ? ` · ${text}` : ''));
+            // (0.6.212) The chip holds only its word, coloured; what it means follows in plain text, as on a folded row.
+            h('span', { class: 'title-state', role: 'status' }, h('span', { class: `svc-badge ${state}` }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }),
+                h('b', { text: STATE_WORD[state] || 'Off' })), text ? h('span', { class: 'title-phrase', text: ` ${text}` }) : ''));
     }
     // (0.6.211) One status word everywhere: the chip of a page, of a row, of a feed.
     const STATE_WORD = { on: 'On', info: 'On', bad: 'Not working', off: 'Off' };
@@ -2019,16 +2020,29 @@
         const card = { openRow: (key, pick) => { const g = groups.find(x => x[2].includes(key)); if (!g) return; const row = document.getElementById(`part-pol-${g[0]}`); if (row) row.open = true; cards[g[0]].openRow(key, pick); } };
         const onOff = (v) => (v ? 'on' : 'off');
         const skipOn = skipList((P.strictSpam || {}).value !== undefined ? P.strictSpam.value : d.strictSpam).length;
+        // (0.6.212) Each row's line names its settings with the same chips as inside (On filled, Off grey, part-way amber, a
+        // value outlined), so what is on shows at a glance instead of in a run of plain text.
+        const SHORT = { aiThreshold: 'Moves at', aiSuspicious: 'Suspicious from', aiScansInside: 'Reads staff email', aiMovesInside: 'Moves staff email alone',
+            suspiciousLabel: 'Label', ignoreSuspicious: 'Ignore suspicious', followLinks: 'Follow links', landingPage: 'Landing page', pictureChecks: 'Picture checks',
+            adultPictures: 'Adult pictures', senderStanding: 'Sender standing', nearCopyAnswers: 'Near-copy answers', certWatch: 'Certificate logs',
+            recheck: 'Re-check', retentionDays: 'Records kept', timeZone: 'Time zone' };
+        const chip = (pv) => (pv ? h('span', { class: `pol-pill ${pv.state}`, text: pv.text }) : null);
+        const lineChips = (keys) => keys.flatMap((k, i) => {
+            const v = k === 'aiScansInside' ? !!(val(k) || val('aiMovesInside')) : val(k);
+            return [i ? h('span', { class: 'line-sep', 'aria-hidden': 'true', text: '·' }) : null, h('span', { class: 'line-part' }, `${SHORT[k] || k} `, chip(pillOf(k, v) || { text: String(v == null ? 'UTC' : v), state: 'value' }))];
+        });
+        const brakeN = val('brakePerHour');
         const lines = {
-            mode: mode === 'enforce' ? 'Enforce: flagged mail is moved to Spam' : 'Monitor: nothing is moved, only recorded',
-            ai: `Moves at ${pct(move)} · suspicious from ${pct(sus)} · reads staff email: ${onOff(val('aiScansInside') || val('aiMovesInside'))} · moves staff email alone: ${onOff(val('aiMovesInside'))}`,
-            suspicious: `Label: ${onOff(val('suspiciousLabel'))} · ignore suspicious: ${onOff(val('ignoreSuspicious'))}`,
-            skip: skipOn ? `${num(skipOn)} sign${skipOn === 1 ? '' : 's'} sent straight to Spam` : 'Off: everything flagged is reviewed',
-            links: `Follow links: ${({ all: 'all links', short: 'short links only' })[val('followLinks')] || 'off'} · landing page: ${onOff(val('landingPage'))}`,
-            pictures: `Picture checks: ${val('pictureChecks') === 'full' ? 'full' : 'quick'} · adult pictures: ${val('adultPictures') === 'on' ? 'on' : 'off'}`,
-            senders: `Sender standing: ${onOff(val('senderStanding'))} · near-copy answers: ${val('nearCopyAnswers') === 'off' ? 'off' : 'on'} · certificate logs: ${onOff(val('certWatch'))}`,
-            brake: val('brakePerHour') ? `${num(val('brakePerHour'))} moves an hour, then moving stops` : 'Off',
-            records: `Re-check: ${onOff(val('recheck'))} · records kept ${num(val('retentionDays'))} days · time zone ${val('timeZone') || 'UTC'}`,
+            mode: [chip(pillOf('mode', mode)), mode === 'enforce' ? ' flagged mail is moved to Spam' : ' nothing is moved, only recorded'],
+            ai: lineChips(['aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside']),
+            suspicious: lineChips(['suspiciousLabel', 'ignoreSuspicious']),
+            skip: skipOn ? [chip({ text: 'On', state: 'on' }), ` ${num(skipOn)} sign${skipOn === 1 ? '' : 's'} sent straight to Spam`] : [chip({ text: 'Off', state: 'off' }), ' everything flagged is reviewed'],
+            links: lineChips(['followLinks', 'landingPage']),
+            pictures: lineChips(['pictureChecks', 'adultPictures']),
+            senders: lineChips(['senderStanding', 'nearCopyAnswers', 'certWatch']),
+            // No number set is the automatic brake (the safe default), never off: the brake can't be turned off.
+            brake: [chip(pillOf('brakePerHour', brakeN)), brakeN ? ' then moving stops' : ` ${num(d.brakeLimit)} moves an hour now, then moving stops`],
+            records: lineChips(['recheck', 'retentionDays', 'timeZone']),
             decides: 'What is moved, what is only marked, and what is never moved',
             other: 'Settings not in a group above'
         };
@@ -2066,7 +2080,7 @@
         for (const [id, label] of groups) {
             const key = `pol-${id}`;
             const body = h('div', { class: 'join-body' });
-            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: lines[id] || '' })), body);
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted' }, ...[].concat(lines[id] || '').filter(Boolean))), body);
             let loaded = false;
             const load = () => { if (loaded) return; loaded = true; body.replaceChildren(...(bodyOf[id] ? bodyOf[id]() : [cards[id]]).filter(Boolean)); };
             row.addEventListener('toggle', () => { if (row.open) { joinedOpen.add(key); load(); } else joinedOpen.delete(key); });
@@ -4235,7 +4249,7 @@
             case 'nearCopyAnswers': return v === 'off' ? { text: 'Off', state: 'off' } : v === 'not-safe' ? { text: 'Phishing and Spam', state: 'partial' } : { text: 'All answers', state: 'on' };
             case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
             case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
-            case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'value' };
+            case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'on' };   // (0.6.212) always on
             case 'retentionDays': case 'answersLogDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
             case 'timeZone': return v ? { text: String(v).replace(/_/g, ' '), state: 'value' } : null;
             // Anything else: a short value only (a chip is a glance, not the setting itself).
@@ -4365,7 +4379,9 @@
             const dflt = (r.isDefault ? r.isDefault(value, P, d) : Object.prototype.hasOwnProperty.call(POLICY_DEFAULTS, r.key) && POLICY_DEFAULTS[r.key][0] === value) ? h('span', { class: 'safe-badge', text: POLICY_DEFAULTS[r.key][1] }) : null;
             return h('div', { class: 'policy-row' },
                 h('div', { class: 'policy-head' }, h('div', { class: 'policy-label' }, h('div', { text: r.label }), flag || dflt ? h('div', { class: 'pol-badges' }, flag, dflt) : null),
-                    h('div', { class: 'policy-value' }, (() => { const v = r.show(value, d, P); return v instanceof Node ? v : h('div', { text: v }); })(), h('div', { class: 'small muted', text: (r.sourceKeys || [r.key]).map(source).join(' ') })),
+                    h('div', { class: 'policy-value' }, (() => { const v = r.show(value, d, P); if (v instanceof Node) return v;
+                        // (0.6.212) The setting's current value, before the first colon, stands out from the explanation after it.
+                        const m = /^([^:]{1,40}):\s([\s\S]*)$/.exec(v); return m ? h('div', {}, h('strong', { class: 'policy-lead', text: `${m[1]}:` }), ` ${m[2]}`) : h('div', { text: v }); })(), h('div', { class: 'small muted', text: (r.sourceKeys || [r.key]).map(source).join(' ') })),
                     d.projectKnown ? button : null),
                 slot);
         });
@@ -5481,7 +5497,7 @@
                 loaded = true;
                 body.replaceChildren(h('p', { class: 'small muted', text: 'Loading…' }));
                 // (0.6.208) A row with its chip: the chip moved there from beside the part's title.
-                try { body.replaceChildren(...await partNodes(fn)); if (stateOf) body.querySelectorAll('.title-row > .svc-badge').forEach(b => b.remove()); } catch (e) { loaded = false; body.replaceChildren(h('div', { class: 'alert critical', role: 'alert' }, `Couldn't load it: ${e.message}`)); }
+                try { body.replaceChildren(...await partNodes(fn)); if (stateOf) body.querySelectorAll('.title-row > .title-state').forEach(b => b.remove()); } catch (e) { loaded = false; body.replaceChildren(h('div', { class: 'alert critical', role: 'alert' }, `Couldn't load it: ${e.message}`)); }
             };
             row.addEventListener('toggle', () => { if (row.open) { joinedOpen.add(key); load(); } else joinedOpen.delete(key); });
             if (joinedOpen.has(key)) { row.open = true; await load(); }
@@ -5509,22 +5525,26 @@
         const d = await settingsData();
         const P = d.policy || {}, val = (k) => ((P[k] || {}).value !== undefined ? P[k].value : d[k]);
         const trusted = ((P.allowDomains && P.allowDomains.value) || d.allowDomains || []).length;
-        const tile = (href, title, line) => h('a', { class: 'card setup-tile', href }, h('h2', { text: title }), h('p', { class: 'small', text: line }));
+        // (0.6.212) A tile whose area is on or off starts its line with the same chip as its page.
+        const hrm = await api('/api/phish-training').catch(() => null);
+        const tile = (href, title, line, chip) => h('a', { class: 'card setup-tile', href }, h('h2', { text: title }), h('p', { class: 'small' }, chip || null, chip ? ' ' : null, line));
+        const stateChip = (state) => serviceChip(state);
         const group = (title, tiles) => h('section', { 'aria-label': title }, h('h2', { class: 'setup-group', text: title }), h('div', { class: 'setup-grid' }, tiles));
         return [h('h1', { text: 'Settings overview' }), h('p', { class: 'sub', text: 'What the service does, and who and what it trusts. Pick an area.' }),
             group('Protection', [
-                tile('#/settings', 'Policy', `${val('mode') === 'enforce' ? 'Enforce: flagged mail is moved to Spam.' : 'Monitor: nothing is moved, only recorded.'} The AI alone moves mail at ${pct(val('aiThreshold'))}.`),
+                tile('#/settings', 'Policy', `${val('mode') === 'enforce' ? 'flagged mail is moved to Spam.' : 'nothing is moved, only recorded.'} The AI alone moves mail at ${pct(val('aiThreshold'))}.`,
+                    h('span', { class: `pol-pill ${pillOf('mode', val('mode')).state}`, text: pillOf('mode', val('mode')).text })),
                 tile('#/allowlist', 'Sender lists', `Trusted senders (${num(trusted)} domain${trusted === 1 ? '' : 's'}), spam senders, DMARC exceptions and the other lists.`),
-                tile('#/lookalikes', 'Look-alikes', 'Domains made to look like yours, and the ones that are really yours.'),
+                tile('#/lookalikes', 'Look-alikes', 'Domains made to look like yours, and the ones that are really yours.', stateChip(d.lookalikeWatch === false ? 'off' : 'on')),
                 tile('#/feeds', 'Threat feeds', 'Spamhaus, abuse.ch, Lumu, reported numbers (FTC & FCC) and AlienVault OTX.')]),
             group('Google Services', [
-                tile('#/classroom', 'Google Classroom', 'Google Classroom\'s own notices, recognized as genuine.'),
+                tile('#/classroom', 'Google Classroom', 'Google Classroom\'s own notices, recognized as genuine.', stateChip('on')),
                 tile('#/staffreports', 'Staff reports & clicks', 'What your people report with Gmail, and the phishing links they click.'),
-                tile('#/safebrowsing', 'Google Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.')]),
+                tile('#/safebrowsing', 'Google Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', stateChip(safeBrowsingState(d)))]),
             group('Organization', [
                 tile('#/mailboxes', 'Mailboxes', 'Whose mail is checked.'),
-                tile('#/summary', 'Weekly summary', 'The email the admins get each week.'),
-                tile('#/phishtraining', 'Human Risk Management', 'Your phishing-training mail, let through and recognized.')]),
+                tile('#/summary', 'Weekly summary', 'The email the admins get each week.', stateChip(d.digest && d.digest.enabled ? 'on' : 'off')),
+                tile('#/phishtraining', 'Human Risk Management', 'Your phishing-training mail, let through and recognized.', hrm ? stateChip(hrm.rules.length || hrm.domains.length ? 'on' : 'off') : null)]),
             group('System', [
                 tile('#/backup', 'Backup & retraining', 'Keep every setting in one file; help retrain the AI.'),
                 tile('#/update', 'Update', 'Install a newer version.'),

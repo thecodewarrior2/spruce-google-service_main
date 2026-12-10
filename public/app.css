@@ -1125,3 +1125,22 @@ details.join-row > summary:focus-visible { outline: 3px solid var(--accent); out
 
 /* (0.6.211) a folded row's line: one line, cut with … */
 .join-row > summary .join-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (0.6.212) A Policy row's line: its settings' chips; and the value that opens each setting's explanation. */
+.join-row > summary .join-line .pol-pill { font-size: 12.5px; padding: 1px 7px; margin-left: 2px; }
+.join-row > summary .join-line .line-sep { margin: 0 8px; }
+.policy-lead { color: var(--text); font-weight: 700; }
+/* (0.6.212) A folded row's line darker than muted grey in light mode, brighter in dark; its Off
+   chips one step brighter too, still quieter than On. */
+.join-row > summary .join-line.muted { color: var(--text); }
+/* In dark mode one step below the titles (the second text colour), so a row's name still stands apart from its line. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .join-row > summary .join-line.muted { color: var(--text-2); } }
+:root[data-theme="dark"] .join-row > summary .join-line.muted { color: var(--text-2); }
+.join-row > summary .join-line .pol-pill.off { color: var(--text-2); }
+/* (0.6.212) A page's state: the chip, then what it means in the folded rows' text colour. */
+.title-state { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.title-phrase { font-size: 14px; color: var(--text); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .title-phrase { color: var(--text-2); } }
+:root[data-theme="dark"] .title-phrase { color: var(--text-2); }
+.setup-tile .svc-chip { min-width: 0; font-size: 12.5px; padding: 2px 9px 2px 4px; vertical-align: middle; }
+.setup-tile .svc-chip .svc-icon { width: 18px; height: 18px; font-size: 12.5px; }
+.setup-tile .pol-pill { vertical-align: middle; }
