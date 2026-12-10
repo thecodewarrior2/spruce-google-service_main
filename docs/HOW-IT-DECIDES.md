@@ -112,7 +112,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
 - **Route** (0.6.145): only Gmail's own record of the server that handed the email over is read (every earlier "Received"
   line was written by servers the sender chose). Counted: when the sender check passed only through the sender's DKIM
   signature, text after the signature's length limit (`l=`; 0.6.180: or a picture, link or form there), two copies of one
-  signature (0.6.180: `dkim-copied`, 3), or a Subject or Reply-To the signature doesn't cover: anyone
+  signature, one changed (0.6.180: `dkim-copied`, 3; (0.6.213) not one header repeated exactly, every tag the same, as
+  Microsoft 365 does when mail passes through it twice, nor when another of the sender's signatures, no copy of any, passed
+  on its own; SPF alone never clears it), or a Subject or Reply-To the signature doesn't cover: anyone
   on the way could have written those, so the sender isn't counted as confirmed (3 points; 2 for the subject alone; (0.6.169)
   the unsigned Subject or Reply-To is shown but no longer counted: on answered mail it was always genuine. The sender is still
   not counted as confirmed). An

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.213: A signature repeated by a relay isn't a forged copy
+
+Changes how email is judged (checks level 136: after the update, recent delivered mail is checked again). No installation
+change (`installLevel` stays 12), so Settings → Update can install it.
+
+- **Fixed:** "It carries two copies of one sender signature (DKIM), one changed" (`dkim-copied`, 3 points, the sender not
+  counted as confirmed) flagged genuine mail whose signature header a relay had repeated exactly. Microsoft 365 adds the
+  same header again when an organization's mail passes through it twice (through a filtering service and back), so a
+  health system's patient-portal notices were flagged although the sender check passed. Now:
+  - only a copy that **differs** counts: the same signature start with any tag changed (a length limit dropped, other
+    headers signed). One header repeated exactly, every tag the same, vouches for nothing more than one, and isn't counted.
+  - and not when **another of the sender's signatures**, no copy of any, passed on its own: the sender is confirmed by it.
+    SPF alone never clears it: a shared sending service can pass SPF for many senders.
+- The forged copy the check was made for (0.6.180) is still flagged, with the same weight. Every other check (links,
+  lists, look-alikes, attachments, the AI) is unchanged.
+
 ## 0.6.212: What is on, at a glance
 
 Dashboard only. No change to how email is judged (checks level stays 135); no installation change (`installLevel` stays

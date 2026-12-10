@@ -59,3 +59,26 @@ test('the adult check is quick on long digit runs, and a wallet address keeps se
     assert.strictEqual(adultOf({ subject: 'Your account', text: lure }).kind, 'sextortion');
     assert.strictEqual(adultOf({ subject: 'Your account', text: `${lure} Sent with privacy awareness.` }).kind, 'sextortion');
 });
+
+// (0.6.213) A relay that repeats a signature header exactly, and a second signature of the sender's that passed on its own.
+test('0.6.213: one signature repeated exactly is a relay\'s doing, not a copy; a changed copy still is', async () => {
+    const twice = await read([copy, copy], '');
+    assert.ok(!(twice.auth.tamper || []).includes('dkim-copied'), 'identical, every tag: no copy');
+    const folded = await read([copy, copy.replace('; h=', ';\r\n h=')], '');
+    assert.ok(!(folded.auth.tamper || []).includes('dkim-copied'), 'only the spacing differs');
+    const changed = await read([real, copy, copy], '<p>Your account is locked, sign in now</p>');
+    assert.ok(changed.auth.tamper.includes('dkim-copied'), 'the same b= with another tag changed is still a copy');
+    assert.strictEqual(changed.auth.dmarc, 'none');
+});
+
+test('0.6.213: a changed copy beside the sender\'s own other signature that passed doesn\'t make the sender unconfirmed; SPF alone never clears it', async () => {
+    const C = 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210zyxwvuts';
+    const other = `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=brand.example; s=s2; t=1700000000; h=from:to:subject:date; bh=abc=; b=${C}`;
+    const ar2 = ar.replace('dkim=pass header.i=@brand.example header.s=s1 header.b=AbCdEfGh;', `dkim=pass header.i=@brand.example header.s=s2 header.b=${C.slice(0, 8)}; dkim=neutral header.i=@brand.example header.s=s1 header.b=AbCdEfGh;`);
+    const m = Buffer.from(msg([real, copy, other], '').toString().replace(ar, ar2));
+    const f = await readMessage(m, { ownDomains: ['maple-schools.example'] });
+    assert.ok(!(f.auth.tamper || []).includes('dkim-copied'), 'confirmed by its own other signature');
+    const spfOnly = Buffer.from(msg([real, copy], '<p>Your account is locked, sign in now</p>').toString().replace('spf=softfail smtp.mailfrom=x@relay.example', 'spf=pass smtp.mailfrom=x@brand.example'));
+    const g = await readMessage(spfOnly, { ownDomains: ['maple-schools.example'] });
+    assert.ok(g.auth.tamper.includes('dkim-copied'), 'SPF alone never clears a changed copy');
+});

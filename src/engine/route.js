@@ -80,7 +80,7 @@ function dkimSignatures(headers) {
         for (const part of v.split(';')) { const i = part.indexOf('='); if (i > 0) tags[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).replace(/\s+/g, ''); }
         const num = (x) => (/^\d+$/.test(String(x || '')) ? Number(x) : null);
         return { d: String(tags.d || '').toLowerCase(), h: String(tags.h || '').toLowerCase().split(':').filter(Boolean), l: num(tags.l), t: num(tags.t),
-            c: String(tags.c || 'simple/simple').toLowerCase(), b: String(tags.b || '') };
+            c: String(tags.c || 'simple/simple').toLowerCase(), b: String(tags.b || ''), whole: v.replace(/\s+/g, '') };
     }).filter(s => s.d);
 }
 
@@ -130,7 +130,9 @@ function readRoute(facts, ctx = {}) {
     // start another one shares isn't taken as the one that passed (a copy of a genuine signature without its length limit,
     // signing the subject, matched Gmail's pass and hid what the genuine one leaves out: dkimCopies below).
     const signerOf = (p) => String(p.props['header.i'] || p.props['header.d'] || '').replace(/^.*@/, '');
-    const shared = (s) => sigs.filter(x => x !== s && s.b.length >= 8 && x.b.length >= 8 && (x.b.startsWith(s.b.slice(0, 8)) || s.b.startsWith(x.b.slice(0, 8)))).length > 0;
+    // (0.6.213) Only a copy that differs counts: one signature header repeated exactly, every tag the same (spacing aside),
+    // is a relay's doing (Microsoft 365 adds it again when mail passes through it twice) and vouches for nothing more than one.
+    const shared = (s) => sigs.filter(x => x !== s && x.whole !== s.whole && s.b.length >= 8 && x.b.length >= 8 && (x.b.startsWith(s.b.slice(0, 8)) || s.b.startsWith(x.b.slice(0, 8)))).length > 0;
     const verifiedSig = (s) => !shared(s) && passed.some(p => (p.props['header.b'] ? s.b.startsWith(p.props['header.b']) && (!signerOf(p) || sameOrg(E, signerOf(p), s.d)) : sameOrg(E, signerOf(p), s.d)));
     const dkimCopies = sigs.some(shared);
     const goodSigs = sigs.filter(verifiedSig);
@@ -164,7 +166,9 @@ function readRoute(facts, ctx = {}) {
 
     // (0.6.180) Two signatures with one start: one is a copy of the other, which no sender writes (a genuine signature replayed
     // with changes Gmail failed, while its pass still read as theirs).
-    if (dmarcPass && dkimCopies) {
+    // (0.6.213) Not when another signature of the sender's, no copy of any, passed on its own: the sender is confirmed by it
+    // (never by SPF alone, which a shared sending service can pass for many senders).
+    if (dmarcPass && dkimCopies && !aligned.length) {
         out.tamper = true;
         signs.push({ weight: 3, kind: 'dkim-copied', text: 'It carries two copies of one sender signature (DKIM), one changed: a genuine email\'s signature reused, the way a forged copy keeps passing the sender check. The sender isn\'t counted as confirmed.' });
     }
