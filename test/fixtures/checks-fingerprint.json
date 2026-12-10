@@ -1,5 +1,5 @@
 {
   "checksLevel": 135,
-  "fingerprint": "4affc9b3bddb21febd99ee7690af6c88b1dc796b6bfe469546d0e605c4408adb",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.210: src/intel/index.js makes the OTX key and the attachment fingerprint lookups used only by Inspect the attachments; nothing judges differently"
+  "fingerprint": "3f3b758e347d988837eb1186d4b99837cbd9919754ffe6d83fd64bbce42dcac5",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.211: src/intel/index.js gives the attachment fingerprint lookups the service's database to keep answers in; nothing judges differently"
 }

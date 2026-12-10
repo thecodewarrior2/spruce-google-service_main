@@ -24,7 +24,7 @@ test('0.6.210: MalwareBazaar and OTX answers read: known, not known, unreadable'
     assert.deepEqual(readOtx({}), { state: 'none' });
 });
 
-test('0.6.210: only the fingerprint is sent, with each service\'s key; answers kept an hour; no key, refused and failures said', async () => {
+test('0.6.210: only the fingerprint is sent, with each service\'s key; answers kept (0.6.211: a day if known, an hour if not); no key, refused and failures said', async () => {
     const known = sha('made-up known file'), unknown = sha('made-up other file');
     const asked = [];
     let t = 0;
@@ -47,11 +47,14 @@ test('0.6.210: only the fingerprint is sent, with each service\'s key; answers k
     assert.ok(mb.every(a => a.opts.headers['Auth-Key'] === MB_KEY && /^query=get_info&hash=[0-9a-f]{64}$/.test(a.opts.body)), 'only the fingerprint and the key');
     assert.ok(asked.filter(a => a.url !== MB_API).every(a => a.url.startsWith(`${OTX_API}/indicators/file/`) && a.opts.headers['X-OTX-API-KEY'] === OTX_KEY));
     assert.deepEqual(keys.otx.results.at(-1), [true, null], 'the OTX key noted as working');
-    await hl.lookup([known]);
+    await hl.lookup([known, unknown]);
     assert.equal(asked.length, 4, 'asked again within the hour: from memory');
     t += 61 * 60 * 1000;
+    await hl.lookup([known, unknown]);
+    assert.equal(asked.length, 6, 'after an hour: the not-known file asked again, the known one still remembered');
+    t += 24 * 60 * 60 * 1000;
     await hl.lookup([known]);
-    assert.equal(asked.length, 6, 'after an hour: asked again');
+    assert.equal(asked.length, 8, 'after a day: the known file asked again');
 
     const none = await createHashLookup({ http: { request: async () => { throw new Error('must not be asked'); } }, keys: { abusech: key(null), otx: key(null) } }).lookup([known]);
     assert.deepEqual(none.get(known), { malwarebazaar: { state: 'nokey' }, otx: { state: 'nokey' } });
@@ -68,6 +71,23 @@ test('0.6.210: only the fingerprint is sent, with each service\'s key; answers k
     assert.equal(down.get(known).otx.state, 'error');
     await flaky.lookup([known]);
     assert.equal(calls, 4, 'a failure isn\'t remembered: asked again next time');
+});
+
+test('0.6.211: answers are kept in the service\'s database, so another instance or a restart doesn\'t ask again', async () => {
+    const { MemoryStore } = require('../src/store/memory');
+    const store = new MemoryStore();
+    const known = sha('made-up stored file');
+    let t = 1000, calls = 0;
+    const http = { async request(url) { calls++; return url === MB_API ? answer(200, { query_status: 'ok', data: [{ signature: 'MadeupDropper' }] }) : answer(404, {}); } };
+    const keys = () => ({ abusech: key(MB_KEY), otx: key(OTX_KEY) });
+    await createHashLookup({ http, keys: keys(), store, now: () => t }).lookup([known]);
+    assert.equal(calls, 2);
+    const again = await createHashLookup({ http, keys: keys(), store, now: () => t }).lookup([known]);
+    assert.equal(calls, 2, 'a new lookup (another instance) reads the database');
+    assert.equal(again.get(known).malwarebazaar.family, 'MadeupDropper');
+    const broken = { getCached: async () => { throw new Error('down'); }, setCached: async () => { throw new Error('down'); } };
+    const r = await createHashLookup({ http, keys: keys(), store: broken, now: () => t }).lookup([known]);
+    assert.equal(r.get(known).malwarebazaar.family, 'MadeupDropper', 'a database failure only means asking again');
 });
 
 test('0.6.210: an OTX key tested with OTX\'s smallest question', async () => {

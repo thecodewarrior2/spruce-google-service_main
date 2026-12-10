@@ -102,7 +102,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    cleanly (a comment or quoted string left open, a method twice). A campaign dismissal covers no platform notification,
    a personal mail provider's sender only by the dismissed copies' own addresses, and no copy whose link list isn't
    whole; Safe (false alarm) answers only waiting copies whose sender Gmail confirmed, with no strong evidence.
-5. **A phishing-training email** matching Settings → Phishing training (`src/simulations.js`, 0.5.44) is let
+5. **A phishing-training email** matching Settings → Human Risk Management (`src/simulations.js`, 0.5.44) is let
    through here: counted, nothing else.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
    weight (below). The sum is the rules' score: 3 is amber (suspicious), 5 is flagged.

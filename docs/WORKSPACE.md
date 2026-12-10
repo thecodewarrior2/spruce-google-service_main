@@ -74,7 +74,7 @@ Inbox with a warning, move to Spam, quarantine). Worth turning on:
 
 Gmail must let your training service's emails through (its Google Workspace allow-listing guide: a content
 compliance rule on its header, or its addresses in the inbound gateway or allowlist). The service checks them
-like any email unless you also set **Settings → Phishing training** (0.5.44): the same header with its secret
+like any email unless you also set **Settings → Human Risk Management** (0.5.44; Phishing training until 0.6.211): the same header with its secret
 token or sending addresses, and the vendor's link domains. Then they are let through unchecked, so the training
 measures whether people spot phishing on their own.
 

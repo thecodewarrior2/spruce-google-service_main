@@ -35,7 +35,7 @@ const SECTIONS = [
     { id: 'senders', label: 'Sender lists', what: 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept and sent to Spam, accounts that send under staff names, Known phone numbers, spam people took back, DMARC exceptions',
         states: ['spamSenders', 'spamSendersRemoved', 'brandSenders', 'confirmedDomains', 'provenDomains', 'promoKept', 'promoSpam', 'staffNameSenders', 'spamRescued', 'dmarcExceptions', 'knownPhones', 'learnedPhones'] },
     { id: 'remembered', label: 'Remembered answers', what: 'the answers kept for the same email sent again, and for its near copies', states: ['rememberedSafe', 'nearCopies'] },
-    { id: 'phishTraining', label: 'Phishing training', what: 'the rules that recognize your phishing-training emails, and their link domains', states: ['phishTraining'] },
+    { id: 'phishTraining', label: 'Human Risk Management', what: 'the rules that recognize your phishing-training emails, and their link domains', states: ['phishTraining'] },
     { id: 'lookalikes', label: 'Look-alike marks', what: 'the look-alikes of your domain an admin marked (yours, harmless, a threat)' },
     { id: 'switches', label: 'Switches', what: 'the weekly summary, Link clicks, User reports, the retraining export' },
     { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus, abuse.ch, Lumu and FTC keys, encrypted with your passphrase' }

@@ -59,7 +59,7 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         sbLists,
         keys,
         // (0.6.210) MalwareBazaar's and OTX's answers for a file's SHA-256, when an admin inspects an email's files
-        hashLookup: offline ? null : createHashLookup({ http, keys }),
+        hashLookup: offline ? null : createHashLookup({ http, keys, store }),
         // Spamhaus's DBL and ZRD (0.5.37; off by default): looked up per email when on, with a key.
         spamhaus,
         // the phishing lists, and abuse.ch's when it is on with a key (0.5.37), and Lumu's incidents (0.6.132)

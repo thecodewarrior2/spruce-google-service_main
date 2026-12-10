@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.211: Settings made consistent; threat feeds listed in full; attachment answers kept
+
+Dashboard only, plus where attachment lookups keep their answers. No change to how email is judged (checks level stays
+135); no installation change (`installLevel` stays 12), so Settings → Update can install it.
+
+- **Settings menu:** a new group, **Google Services**: Google Classroom, Staff reports & clicks and **Google Safe
+  Browsing** (moved from Threat feeds). Phishing training is no longer joined with Classroom: it is its own page,
+  **Human Risk Management**, under Organization. Old addresses still open the right page.
+- **Policy** is in groups, like Threat feeds: Mode, AI, Suspicious mail, Skip review, Links & web pages, Pictures,
+  Senders & look-alikes, Safety brake, Re-checks & records, How it decides. Each is a folded row, closed at first,
+  that says its current values; open one to see and change its settings. A row you open stays open when you come
+  back to the page (until the dashboard is reloaded). The old "Every setting, in one table" is gone: each setting is in its group.
+- **Sender lists**, **Staff reports & clicks** and **Backup & retraining** are folded rows too, each saying what it is
+  for and how many entries it holds. Needs review stays open.
+- **One status chip everywhere:** ✓ On, ! Not working or – Off, with a short phrase, on each page and in each row
+  (screen readers hear the word).
+- **Settings → About:** the **Phishing lists** card is now **Threat feed downloads**, with rows for Google Safe Browsing,
+  the FTC's reported numbers and the FCC's complaints too, and a new table, **Looked up, not downloaded** (Spamhaus,
+  Safe Browsing lookups, MalwareBazaar, AlienVault OTX): what is sent to each and how long its answers are kept.
+- **abuse.ch** now documents MalwareBazaar (its key serves it); the AlienVault OTX page no longer mentions it.
+- **Attachment lookups** (MalwareBazaar, OTX): answers are kept in the service's database by fingerprint, a day when
+  the file is known and an hour when not, so a restart or another instance doesn't ask again (they were kept in
+  memory for an hour).
+- **Names:** "Look-alikes" as the page title, "Settings overview", "Combined score" with a Preview tag, Help's
+  "Install, upgrade & troubleshooting" and "Credits & license", "Reported numbers (FTC & FCC)". The browser tab names
+  the page you are on. Retraining links point to Settings → Backup & retraining → Retraining export. Google Classroom
+  shows On even before any groups are set (invitations are then checked against the directory).
+
 ## 0.6.210: Attachments looked up in MalwareBazaar and AlienVault OTX
 
 For admins, in **Inspect the attachments** (0.6.209). No change to how email is judged (checks level stays 135): the

@@ -112,13 +112,14 @@ function createFtc({ http, store, key, on = () => true, now = () => Date.now(), 
     }
     async function status() {
         const t = now();
-        let complete = 0, numbers = 0;
+        let complete = 0, numbers = 0, at = null;
         for (let i = 1; i <= DAYS; i++) {
             const doc = await store.getState(docOf(dayOf(t - i * DAY_MS))).catch(() => null);
             if (doc && doc.done) complete++;
+            if (doc && doc.at && (!at || doc.at > at)) at = doc.at;   // (0.6.211) the last download, for Settings → About
             if (doc && doc.s) numbers += decode(doc.s).size;
         }
-        return { days: DAYS, complete, numbers };
+        return { days: DAYS, complete, numbers, at };
     }
     return { lookup, lookupFn, step, status, load };
 }

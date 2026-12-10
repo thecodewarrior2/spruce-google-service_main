@@ -384,11 +384,15 @@
     // A service's state beside its page's title (0.5.40): on and working (a green check), on but not working
     // (red), or off (grey). state: 'on' | 'bad' | 'off'.
     function serviceTitle(title, state, text) {
-        const icon = { on: '✓', bad: '!', off: '–', info: '•' }[state] || '–';   // info (0.6.39): on, but not a protection (no green)
+        const icon = { on: '✓', bad: '!', off: '–', info: '✓' }[state] || '–';   // info (0.6.39): on, but not a protection (no green)
         return h('div', { class: 'title-row' }, h('h1', { text: title }),
-            h('span', { class: `svc-badge ${state}`, role: 'status' }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }), text));
+            h('span', { class: `svc-badge ${state}`, role: 'status' }, h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }),
+                h('b', { text: STATE_WORD[state] || 'Off' }), text ? ` · ${text}` : ''));
     }
-    const SERVICE_WORDS = { on: 'Service is on', bad: 'Service is on, but not working', off: 'Service is off' };
+    // (0.6.211) One status word everywhere: the chip of a page, of a row, of a feed.
+    const STATE_WORD = { on: 'On', info: 'On', bad: 'Not working', off: 'Off' };
+    // (0.6.211) A service page's phrase after its chip's word (On, Not working, Off): only when not working, where to look.
+    const SERVICE_WORDS = { on: '', bad: 'see Status below', off: '' };
     // (0.6.208) Each threat feed's state from /api/settings, for its page and for its row on Settings → Threat feeds.
     function safeBrowsingState(d) {
         const sb = d.safeBrowsing || {}, hl = sb.health;
@@ -402,11 +406,11 @@
     }
     // (0.6.208) The same state as a small chip at the start of a feed's row (short words; the full words for screen readers).
     function serviceChip(state) {
-        const icon = { on: '✓', bad: '!', off: '–' }[state] || '–';
-        return h('span', { class: `svc-badge svc-chip ${state}`, title: SERVICE_WORDS[state] },
+        const icon = { on: '✓', info: '✓', bad: '!', off: '–' }[state] || '–';
+        // (0.6.211) The same words as a page's own chip (STATE_WORD), read out first: "On: Spamhaus".
+        return h('span', { class: `svc-badge svc-chip ${state}` },
             h('span', { class: 'svc-icon', 'aria-hidden': 'true', text: icon }),
-            h('span', { 'aria-hidden': 'true', text: { on: 'On', bad: 'Not working', off: 'Off' }[state] }),
-            h('span', { class: 'sr-only', text: `${SERVICE_WORDS[state]}:` }));
+            h('span', { text: STATE_WORD[state] || 'Off' }), h('span', { class: 'sr-only', text: ':' }));
     }
     // Phishing found after it was delivered (0.5.35), on Messages until an admin marks it seen (Today lists it
     // under Needs attention since 0.6.0).
@@ -1600,7 +1604,7 @@
         const WORDS = { move: 'Moved / would move', spam: 'Spam', suspicious: 'Suspicious', none: 'Left alone' };
         const CH = { links: 'links to a site it never used', reply: 'a new Reply-To', attach: 'a first attachment', dkim: 'another signing domain', via: 'another mail service', fanout: 'sent to 10+ of your people', fanoutWide: 'sent to 30+ of your people' };
         const KIND = { company: 'company Gmail confirmed', personal: 'personal account', unconfirmed: 'sender Gmail couldn\'t confirm', inside: 'inside' };
-        const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Combined score (preview)' }),
+        const head = [h('div', { class: 'page-head' }, h('div', { class: 'title-row' }, h('h1', { text: 'Combined score' }), h('span', { class: 'svc-badge info' }, h('b', { text: 'Preview' }))),
                 h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/combined?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === d.days ? '' : null, text: String(n) }))))),
             h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', { class: 'grow' }, h('b', { text: 'A preview: it decides nothing. ' }), 'Every email is still judged by today\'s checks. This page shows what one combined judgment would do instead, so you can compare before anyone turns it on.')),
@@ -1899,14 +1903,14 @@
         const d = await api(`/api/health?days=${days}`);
         return [h('h1', { text: 'Retraining examples' }),
             h('p', { class: 'sub' }, 'The emails admins and moderators marked, as training examples for the AI model. Marking emails doesn\'t train the model by itself: this file, checked by hand (docs/RETRAINING.md), does. ',
-                h('a', { href: '#/retraining', text: 'Settings → Retraining' }), ' allows or stops it.'),
+                h('a', { href: '#/retraining', text: 'Settings → Backup & retraining → Retraining export' }), ' allows or stops it.'),
             trainingCard(d)];
     }
     function trainingCard(d) {
         const title = h('h2', { text: 'Examples for retraining the model' });
         const intro = h('div', { class: 'sub', text: `The emails an admin or moderator confirmed as phishing in the last ${days} days (and, if you tick it, the false alarms), one per campaign, newest first, up to 100, as training examples for the AI model. Each is read from Gmail when you download, with the people in it taken out. The file is the only copy: nothing is stored, and Activity notes who downloaded it.` });
         const guide = h('p', { class: 'small muted', text: 'Before the file goes anywhere, follow docs/RETRAINING.md: check every example (words marked ⟦like this⟧ may be names), run tools/check-training-file.js, then train.' });
-        if (!d.trainingExport) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'Off. A dashboard admin can allow it in Settings → Retraining.' }));
+        if (!d.trainingExport) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'Off. A dashboard admin can allow it in Settings → Backup & retraining → Retraining export.' }));
         if (MEMORY) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'The clickable mockup has no emails to read: in the real dashboard, the download is here.' }), guide);
         const fa = h('input', { type: 'checkbox', 'aria-label': 'Include false alarms' });
         const warn = h('div', { class: 'alert warning', hidden: true }, h('div', { text: 'False alarms are real people\'s mail: parents, staff, companies. Check each one with care, and leave out any you can\'t make anonymous (anything about a student, health, grades or discipline).' }));
@@ -1987,17 +1991,47 @@
                 `An email from outside your organization with any sign turned on here goes straight to Spam${enforce ? '' : ' (monitor mode: recorded as "would move", nothing moved)'} and never waits in Review, whatever the AI and the other checks find. Its reader can still take it out of Spam. Trusted senders that Gmail confirms and mail from inside your organization are never moved by these; the brake and a campaign's pause still apply. Each is off by default: turn one on only after looking at what it catches (Mail → Messages).`)),
             ...rows);
     }
+    // (0.6.211) Policy in groups, like Threat feeds: each a row, closed at first, with its settings' values in the row;
+    // open, its settings (each changed as before). A mode or line chosen in a group opens it at its row.
+    const POLICY_GROUPS = [
+        ['mode', 'Mode', ['mode']],
+        ['ai', 'AI', ['aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside']],
+        ['suspicious', 'Suspicious mail', ['suspiciousLabel', 'ignoreSuspicious']],
+        ['skip', 'Skip review', []],
+        ['links', 'Links & web pages', ['followLinks', 'landingPage']],
+        ['pictures', 'Pictures', ['pictureChecks', 'adultPictures']],
+        ['senders', 'Senders & look-alikes', ['senderStanding', 'nearCopyAnswers', 'certWatch']],
+        ['brake', 'Safety brake', ['brakePerHour']],
+        ['records', 'Re-checks & records', ['recheck', 'timeZone', 'retentionDays', 'answersLogDays']],
+        ['decides', 'How it decides', []]];
     async function settings() {   // Policy
         const d = await settingsData();
         const allowed = ((d.policy && d.policy.allowDomains && d.policy.allowDomains.value) || d.allowDomains || []).length;
         const addresses = d.policy && d.policy.allowAddresses ? d.policy.allowAddresses.value.length : d.allowAddresses;
-        const card = policyCard(d, POLICY_ROWS, 'Every setting', 'Each change needs the Google Cloud project ID, applies within 30 seconds, and is noted in Health → Activity → What admins did. When deploy/settings.env says something else, deploy/install.sh (and upgrade.sh) asks which to keep, and writes the answer into settings.env.');
-        // (0.6.203) Every setting, folded (open with technical details); a mode or line chosen above opens it at its row.
-        const policyFold = techFold('Every setting, in one table', card);
-        const openRow = card.openRow; card.openRow = (...a) => { policyFold.open = true; return openRow(...a); };
         const P = d.policy || {};
         const val = (k) => ((P[k] || {}).value !== undefined ? P[k].value : d[k]);
         const mode = val('mode'), move = val('aiThreshold'), sus = val('aiSuspicious');
+        const grouped = new Set(POLICY_GROUPS.flatMap(g => g[2]));
+        const groups = POLICY_GROUPS.concat(POLICY_ROWS.some(r => !grouped.has(r.key)) ? [['other', 'Other settings', POLICY_ROWS.filter(r => !grouped.has(r.key)).map(r => r.key)]] : []);
+        const cards = {};
+        for (const [id, , keys] of groups) if (keys.length) cards[id] = policyCard(d, POLICY_ROWS.filter(r => keys.includes(r.key)), '', '');
+        pageBusy = () => Object.values(cards).some(c => c.busy());
+        const card = { openRow: (key, pick) => { const g = groups.find(x => x[2].includes(key)); if (!g) return; const row = document.getElementById(`part-pol-${g[0]}`); if (row) row.open = true; cards[g[0]].openRow(key, pick); } };
+        const onOff = (v) => (v ? 'on' : 'off');
+        const skipOn = skipList((P.strictSpam || {}).value !== undefined ? P.strictSpam.value : d.strictSpam).length;
+        const lines = {
+            mode: mode === 'enforce' ? 'Enforce: flagged mail is moved to Spam' : 'Monitor: nothing is moved, only recorded',
+            ai: `Moves at ${pct(move)} · suspicious from ${pct(sus)} · reads staff email: ${onOff(val('aiScansInside') || val('aiMovesInside'))} · moves staff email alone: ${onOff(val('aiMovesInside'))}`,
+            suspicious: `Label: ${onOff(val('suspiciousLabel'))} · ignore suspicious: ${onOff(val('ignoreSuspicious'))}`,
+            skip: skipOn ? `${num(skipOn)} sign${skipOn === 1 ? '' : 's'} sent straight to Spam` : 'Off: everything flagged is reviewed',
+            links: `Follow links: ${({ all: 'all links', short: 'short links only' })[val('followLinks')] || 'off'} · landing page: ${onOff(val('landingPage'))}`,
+            pictures: `Picture checks: ${val('pictureChecks') === 'full' ? 'full' : 'quick'} · adult pictures: ${val('adultPictures') === 'on' ? 'on' : 'off'}`,
+            senders: `Sender standing: ${onOff(val('senderStanding'))} · near-copy answers: ${val('nearCopyAnswers') === 'off' ? 'off' : 'on'} · certificate logs: ${onOff(val('certWatch'))}`,
+            brake: val('brakePerHour') ? `${num(val('brakePerHour'))} moves an hour, then moving stops` : 'Off',
+            records: `Re-check: ${onOff(val('recheck'))} · records kept ${num(val('retentionDays'))} days · time zone ${val('timeZone') || 'UTC'}`,
+            decides: 'What is moved, what is only marked, and what is never moved',
+            other: 'Settings not in a group above'
+        };
         const modeOption = (m, title, text) => h('button', { class: `mode-option${mode === m ? ' current' : ''}`, type: 'button', 'aria-pressed': String(mode === m), disabled: !d.projectKnown && mode !== m,
             onclick: () => { if (mode !== m) card.openRow('mode', m); } },
             h('span', { class: 'mode-option-title' }, title, m === 'monitor' ? h('span', { class: 'safe-badge', text: 'Safe default' }) : null, mode === m ? h('span', { class: 'pol-pill on', text: 'In force' }) : null),
@@ -2005,19 +2039,14 @@
         const scale = h('div', { class: 'ai-scale', 'aria-hidden': 'true' }, h('span', { class: 'ai-zone sus' }), h('span', { class: 'ai-zone move' }), h('span', { class: 'ai-mark sus' }), h('span', { class: 'ai-mark move' }));
         scale.style.setProperty('--sus', pct(sus, 1)); scale.style.setProperty('--move', pct(move, 1));
         const labels = h('div', { class: 'ai-labels' }, h('span', { class: 'ai-label sus' }, h('b', { text: pct(sus) }), ' the suspicious line'), h('span', { class: 'ai-label move' }, h('b', { text: pct(move) }), ' the move line'));
-        return [h('h1', { text: 'Policy' }), h('p', { class: 'sub', text: 'What is moved to Spam, and when. The settings below can be changed here, each change confirmed with the Google Cloud project ID; the rest is set when the service is deployed (deploy/settings.env, docs/DEPLOY.md).' }),
-            h('div', { class: 'grid policy-top' },
-                h('section', { class: 'card' }, h('h2', { text: 'Mode' }), h('div', { class: 'sub', text: 'Start in Monitor, and switch when Readiness says false alarms are rare. Switching needs the project ID and I agree.' }),
-                    h('div', { class: 'mode-options', role: 'group', 'aria-label': 'Mode' },
-                        modeOption('monitor', 'Monitor', 'Check and record. Nothing is moved.'),
-                        modeOption('enforce', 'Enforce', 'Move the mail the policy flags to Spam.'))),
-                h('section', { class: 'card' }, h('h2', { text: 'How sure the AI must be' }),
-                    h('div', { class: 'sub', text: `One scale, two lines: from the suspicious line an email is recorded for review; from the move line the AI score alone moves it${val('aiMovesInside') ? ' (inside mail too: "Let the AI alone move staff email" is on)' : ', from outside senders (inside mail never moves on the AI score alone)'}.` }),
-                    scale, labels,
-                    d.projectKnown ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => card.openRow('aiSuspicious') }, 'Change the suspicious line'), h('button', { class: 'btn', type: 'button', onclick: () => card.openRow('aiThreshold') }, 'Change the move line')) : null)),
-            skipReviewCard(d),
-            policyFold,
-            h('section', { class: 'card spaced' }, h('h2', { text: 'How it decides' }), h('dl', { class: 'kv' },
+        const bodyOf = {
+            mode: () => [h('section', { class: 'card' }, h('div', { class: 'sub', text: 'Start in Monitor, and switch when Readiness says false alarms are rare. Switching needs the project ID and I agree.' }),
+                h('div', { class: 'mode-options', role: 'group', 'aria-label': 'Mode' },
+                    modeOption('monitor', 'Monitor', 'Check and record. Nothing is moved.'),
+                    modeOption('enforce', 'Enforce', 'Move the mail the policy flags to Spam.'))), cards.mode],
+            ai: () => [h('section', { class: 'card' }, h('h3', { text: 'How sure the AI must be' }), scale, labels), cards.ai],
+            skip: () => [skipReviewCard(d)],
+            decides: () => [h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Moved: sender outside', d.moveOnRules ? `either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (a rules score of 5 or more). The AI score needs no rule, link check or other sign to agree.`
                     : `when the AI scores ${pct(d.aiThreshold)} or more (moving on the rule checks is off: the rules alone don't move mail).`),
                 kvRow('Moved: sender is staff (inside)', d.aiMovesInside ? (d.moveOnRules ? `as for outside senders, either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (5 or more). "Let the AI alone move staff email" is on (Settings → Policy): the AI score alone moves a colleague's email too.`
@@ -2031,8 +2060,22 @@
                 kvRow('Campaign pause', `After ${num(d.campaignHoldAfter)} copies of one campaign are moved on weaker evidence, moving its other copies pauses until you confirm it as phishing or dismiss it as a false alarm; until then they stay in the Inbox, like any email not moved. Strong evidence never pauses (CAMPAIGN_HOLD_AFTER)`),
                 kvRow('Alerts', d.alertEmail ? `Emailed to ${d.alertEmail} by Cloud Monitoring` : 'Shown in Health → Activity; not emailed (ALERT_EMAIL, deploy/install.sh)'),
                 kvRow('Never moved', allowed || addresses ? `Trusted senders: ${num(allowed)} domain${allowed === 1 ? '' : 's'} and ${num(addresses)} address${addresses === 1 ? '' : 'es'} (Settings → Sender lists)` : 'nobody on Trusted senders (Settings → Sender lists)'),
-                kvRow('Label on moved mail', d.movedLabel)))];
+                kvRow('Label on moved mail', d.movedLabel)))]
+        };
+        const out = [h('h1', { text: 'Policy' }), h('p', { class: 'sub', text: 'What is moved to Spam, and when, in groups. Open one to see and change its settings; each change is confirmed with the Google Cloud project ID and noted in Health → Activity. The rest is set when the service is deployed (deploy/settings.env).' })];
+        for (const [id, label] of groups) {
+            const key = `pol-${id}`;
+            const body = h('div', { class: 'join-body' });
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: lines[id] || '' })), body);
+            let loaded = false;
+            const load = () => { if (loaded) return; loaded = true; body.replaceChildren(...(bodyOf[id] ? bodyOf[id]() : [cards[id]]).filter(Boolean)); };
+            row.addEventListener('toggle', () => { if (row.open) { joinedOpen.add(key); load(); } else joinedOpen.delete(key); });
+            if (joinedOpen.has(key)) { row.open = true; load(); }
+            out.push(row);
+        }
+        return out;
     }
+
     // (0.6.26) Spam people took back: when someone moves mail the service moved as spam back out of Spam, that sender's
     // spam isn't moved for them again (6 months); when 3 or more people did, for no one, until an admin keeps moving it.
     async function spamRescuedCard() {
@@ -2538,20 +2581,31 @@
         return [h('h1', { text: 'Sender lists' }), h('p', { class: 'sub', text: 'The senders and sites the checks treat differently, each list labeled with what it does. Every domain on them is checked again every 30 days. Changes are noted in Health → Activity → What admins did.' }),
             h('div', { class: 'card list-search-card' }, all, found),
             h('div', { class: 'alert warning' }, h('div', {}, h('b', { text: 'Add only senders you trust to Trusted senders. ' }), 'If one of their accounts is taken over, the phishing it sends isn\'t caught. Your own domains can\'t be added: a staff account taken over would never be moved. Single addresses in them can.')),
-            await allowReviewCard(),
-            trusted,
-            spam,
-            learning,
-            brand,
-            companies,
-            dmarcExc,
-            links,
-            kept,
-            remembered,
-            staffSenders,
-            knownPhones,
-            promoSpam,
-            promoKept];
+            ...foldCards('lists', [await allowReviewCard(), trusted, spam, learning, brand, companies, dmarcExc, links, kept, remembered, staffSenders, knownPhones, promoSpam, promoKept])];
+    }
+    // (0.6.211) Cards as folded rows, like Threat feeds: the card's title in the row with how many entries it holds; a card that
+    // needs someone (Needs review) stays open.
+    const FOLD_LINES = { 'Trusted senders': 'Never moved', 'Spam senders': 'Always sent to Spam', 'Spam learning': 'Promotional mail learned as spam',
+        'Brand senders': 'The real senders behind a brand\'s name', 'Company domains': 'One company\'s several domains', 'DMARC exceptions': 'Senders whose failed DMARC check is forgiven',
+        'Link sites': 'Link sites a phishing list flagged by mistake', 'Accounts that send under staff names': 'Staff accounts that sign with other staff names', 'Known phone numbers': 'Numbers whose owner you know',
+        'Promotional senders sent to Spam': 'Companies whose promotions go to Spam', 'Spam people took back': 'Senders whose spam people moved back to their Inbox', 'Remembered answers': 'Emails marked safe, remembered for their copies', 'Promotional senders kept': 'Companies whose promotions are kept' };
+    function foldCards(page, cards) {
+        return cards.filter(Boolean).map(card => {
+            const h2 = card.querySelector(':scope > h2, :scope > .card-head h2');
+            if (!h2 || card.classList.contains('allow-review')) return card;
+            const key = `${page}-${h2.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+            const n = card.querySelectorAll('tbody tr').length || card.querySelectorAll('ul.entries > li, .entry-list > li').length;
+            const sub = card.querySelector(':scope > .sub, :scope > p.sub, :scope > .card-head .sub');
+            const name = h2.textContent.trim();
+            const what = FOLD_LINES[name] || (sub ? sub.textContent.trim().split(/(?<=[.:])\s/)[0].replace(/[:.]$/, '') : '');
+            const line = [what, n ? `${num(n)} entr${n === 1 ? 'y' : 'ies'}` : ''].filter(Boolean).join(' · ');
+            h2.remove();
+            card.classList.remove('spaced');
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, h('span', { class: 'join-name', text: name }), h('span', { class: 'join-line small muted', text: line })), h('div', { class: 'join-body' }, card));
+            row.addEventListener('toggle', () => { if (row.open) joinedOpen.add(key); else joinedOpen.delete(key); });
+            if (joinedOpen.has(key)) row.open = true;
+            return row;
+        });
     }
     // Settings → Mailboxes (0.5.53): who is checked (the pilot, the default, or the whole domain, switched here with
     // a ticked box, the project ID and the admin's own address), and the mailboxes watched, a page of 100 at a time
@@ -2654,12 +2708,12 @@
     async function summary() {
         const d = await settingsData();
         const on = !!(d.digest && d.digest.enabled);
-        return [serviceTitle('Weekly summary', on ? 'on' : 'off', on ? 'On: emailed every week' : 'Off: not sent'), digestCard(d)];
+        return [serviceTitle('Weekly summary', on ? 'on' : 'off', on ? 'emailed every week' : 'not sent'), digestCard(d)];
     }
     async function retraining() {
         const d = await settingsData();
         const on = !!(d.trainingExport && d.trainingExport.enabled);
-        return [serviceTitle('Retraining', on ? 'info' : 'off', on ? 'Allowed: examples can be downloaded' : 'Off: nothing can be downloaded'), trainingSettingCard(d)];
+        return [serviceTitle('Retraining export', on ? 'info' : 'off', on ? 'examples can be downloaded (Health → Retraining examples)' : 'nothing can be downloaded'), trainingSettingCard(d)];
     }
     // --- Settings → Safe Browsing (0.5.23): the API key (tested, kept in Secret Manager, never shown again),
     // and on or off. Each change needs the project ID, as the policy does.
@@ -2776,6 +2830,21 @@
         const yes = (b) => (b ? 'Yes' : 'No');
         const lists = d.lists || [];
         const missed = lists.filter(l => l.missed);
+        // (0.6.211) The other downloaded feeds, beside the lists: Google Safe Browsing's lists, the FTC's and the FCC's numbers.
+        const sbl = d.safeBrowsing && d.safeBrowsing.lists, opt = d.optional || {}, ftc = opt.ftc || {};
+        const others = [
+            sbl ? { name: 'Google Safe Browsing', kindWords: 'dangerous links (Google)', count: sbl.entries, updated: sbl.okAt, lastAttempt: sbl.lastAttempt, error: sbl.error, every: 'every 30 minutes' }
+                : { name: 'Google Safe Browsing', kindWords: 'dangerous links (Google)', off: true, offLink: ['#/safebrowsing', 'Off (Settings → Safe Browsing)'] },
+            ftc.saved && ftc.data ? { name: 'FTC reported numbers', kindWords: 'scam phone numbers', count: ftc.data.numbers, updated: ftc.data.at || null, lastAttempt: ftc.data.at || null, daysWords: `${num(ftc.data.complete)} of ${num(ftc.data.days)} days` }
+                : { name: 'FTC reported numbers', kindWords: 'scam phone numbers', off: true, offLink: ['#/ftc', 'No key (Settings → Reported numbers)'] },
+            ftc.fcc && (ftc.fcc.at || ftc.fcc.triedAt) ? { name: 'FCC complaints', kindWords: 'scam phone numbers', count: ftc.fcc.numbers, updated: ftc.fcc.at, lastAttempt: ftc.fcc.triedAt, error: ftc.fcc.error }
+                : { name: 'FCC complaints', kindWords: 'scam phone numbers', updated: null }];
+        // Looked up as needed, never downloaded: what is sent, and how long answers are remembered.
+        const lookups = [
+            ['Spamhaus', 'per email, when on: the sender\'s domain and up to 5 link sites', 'an hour, by a one-way hash of the domain (a re-check after an update may use it for up to 6 hours)', '#/spamhaus'],
+            ['Google Safe Browsing', 'per email, when on: a link whose start matches Google\'s lists', '2 hours for a clean link, a day for a listed one', '#/safebrowsing'],
+            ['MalwareBazaar (abuse.ch)', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/abusech'],
+            ['AlienVault OTX', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/otx']];
         // A list's name, with the red alert icon and what happened when it missed its download.
         const listName = (l) => {
             if (!l.missed) return l.name;
@@ -2790,15 +2859,18 @@
                 return bad.length ? `Still missing: ${bad.map(r => `${r.name} (${r.error})`).join('; ')}.` : got ? `Downloaded ${num(got)} list${got === 1 ? '' : 's'}; every list is up to date.` : 'Every list is up to date (downloaded within the day).';
             }) }, 'Download the lists again');
         const listsCard = h('section', { class: `card spaced${missed.length ? ' has-alert' : ''}`, id: 'lists' },
-            h('div', { class: 'card-head' }, h('div', {}, h('h2', { text: 'Phishing lists' }),
-                h('div', { class: 'sub', text: 'Downloaded once a day for the whole organization and matched here; nothing about an email is sent. A list that misses its download keeps its previous copy and is tried again every 3 hours.' })), d.checks && d.checks.phishingLists ? recheck : null),
+            h('div', { class: 'card-head' }, h('div', {}, h('h2', { text: 'Threat feed downloads' }),
+                h('div', { class: 'sub', text: 'Downloaded for the whole organization, kept in the service\'s own database and matched here; nothing about an email is sent. The lists are downloaded once a day (Safe Browsing\'s every 30 minutes); one that misses its download keeps its previous copy and is tried again every 3 hours.' })), d.checks && d.checks.phishingLists ? recheck : null),
             missed.length ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${missed.length === 1 ? '1 list' : `${num(missed.length)} lists`} missed ${missed.length === 1 ? 'its' : 'their'} download (highlighted below).` }),
                 ' Re-check downloads them again now; the alert was emailed to the admins.')) : null,
-            lists.length ? dataTable([{ name: 'List', get: listName }, { name: 'Kind', get: l => (({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '') },
-                { name: 'Entries', num: true, get: l => (l.off ? '–' : num(l.count)) }, { name: 'Updated', get: l => (l.off ? 'not used' : l.updated ? when(l.updated) : 'not yet') },
+            lists.length ? dataTable([{ name: 'Feed', get: listName }, { name: 'Kind', get: l => l.kindWords || ((({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders', ip: 'server addresses' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '')) },
+                { name: 'Entries', num: true, get: l => (l.off ? '–' : l.count == null ? '—' : num(l.count)) }, { name: 'Updated', get: l => (l.off ? 'not used' : l.updated ? when(l.updated) : 'not yet') },
                 // (abuse.ch's lists, 0.5.37: used only when turned on with a key)
-                { name: 'Last download', get: l => (l.off ? (l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists, l => (l.missed ? 'row-alert' : ''))
-                : h('div', { class: 'empty', text: d.checks && d.checks.phishingLists ? 'Not downloaded yet: the hourly job downloads them within the hour.' : 'The phishing lists are off (PHISHING_LISTS=off).' }));
+                { name: 'Last download', get: l => (l.off ? (l.offLink ? h('a', { href: l.offLink[0], text: l.offLink[1] }) : l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists.concat(others), l => (l.missed ? 'row-alert' : ''))
+                : h('div', { class: 'empty', text: d.checks && d.checks.phishingLists ? 'Not downloaded yet: the hourly job downloads them within the hour.' : 'The phishing lists are off (PHISHING_LISTS=off).' }),
+            h('h3', { class: 'spaced', text: 'Looked up, not downloaded' }),
+            h('div', { class: 'sub', text: 'Asked one item at a time, only what is listed here. Each answer is remembered in the service\'s own database for the time given, so a campaign\'s copies cost one lookup.' }),
+            dataTable([{ name: 'Service', get: r => h('a', { href: r[3], text: r[0] }) }, { name: 'What is sent, and when', get: r => r[1] }, { name: 'Answers remembered', get: r => r[2] }], lookups));
         if (q && q.get && q.get('show') === 'lists') setTimeout(() => { if (listsCard.isConnected) listsCard.scrollIntoView({ block: 'start' }); }, 0);
         return [h('h1', { text: 'About' }), h('p', { class: 'sub', text: 'What this service runs, what it keeps, and what it looks up.' }),
             h('section', { class: 'card' }, h('h2', { text: 'Version and records' }), h('dl', { class: 'kv' },
@@ -2812,7 +2884,7 @@
                 h('dl', { class: 'kv' },
                     kvRow('Cloudflare Security', d.checks && d.checks.cloudflare ? 'On: link sites and sender domains' : 'Off'),
                     kvRow('Google Safe Browsing', h('span', {}, d.checks && d.checks.safeBrowsing ? 'On: links (no #part; one-time links without their query)' : d.safeBrowsing && d.safeBrowsing.on ? 'On, but no key can be used' : 'Off', ' (', h('a', { href: '#/safebrowsing', text: 'Settings → Safe Browsing' }), ')')),
-                    kvRow('Phishing lists', d.checks && d.checks.phishingLists ? (missed.length ? h('span', {}, alertIcon('Alert'), ` On; ${num(missed.length)} missed ${missed.length === 1 ? 'its' : 'their'} download (below)`) : 'On: downloaded once a day, matched here (below)') : 'Off'),
+                    kvRow('Threat feed downloads', d.checks && d.checks.phishingLists ? (missed.length ? h('span', {}, alertIcon('Alert'), ` On; ${num(missed.length)} missed ${missed.length === 1 ? 'its' : 'their'} download (below)`) : 'On: downloaded once a day, matched here (below)') : 'Off'),
                     kvRow('Site age', d.checks && d.checks.siteAge ? 'On: up to 3 unfamiliar link sites and the sender\'s domain' : 'Off'),
                     // (0.6.112) Settings → Policy → Follow links (0.6.111): what the service follows itself, if anything.
                     kvRow('Following links', h('span', {}, ((m) => (m === 'all' ? 'All links: each link in an outside email is followed through its redirects by the service itself, as a click would (headers, and the text of a web page at the end, never run, for a redirect written in it), and where it ends is checked'
@@ -4297,11 +4369,12 @@
                     d.projectKnown ? button : null),
                 slot);
         });
-        const box = h('section', { class: 'card spaced' }, h('h2', { text: title }),
-            h('div', { class: 'sub', text: sub }),
+        const box = h('section', { class: title ? 'card spaced' : 'card policy-group' }, title ? h('h2', { text: title }) : null,
+            sub ? h('div', { class: 'sub', text: sub }) : null,
             d.projectKnown ? null : h('div', { class: 'alert warning' }, h('div', { text: 'This dashboard doesn\'t know its Google Cloud project (GOOGLE_CLOUD_PROJECT), so these can\'t be changed here yet. Run bash deploy/install.sh once.' })),
             rows);
         // (0.6.0) The Policy page's mode and AI-line cards open a row's form from above.
+        box.busy = () => !!openKey;
         box.openRow = (key, pick) => { const b = buttons[key]; if (!b) return; if (b.getAttribute('aria-expanded') !== 'true') b.click(); b.scrollIntoView({ block: 'center', behavior: 'smooth' });
             // (0.6.39) The card clicked (Settings → Policy, Mode) is already chosen in the form it opens.
             const r = pick !== undefined && box.querySelector(`input[type=radio][value="${pick}"]`);
@@ -4589,6 +4662,9 @@
             if (fresh.length || gone) render({ quiet: true });
         } catch (e) { /* the next tick tries again */ }
     }
+    // (0.6.211) The browser tab: the waiting count, the page's name, then the service's.
+    let pendingTotal = 0, pageName = '';
+    const showTitle = () => { document.title = `${pendingTotal ? `(${pendingTotal}) ` : ''}${pageName ? `${pageName} · ` : ''}S.P.R.U.C.E Mail Protection Service`; };
     async function refreshPending() {
         if (Date.now() - pendingAt < 25000) return;
         pendingAt = Date.now();
@@ -4597,7 +4673,7 @@
             const olderWas = olderWaiting;
             olderWaiting = p.older || 0; olderMovedWaiting = p.olderMoved || 0;
             if (olderWas !== olderWaiting && pendingSeen) reviewArrived();   // (0.6.50) an empty Review says so
-            document.title = p.total ? `(${p.total}) S.P.R.U.C.E Mail Protection Service` : 'S.P.R.U.C.E Mail Protection Service';
+            pendingTotal = p.total || 0; showTitle();
             const was = unreviewedEmails, wasSusp = suspiciousEmails;
             unreviewed = p.unreviewed || 0; suspiciousWaiting = p.suspicious || 0;
             // (0.6.92) The counts are items; a new copy of an item already listed is noticed by the emails' counts.
@@ -4718,7 +4794,7 @@
             : `${num(d.candidates)} look-alike names of ${d.orgDomains.join(', ')} are asked of Cloudflare's public DNS once a day, about 80 an hour. ${d.cursor < d.candidates ? `This pass: ${num(d.cursor)} of ${num(d.candidates)} asked.` : `Last full pass ${when(d.lastPassAt)}.`}${d.baselineDone ? '' : ' The first pass takes stock: what exists already is listed without an alert.'}`;
         const fresh = d.found.filter(e => e.status === 'new' && !e.gone);
         const laState = d.on ? 'on' : 'off';
-        return [serviceTitle('Look-alike domains', laState, d.on ? 'Watch is on' : 'Watch is off'),
+        return [serviceTitle('Look-alikes', laState, d.on ? 'watching for domains like yours' : 'not watching'),
             h('p', { class: 'sub', text: 'Domains made to pass for yours (a letter left out or swapped, another ending, "-k12" or "schools" added…), found when they are registered: payroll and vendor fraud start with one. Mail from them, replies to them and links to them count as signs.' }),
             fresh.length ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${fresh.length === 1 ? 'A new look-alike was' : `${num(fresh.length)} new look-alikes were`} registered: ${fresh.map(e => e.domain).join(', ')}.` }),
                 ` Mail from ${fresh.length === 1 ? 'it' : 'them'} is a strong sign. If the district registered ${fresh.length === 1 ? 'it' : 'one'} itself, mark it "It's ours".`)) : null,
@@ -4764,13 +4840,13 @@
         },
         abusech: {
             title: 'abuse.ch', label: 'abuse.ch',
-            sub: 'abuse.ch\'s URLhaus (links spreading malware) and ThreatFox (malware sites and control servers), downloaded with your free abuse.ch key and matched like the phishing lists. Off by default.',
+            sub: 'abuse.ch\'s URLhaus (links spreading malware) and ThreatFox (malware sites and control servers), downloaded with your free abuse.ch key and matched like the phishing lists. Off by default. The same key also lets Inspect the attachments ask MalwareBazaar, abuse.ch\'s known-malware files.',
             benefits: [
                 ['Malware links. ', 'URLhaus lists the links spreading malware right now (fake invoices, "view document" downloads), which the phishing lists mostly don\'t cover.'],
                 ['Malware sites. ', 'ThreatFox lists domains and links of malware campaigns reported by security researchers.'],
                 ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Found later).'],
-                ['Known malware files (0.6.210). ', 'With the key saved, Inspect the attachments (an email\'s window) also asks MalwareBazaar whether each file is known malware. Only the file\'s fingerprint (SHA-256) is sent, never the file. This works while the key is saved, whether the lists above are on or off.']],
-            costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch.',
+                ['MalwareBazaar: known malware files. ', 'With the key saved, Inspect the attachments (an email\'s window) also asks MalwareBazaar whether each file is known malware, with its malware family. Only the file\'s fingerprint (SHA-256) is sent, never the file. This works while the key is saved, whether the lists above are on or off.']],
+            costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch. MalwareBazaar is asked only when an admin inspects an email\'s attachments, with each file\'s fingerprint alone; its answers are remembered by fingerprint (a known file for a day, a file not known for an hour).',
             steps: [['Sign in at ', ['abuse.ch\'s authentication portal', 'https://auth.abuse.ch/'], ' (with a Google, Microsoft, GitHub or LinkedIn account) and copy your Auth-Key from your profile.'],
                 ['Paste it below with the project ID: it is tried with abuse.ch first (one small download).']],
             placeholder: 'Auth-Key'
@@ -4815,9 +4891,8 @@
             benefits: [
                 ['Known malware files. ', 'A file security researchers have already reported is named as such, with its malware family where the reports give one.'],
                 ['Only a fingerprint. ', 'Only each file\'s SHA-256 is sent, never the file, its name or anything of the email; and only when an admin inspects an email\'s attachments.'],
-                ['Beside MalwareBazaar. ', 'With the abuse.ch key saved (Threat feeds → abuse.ch), MalwareBazaar is asked too; each answers on its own.'],
                 ['Not a verdict on unknown files. ', 'A file neither knows may simply be new: the inspection\'s own checks still apply, and "not known" never means safe.']],
-            costs: () => 'Costs: none (an OTX account and its key are free). Lookups happen only when an admin inspects an email\'s attachments, one per file; each answer is remembered for an hour.',
+            costs: () => 'Costs: none (an OTX account and its key are free). Lookups happen only when an admin inspects an email\'s attachments, one per file. Answers are remembered in the service\'s own database, by fingerprint only: a known file for a day, a file not known for an hour.',
             steps: [['Sign up or sign in at ', ['otx.alienvault.com', 'https://otx.alienvault.com/'], ' (a shared mailbox of the district is fine).'],
                 ['Open Settings (your name, top right) and copy the OTX Key (64 letters and digits).'],
                 ['Paste it above with the project ID: it is tried with OTX first (who the key belongs to).']],
@@ -4968,7 +5043,7 @@
             : !d.directoryAdmin ? 'The groups can\'t be read: DIRECTORY_ADMIN isn\'t set (deploy/settings.env).'
             : !g ? 'Not read yet: they are read with the next Classroom email, or after Save.'
             : `${g.error ? 'The last read failed: ' + g.error + '. ' : ''}${g.teachers != null ? `${num(g.teachers)} teacher${g.teachers === 1 ? '' : 's'}` : 'no teacher group'}, ${g.students != null ? `${num(g.students)} student${g.students === 1 ? '' : 's'}` : 'no student group'}, read ${when(g.at)} (every 12 hours).`;
-        return [serviceTitle('Google Classroom', set ? 'on' : 'off', set ? 'On: Classroom invitations are checked against these' : 'Groups not set: Classroom invitations are checked against the directory'),
+        return [serviceTitle('Google Classroom', 'on', set ? 'invitations checked against your groups' : 'invitations checked against the directory (no groups set)'),
             h('p', { class: 'sub', text: 'Scam "classes" and rogue classes reach students through Google Classroom\'s own invitation emails, which come from Google and pass its checks. These settings apply only to those invitations (to join a class or to co-teach); nothing else is judged by them.' }),
             h('section', { class: 'card' }, h('h2', { text: 'What happens to a Classroom invitation' }), h('ul', { class: 'rules-list' },
                 h('li', { text: 'From a personal account (gmail.com…): flagged and moved, as since 0.5.17.' }),
@@ -5061,7 +5136,7 @@
         });
         pageBusy = () => !!(value.value || ips.value || project.value || project2.value || domains.value !== d.domains.join('\n') || editBusy());
         const seen = (n) => (d.seen[n] ? when(d.seen[n]) : 'not yet');
-        return [serviceTitle('Phishing training', on ? 'info' : 'off', on ? 'On: training emails are let through' : 'Off: training emails are checked like any email'),
+        return [serviceTitle('Human Risk Management', on ? 'info' : 'off', on ? 'training emails are let through' : 'training emails are checked like any email'),
             h('p', { class: 'sub', text: 'Your phishing-training service\'s test emails (KnowBe4, Wizer and the like) are let through: not checked, not moved, not recorded, only counted, so a training test measures whether people spot phishing without help. Off until you add a rule or domains.' }),
             h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Let through', `${num(d.today)} today, ${num(d.week)} in the last 7 days.`),
@@ -5113,7 +5188,7 @@
         ['policy', 'Policy', 'The mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from.'],
         ['senders', 'Sender lists', 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept, spam people took back.'],
         ['remembered', 'Remembered answers', 'The answers kept for the same email sent again.'],
-        ['phishTraining', 'Phishing training', 'The rules that recognize your phishing-training emails, and their link domains.'],
+        ['phishTraining', 'Human Risk Management', 'The rules that recognize your phishing-training emails, and their link domains.'],
         ['lookalikes', 'Look-alike marks', 'The look-alikes of your domain an admin marked as yours, harmless or a threat.'],
         ['switches', 'Switches', 'The weekly summary, Link clicks, User reports, the retraining export: on or off.'],
         ['keys', 'API keys', 'Safe Browsing, Spamhaus, abuse.ch and Lumu, encrypted with your passphrase. Only when you tick it.']];
@@ -5340,7 +5415,7 @@
         const d = await api('/api/session');
         const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
         const item = (name, href, what) => h('li', {}, link(name, href), ` ${what}`);
-        return [h('h1', { text: 'About & credits' }),
+        return [h('h1', { text: 'Credits & license' }),
             h('section', { class: 'card' },
                 h('p', {}, h('b', { text: 'S.P.R.U.C.E Mail Protection Service' }), ` for Google Workspace · version ${d.version}. The checks and the AI model (${d.model.name} ${d.model.version}) come from the S.P.R.U.C.E+ browser extension (Spam & Phishing Risk URL Checker Extension+).`),
                 h('p', { class: 'credits' },
@@ -5395,11 +5470,11 @@
     async function joinedPage(title, sub, parts, { fold = false, show = null } = {}) {
         if (show) joinedOpen.add(show);
         const out = [h('h1', { text: title }), h('p', { class: 'sub', text: sub })];
-        const states = parts.some(p => p[4]) ? await settingsData() : null;   // (0.6.208) a state chip at the start of each row
+        const states = parts.some(p => p[4]) ? await settingsData() : null;   // (0.6.211: a part may ask its own)   // (0.6.208) a state chip at the start of each row
         for (const [key, label, line, fn, stateOf] of parts) {
             if (!fold) { out.push(h('section', { class: 'join-part', id: `part-${key}` }, await partNodes(fn))); continue; }
             const body = h('div', { class: 'join-body' });
-            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, states && stateOf ? serviceChip(stateOf(states)) : null, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: line })), body);
+            const row = h('details', { class: 'card join-row', id: `part-${key}` }, h('summary', {}, stateOf ? serviceChip(await stateOf(states)) : null, h('span', { class: 'join-name', text: label }), h('span', { class: 'join-line small muted', text: line })), body);
             let loaded = false;
             const load = async () => {
                 if (loaded) return;
@@ -5415,20 +5490,20 @@
         if (show) setTimeout(() => { const el = document.getElementById(`part-${show}`); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
         return out;
     }
-    const FEEDS = [['safebrowsing', 'Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', safeBrowsingPage, safeBrowsingState],
-        ['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage, (d) => optionalState(d, 'spamhaus')],
-        ['abusech', 'abuse.ch', 'Lists of sites that spread malware.', abusechPage, (d) => optionalState(d, 'abusech')],
+    // (0.6.211) Google Safe Browsing has its own page under Google Services.
+    const FEEDS = [['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage, (d) => optionalState(d, 'spamhaus')],
+        ['abusech', 'abuse.ch', 'Lists of sites that spread malware, and MalwareBazaar\'s known malware files.', abusechPage, (d) => optionalState(d, 'abusech')],
         ['lumu', 'Lumu', 'Catches a click on a phishing link, and finds the email behind it.', () => optionalPage('lumu'), (d) => optionalState(d, 'lumu')],
-        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc'), (d) => optionalState(d, 'ftc')],
+        ['ftc', 'Reported numbers (FTC & FCC)', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc'), (d) => optionalState(d, 'ftc')],
         // (0.6.210)
         ['otx', 'AlienVault OTX', 'Known malware files, when you inspect an email\'s attachments.', () => optionalPage('otx'), (d) => optionalState(d, 'otx')]];
     const feedsPage = (show) => joinedPage('Threat feeds', 'Outside lists the checks use. Open one to see whether it is on, how it is doing, and to change it.', FEEDS, { fold: true, show });
     const staffReportsPage = (show) => joinedPage('Staff reports & clicks', 'What your people report with Gmail\'s own "Report phishing", and the links they click in mail found to be phishing.',
-        [['userreports', '', '', userReportsPage], ['clicks', '', '', clicksPage]], { show });
-    const trainingClassroomPage = (show) => joinedPage('Training & Classroom', 'Phishing-training mail your district sends, and Google Classroom\'s own notices.',
-        [['phishtraining', '', '', phishTrainingPage], ['classroom', '', '', classroomPage]], { show });
+        [['userreports', 'User reports', 'Gmail\'s "Report phishing", into Review → Reported.', userReportsPage, async () => { const x = await api('/api/user-reports'); return !(x.userReports || {}).on ? 'off' : x.health && !x.health.ok ? 'bad' : 'on'; }],
+         ['clicks', 'Link clicks', 'Who clicked a link in mail found later to be phishing, from Gmail\'s logs.', clicksPage, async () => { const x = await api('/api/clicks'); return !(x.clickLogs || {}).on ? 'off' : x.health && !x.health.ok ? 'bad' : 'on'; }]], { fold: true, show });
     const backupRetrainingPage = (show) => joinedPage('Backup & retraining', 'Every setting in one file to keep or move, and the examples that help retrain the AI.',
-        [['backup', '', '', backupPage], ['retraining', '', '', retraining]], { show });
+        [['backup', 'Backup', 'Every setting in one file: export it to keep, import it to move or restore.', backupPage],
+         ['retraining', 'Retraining export', 'Whether the examples admins marked can be downloaded for retraining the AI.', retraining, (d) => (d.trainingExport && d.trainingExport.enabled ? 'info' : 'off')]], { fold: true, show });
     // (0.6.205) Settings → Overview: each setting area as a tile, in a line, with where to change it.
     async function setupPage() {
         const d = await settingsData();
@@ -5436,17 +5511,20 @@
         const trusted = ((P.allowDomains && P.allowDomains.value) || d.allowDomains || []).length;
         const tile = (href, title, line) => h('a', { class: 'card setup-tile', href }, h('h2', { text: title }), h('p', { class: 'small', text: line }));
         const group = (title, tiles) => h('section', { 'aria-label': title }, h('h2', { class: 'setup-group', text: title }), h('div', { class: 'setup-grid' }, tiles));
-        return [h('h1', { text: 'Settings' }), h('p', { class: 'sub', text: 'What the service does, and who and what it trusts. Pick an area.' }),
+        return [h('h1', { text: 'Settings overview' }), h('p', { class: 'sub', text: 'What the service does, and who and what it trusts. Pick an area.' }),
             group('Protection', [
                 tile('#/settings', 'Policy', `${val('mode') === 'enforce' ? 'Enforce: flagged mail is moved to Spam.' : 'Monitor: nothing is moved, only recorded.'} The AI alone moves mail at ${pct(val('aiThreshold'))}.`),
                 tile('#/allowlist', 'Sender lists', `Trusted senders (${num(trusted)} domain${trusted === 1 ? '' : 's'}), spam senders, DMARC exceptions and the other lists.`),
                 tile('#/lookalikes', 'Look-alikes', 'Domains made to look like yours, and the ones that are really yours.'),
-                tile('#/feeds', 'Threat feeds', 'Safe Browsing, Spamhaus, abuse.ch, Lumu, reported numbers and OTX.')]),
+                tile('#/feeds', 'Threat feeds', 'Spamhaus, abuse.ch, Lumu, reported numbers (FTC & FCC) and AlienVault OTX.')]),
+            group('Google Services', [
+                tile('#/classroom', 'Google Classroom', 'Google Classroom\'s own notices, recognized as genuine.'),
+                tile('#/staffreports', 'Staff reports & clicks', 'What your people report with Gmail, and the phishing links they click.'),
+                tile('#/safebrowsing', 'Google Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.')]),
             group('Organization', [
                 tile('#/mailboxes', 'Mailboxes', 'Whose mail is checked.'),
                 tile('#/summary', 'Weekly summary', 'The email the admins get each week.'),
-                tile('#/staffreports', 'Staff reports & clicks', 'What your people report, and the phishing links they click.'),
-                tile('#/training', 'Training & Classroom', 'Phishing-training mail, and Google Classroom.')]),
+                tile('#/phishtraining', 'Human Risk Management', 'Your phishing-training mail, let through and recognized.')]),
             group('System', [
                 tile('#/backup', 'Backup & retraining', 'Keep every setting in one file; help retrain the AI.'),
                 tile('#/update', 'Update', 'Install a newer version.'),
@@ -5460,9 +5538,10 @@
         helparchitecture: () => helpDocPage('architecture'), credits: creditsPage };
     // (0.6.205) The joined pages; the old addresses of their parts open them at that part.
     const ROUTES = Object.assign(ROUTES0, { setup: setupPage, feeds: (p) => feedsPage(p.get('open')),
-        safebrowsing: () => feedsPage('safebrowsing'), spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'), otx: () => feedsPage('otx'),
+        safebrowsing: safeBrowsingPage, spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'), otx: () => feedsPage('otx'),
         staffreports: () => staffReportsPage(null), userreports: () => staffReportsPage('userreports'), clicks: () => staffReportsPage('clicks'),
-        training: () => trainingClassroomPage(null), phishtraining: () => trainingClassroomPage('phishtraining'), classroom: () => trainingClassroomPage('classroom'),
+        // (0.6.211) Human Risk Management and Google Classroom, each its own page (#/training: the old address)
+        training: phishTrainingPage, phishtraining: phishTrainingPage, classroom: classroomPage,
         backup: () => backupRetrainingPage(null), retraining: () => backupRetrainingPage('retraining') });
     // (0.6.0) The menu on the left: Today, Review, Mail, Health, Settings, and Help at its foot (0.6.201: no Threats;
     // its Campaigns and Re-checked are in Mail, its Look-alikes in Settings → Protection).
@@ -5479,10 +5558,11 @@
         // (0.6.205) An overview first; the five threat feeds on one page; small pages that belong together, together.
         settings: { label: 'Settings', groups: [[null, [['setup', 'Overview']]],
             ['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes'], ['feeds', 'Threat feeds']]],
-            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['staffreports', 'Staff reports & clicks'], ['training', 'Training & Classroom']]],
+            ['Google Services', [['classroom', 'Google Classroom'], ['staffreports', 'Staff reports & clicks'], ['safebrowsing', 'Google Safe Browsing']]],
+            ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['phishtraining', 'Human Risk Management']]],
             ['System', [['backup', 'Backup & retraining'], ['update', 'Update'], ['about', 'About']]]] },
         help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
-            ['helpinstall', 'Install & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'About & credits']]]] }
+            ['helpinstall', 'Install, upgrade & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'Credits & license']]]] }
     };
     const pagesOf = (section) => SECTIONS[section].groups.flatMap(([, pages]) => pages);
     // (0.6.1) What a moderator doesn't see: Health and Settings, and Settings → Look-alikes (the service refuses them too).
@@ -5494,7 +5574,7 @@
         document.body.classList.toggle('moderator', mod);
     }
     // (0.6.205) The pages that are now a part of another: their old addresses open that page at that part.
-    const PAGE_OF = { message: 'messages', safebrowsing: 'feeds', spamhaus: 'feeds', abusech: 'feeds', lumu: 'feeds', ftc: 'feeds', otx: 'feeds', clicks: 'staffreports', userreports: 'staffreports', phishtraining: 'training', classroom: 'training', retraining: 'backup' };
+    const PAGE_OF = { message: 'messages', spamhaus: 'feeds', abusech: 'feeds', lumu: 'feeds', ftc: 'feeds', otx: 'feeds', clicks: 'staffreports', userreports: 'staffreports', training: 'phishtraining', retraining: 'backup' };
     function placeOf(name) {
         const page = PAGE_OF[name] || name;
         const section = Object.keys(SECTIONS).find(k => pagesOf(k).some(([p]) => p === page));
@@ -5554,6 +5634,7 @@
             if (place.section) nodes = [withSideMenu(place.section, place.page, nodes)];
             view().textContent = '';
             view().append(...nodes);
+            { const h1 = view().querySelector('h1'); pageName = h1 ? h1.textContent.trim() : ''; showTitle(); }
             foldIntro(view());
             if (quiet) window.scrollTo(0, scrollY);
             liveDone(null);

@@ -7,12 +7,13 @@
 // - AlienVault OTX: the file indicator's general section, with the OTX key an admin saved under Threat feeds → OTX. A known
 //   file comes back with how many community reports (pulses) name it, and their malware families.
 //
-// This informs an admin; it judges nothing. Each service's answer per fingerprint is kept in memory for CACHE_MS (a file in
-// many copies of a campaign is asked once). A service that can't be asked says why: no key, refused, busy or failed;
-// never "not malware".
+// This informs an admin; it judges nothing. (0.6.211) Each service's answer per fingerprint is kept in the service's own
+// database (store.setCached, by the fingerprint alone, shared by every copy of the service and kept over a restart): a known
+// file for KNOWN_MS, a file not known for CACHE_MS (it may be reported later). A file in many copies of a campaign is asked
+// once. A service that can't be asked says why: no key, refused, busy or failed; never "not malware". Failures aren't kept.
 const MB_API = 'https://mb-api.abuse.ch/api/v1/';
 const OTX_API = 'https://otx.alienvault.com/api/v1';
-const CACHE_MS = 60 * 60 * 1000, CACHE_MAX = 2000, TIMEOUT_MS = 10000, ANSWER_MAX = 2 * 1024 * 1024;
+const CACHE_MS = 60 * 60 * 1000, KNOWN_MS = 24 * 60 * 60 * 1000, CACHE_MAX = 2000, TIMEOUT_MS = 10000, ANSWER_MAX = 2 * 1024 * 1024;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const cut = (s, n) => String(s || '').slice(0, n);
 
@@ -38,18 +39,25 @@ function readOtx(j) {
 }
 
 // keys: { abusech, otx } (src/intel/apikey.js: get() gives the saved key or null).
-function createHashLookup({ http, keys, now = () => Date.now() }) {
+function createHashLookup({ http, keys, store = null, now = () => Date.now() }) {
     const cache = new Map();
-    const remembered = (k) => { const v = cache.get(k); return v && now() - v.at < CACHE_MS ? v.answer : null; };
-    const remember = (k, answer) => { if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value); cache.set(k, { at: now(), answer }); };
+    const keepFor = (answer) => (answer.state === 'found' ? KNOWN_MS : CACHE_MS);
+    const remembered = (k) => { const v = cache.get(k); return v && now() - v.at < keepFor(v.answer) ? v.answer : null; };
+    const remember = async (k, answer) => {
+        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+        cache.set(k, { at: now(), answer });
+        if (store && store.setCached) await store.setCached('hash', k, { answer, at: now() }, keepFor(answer)).catch(() => {});
+    };
     async function ask(service, sha, key, fn) {
         const k = `${service}|${sha}`;
         const hit = remembered(k);
         if (hit) return hit;
+        const stored = store && store.getCached ? await store.getCached('hash', k).catch(() => null) : null;
+        if (stored && stored.answer && now() - (stored.at || 0) < keepFor(stored.answer)) { cache.set(k, { at: stored.at, answer: stored.answer }); return stored.answer; }
         let answer;
         try { answer = await fn(key); }
         catch (e) { answer = { state: 'error', error: e && e.name === 'ServiceBusyError' ? 'busy: asked again later' : 'couldn\'t be reached' }; }
-        if (answer.state === 'found' || answer.state === 'none') remember(k, answer);
+        if (answer.state === 'found' || answer.state === 'none') await remember(k, answer);
         return answer;
     }
     const malwareBazaar = (sha, key) => ask('mb', sha, key, async () => {
@@ -97,4 +105,4 @@ async function testOtxKey(http, key) {
     return { ok: true };
 }
 
-module.exports = { createHashLookup, readMalwareBazaar, readOtx, testOtxKey, KEY_RE, MB_API, OTX_API, CACHE_MS };
+module.exports = { createHashLookup, readMalwareBazaar, readOtx, testOtxKey, KEY_RE, MB_API, OTX_API, CACHE_MS, KNOWN_MS };

@@ -36,7 +36,7 @@ text{font-family:"Public Sans","Segoe UI",Arial,sans-serif}
 
           <rect class="box" x="110" y="102" width="380" height="54" rx="10"/>
           <text class="tb" x="300" y="126" text-anchor="middle">A phishing-training email you set up?</text>
-          <text class="tm" x="300" y="144" text-anchor="middle">Settings → Phishing training (its header or sender)</text>
+          <text class="tm" x="300" y="144" text-anchor="middle">Settings → Human Risk Management (its header or sender)</text>
           <line class="wire" x1="490" y1="129" x2="636" y2="129" marker-end="url(#ah)"/><text class="yes" x="560" y="121" text-anchor="middle">yes</text>
           <rect class="o-neutral" x="640" y="102" width="320" height="54" rx="10"/>
           <text class="tneutral" x="656" y="122">LET THROUGH</text>

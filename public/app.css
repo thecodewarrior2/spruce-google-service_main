@@ -1122,3 +1122,6 @@ details.join-row > summary:focus-visible { outline: 3px solid var(--accent); out
 .side-external { position: relative; }   /* keeps its screen-reader text inside the phone menu's scroller */
 .btn-stack { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .sr-th { position: relative; }   /* (0.6.208) keeps a heading only screen readers hear inside its table's scroller */
+
+/* (0.6.211) a folded row's line: one line, cut with … */
+.join-row > summary .join-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -61,8 +61,8 @@ test('0.6.205: Settings opens on an overview; the threat feeds and the small pag
     assert.match(html, /href="#\/setup" data-tab="settings"/);
     assert.doesNotMatch(html, /admin\.google\.com\/ac\/moderation/, 'Google quarantine is in Mail\'s menu');
     assert.match(js, /\['https:\/\/admin\.google\.com\/ac\/moderation', 'Google quarantine'\]/);
-    for (const old of ['safebrowsing', 'spamhaus', 'abusech', 'lumu', 'ftc']) assert.match(js, new RegExp(`${old}: \\(\\) => feedsPage\\('${old}'\\)`), old);
-    for (const [old, page] of [['clicks', 'staffReportsPage'], ['userreports', 'staffReportsPage'], ['classroom', 'trainingClassroomPage'], ['phishtraining', 'trainingClassroomPage'], ['retraining', 'backupRetrainingPage']]) {
+    for (const old of ['spamhaus', 'abusech', 'lumu', 'ftc']) assert.match(js, new RegExp(`${old}: \\(\\) => feedsPage\\('${old}'\\)`), old);
+    for (const [old, page] of [['clicks', 'staffReportsPage'], ['userreports', 'staffReportsPage'], ['retraining', 'backupRetrainingPage']]) {
         assert.match(js, new RegExp(`${old}: \\(\\) => ${page}\\('${old}'\\)`), old);
     }
     assert.match(js, /\['Service', \[\['status'/);
@@ -114,13 +114,13 @@ test('0.6.208: the DMARC exceptions table stays inside its card: real table cell
 test('0.6.208: Threat feeds: each row starts with its state chip, worked out as on the feed\'s own page', () => {
     const feeds = js.slice(js.indexOf('const FEEDS = ['), js.indexOf('const feedsPage'));
     for (const id of ['spamhaus', 'abusech', 'lumu', 'ftc']) assert.ok(feeds.includes(`(d) => optionalState(d, '${id}')`), id);
-    assert.match(feeds, /safeBrowsingPage, safeBrowsingState\]/);
+    assert.doesNotMatch(feeds, /safeBrowsingPage/, '(0.6.211) Safe Browsing is under Google Services');
     assert.match(js, /const sbState = safeBrowsingState\(d\);/, 'the page and the row agree');
     assert.match(js, /const optState = optionalState\(d, id\);/);
     const joined = js.slice(js.indexOf('async function joinedPage'), js.indexOf('const FEEDS = ['));
-    assert.match(joined, /h\('summary', \{\}, states && stateOf \? serviceChip\(stateOf\(states\)\) : null, h\('span', \{ class: 'join-name'/, 'first in the row');
+    assert.match(joined, /h\('summary', \{\}, stateOf \? serviceChip\(await stateOf\(states\)\) : null, h\('span', \{ class: 'join-name'/, 'first in the row');
     assert.match(joined, /\.title-row > \.svc-badge'\)\.forEach\(b => b\.remove\(\)\)/, 'moved, not shown twice');
-    assert.match(js, /class: 'sr-only', text: `\$\{SERVICE_WORDS\[state\]\}:`/, 'full words for screen readers');
+    assert.match(js, /h\('span', \{ text: STATE_WORD\[state\] \|\| 'Off' \}\), h\('span', \{ class: 'sr-only', text: ':' \}\)/, 'the word is read out too');
 });
 
 test('0.6.208: Review starts with nothing open; the next opens only after the open one is answered', () => {
