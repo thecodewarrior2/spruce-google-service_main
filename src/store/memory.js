@@ -247,6 +247,7 @@ class MemoryStore {
     // Remembered answers shared by every instance (registry dates of domains).
     async getCached(kind, key) { const m = this.cached && this.cached.get(`${kind}|${key}`); return m && m.exp > Date.now() ? m.value : null; }
     async setCached(kind, key, value, ttlMs) { this.cached = this.cached || new Map(); this.cached.set(`${kind}|${key}`, { value, exp: Date.now() + ttlMs }); }
+    async countCached(prefix) { let n = 0; const t = Date.now(); if (this.cached) for (const [k, v] of this.cached) if (k.startsWith(prefix) && v.exp > t) n++; return n; }
     async countActions(sinceMs, action) { let n = 0; for (const r of this.records.values()) if (r.processedAt >= sinceMs && r.action === action) n++; return n; }
     async purge(beforeMs, { eventsBeforeMs = beforeMs, answersBeforeMs = null } = {}) {
         let n = 0;

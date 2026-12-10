@@ -2853,12 +2853,15 @@
                 : { name: 'FTC reported numbers', kindWords: 'scam phone numbers', off: true, offLink: ['#/ftc', 'No key (Settings → Reported numbers)'] },
             ftc.fcc && (ftc.fcc.at || ftc.fcc.triedAt) ? { name: 'FCC complaints', kindWords: 'scam phone numbers', count: ftc.fcc.numbers, updated: ftc.fcc.at, lastAttempt: ftc.fcc.triedAt, error: ftc.fcc.error }
                 : { name: 'FCC complaints', kindWords: 'scam phone numbers', updated: null }];
-        // Looked up as needed, never downloaded: what is sent, and how long answers are remembered.
+        // Looked up as needed, never downloaded: what is sent, how long answers are remembered, and how many are
+        // remembered right now (the shared cache every copy of the service reads).
+        const rem = opt.remembered || {};
         const lookups = [
-            ['Spamhaus', 'per email, when on: the sender\'s domain and up to 5 link sites', 'an hour, by a one-way hash of the domain (a re-check after an update may use it for up to 6 hours)', '#/spamhaus'],
-            ['Google Safe Browsing', 'per email, when on: a link whose start matches Google\'s lists', '2 hours for a clean link, a day for a listed one', '#/safebrowsing'],
-            ['MalwareBazaar (abuse.ch)', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/abusech'],
-            ['AlienVault OTX', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/otx']];
+            ['Cloudflare Security', 'per email: each link site\'s and the sender\'s domain', 'as Cloudflare\'s answer allows (up to a day)', null, rem.cloudflare],
+            ['Spamhaus', 'per email, when on: the sender\'s domain and up to 5 link sites', 'an hour, by a one-way hash of the domain (a re-check after an update may use it for up to 6 hours)', '#/spamhaus', rem.spamhaus],
+            ['Google Safe Browsing', 'per email, when on: a link whose start matches Google\'s lists', '2 hours for a clean link, a day for a listed one', '#/safebrowsing', rem.safeBrowsing],
+            ['MalwareBazaar (abuse.ch)', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/abusech', rem.malwareBazaar],
+            ['AlienVault OTX', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/otx', rem.otx]];
         // A list's name, with the red alert icon and what happened when it missed its download.
         const listName = (l) => {
             if (!l.missed) return l.name;
@@ -2884,7 +2887,8 @@
                 : h('div', { class: 'empty', text: d.checks && d.checks.phishingLists ? 'Not downloaded yet: the hourly job downloads them within the hour.' : 'The phishing lists are off (PHISHING_LISTS=off).' }),
             h('h3', { class: 'spaced', text: 'Looked up, not downloaded' }),
             h('div', { class: 'sub', text: 'Asked one item at a time, only what is listed here. Each answer is remembered in the service\'s own database for the time given, so a campaign\'s copies cost one lookup.' }),
-            dataTable([{ name: 'Service', get: r => h('a', { href: r[3], text: r[0] }) }, { name: 'What is sent, and when', get: r => r[1] }, { name: 'Answers remembered', get: r => r[2] }], lookups));
+            dataTable([{ name: 'Service', get: r => (r[3] ? h('a', { href: r[3], text: r[0] }) : r[0]) }, { name: 'What is sent, and when', get: r => r[1] }, { name: 'Answers remembered', get: r => r[2] },
+                { name: 'Remembered now', num: true, get: r => (r[4] == null ? '—' : r[4] > 2000 ? '2,000+' : num(r[4])) }], lookups));
         if (q && q.get && q.get('show') === 'lists') setTimeout(() => { if (listsCard.isConnected) listsCard.scrollIntoView({ block: 'start' }); }, 0);
         return [h('h1', { text: 'About' }), h('p', { class: 'sub', text: 'What this service runs, what it keeps, and what it looks up.' }),
             h('section', { class: 'card' }, h('h2', { text: 'Version and records' }), h('dl', { class: 'kv' },
@@ -4959,6 +4963,14 @@
                 h('div', { class: 'small muted', text: def.costs(o) })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
                 def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow(def.keyRow || (def.always ? 'FTC key' : 'Key'), keyText), kvRow(def.lookupsRow || (def.always ? 'FTC lookups' : 'Lookups'), working), quota,
+                // (0.6.216) The lookup services' remembered answers, and MalwareBazaar's place under abuse.ch.
+                (() => { const rem2 = (d.optional || {}).remembered || {}; const n = (x) => ((x || 0) > 2000 ? '2,000+' : num(x || 0)), one = (x) => ((x || 0) === 1 ? '' : 's');
+                    return id === 'abusech' ? kvRow('MalwareBazaar', o.saved
+                        ? `Can be asked: Inspect the attachments (an email's window) looks up each file's fingerprint (SHA-256) with this key. ${n(rem2.malwareBazaar)} answer${one(rem2.malwareBazaar)} remembered now (a known file for a day, one not known for an hour).`
+                        : 'Not asked: no key saved, so Inspect the attachments skips it.')
+                    : id === 'otx' ? kvRow('Remembered', `${n(rem2.otx)} fingerprint${one(rem2.otx)} answered and remembered now (a known file for a day, one not known for an hour).`)
+                    : id === 'spamhaus' ? kvRow('Remembered', `${n(rem2.spamhaus)} domain${one(rem2.spamhaus)} answered and remembered now, by one-way hash (an hour each; a re-check may use one for up to 6 hours).`)
+                    : null; })(),
                 kvRow('Changes', 'Each needs the Google Cloud project ID, applies everywhere within 30 seconds, and is noted in Health → Activity → What admins did. The key refused is an alert: the admins are emailed.')),
                 h('div', { class: 'actions' }, sw)),
             o.available ? h('section', { class: 'card spaced' }, h('h2', { text: o.saved ? 'Replace the key' : 'Add the key' }),

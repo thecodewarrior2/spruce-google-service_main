@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.216: The lookup services' remembered answers, visible
+
+Dashboard only. No change to how email is judged (checks level stays 138); no installation change (`installLevel` stays
+12), so Settings → Update can install it. The lookup services (Spamhaus, Safe Browsing's per-link lookups, Cloudflare,
+MalwareBazaar, AlienVault OTX) have always remembered their answers in the service's shared database; the dashboard just
+never showed it, so next to the downloaded lists' entry counts they looked uncached.
+
+- **Settings → About → "Looked up, not downloaded"** gains a **Remembered now** column: how many answers each service
+  holds in the shared cache at this moment (counts above 2,000 read "2,000+"). Cloudflare Security, which was missing
+  from that table, now has a row.
+- **Settings → abuse.ch → Status** gains a **MalwareBazaar** row: with the key saved, "Can be asked: Inspect the
+  attachments looks up each file's fingerprint (SHA-256) with this key", with the count of answers remembered now;
+  without one, "Not asked: no key saved". (MalwareBazaar is a per-file lookup, not a downloaded list, so it never
+  appears under Threat feed downloads.)
+- **Settings → OTX and Settings → Spamhaus → Status** each gain a **Remembered** row with the live count and how long
+  answers are kept.
+- The demo seeds made-up Cloudflare answers so the new column shows a real count.
+
 ## 0.6.215: Phishing on big platforms is matched; list matching is canonical
 
 Changes how email is judged (checks level 138: after the update, recent delivered mail is checked again). No installation

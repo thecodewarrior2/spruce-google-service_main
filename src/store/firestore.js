@@ -475,6 +475,15 @@ class FirestoreStore {
     // Remembered answers shared by every instance (registry dates of domains): cache/{kind|key}.
     async getCached(kind, key) { const d = await this.col('cache').doc(safeId(`${kind}|${key}`)).get(); const v = d.exists ? d.data() : null; return v && v.exp > Date.now() ? v.value : null; }
     async setCached(kind, key, value, ttlMs) { await this.col('cache').doc(safeId(`${kind}|${key}`)).set({ value, exp: Date.now() + ttlMs, expireAt: this.expiry(Date.now(), ttlMs) }); }
+    // (0.6.216) How many remembered answers whose key starts with this prefix are still live (exp in the future),
+    // for the dashboard's "Remembered now". Read by a document-ID range (no extra index), only the exp field,
+    // capped at 2,001 documents: more than 2,000 reads as 2,001 ("2,000+" on the dashboard).
+    async countCached(prefix) {
+        const p = safeId(String(prefix));
+        const q = await this.col('cache').where(FieldPath.documentId(), '>=', p).where(FieldPath.documentId(), '<', `${p}`).select('exp').limit(2001).get();
+        const t = Date.now();
+        return q.docs.reduce((n, d) => n + (((d.data() || {}).exp || 0) > t ? 1 : 0), 0);
+    }
     // How many of the newest 5,000 records since sinceMs have this action.
     async countActions(sinceMs, action) {
         const q = await this.col('records').where('processedAt', '>=', sinceMs).orderBy('processedAt', 'desc').limit(5000).get();

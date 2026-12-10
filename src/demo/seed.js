@@ -406,6 +406,9 @@ async function buildDemo({ now = Date.now(), cfg }) {
     // (0.6.210) Inspect the attachments' known-malware lookups in the demo: nothing is sent anywhere. With a key saved (any key of
     // the right form), MalwareBazaar "knows" the made-up Word file and OTX the made-up Word file and archive (made-up answers).
     intel.hashLookup = demoHashLookup(intel.keys);
+    // (0.6.216) Remembered lookup answers for the services the demo runs (Cloudflare is on; the keyed services
+    // start with no key, as in a fresh installation), so About → Looked up shows a real count.
+    for (let i = 0; i < 63; i++) await store.setCached('cf', `demo-cf-${i}`, { verdict: 'clean', until: now + 3600 * 1000 }, 3600 * 1000);
     // (0.6.199) The FCC's complaints in the demo: made-up status only; nothing is downloaded, no number is named.
     intel.fcc = { status: async () => ({ days: 30, at: now - 3 * 60 * 60 * 1000, numbers: 5476, error: null, triedAt: now - 3 * 60 * 60 * 1000 }), lookupFn: async () => () => null, step: async () => null };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };

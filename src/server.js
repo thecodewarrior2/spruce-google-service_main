@@ -633,6 +633,10 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         out.otx = Object.assign(o ? await o.status() : { available: false, saved: null, health: null }, { on: true });
         // (and whether MalwareBazaar can be asked: abuse.ch's key, Threat feeds → abuse.ch)
         out.abusech.malwareBazaar = !!(out.abusech.saved);
+        // (0.6.216) How many looked-up answers each service has remembered right now (the shared cache).
+        const countC = async (p) => (store.countCached ? await store.countCached(p).catch(() => null) : null);
+        out.remembered = { spamhaus: await countC('sh|'), safeBrowsing: await countC('sb|'), cloudflare: await countC('cf|'),
+            malwareBazaar: await countC('hash|mb|'), otx: await countC('hash|otx|') };
         return out;
     };
     // The phishing lists that missed their download, for the overview: [{ id, name, missed, error, failedSince, updated }].
