@@ -36,7 +36,9 @@ test('the hashes: link sites and the domains above them, a shared-hosting page b
     // A list's entries are looked for by the same hashes.
     assert.deepEqual(R.entryHashes(E, 'domain', 'fresh-phish.example'), [`d${R.hashOf('fresh-phish.example')}`]);
     assert.deepEqual(R.entryHashes(E, 'url', 'https://login.fresh-phish.example/a/b'), [`d${R.hashOf('login.fresh-phish.example')}`]);
-    assert.deepEqual(R.entryHashes(E, 'url', 'https://pub-123.r2.dev/page.html'), [`u${R.hashOf(E.normalizeFeedUrl('https://pub-123.r2.dev/page.html'))}`]);
+    // (0.6.215) The canonical form first, then both old forms (with the scheme), so mail indexed before 0.6.215 is found.
+    const n215 = E.normalizeFeedUrl('https://pub-123.r2.dev/page.html');
+    assert.deepEqual(R.entryHashes(E, 'url', 'https://pub-123.r2.dev/page.html'), [`u${R.hashOf(n215)}`, `u${R.hashOf(`https://${n215}`)}`, `u${R.hashOf(`http://${n215}`)}`]);
     const many = R.indexOf(E, { urls: filler(i => `https://a${i}.site${i}.example/`), sender: 'x@y.example' });
     assert.equal(many.length, R.INDEX_MAX);
 });

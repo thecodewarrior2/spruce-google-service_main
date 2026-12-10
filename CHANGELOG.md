@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.215: Phishing on big platforms is matched; list matching is canonical
+
+Changes how email is judged (checks level 138: after the update, recent delivered mail is checked again). No installation
+change (`installLevel` stays 12), so Settings → Update can install it.
+
+- **Phishing hosted on big platforms is matched now.** The list loader used to throw away every phishing-list entry on a
+  protected domain (google.com, sharepoint.com, dropbox.com, amazonaws.com…), so a credential page built on Google Forms
+  or SharePoint — today's most common lure style — was never matched, however many lists named it. An **exact page** on
+  those platforms now stays on the list and is matched by its full address, which flags nothing else there. Nothing can
+  still list a platform whole: bare-host entries on protected domains are refused as before (and now on the email
+  gateways' link-wrapper hosts too), and whole-domain entries are refused unchanged.
+- **List matching is canonical.** An entry used to match only the exact string the list wrote: a listed `http://` page
+  missed the same link sent as `https://`, with a tracking parameter added, or percent-encoded differently. Both sides now
+  match in one canonical form: no scheme, no sign-in part before the host, no fragment, percent-encodings normalized,
+  and the known tracking parameters (`utm_*`, `fbclid`, `gclid` and kin) ignored. Other query parameters still count:
+  a different page is a different entry.
+- **Found later works for platform pages too:** delivered mail is indexed by the exact address of a link on a protected
+  or shared-hosting domain, so a page listed after delivery finds the mail that carried it (mail delivered before this
+  update is found by its old index where possible).
+- Copies of the lists downloaded before this version are read in the canonical form until the next daily download
+  rewrites them; the first download after the update does not count the whole list as new.
+
 ## 0.6.214: Five false alarms fixed, from a scan of the rules
 
 Changes how email is judged (checks level 137: after the update, recent delivered mail is checked again). No installation

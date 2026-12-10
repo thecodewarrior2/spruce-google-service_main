@@ -67,9 +67,9 @@ function indexOf(E, { urls = [], sender = '', replyTo = [], orgDomains = [], hea
         if (!host || !host.includes('.') || ownDomain(host, orgDomains)) continue;
         let reg = '';
         try { reg = E.registrableDomain(host); } catch (e) { reg = host; }
-        if (E.PROTECTED_DOMAINS.has(reg)) continue;
-        if (E.cloudStoragePage(u)) {
-            // Shared hosting: only the exact page can be listed.
+        if (E.PROTECTED_DOMAINS.has(reg) || E.cloudStoragePage(u)) {
+            // Shared hosting, and (0.6.215) the protected domains: only the exact page can be listed (feeds.js
+            // sanitize keeps exact entries there now), so the email is indexed by that address, never the host whole.
             const n = E.normalizeFeedUrl(u);
             if (n) add(`u${hashOf(n)}`);
             continue;
@@ -92,9 +92,18 @@ function entryHashes(E, kind, entry) {
     if (kind === 'address') return [`s${hashOf(E.normalizeSenderEntry(entry))}`];
     if (kind === 'ip') return [`i${hashOf(String(entry).toLowerCase())}`];   // (0.6.170)
     if (kind === 'url') {
-        const host = hostOf(entry);
+        // (0.6.215) A list's URL entry is stored without its scheme now; the checks below want a full address.
+        const full = /^https?:\/\//i.test(String(entry)) ? String(entry) : `https://${entry}`;
+        const host = hostOf(full);
         if (!host) return [];
-        if (E.cloudStoragePage(entry)) { const n = E.normalizeFeedUrl(entry); return n ? [`u${hashOf(n)}`] : []; }
+        let reg = '';
+        try { reg = E.registrableDomain(host); } catch (e) { reg = host; }
+        if (E.cloudStoragePage(full) || E.PROTECTED_DOMAINS.has(reg)) {
+            const n = E.normalizeFeedUrl(full);
+            // (0.6.215, transition) Mail indexed before 0.6.215 hashed the old form, with its scheme: both are
+            // looked for, so an exact page listed now still finds mail delivered before the update.
+            return n ? [`u${hashOf(n)}`, `u${hashOf(`https://${n}`)}`, `u${hashOf(`http://${n}`)}`] : [];
+        }
         return [`d${hashOf(host)}`];
     }
     return [];
@@ -106,7 +115,7 @@ function lookFor(E, added) {
     const out = new Map();
     for (const a of added || []) {
         for (const entry of (a.entries || []).slice(0, ADDED_MAX)) {
-            const site = a.kind === 'url' ? (hostOf(entry) || entry) : entry;
+            const site = a.kind === 'url' ? (hostOf(/^https?:\/\//i.test(String(entry)) ? entry : `https://${entry}`) || entry) : entry;
             for (const h of entryHashes(E, a.kind, entry)) if (!out.has(h)) out.set(h, { site, list: a.name, kind: a.kind, source: a.source || 'lists' });
         }
     }

@@ -59,8 +59,16 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             if (!line || line.startsWith('#') || line.startsWith('!')) continue;
             if (feed.kind === 'url') {
                 const n = E.normalizeFeedUrl(line);
-                const h = n && hostOf(n);
-                if (!h || E.PROTECTED_DOMAINS.has(E.registrableDomain(h))) continue;
+                if (!n) continue;
+                const h = n.split('/')[0].split('?')[0].replace(/:\d+$/, '');
+                if (!h.includes('.')) continue;
+                // (0.6.215) An exact page on a protected domain stays: phishing built on a big platform (a Google
+                // Form, a SharePoint page) is matched by its exact address, which flags nothing else there. Before,
+                // every such entry was thrown away, so a listed lure on those platforms was never matched. A bare
+                // host alone would flag every link to the platform, so that is still refused for protected domains,
+                // and now for the link-wrapper hosts too.
+                const hostOnly = !/[/?]/.test(n);
+                if (hostOnly && (E.PROTECTED_DOMAINS.has(E.registrableDomain(h)) || wrapperHost(h))) continue;
                 out.add(n);
             } else if (feed.kind === 'domain') {
                 const d = line.split(/\s+/).pop().toLowerCase().replace(/^\*\./, '');
@@ -123,7 +131,9 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                     try {
                         const old = await store.getBlob(name);
                         if (old) {
-                            const had = new Set(zlib.gunzipSync(old.bytes).toString('utf8').split('\n'));
+                            // (0.6.215) A copy stored before 0.6.215 holds full addresses with their scheme: read in the
+                            // canonical form, so the first download after the update doesn't count the whole list as new.
+                            const had = new Set(zlib.gunzipSync(old.bytes).toString('utf8').split('\n').map(x => oldForm(feed, x)));
                             added = [];
                             for (const x of entries) if (!had.has(x)) added.push(x);
                         }
@@ -159,6 +169,9 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         return { feeds: results, recovered };
     }
 
+    // (0.6.215) An entry as a copy stored before 0.6.215 wrote it (a full address with its scheme), in the
+    // canonical form; any other entry as it is. Used until the next daily download rewrites the copy.
+    const oldForm = (feed, x) => (feed.kind === 'url' && /^https?:\/\//i.test(x) ? E.normalizeFeedUrl(x) || x : x);
     async function load() {
         const parts = { url: [], domain: [], address: [], ip: [] }, vers = {};
         const inHeaders = { domain: [], ip: [] };
@@ -167,7 +180,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             const b = await store.getBlob(`feed_${feed.id}`);
             if (!b) continue;
             vers[feed.id] = b.info.updated;
-            const part = { name: feed.name, list: new Set(zlib.gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean)) };
+            const part = { name: feed.name, list: new Set(zlib.gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean).map(x => oldForm(feed, x))) };
             parts[feed.kind].push(part);
             if (feed.headers && inHeaders[feed.kind]) inHeaders[feed.kind].push(part);
         }
@@ -204,7 +217,8 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         if (n && s.url.get(n)) return s.url.get(n);
         const host = hostOf(url);
         if (!host || exactOnly) return null;
-        if (!E.cloudStoragePage(url)) for (const scheme of ['https://', 'http://']) { const hit = s.url.get(scheme + host); if (hit) return hit; }
+        // (0.6.215) A bare-host entry is canonically the host alone (before, the scheme was part of the entry).
+        if (!E.cloudStoragePage(url)) { const hit = s.url.get(host); if (hit) return hit; }
         return domainHitIn(s, host);
     }
     function domainHitIn(s, host) {

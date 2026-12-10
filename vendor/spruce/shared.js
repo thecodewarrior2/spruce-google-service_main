@@ -466,13 +466,25 @@ const PHISH_FEED_MAX_BYTES = 40 * 1024 * 1024;
 const PHISH_FEED_MAX_ENTRIES = 1500000;
 const PHISH_FEED_MIN_ENTRIES = 20;          // a download smaller than this is treated as broken and ignored
 
-// Normalized form used for exact URL matching: lowercase host, no default port, no fragment.
+// (0.6.215) The canonical form both sides of list matching use, so one listed address matches the same page
+// however the email writes it: no scheme (an entry listed as http matches the link sent as https), no sign-in
+// part before the host, no #fragment, the host lowercase with a default port dropped, the path's
+// percent-encodings normalized (unreserved characters decoded, the rest uppercase), known tracking parameters
+// (utm_*, fbclid, gclid and kin) removed with the rest of the query re-encoded in place and in order, and no
+// trailing slash. Before 0.6.215 the form kept the scheme, the sign-in part, the tracking parameters and the
+// encoding as written, so the same page escaped the list under any of those variations.
+const TRACKING_PARAM_RE = /^(utm_[a-z0-9_]*|fbclid|gclid|gclsrc|dclid|wbraid|gbraid|msclkid|mc_eid|mc_cid|igshid|twclid|vero_id|oly_enc_id|oly_anon_id|_hsenc|_hsmi|mkt_tok)$/i;
+// Percent-encodings of RFC 3986 unreserved characters (letters, digits, "-", ".", "_", "~"): safe to decode.
+const PCT_UNRESERVED_RE = /%(2d|2e|5f|7e|3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])/gi;
 function normalizeFeedUrl(urlString) {
     try {
         const u = new URL(String(urlString).trim());
         if (!/^https?:$/.test(u.protocol)) return null;
-        u.hash = '';
-        return u.href.replace(/\/$/, '');
+        const keep = [];
+        for (const [k, v] of u.searchParams) if (!TRACKING_PARAM_RE.test(k)) keep.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+        const path = u.pathname.replace(PCT_UNRESERVED_RE, (m) => String.fromCharCode(parseInt(m.slice(1), 16)))
+            .replace(/%([0-9a-f]{2})/gi, (m, x) => `%${x.toUpperCase()}`);
+        return `${u.host}${path}${keep.length ? `?${keep.join('&')}` : ''}`.replace(/\/$/, '');
     } catch (e) { return null; }
 }
 
