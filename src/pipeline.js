@@ -1745,7 +1745,7 @@ class Service {
             // (0.6.170) with the headers' domains and server addresses (src/engine/header-intel.js), for Lumu's
             const hx = (() => { try { return require('./engine/header-intel').headerIndicators(facts, { orgDomains: this.cfg.orgDomains }); } catch (e) { return { domains: [], ips: [] }; } })();
             const ix = recheckIndex(spruce.load(), { urls: [...(result.linkUrls || []), ...(result.followedVia || []).map(h => `https://${h}/`)], sender: facts.senderAddress, replyTo: facts.replyTo || [], orgDomains: this.cfg.orgDomains,
-                headerDomains: hx.domains.map(d => d.value), ips: hx.ips.map(i => i.value) });
+                headerDomains: hx.domains.map(d => d.value), ips: hx.ips.map(i => i.value), attachmentShas: result.attachmentShas || [] });   // (0.6.217)
             if (ix.length) Object.defineProperty(out, 'recheckIndex', { value: { ix, rx: Number(msg.internalDate) || this.now() }, enumerable: false });
         } catch (e) { this.log.error('re-check index:', e); }
         return out;

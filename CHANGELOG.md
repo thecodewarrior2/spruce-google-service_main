@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.217: Attachments judged by their content, and MalwareBazaar's recent files as a list
+
+Changes how email is judged (checks level 139: after the update, recent delivered mail is checked again). No
+installation change (`installLevel` stays 12), so Settings → Update can install it.
+
+- **A renamed program is caught.** A file's first bytes now say what it is, not just its name: a Windows program
+  (the MZ header with its PE record, or the DOS stub's words), a Linux or Mac program renamed "invoice.pdf" gets a
+  sign of 4 (`program-content`). A program named as one (.exe) keeps its name sign (3) alone, as before.
+- **Old-format Office files' macros are seen.** A .doc, .xls or .ppt (OLE, the D0 CF 11 E0 header) with macro
+  streams (`_VBA_PROJECT`, `Macros`) is a macro document (2), the way Inspect the attachments already read it
+  (src/file-inspect.js); the scanning never saw it before. And every macro-capable Office ending (.dotm, .xltm,
+  .potm, .ppsm, .xlsb and the template/show endings) now opens as an Office file instead of a plain zip, so its
+  `vbaProject.bin` is seen too.
+- **MalwareBazaar's recent files, downloaded as a list (with the abuse.ch key).** abuse.ch's export of the past 48
+  hours' malware, as SHA-256 fingerprints (`mb-api.abuse.ch`, the key in the export's address like URLhaus's),
+  downloaded once a day with the other abuse.ch lists and matched against each attached file's fingerprint, computed
+  here: an attachment on it is known malware, whatever its name (5, strong evidence — "an attached file is on a
+  malware list"). Nothing about any email, and no file, is sent; the record's words never show the fingerprint.
+  (0.6.216 said MalwareBazaar never appears under Threat feed downloads; with this list it now does.)
+- **Found later covers it:** each email keeps its attached files' fingerprints with its re-check hashes (hashed
+  again, one-way), so a file MalwareBazaar lists later finds the emails it came in, like a site listed later.
+- Attached files' fingerprints are computed during scanning (up to 10 an email, in memory only); the attachment
+  lookups from Inspect (0.6.210) are unchanged. abuse.ch's data still never enters the retraining export.
+
 ## 0.6.216: The lookup services' remembered answers, visible
 
 Dashboard only. No change to how email is judged (checks level stays 138); no installation change (`installLevel` stays

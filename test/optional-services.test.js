@@ -137,7 +137,7 @@ test('abuse.ch: URLhaus\'s CSV and ThreatFox\'s answer read; off (the default) n
     const feeds = createFeeds({ http, store, engine: E, log: silent, extra: () => abusechFeeds({ cfg: feedCfg, key, http }) });
     await feeds.sync();
     assert.ok(!calls.some(c => /abuse\.ch/.test(c.url)), 'off: nothing asked of abuse.ch');
-    assert.deepEqual((await feeds.status()).filter(l => l.optional).map(l => [l.id, l.off]), [['urlhaus', true], ['threatfoxdomains', true], ['threatfoxurls', true], ['threatfoxips', true]]);
+    assert.deepEqual((await feeds.status()).filter(l => l.optional).map(l => [l.id, l.off]), [['urlhaus', true], ['malwarebazaar', true], ['threatfoxdomains', true], ['threatfoxurls', true], ['threatfoxips', true]]);   // (0.6.217: MalwareBazaar's recent files)
     assert.equal(cfg.abusech, false, 'off by default');
     on = true;
     await feeds.sync({ only: ['urlhaus'] });

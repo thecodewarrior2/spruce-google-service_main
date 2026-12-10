@@ -2880,7 +2880,7 @@
                 h('div', { class: 'sub', text: 'Downloaded for the whole organization, kept in the service\'s own database and matched here; nothing about an email is sent. The lists are downloaded once a day (Safe Browsing\'s every 30 minutes); one that misses its download keeps its previous copy and is tried again every 3 hours.' })), d.checks && d.checks.phishingLists ? recheck : null),
             missed.length ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: `${missed.length === 1 ? '1 list' : `${num(missed.length)} lists`} missed ${missed.length === 1 ? 'its' : 'their'} download (highlighted below).` }),
                 ' Re-check downloads them again now; the alert was emailed to the admins.')) : null,
-            lists.length ? dataTable([{ name: 'Feed', get: listName }, { name: 'Kind', get: l => l.kindWords || ((({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders', ip: 'server addresses' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '')) },
+            lists.length ? dataTable([{ name: 'Feed', get: listName }, { name: 'Kind', get: l => l.kindWords || ((({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders', ip: 'server addresses', hash: 'malware files (fingerprints)' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '')) },
                 { name: 'Entries', num: true, get: l => (l.off ? '–' : l.count == null ? '—' : num(l.count)) }, { name: 'Updated', get: l => (l.off ? 'not used' : l.updated ? when(l.updated) : 'not yet') },
                 // (abuse.ch's lists, 0.5.37: used only when turned on with a key)
                 { name: 'Last download', get: l => (l.off ? (l.offLink ? h('a', { href: l.offLink[0], text: l.offLink[1] }) : l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists.concat(others), l => (l.missed ? 'row-alert' : ''))
@@ -4860,10 +4860,11 @@
         },
         abusech: {
             title: 'abuse.ch', label: 'abuse.ch',
-            sub: 'abuse.ch\'s URLhaus (links spreading malware) and ThreatFox (malware sites and control servers), downloaded with your free abuse.ch key and matched like the phishing lists. Off by default. The same key also lets Inspect the attachments ask MalwareBazaar, abuse.ch\'s known-malware files.',
+            sub: 'abuse.ch\'s URLhaus (links spreading malware), ThreatFox (malware sites and control servers) and MalwareBazaar\'s recent files (fingerprints of the malware of the past 48 hours), downloaded with your free abuse.ch key and matched like the phishing lists. Off by default. The same key also lets Inspect the attachments ask MalwareBazaar about any file.',
             benefits: [
                 ['Malware links. ', 'URLhaus lists the links spreading malware right now (fake invoices, "view document" downloads), which the phishing lists mostly don\'t cover.'],
                 ['Malware sites. ', 'ThreatFox lists domains and links of malware campaigns reported by security researchers.'],
+                ['Malware files. ', 'MalwareBazaar\'s recent files (0.6.217): an attached file whose fingerprint (SHA-256) is on the last 48 hours\' list is known malware, whatever its name. Matched here; no file, and nothing about any email, is sent.'],
                 ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Found later).'],
                 ['MalwareBazaar: known malware files. ', 'With the key saved, Inspect the attachments (an email\'s window) also asks MalwareBazaar whether each file is known malware, with its malware family. Only the file\'s fingerprint (SHA-256) is sent, never the file. This works while the key is saved, whether the lists above are on or off.']],
             costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch. MalwareBazaar is asked only when an admin inspects an email\'s attachments, with each file\'s fingerprint alone; its answers are remembered by fingerprint (a known file for a day, a file not known for an hour).',
@@ -5471,7 +5472,7 @@
                     item('Cloudflare Security DNS', 'https://developers.cloudflare.com/1.1.1.1/', 'and Cloudflare\'s public resolver: blocked sites; the look-alike watch.'),
                     item('Google Safe Browsing', 'https://safebrowsing.google.com', '(optional, your key).'),
                     item('Spamhaus', 'https://www.spamhaus.com', 'Data Query Service (optional, your key; no AI training on its data).'),
-                    item('abuse.ch', 'https://abuse.ch', 'URLhaus and ThreatFox (optional, your key; not-for-profit use; no AI training on its data).'),
+                    item('abuse.ch', 'https://abuse.ch', 'URLhaus, ThreatFox and MalwareBazaar (optional, your key; not-for-profit use; no AI training on its data).'),
                     item('Lumu', 'https://lumu.io', 'Defender API: your district\'s own incidents (optional, your key; no AI training on its data).'),
                     item('IANA', 'https://www.iana.org/domains/root/db', 'registry directory (RDAP): when domains were registered.'),
                     item('TinyPhishLLM', 'https://github.com/thecodewarrior2/TinyPhishLLM', 'holds the phish-tiny AI model (its own public repository; each version of the service pins one commit).')),

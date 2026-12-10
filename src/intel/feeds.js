@@ -81,6 +81,11 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 const ip = R.isIpv4(v.replace(/:\d+$/, '')) ? v.replace(/:\d+$/, '') : v.toLowerCase();
                 if ((!R.isIpv4(ip) && !R.isIpv6(ip)) || R.reservedIp(ip)) continue;
                 out.add(ip);
+            } else if (feed.kind === 'hash') {
+                // (0.6.217) A file's fingerprint (MalwareBazaar's recent files): a SHA-256, lower-case.
+                const v = line.split(/[\s,;"]+/).filter(x => /^[A-Fa-f0-9]{64}$/.test(x))[0];
+                if (!v) continue;
+                out.add(v.toLowerCase());
             } else if (feed.kind === 'address') {
                 const a = E.normalizeSenderEntry(line.split(/[\s,;]+/)[0]);
                 const d = a.slice(a.lastIndexOf('@') + 1);
@@ -173,7 +178,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     // canonical form; any other entry as it is. Used until the next daily download rewrites the copy.
     const oldForm = (feed, x) => (feed.kind === 'url' && /^https?:\/\//i.test(x) ? E.normalizeFeedUrl(x) || x : x);
     async function load() {
-        const parts = { url: [], domain: [], address: [], ip: [] }, vers = {};
+        const parts = { url: [], domain: [], address: [], ip: [], hash: [] }, vers = {};
         const inHeaders = { domain: [], ip: [] };
         for (const feed of allFeeds()) {
             if (!(await isOn(feed))) { vers[feed.id] = 'off'; continue; }
@@ -185,7 +190,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             if (feed.headers && inHeaders[feed.kind]) inHeaders[feed.kind].push(part);
         }
         const lookup = (ps) => ({ size: ps.reduce((n, p) => n + p.list.size, 0), get: (k) => { const p = ps.find(x => x.list.has(k)); return p ? p.name : null; } });
-        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address), ip: lookup(parts.ip),
+        sets = { url: lookup(parts.url), domain: lookup(parts.domain), address: lookup(parts.address), ip: lookup(parts.ip), hash: lookup(parts.hash),
             headerDomain: lookup(inHeaders.domain), headerIp: lookup(inHeaders.ip) };
         versions = vers;
     }
@@ -229,6 +234,8 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     async function domainHit(host) { const s = await ready(); return s ? domainHitIn(s, String(host || '').toLowerCase()) : null; }
     // (0.6.145) The list that has this server address (src/engine/route.js), or null.
     async function ipHit(ip) { const s = await ready(); return s && s.ip ? s.ip.get(String(ip || '').toLowerCase()) : null; }
+    // (0.6.217) The list that has this file fingerprint (an attachment's SHA-256), or null.
+    async function hashHit(sha256) { const s = await ready(); return s && s.hash ? s.hash.get(String(sha256 || '').toLowerCase()) : null; }
     // (0.6.170) The lists matched against every domain and server address in an email's headers (a feed's headers: true, so
     // far Lumu's: src/engine/header-intel.js): [{ value, where, list }] for the ones listed.
     async function headerHits({ domains = [], ips = [] } = {}) {
@@ -257,7 +264,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
         }
         return out;
     }
-    return { sync, ready, urlHit, domainHit, addressHit, ipHit, headerHits, status, sanitize, confidenceOf };
+    return { sync, ready, urlHit, domainHit, addressHit, ipHit, hashHit, headerHits, status, sanitize, confidenceOf };
 }
 
 module.exports = { createFeeds, SYNC_MIN_INTERVAL_MS, STALE_MS };

@@ -193,13 +193,26 @@ function startsAsSvg(head) {
 }
 
 // What a file is, by its content first (a name can lie), then its type and name.
+// (0.6.217) Also a program by its content (an EXE or DLL renamed "invoice.pdf": the MZ header and its PE record, or ELF
+// and Mach-O magic) and an old-format Office file (OLE, the D0 CF 11 E0 header: .doc, .xls, .ppt, .msg), whose macros
+// src/file-inspect.js already read for Inspect but the scanning never saw. And every macro-capable Office ending (.dotm,
+// .xltm, .potm, .ppsm, .xlsb and the rest) opens as an Office file, not a plain zip, so its vbaProject.bin is seen.
+const OFFICE_ZIP_EXT = ['docx', 'docm', 'dotx', 'dotm', 'xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm'];
 function kindOf(f) {
     const b = f.content || Buffer.alloc(0), type = String(f.type || '').toLowerCase(), ext = extOf(f.name);
     if (b.length >= 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
     if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
     if (b.slice(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+    // A Windows program: MZ, confirmed by its PE record or the DOS stub's words (a text that merely starts "MZ" isn't one).
+    if (b.length >= 64 && b[0] === 0x4d && b[1] === 0x5a) {
+        const pe = b.readUInt32LE(60);
+        if ((pe > 0 && pe + 4 <= b.length && b.slice(pe, pe + 4).toString('latin1') === 'PE\0\0') || b.includes('This program cannot be run in DOS mode')) return 'program';
+    }
+    if (b.length >= 4 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46) return 'program';   // ELF
+    if (b.length >= 4 && [[0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf], [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]].some(s => s.every((x, i) => b[i] === x))) return 'program';   // Mach-O
+    if (b.length >= 8 && b.slice(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) return 'ole';
     const head = b.slice(0, 2048).toString('utf8').replace(/^﻿/, '').trimStart().toLowerCase();
-    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return ['docx', 'docm', 'xlsx', 'xlsm', 'pptx', 'pptm'].includes(ext) ? 'office' : 'zip';
+    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return OFFICE_ZIP_EXT.includes(ext) ? 'office' : 'zip';
     if (type === 'image/svg+xml' || ext === 'svg' || startsAsSvg(head)) return 'svg';
     if (type === 'text/html' || PAGE_EXT.has(ext) || /^(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]|<form[\s>])/.test(head)) return 'html';
     if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
@@ -584,6 +597,7 @@ function readZip(f, out) {
 // to LIMITS.ocrPictures pictures (pictureText, OCR: src/engine/ocr.js), each at most TEXT_MAX characters, for the AI's next
 // input format. Never stored: only the retraining export reads them.
 const TEXT_MAX = 2000;
+const SHA_MAX = 10;                                      // (0.6.217) attached files fingerprinted per email
 // (0.6.189) inlinePictures: false gives the pictures shown in the email (inline PNG and JPEG: logos, banners) only the quick
 // look for a QR code (qrLikely); one that finds its corner squares is read in full. deferred counts those the quick look
 // passed over; analyze.js reads them all when a QR code was found, the email is only pictures, or it turns out suspicious
@@ -591,6 +605,7 @@ const TEXT_MAX = 2000;
 async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures, adultPictures = false } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
+    const sha256s = [];                                  // (0.6.217) attached files' fingerprints: [{ name, sha256 }]
     let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0, adultRead = 0, adultMax = 0;
     const sliceFiles = new Set();
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
@@ -656,6 +671,18 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             continue;
         }
         const kind = kindOf(f);
+        // (0.6.217) Attached files' fingerprints (SHA-256), for the known-malware list (src/intel/feeds.js hashHit) and
+        // the re-check index (src/recheck.js): the hash of the bytes, nothing else; never stored readable.
+        if (!f.inline && sha256s.length < SHA_MAX) sha256s.push({ name, sha256: crypto.createHash('sha256').update(buf).digest('hex') });
+        // (0.6.217) A program by its content (kindOf: an EXE renamed "invoice.pdf", an ELF, a Mac program). A name that
+        // already says a program got its sign above (risky-attachment, double-extension); the content check catches the
+        // name that lies.
+        if (kind === 'program' && !RISKY_EXT.has(ext))
+            out.sign('program-content', 4, `The attachment ${name} is a program by its content${ext ? `, though its name ends in .${ext}` : ', though its name doesn\'t say so'}: a renamed program is almost always malware.`);
+        // (0.6.217) An old-format Office file (OLE: .doc, .xls, .ppt): its macro streams, read as Inspect reads them
+        // (src/file-inspect.js). Before, an old-format macro document was never seen by the scanning.
+        if (kind === 'ole' && (buf.indexOf('_VBA_PROJECT') >= 0 || buf.indexOf(Buffer.from('_VBA_PROJECT', 'utf16le')) >= 0 || buf.indexOf(Buffer.from('Macros', 'utf16le')) >= 0))
+            out.sign('macro-document', 2, `The file ${name} has macros (programs inside a document): a common way to deliver malware.`);
         const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f);
         // (0.6.192) The adult-picture check (off by default): up to LIMITS.adultPictures pictures an email, shown or attached,
         // whatever Picture checks is set to; only the largest score is kept.
@@ -703,7 +730,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // page sent as a file (1) doesn't count: staff send them.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length,
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length, sha256s,
         ...(adultRead ? { adultPicture: { read: adultRead, score: adultMax } } : {}) };
 }
 // A picture's format by its first bytes ('' when it isn't one).

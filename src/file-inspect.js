@@ -259,7 +259,7 @@ async function inspectOne(f, engineFound) {
     // What the checks' own reader found (sign-in forms and scripts in web pages and SVGs, links and QR codes).
     for (const x of engineFound) {
         const t = String(x.what || '');
-        if (/pretends to be|is a program, script|has macros|needs a password|holds .* a program/.test(t)) continue;   // said above
+        if (/pretends to be|is a program, script|is a program by its content|has macros|needs a password|holds .* a program/.test(t)) continue;   // said above (0.6.217: the content checks moved into the scanning say these too)
         const level = /asks for a password|builds itself|sends whoever|contains a script or a form|holds/.test(t) ? 'danger'
             : /couldn't be checked|took too/.test(t) ? 'warn' : 'info';
         add(level, t.endsWith('.') ? t : `${t}.`);

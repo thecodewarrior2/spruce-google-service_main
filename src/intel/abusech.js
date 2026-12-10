@@ -1,8 +1,8 @@
 'use strict';
-// abuse.ch (0.5.37; optional, off by default: Settings → abuse.ch): URLhaus (links spreading malware) and
-// ThreatFox (malware sites, links and control servers), downloaded once a day for the whole district with the
-// admin's free abuse.ch key and matched like the phishing lists (src/intel/feeds.js: the `extra` lists). Nothing
-// about any email is sent to abuse.ch.
+// abuse.ch (0.5.37; optional, off by default: Settings → abuse.ch): URLhaus (links spreading malware), ThreatFox
+// (malware sites, links and control servers) and (0.6.217) MalwareBazaar's recent files (fingerprints of the malware
+// of the past 48 hours), downloaded once a day for the whole district with the admin's free abuse.ch key and matched
+// like the phishing lists (src/intel/feeds.js: the `extra` lists). Nothing about any email is sent to abuse.ch.
 //
 // - URLhaus: its export of the URLs added in the past 30 days, recent.csv. abuse.ch puts the key in the
 //   export's address (https://urlhaus-api.abuse.ch/v2/files/exports/<key>/recent.csv), so that address is
@@ -13,6 +13,9 @@
 // abuse.ch's terms: for not-for-profit use with a key; the data may not be used to train or improve an AI
 // model, so the retraining export leaves out what these lists found (src/training.js).
 const URLHAUS = (key) => `https://urlhaus-api.abuse.ch/v2/files/exports/${encodeURIComponent(key)}/recent.csv`;
+// (0.6.217) MalwareBazaar's export of the files added in the past 48 hours, recent.csv, the same way as URLhaus's
+// (the key in the export's address, made only when the download starts, never written anywhere).
+const MALWAREBAZAAR = (key) => `https://mb-api.abuse.ch/v2/files/exports/${encodeURIComponent(key)}/recent.csv`;
 const THREATFOX_API = 'https://threatfox-api.abuse.ch/api/v1/';
 const KEY_RE = /^[A-Za-z0-9]{24,80}$/;
 
@@ -23,6 +26,18 @@ function urlhausUrls(text) {
         if (!line || line.startsWith('#')) continue;
         const m = /^"[^"]*","[^"]*","((?:[^"]|"")*)"/.exec(line);
         if (m) out.push(m[1].replace(/""/g, '"'));
+    }
+    return out.join('\n');
+}
+// (0.6.217) MalwareBazaar's recent.csv: comment lines (#), then quoted columns ("first_seen_utc","sha256_hash",…):
+// the first value on each line that is a SHA-256. Read by shape, not by column number, so a column added or moved
+// doesn't break it (src/intel/feeds.js sanitize checks each entry again).
+function malwarebazaarHashes(text) {
+    const out = [];
+    for (const line of String(text).split('\n')) {
+        if (!line || line.startsWith('#')) continue;
+        const m = /\b[A-Fa-f0-9]{64}\b/.exec(line);
+        if (m) out.push(m[0].toLowerCase());
     }
     return out.join('\n');
 }
@@ -50,6 +65,11 @@ function abusechFeeds({ cfg, key, http }) {
             // (the key is in the address: made here, never kept or logged)
             fetchWith: async () => http.request(URLHAUS(await key.get()), {}, 60000),
             unpack: async (res) => urlhausUrls(await res.text()) }, base),
+        // (0.6.217) MalwareBazaar's files of the past 48 hours, as fingerprints (SHA-256): an attachment whose
+        // fingerprint is on it is known malware (matched in src/engine/analyze.js; nothing about any email is sent).
+        Object.assign({ id: 'malwarebazaar', name: 'MalwareBazaar recent files (abuse.ch)', kind: 'hash', home: 'https://bazaar.abuse.ch/',
+            fetchWith: async () => http.request(MALWAREBAZAAR(await key.get()), {}, 60000),
+            unpack: async (res) => malwarebazaarHashes(await res.text()) }, base),
         // (a week of ThreatFox can hold few of one kind: a small list is still a good one)
         Object.assign({ id: 'threatfoxdomains', name: 'ThreatFox domains (abuse.ch)', kind: 'domain', home: 'https://threatfox.abuse.ch/', minEntries: 1,
             fetchWith: threatfox('domain'), unpack: async (res) => threatfoxIocs(await res.json(), 'domain') }, base),
@@ -72,4 +92,4 @@ async function testAbusechKey(http, key) {
     return { ok: true };
 }
 
-module.exports = { abusechFeeds, testAbusechKey, urlhausUrls, threatfoxIocs, KEY_RE, URLHAUS, THREATFOX_API };
+module.exports = { abusechFeeds, testAbusechKey, urlhausUrls, malwarebazaarHashes, threatfoxIocs, KEY_RE, URLHAUS, MALWAREBAZAAR, THREATFOX_API };

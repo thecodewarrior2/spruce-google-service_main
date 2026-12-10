@@ -171,7 +171,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
 | The layout | how the email is built | hidden filler after a blank gap (since 0.6.19 only with another warning sign; in list or marketing mail with nothing else wrong: spam, moved as such, unless the sender is established: DMARC passing and its domain a year old or more, 0.6.27), an image-only body | `layoutSigns`, `signsNeedingCompany` |
 | The sender | how new and how known | a new sender from outside, a young or look-alike domain, the look-alike watch's domains (2 to 5) | `senderContextSigns`, `src/engine/network.js`, `watchedLookalikeSigns` |
 | The links | each link, unwrapped offline (redirects, security gateways, shorteners' known forms) | look-alike brand domains, text showing another site (not when it goes to the sender's own or another established company's proven domain, 0.6.17/0.6.19), hidden user names; then Cloudflare, Safe Browsing, the phishing lists (and abuse.ch's), site age, Spamhaus. One sign however many links (0.6.25): 5 blocked, listed or evidence on its own; 3 a new or Spamhaus-listed site; 2 text only | `detectLinkProblem`, `src/engine/network.js` |
-| Attachments | pictures, PDFs, Office files, web pages and SVGs sent as files, archives (in memory) | a QR code's or a document's links (checked like the email's), a sign-in form or script in a file (4 to 5), double extensions, programs, password-protected archives, macros (2 to 3) | `src/engine/attachments.js` |
+| Attachments | pictures, PDFs, Office files, web pages and SVGs sent as files, archives (in memory) | a QR code's or a document's links (checked like the email's), a sign-in form or script in a file (4 to 5), double extensions, programs (0.6.217: by content too — a renamed program is 4, an old-format Office file's macros are read), password-protected archives, macros (2 to 3); (0.6.217) attached files' fingerprints against MalwareBazaar's recent files when abuse.ch is on (5, strong evidence) | `src/engine/attachments.js` |
 | Platforms | Drive, Docs, Classroom, DocuSign… notifications | judged by the person behind them; mass shares from one outside account | `src/engine/notifications.js` |
 
 What confirms a flag from outside the email (a blocked or listed link, a listed or blocked sender, a brand-new
@@ -776,7 +776,7 @@ All off by default, each turned on on its own Settings page with a key kept in S
   through Cloud Run's resolver; at most `SPAMHAUS_DAILY_MAX` lookups a day for every instance together, each
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's
   servers).
-- **abuse.ch**: URLhaus's 30-day export and ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses), downloaded daily like the phishing lists.
+- **abuse.ch**: URLhaus's 30-day export, ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses) and, since 0.6.217, MalwareBazaar's recent files (the SHA-256 fingerprints of the past 48 hours' malware, matched against attached files), downloaded daily like the phishing lists.
 - **FTC reported numbers** (0.6.199, `src/intel/ftc.js`): with an api.data.gov key saved, the hourly job
   (`pipeline.js ftcStep`, up to 20 seconds a run) downloads the FTC's Do Not Call complaints of each past day
   (`GET https://api.ftc.gov/v0/dnc-complaints?created_date=…&items_per_page=50&offset=…`), the most recent incomplete day

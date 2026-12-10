@@ -431,6 +431,12 @@ async function analyzeOnce(facts, ctx = {}) {
     // and that server looked up in Spamhaus and the lists (beside the network checks; never for Trusted senders or inside mail).
     const route = (() => { try { return Route.readRoute(facts, { mailbox, orgDomains: ctx.orgDomains || [], maxRaw: require('./mime').MAX_RAW }); } catch (e) { return { server: null, signs: [], tamper: false }; } })();
     const routeLookP = ctx.trusted || inside || !route.server ? Promise.resolve({ signs: [], found: [] }) : Route.routeLookups(ctx.intel || null, route.server).catch(() => ({ signs: [], found: [] }));
+    // (0.6.217) The attached files' fingerprints (SHA-256, attachments.js) against the known-malware list (MalwareBazaar's
+    // recent files, when abuse.ch is on: src/intel/feeds.js hashHit). Local matching: nothing about the email is sent.
+    // Inside mail too (a taken-over staff account forwarding malware is as dangerous); never Trusted senders.
+    const hashLookP = ctx.trusted || !(att.sha256s || []).length || !ctx.intel || !ctx.intel.feeds || typeof ctx.intel.feeds.hashHit !== 'function'
+        ? Promise.resolve([])
+        : Promise.all(att.sha256s.map(async (a) => Object.assign({}, a, { list: await ctx.intel.feeds.hashHit(a.sha256).catch(() => null) }))).then(xs => xs.filter(x => x.list)).catch(() => []);
     // (0.6.170) The district's own Lumu incidents, matched against every domain and server address in the headers
     // (src/engine/header-intel.js; inside mail too: a staff account's Reply-To sent to one is as dangerous; never Trusted senders).
     const headerLookP = ctx.trusted ? Promise.resolve({ signs: [], hits: [] }) : HeaderIntel.headerLookups(ctx.intel || null, facts, { orgDomains: ctx.orgDomains || [] }).catch(() => ({ signs: [], hits: [] }));
@@ -438,6 +444,7 @@ async function analyzeOnce(facts, ctx = {}) {
         .catch(() => ({ signals: [], checks: { failed: true } }));
     const routeLook = await routeLookP;
     const headerLook = await headerLookP;
+    const hashHits = await hashLookP;
     const landing = await landingP;
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
@@ -511,6 +518,11 @@ async function analyzeOnce(facts, ctx = {}) {
         ...att.signals,
         ...net.signals,
         ...(inside ? [] : route.signs), ...routeLook.signs, ...headerLook.signs,
+        // (0.6.217) An attached file whose fingerprint (SHA-256) is on the known-malware list: the file itself is known
+        // malware, whatever its name. One sign, naming up to 2 files. The matching is local: the file was sent nowhere.
+        ...(hashHits.length ? [{ weight: 5, kind: 'attachment-on-list', text: hashHits.length === 1
+            ? `The attachment ${hashHits[0].name} is a file ${hashHits[0].list} knows as malware: its fingerprint (the SHA-256 of its bytes) is on the list. The file itself was sent nowhere.`
+            : `The attachments ${hashHits.slice(0, 2).map(x => x.name).join(' and ')} are files ${hashHits[0].list} knows as malware: their fingerprints (the SHA-256 of their bytes) are on the list. The files themselves were sent nowhere.` }] : []),
         // A look-alike of the organization's domain that the look-alike watch found registered (0.5.36):
         // ctx.lookalikes, domain → 'strong' (new, or marked a threat) or 'weak' (there before the watch).
         ...safe(() => watchedLookalikeSigns(E, facts, judged, ctx.lookalikes)),
@@ -574,6 +586,8 @@ async function analyzeOnce(facts, ctx = {}) {
         // (0.6.184) a sender's domain registered under 180 days ago, a school district's name with a digit for a letter
         signals.some(s => s.kind === 'school-lookalike' && /was registered \d+ days ago/.test(String(s.text))) ? 'the sender\'s domain is a newly registered school district look-alike' : '',
         judged.some(j => j.network && j.severity === 'danger') ? 'a link is blocked or on a phishing list' : '',
+        // (0.6.217) an attachment's fingerprint on the known-malware list
+        hashHits.length ? 'an attached file is on a malware list' : '',
         net.signals.some(s => SENDER_CONFIRMS.has(s.kind)) ? 'the sender is on a list, blocked, or a new look-alike' : '',
         facts.auth && facts.auth.dmarc === 'fail' ? 'Gmail\'s DMARC check failed' : ''
     ].filter(Boolean);
@@ -703,6 +717,9 @@ async function analyzeOnce(facts, ctx = {}) {
             && new Set(judged.flatMap(j => [linkDomain(E, j.url), linkDomain(E, j.finalUrl || j.url)]).filter(Boolean)).size <= 100,
         // Every link's address and where it leads (in memory only): the re-check index (src/recheck.js).
         linkUrls,
+        // (0.6.217) The attached files' fingerprints (in memory only): the re-check index, so a file MalwareBazaar lists
+        // later finds the email it came in.
+        ...((att.sha256s || []).length ? { attachmentShas: att.sha256s.map(a => a.sha256) } : {}),
         ...(followedVia.length ? { followedVia } : {}),
         // (0.6.85) The facts for the AI's next input format, never content (src/context-facts.js cleanContext).
         extraFacts: extraFacts || null,

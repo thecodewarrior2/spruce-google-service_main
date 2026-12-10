@@ -23,6 +23,7 @@ function createFakeIntel({ cfg = null } = {}) {
             async urlHit(url) { try { return LIST_DOMAINS[regOf(new URL(url).hostname)] || null; } catch (e) { return null; } },
             async domainHit(host) { return LIST_DOMAINS[regOf(host)] || null; },
             async addressHit(a) { return LIST_ADDRESSES[String(a || '').toLowerCase()] || null; },
+            async hashHit() { return null; },              // (0.6.217) the demo's abuse.ch is off: no known-malware list
             // Made-up numbers; HaGeZi's last download "failed" (0.5.22), until the About page's Re-check.
             async status() {
                 const t = Date.now() - 5 * 3600e3;
@@ -31,8 +32,8 @@ function createFakeIntel({ cfg = null } = {}) {
                     demoListFailed ? ok('hagezitif', 'HaGeZi Threat Intelligence Feeds', 'domain', 365120, { updated: Date.now() - 29 * 3600e3, lastAttempt: Date.now() - 2 * 3600e3, error: 'HTTP 503', failedSince: t, failures: 2, missed: 'failed' })
                         : ok('hagezitif', 'HaGeZi Threat Intelligence Feeds', 'domain', 366027, { updated: Date.now(), lastAttempt: Date.now() }),
                     ok('tweetfeed', 'TweetFeed (researchers\' reports)', 'domain', 2641, { confidence: 'report' }), ok('sefinekemails', 'Sefinek scam-sender list', 'address', 23517),
-                    // abuse.ch's (0.5.37): off until turned on with a key
-                    ...[['urlhaus', 'URLhaus (abuse.ch)', 'url'], ['threatfoxdomains', 'ThreatFox domains (abuse.ch)', 'domain'], ['threatfoxurls', 'ThreatFox links (abuse.ch)', 'url']]
+                    // abuse.ch's (0.5.37; MalwareBazaar's files 0.6.217): off until turned on with a key
+                    ...[['urlhaus', 'URLhaus (abuse.ch)', 'url'], ['malwarebazaar', 'MalwareBazaar recent files (abuse.ch)', 'hash'], ['threatfoxdomains', 'ThreatFox domains (abuse.ch)', 'domain'], ['threatfoxurls', 'ThreatFox links (abuse.ch)', 'url']]
                         .map(([id, name, kind]) => ok(id, name, kind, 0, { updated: null, lastAttempt: null, off: true, optional: true, optionalId: 'abusech' })),
                     // Lumu's incidents (0.6.132): off until turned on with a key
                     // (turned on in the demo: two made-up incidents' domains, fetched a few minutes ago)

@@ -1,5 +1,5 @@
 {
-  "checksLevel": 138,
-  "fingerprint": "9fe5bc2dadd7dc027f68609a898143244a7a89965fef1fbcac37682d3d8b66e1",
-  "note": "Recorded by tools/checks-level.js --cosmetic: removed a stale comment above normalizeFeedUrl (0.6.215)"
+  "checksLevel": 139,
+  "fingerprint": "3f13994fd95471a75f05e1153808e5b052fdc4ca3bb9eb06a2b568287bcea789",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }
