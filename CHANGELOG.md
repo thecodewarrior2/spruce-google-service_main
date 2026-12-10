@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.214: Five false alarms fixed, from a scan of the rules
+
+Changes how email is judged (checks level 137: after the update, recent delivered mail is checked again). No installation
+change (`installLevel` stays 12), so Settings → Update can install it. Five fixes from a scan of all the judging rules,
+each taking a verified false alarm out while keeping the attack it was made for caught (tests in both directions):
+
+- **Fixed:** mail at the 2 MB reading cap was **assumed** "text added after the signed length" (`dkim-appended`, the
+  sender not counted as confirmed) without being measured, for any sender whose signature carries a length limit. The
+  part held in memory past the signed length is now measured like any other email's; when the signed length itself runs
+  past what is held, nothing after it is visible, so no claim is made. A lure added after a short signed length is still
+  caught, padding or not.
+- **Fixed:** a sender name whose brackets merely contain a platform word — "Lakeside PTA (Coat Drive)", "Nurse Office
+  (Forms)", "Coach Samplefield (Teams)" — was read as a platform claim (`platform-claim`, 5 points, moved on its own).
+  The bracketed text must now BE a platform's name: the generic file words (docs, drive, sheets, slides, forms, teams)
+  only count with their owner's name written out ("Google Drive", "Microsoft Teams"); the distinctive names (Classroom,
+  OneDrive, SharePoint, DocuSign…) still count alone, as real notifications write them.
+- **Fixed:** the "text addressed to AI tools or filters" rule (`ai-directed`, 5 points, flagged on its own) matched
+  ordinary school and newsletter text: "mark this email as not spam" (the deliverability footer genuine newsletters
+  carry) is now the 1-point safety claim instead; "you are an assistant…" no longer counts alone ("assistant principal"),
+  though "AI assistant", "virtual assistant" and the like still do; and "system prompt" only counts as an instruction
+  (ignore/override/follow it, or "system prompt:"), not as a phrase an AI-literacy newsletter discusses.
+- **Fixed:** a "call this number about a charge" warning in the subject (5 points) **and** the same number repeated in
+  the text (3 more) counted one fact twice, so a genuine bank's fraud alert — which reads the same in both places —
+  stacked to a move. The subject's weight stands alone now; a callback only in the text still gets its 3.
+- **Fixed:** a school's or community group's own name around an ambiguous brand word — "STEAM Team Updates", "Discover
+  Science Center", "Norton Elementary Notifications" — claimed the brand (Steam, Discover, Norton; `brand-name-other`,
+  5 points) because of an ordinary word next to it (team, center, notifications). A school or civic word in the name
+  (schools, district, PTA, academy, elementary, science, museum, library…) now clears the claim, as does STEAM written
+  as the all-caps acronym in a name that isn't all caps. "Steam Support", "CHASE Alert", "Norton Security" and
+  "Apple ID Support" still score as before.
+
+Found by a full scan of the judging rules; the remaining findings are tracked privately and proposed separately.
+
 ## 0.6.213: A signature repeated by a relay isn't a forged copy
 
 Changes how email is judged (checks level 136: after the update, recent delivered mail is checked again). No installation

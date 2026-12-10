@@ -445,6 +445,7 @@ async function analyzeOnce(facts, ctx = {}) {
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
     const safeOne = (f) => { try { return f(); } catch (e) { return null; } };
     const headerSigns = safe(() => E.headerAnomalies(facts.rawForHeaders, mailbox, E.gmailReceiver));
+    const subjectScam = safe(() => E.subjectScamSigns(facts.subject));
     const signals = [
         ...headerSigns,
         // (0.6.91) Google wrote the Message-ID itself (not one of the header checks the AI reads).
@@ -473,10 +474,17 @@ async function analyzeOnce(facts, ctx = {}) {
         ...N.massShareSigns(share ? Number(ctx.shareReach) || 0 : 0),
         ...safe(() => E.ownNameSigns(facts.senderName, facts.senderAddress, mailbox)),
         ...insideSpoofSigns(E, facts, ctx.orgDomains || [], ownAddress, verified),
-        ...safe(() => E.subjectScamSigns(facts.subject)),
+        ...subjectScam,
         // (0.6.182) Not the "call if you didn't make it" sign on a verified payment-service receipt: that is its own footer.
-        ...safe(() => (require('./callback').payServiceReceipt(E, { subject: facts.subject, bodyText, senderAddress: facts.senderAddress, verified, inside, relay: !!relay })
-            ? E.bodyScamSigns(bodyText).filter(x => !/call a phone number/.test(x.text)) : E.bodyScamSigns(bodyText))),
+        // (0.6.214) Nor when the subject's callback sign already counted it: one phone number to call about one
+        // charge is one fact, and a genuine bank's fraud alert reads the same in both places. The subject's own
+        // weight (5, or 3) stands; a callback only in the text still gets its 3.
+        ...safe(() => {
+            const body = E.bodyScamSigns(bodyText);
+            const skipCallback = subjectScam.some(x => x.kind === 'callback-subject' || x.kind === 'callback-subject-number')
+                || require('./callback').payServiceReceipt(E, { subject: facts.subject, bodyText, senderAddress: facts.senderAddress, verified, inside, relay: !!relay });
+            return skipCallback ? body.filter(x => x.kind !== 'callback-body') : body;
+        }),
         // (0.6.18) A security-software bill with a number to call, from a free mail account: the callback scam.
         ...safe(() => (relay ? [] : E.freeMailBillSigns(facts.subject, bodyText, facts.senderAddress, E.isPersonalMailDomain))),
         // (0.6.111) The callback scam under other companies' names, through a payment service's note, or in a file (callback.js).

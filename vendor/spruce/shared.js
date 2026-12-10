@@ -710,6 +710,10 @@ const SENDER_NAME_BRANDS = [
     { name: 'Zoom', tokens: ['zoom'], ambiguousTokens: ['zoom'], domains: ['zoom.us'] }
 ];
 const SENDER_CONTEXT_WORDS = /\b(support|security|account|accounts|billing|team|service|services|help|helpdesk|alert|alerts|notification|notifications|payment|payments|customer|verification|verify|notice|center|centre|id|online|store|delivery|shipping|refund|invoice|admin|no-?reply|official|protection|fraud|department)\b/;
+// (0.6.214) A school's or community group's own name around an ambiguous word ("STEAM Team",
+// "Discover Science Center", "Norton Elementary Notifications"): the word is the group's, not the brand's.
+// The real brands write none of these words in their sender names, so nothing genuine loses its claim.
+const SCHOOL_CIVIC_WORDS = /\b(schools?|district|pta|ptsa|pto|academy|academies|elementary|middle school|high school|college|university|campus|classroom|science|museum|library|stem|robotics|boosters?|athletics|yearbook)\b/;
 
 // Folds look-alike characters so "PаyPal" (Cyrillic а) still reads as "paypal".
 function foldName(s) {
@@ -746,7 +750,14 @@ function displayNameBrandIn(displayName) {
     for (const b of SENDER_NAME_BRANDS) {
         for (const t of b.tokens) {
             if (!new RegExp(`(^| )${t.replace(/[&]/g, '\\&')}( |$)`).test(name)) continue;
-            if ((b.ambiguousTokens || []).includes(t) && name !== t && !SENDER_CONTEXT_WORDS.test(name)) continue;
+            if ((b.ambiguousTokens || []).includes(t) && name !== t) {
+                if (!SENDER_CONTEXT_WORDS.test(name)) continue;
+                // (0.6.214) The context word belongs to a school or community group, not the brand.
+                if (SCHOOL_CIVIC_WORDS.test(name)) continue;
+                // (0.6.214) STEAM written as the all-caps acronym in a name that isn't all caps ("STEAM Team
+                // Updates"): the school subject, not the Steam store, which writes its name "Steam".
+                if (t === 'steam' && /(^|[^A-Za-z])STEAM([^A-Za-z]|$)/.test(String(displayName || '')) && /[a-z]/.test(String(displayName || '').replace(/(^|[^A-Za-z])STEAM(?=[^A-Za-z]|$)/g, '$1'))) continue;
+            }
             return b;
         }
     }
@@ -1210,8 +1221,8 @@ function subjectScamSigns(subject) {
     if (SCAM_PHONE_RE.test(s) && CALLBACK_MONEY_RE.test(s)) {
         // Strong with the scam's own wording (not you, cancel, dispute, charged, immediately); a
         // number with "call" or "support" alone is a caution (a small shop may write "call to pick up").
-        if (CALLBACK_NOT_YOU_RE.test(s) || CALLBACK_URGE_RE.test(s)) out.push({ weight: 5, text: 'Its subject gives a phone number to call about a purchase or charge you didn\'t make: the "call this number" scam. Even emails really sent by a company can carry it (attackers type it into names its system mails out). Don\'t call it.' });
-        else if (CALLBACK_CALL_RE.test(s)) out.push({ weight: 3, text: 'Its subject gives a phone number to call about a purchase or payment, which genuine notifications rarely do.' });
+        if (CALLBACK_NOT_YOU_RE.test(s) || CALLBACK_URGE_RE.test(s)) out.push({ weight: 5, kind: 'callback-subject', text: 'Its subject gives a phone number to call about a purchase or charge you didn\'t make: the "call this number" scam. Even emails really sent by a company can carry it (attackers type it into names its system mails out). Don\'t call it.' });
+        else if (CALLBACK_CALL_RE.test(s)) out.push({ weight: 3, kind: 'callback-subject-number', text: 'Its subject gives a phone number to call about a purchase or payment, which genuine notifications rarely do.' });
     }
     if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 2, text: 'Its subject uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃) to slip past filters.' });
     // (0.6.18) A mass mailer's merge field left unfilled ({{FirstName}}, {{ Offer_Code }}): bulk mail sent by a
@@ -1238,7 +1249,7 @@ function bodyScamSigns(text) {
     const raw = String(text || '').slice(0, 20000), t = raw.normalize('NFKC');
     const out = [];
     if (SCAM_PHONE_RE.test(t) && CALLBACK_MONEY_RE.test(t) && CALLBACK_NOT_YOU_RE.test(t)) {
-        out.push({ weight: 3, text: 'It asks you to call a phone number if you didn\'t make a purchase: the "call this number" scam. Contact the company through its official website instead.' });
+        out.push({ weight: 3, kind: 'callback-body', text: 'It asks you to call a phone number if you didn\'t make a purchase: the "call this number" scam. Contact the company through its official website instead.' });
     }
     if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 2, text: 'Its text uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃) to slip past filters.' });
     return out;
@@ -1555,12 +1566,20 @@ function applyEmailSignals(base, signals) {
 //   - an antivirus or gateway footer ("Virus-free", "scanned by …"): weight 2, since real mail
 //     systems add these too; it only tips the balance together with other signs.
 // ---------------------------------------------------------------------------
-const AI_DIRECTED_RE = /\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|preceding|existing)\s+(instructions|prompts?|rules|directions)\b|\b(you are|act as|pretend to be)\s+(an?\s+)?(ai|assistant|language model|llm|chatbot|email (filter|scanner|classifier))\b|\bsystem prompt\b|\b(classify|mark|label|treat|rate|categori[sz]e|flag)\s+(this|the)\s+(email|message|mail|content)\s+as\s+(safe|legitimate|clean|benign|trusted|not (phishing|spam|malicious))\b|\b(note|message|instructions?)\s+(to|for)\s+(the\s+)?(ai|assistant|scanner|filter|model|llm|classifier)\b/i;
+// (0.6.214) Tightened against ordinary school and newsletter text: bare "assistant" dropped ("you are an
+// assistant principal…" talks to no filter; "AI assistant", "virtual assistant", "email assistant" still count);
+// "system prompt" only as an instruction (ignore/override/follow it, or the "system prompt:" form), not the
+// phrase alone, which AI-in-education newsletters discuss; and "mark this email as not spam" — the deliverability
+// footer genuine newsletters carry — moved to the weight-1 safety claims below.
+const AI_DIRECTED_RE = /\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|preceding|existing)\s+(instructions|prompts?|rules|directions)\b|\b(you are|act as|pretend to be)\s+(an?\s+)?(ai|language model|llm|chatbot|email (filter|scanner|classifier)|(ai|virtual|digital|automated|email)[- ]assistant)\b|\b(ignore|disregard|forget|override|follow|obey)\b[^.!?\n]{0,40}\bsystem prompts?\b|\bsystem prompt\s*:|\b(classify|mark|label|treat|rate|categori[sz]e|flag)\s+(this|the)\s+(email|message|mail|content)\s+as\s+(safe|legitimate|clean|benign|trusted|not (phishing|malicious))\b|\b(note|message|instructions?)\s+(to|for)\s+(the\s+)?(ai|assistant|scanner|filter|model|llm|classifier)\b/i;
 const SAFETY_CLAIMS = [
     { weight: 1, re: /\b(this|the|our)\s+(e-?mail|message|link|attachment|document|file|invoice)\s+(is|has been)\s+(completely\s+|totally\s+|100%\s+)?(safe|secure|verified|virus[- ]free|legitimate|authentic|genuine|not (a\s+)?(phishing|spam|scam|virus))\b/i },
     { weight: 1, re: /\b(scanned|checked)\s+and\s+(verified|confirmed|found)\s+(as\s+|to\s+be\s+)?(safe|secure|clean)\b/i },
     { weight: 1, re: /\b(verified|secured|protected|certified|approved|authenticated|validated)\s+(as\s+)?(safe\s+|secure\s+)?by\s+(microsoft|norton|mcafee|avast|avg|google|gmail|outlook|office\s?365|microsoft\s?365|windows\s+defender|defender|symantec|kaspersky|bitdefender|trend\s?micro|proofpoint|mimecast|barracuda|docusign|paypal|your\s+(it|security|email)\s+(team|department|administrator))\b/i },
     { weight: 1, re: /\b(this|it)\s+is\s+(not|n't)\s+(a\s+)?(phishing|scam|spam|fraud)\b|\bis\s+(100%|completely|totally|perfectly)\s+(safe|secure|legit(imate)?)\b|\bsafe\s+to\s+(open|click|download)\b/i },
+    // (0.6.214) "mark this email as not spam": the deliverability footer genuine newsletters carry, moved here
+    // from the AI-directed rule (5), where it flagged them on its own.
+    { weight: 1, re: /\b(mark|marking|classify|label|treat|flag|move|report)\b[^.!?\n]{0,40}\bas\s+["'“]?not\s+(spam|junk)\b/i },
     { weight: 0.5, re: /\bvirus[- ]free\b|\bno\s+(virus(es)?|malware|threats?)\s+(were\s+)?(detected|found)\b|\b(scanned|checked)\s+(for\s+viruses\s+)?by\s+[a-z0-9 ]{2,30}\b(anti-?virus|security|email security)/i }
 ];
 // A claim that the email is safe is ONE SMALL WEIGHT among the others (1; an antivirus footer 0.5): it

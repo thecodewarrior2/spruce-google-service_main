@@ -22,6 +22,7 @@ no-reply@teams.mail.microsoft # Microsoft's own Teams notification address, no o
 @mktg.t-mobile.com     # T-Mobile's own marketing domain (0.6.54: its mail isn't a look-alike of tmobile.com)
 @docusign.net
 adobesign@adobesign.com # Adobe Acrobat Sign's own sending mailbox, a service's address (0.6.21)
+no-reply@adobesign.com # Adobe Acrobat Sign's own no-reply address, a service's, no one's mailbox (0.6.214 test)
 mailer-daemon@googlemail.com # Google's mail system's own address for delivery reports, no one's mailbox (0.6.22)
 @govdelivery.com
 @xoom.com

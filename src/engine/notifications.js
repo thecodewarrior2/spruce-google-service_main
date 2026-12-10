@@ -32,12 +32,17 @@ const PLATFORMS = [
 ];
 // (0.5.49) The platform a sender's name says it comes "via", by the company it belongs to: "via Dropbox" from
 // google.com is not Google's notification (the name and the domain don't belong to the same company).
+// (0.6.214) The text after "via" (or in the parentheses) must BE a platform's name, not merely contain one:
+// "Lakeside PTA (Coat Drive)" and "Nurse Office (Forms)" name no platform. Anchored, and the generic file
+// words (docs, drive, sheets, slides, forms, teams) only count with their owner's name written out
+// ("Google Drive", "Microsoft Teams"); the distinctive names (Classroom, OneDrive, SharePoint, DocuSign,
+// Dropbox, Acrobat…) still count alone, as real notifications write them.
 const PLATFORM_NAMES = [
-    { owner: 'Google', re: /\b(google(\s+(docs?|drive|sheets|slides|forms|sites|classroom|calendar|meet|chat|keep|photos))?|classroom|docs|drive|sheets|slides|forms)\b/i },
-    { owner: 'Microsoft', re: /\b(onedrive|one drive|sharepoint|microsoft(\s+(365|teams|forms|office|onedrive|sharepoint|stream|loop))?|teams|office\s*365)\b/i },
-    { owner: 'DocuSign', re: /\bdocu\s?sign\b/i },
-    { owner: 'Dropbox', re: /\bdropbox\b/i },
-    { owner: 'Adobe', re: /\b(adobe(\s+(acrobat(\s+sign)?|sign|document cloud))?|acrobat(\s+sign)?|echosign)\b/i },
+    { owner: 'Google', re: /^(google(\s+(docs?|drive|sheets|slides|forms|sites|classroom|calendar|meet|chat|keep|photos))?|classroom)$/i },
+    { owner: 'Microsoft', re: /^(onedrive|one drive|sharepoint|microsoft(\s+(365|teams|forms|office|onedrive|sharepoint|stream|loop))?|office\s*365)$/i },
+    { owner: 'DocuSign', re: /^docu\s?sign$/i },
+    { owner: 'Dropbox', re: /^dropbox$/i },
+    { owner: 'Adobe', re: /^(adobe(\s+(acrobat(\s+sign)?|sign|document cloud))?|acrobat(\s+sign)?|echosign)$/i },
     { owner: 'Box', re: /^box(\s+notifications?)?$/i }
 ];
 // What the sender's name says about a platform: { name, via, claimed: the company of the platform named } or null.

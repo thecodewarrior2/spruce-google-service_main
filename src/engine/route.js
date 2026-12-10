@@ -177,8 +177,10 @@ function readRoute(facts, ctx = {}) {
         // The best signature (any aligned one without the weakness clears it).
         const appended = aligned.every(s => {
             if (s.l === null) return false;
+            // (0.6.214) Mail at the 2 MB cap was assumed tampered without being measured, which marked genuine large
+            // newsletters from length-limited signers. The part we hold past l= is measured like any other email's;
+            // when the signed part runs past what we hold, nothing after it is visible, so no claim is made.
             const raw = String(facts.rawForHeaders || '');
-            if (ctx.maxRaw && Buffer.byteLength(raw) >= ctx.maxRaw) return true;   // (too long to measure: more than the signed part, as l= is small)
             const body = canonicalBody(raw, s.c.split('/')[1] === 'relaxed' ? 'relaxed' : 'simple');
             const bytes = Buffer.from(body, 'utf8');
             // (0.6.180) Text, or markup that shows or links something (a picture, a link, a form): an appended linked picture is
