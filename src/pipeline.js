@@ -1467,7 +1467,7 @@ class Service {
         };
         // (0.6.161) aiFacts5 as read now, its link sites' newness as it was on arrival.
         const facts5 = result.aiFacts5 ? CF.cleanFacts5(Object.assign({}, result.aiFacts5, { linkSitesNew: rec.aiFacts5 ? rec.aiFacts5.linkSitesNew : null })) : null;
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, insideClaimed: !!result.insideClaimed, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -1795,6 +1795,8 @@ class Service {
             ...(result.classroomInside ? { classroomInside: true } : {}),
             // (0.6.136) A Google share or notification sent by one of your people: inside mail too.
             ...(result.shareInside ? { shareInside: true } : {}),
+            // (0.6.218) …named as one of your people only in text its sender can write: the AI read it.
+            ...(result.insideClaimed ? { insideClaimed: true } : {}),
             state, releasedBy: null, releasedAt: null, falseAlarm: null, markedBy: null,
             suspiciousLabel: labeled || undefined,
             // (0.6.56) The fingerprint (a hash: src/remember.js) and whether Gmail confirmed the sender, for remembered answers;

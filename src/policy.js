@@ -46,7 +46,9 @@ function suspiciousWhy(result, cfg) {
         parts.push(result.score >= 3 ? `the rule checks scored it ${result.score} (suspicious from 3, moved from 5)${off}`
             : `a link check found ${result.status === 'flagged' ? 'a dangerous' : 'a suspicious'} link${off}`);
     }
-    if (p !== null && p >= cfg.aiThreshold && result.classroomInside && !result.inside && !cfg.aiMovesInside) {
+    if (p !== null && p >= cfg.aiThreshold && result.insideClaimed && (result.classroomInside || result.shareInside) && !result.inside && !cfg.aiMovesInside) {
+        parts.push(`the AI scored it ${pct(p)}; it is a Google notification that names one of your people only in its own text or its account's name, which whoever sent it can write, so the AI score alone doesn't move it and it is left for review`);
+    } else if (p !== null && p >= cfg.aiThreshold && result.classroomInside && !result.inside && !cfg.aiMovesInside) {
         parts.push(`the AI scored it ${pct(p)}, but it is a Google Classroom notification about one of your teachers or students (Settings → Google Classroom), mail from inside, so the AI score alone doesn't move it`);
     } else if (p !== null && p >= cfg.aiThreshold && result.shareInside && !result.inside && !cfg.aiMovesInside) {
         parts.push(`the AI scored it ${pct(p)}, but it is a Google share or notification sent by one of your people (Gmail confirmed Google sent it), mail from inside, so the AI score alone doesn't move it`);

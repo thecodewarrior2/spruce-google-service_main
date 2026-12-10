@@ -605,6 +605,9 @@ async function analyzeOnce(facts, ctx = {}) {
     const shareInside = !classroomInside && N.googleShareInside(relay, { verified, staff: ctx.staff || null,
         nameKnown: (nm) => !!(ctx.colleagues && ctx.colleagues.size && ctx.colleagues.has(E.colleagueNameHash(nm))) });
     const notifInside = classroomInside || shareInside;
+    // (0.6.218) Inside only on what the sender can write (an address in the notification's text, or a display name: identityClaimed):
+    // still inside for the policy, but the AI reads it (a forged "Name (address)" in a comment made it pass unread).
+    const notifClaimed = notifInside && N.identityClaimed(relay);
     // The model reads what the extension gives it for an opened email (modelInputParts in ai.js).
     const aiFacts = {
         subject: facts.subject, senderName: facts.senderName, senderAddress: facts.senderAddress,
@@ -673,7 +676,7 @@ async function analyzeOnce(facts, ctx = {}) {
     // so it gives none, and says why (the rule checks above don't depend on the language).
     const language = detectLanguage(`${facts.subject}\n${facts.visibleText}`);
     let ai = null;
-    if ((inside || notifInside) && !ctx.aiInside) {
+    if ((inside || (notifInside && !notifClaimed)) && !ctx.aiInside) {
         // Mail from inside the organization (your domains, DMARC passing) isn't read by the AI unless the
         // policy says so (AI_SCANS_INSIDE): the rules above (its links, headers and the rest) read it.
         // (0.6.124) Nor a Google Classroom notification about one of your teachers or students (classroomInside): inside
@@ -743,6 +746,8 @@ async function analyzeOnce(facts, ctx = {}) {
         classroomInside: classroomInside || undefined,
         // (0.6.136) A Google share or notification sent by one of your people: inside mail for the policy, as classroomInside.
         shareInside: shareInside || undefined,
+        // (0.6.218) …and that only on what its sender can write: the AI read it (policy.js says so when it scores high)
+        insideClaimed: notifClaimed || undefined,
         // (0.6.171) Verified only by a DMARC exception whose proof is a shared sending service's (anyone with an account there
         // can make it): no remembered, campaign or near-copy answer carries to it (pipeline.js), as no allowlist does.
         sharedProof: !!(facts.auth && facts.auth.dmarcException && facts.auth.dmarcException.shared) || undefined,

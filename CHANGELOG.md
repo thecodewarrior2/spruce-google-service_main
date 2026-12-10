@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.218: A replayed district email isn't staff mail; a notification can't claim one of your people in its own text
+
+Changes how email is judged (checks level 140: after the update, recent delivered mail is checked again). No installation
+change (`installLevel` stays 12), so Settings → Update can install it.
+
+- **A district email re-sent from outside is checked like any other.** Mail from your own domains whose sender check
+  (DMARC) passed skipped the signature checks: a genuine staff email, its signature limited to a length (`l=`), re-sent
+  with a lure added after the signed part, or with a new Subject or a Reply-To elsewhere, was still staff mail (the AI
+  skipped, the staff brakes on). Those checks (`dkim-appended`, `dkim-copied`, `dkim-unsigned-header`) now run for your own
+  domains too, and such an email isn't counted as from inside. The measured route signs (an unrelated server, a copy
+  signed for others, an old signature) stay off for staff mail, as before. A staff email signed whole, or confirmed by
+  SPF as well, is unchanged.
+- **A Google notification can't make someone one of your people in its own text.** Who a Docs comment or Classroom post
+  is from was read from the first "Name (address)" in the email's text, which includes the commenter's own words: writing
+  a staff member's name and address in a comment made the notification inside mail, unread by the AI. Now every pairing
+  is read: one naming an outside account wins (the forged one can only claim to be yours), and two different addresses
+  of yours for one name count as none.
+- **And when only that text or the account's name says it is one of yours, the AI reads it.** Google's own Reply-To is
+  its word; an address in the text, a Meet caller's address-as-name, a commenter's or a Classroom student's name are the
+  sender's to write. Such notifications are still inside for the policy (the AI's score alone never moves them, as for
+  staff mail), but the AI now scores them, and a high score leaves one for review, saying why. A genuine late-submission
+  notice scored under 0.01% in the tests.
+
 ## 0.6.217: Attachments judged by their content, and MalwareBazaar's recent files as a list
 
 Changes how email is judged (checks level 139: after the update, recent delivered mail is checked again). No

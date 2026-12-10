@@ -178,24 +178,36 @@ function platformNotification(facts, orgDomains = []) {
     // The person's own address: the Reply-To the platform set (not one of its own addresses), or the
     // "Name (address)" it writes in the text; for a class invitation, also an address at a personal
     // provider anywhere in its text (who runs the class).
-    let address = null;
+    let address = null, fromText = false, conflict = false;
     const replyTo = ((f.people && f.people.replyTo) || []).map(p => String(p.address || '').toLowerCase()).find(x => x.includes('@') && !PLATFORMS.some(p => domainOf(x) === p.domain || domainOf(x).endsWith(`.${p.domain}`)));
     const text = `${f.visibleText || ''}\n${f.quotedText || ''}`;
     if (replyTo) address = replyTo;
     else if (name) {
-        const t = new RegExp(`${escapeRe(name)}\\s*\\(\\s*([A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\s*\\)`, 'i').exec(text);
-        if (t) address = t[1].toLowerCase();
+        // (0.6.218) The text holds the sharer's own words too (a comment, a note, the document's title), so "Name (address)"
+        // there can be written by the sender. Every pairing of the name is read: an outside address among them wins (a forged
+        // pairing can only claim to be inside; it can't hide Google's own line naming the outside account), and two different
+        // addresses of your own for one name are no address at all (conflict).
+        const re = new RegExp(`${escapeRe(name)}\\s*\\(\\s*([A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\s*\\)`, 'gi');
+        const found = [...new Set([...text.slice(0, 200000).matchAll(re)].slice(0, 20).map(t => t[1].toLowerCase()))];
+        const outside = found.find(x => !ownDomain(domainOf(x), orgDomains));
+        if (outside) address = outside;
+        else if (found.length === 1) address = found[0];
+        else if (found.length > 1) conflict = true;
+        fromText = !!address;
     }
     if (!address && invitation) {
         const E = require('./spruce').load();
         const any = (text.match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map(x => x.toLowerCase()).find(x => E.isPersonalMailDomain(domainOf(x)));
-        if (any) address = any;
+        if (any) { address = any; fromText = true; }
     }
     // (0.6.136) Google Meet's call invitations show the caller's address as the name ("dana.samplefield@… (via Google Meet)")
     // and set no Reply-To. That name is the account's to choose, so it is never the person's address (relaySigns, the
     // mass-share count): googleShareInside alone reads it, and only for an account in your directory.
-    const nameAddress = !address && /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(name) ? name.toLowerCase() : null;
+    // (0.6.218) fromText: the address was read from the text, not from the Reply-To Google sets; conflict: the text pairs the
+    // name with two different addresses of your own (see identityClaimed).
+    const nameAddress = !address && !conflict && /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(name) ? name.toLowerCase() : null;
     return { platform: platform.name, via, name, address, inside: address ? ownDomain(domainOf(address), orgDomains) : null, classroom, invitation,
+        ...(fromText ? { fromText } : {}), ...(conflict ? { conflict } : {}),
         ...(nameAddress ? { nameAddress, nameAddressInside: ownDomain(domainOf(nameAddress), orgDomains) } : {}) };
 }
 
@@ -270,7 +282,7 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
 //   An outsider's document reaches you first through its share, which shows their real account (outside), and every rule
 //   check still reads the comment.
 function googleShareInside(relay, { verified = false, staff = null, nameKnown = null } = {}) {
-    if (!relay || relay.platform !== 'Google' || relay.classroom || !verified) return false;
+    if (!relay || relay.platform !== 'Google' || relay.classroom || !verified || relay.conflict) return false;
     const byEmail = staff && staff.byEmail;
     if (!relay.address && !relay.nameAddress) return !!(relay.name && typeof nameKnown === 'function' && nameKnown(relay.name));
     if (!relay.address && relay.nameAddress) return relay.nameAddressInside === true && !!(byEmail && byEmail.size && byEmail.has(relay.nameAddress));
@@ -279,9 +291,19 @@ function googleShareInside(relay, { verified = false, staff = null, nameKnown = 
     return true;
 }
 
+// (0.6.218) Whether a notification counts as one of your people only on what its sender can write: an address read from
+// its text (where the sharer's own words are: a comment, a note, the document's title), or its account's display name
+// alone (a name, or an address written as the name). Only the Reply-To Google sets is Google's own word. Such a
+// notification is still treated as inside by the policy (the AI's score alone never moves it), but the AI reads it, so
+// a high score leaves it for review instead of passing unread.
+function identityClaimed(relay) {
+    if (!relay) return false;
+    return !!relay.fromText || !relay.address;
+}
+
 function classroomPersonInside(E, relay, classroom) {
     const cr = classroom || {};
-    if (!relay || !relay.classroom) return false;
+    if (!relay || !relay.classroom || relay.conflict) return false;
     const has = (set) => !!(set && set.size);
     const configured = has(cr.teachers) || has(cr.students) || (cr.allowedDomains || []).length > 0;
     if (!configured) return false;
@@ -389,4 +411,4 @@ function massShareSigns(reach) {
 // notifications, so Spam senders never holds it (one Spam answer on a Classroom notification sent all of them to Spam).
 const isPlatformDomain = (d) => { const x = String(d || '').toLowerCase().replace(/^.*@/, ''); return !!x && PLATFORMS.some(p => x === p.domain || x.endsWith(`.${p.domain}`)); };
 
-module.exports = { googleSentShare, isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { googleSentShare, isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, identityClaimed, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

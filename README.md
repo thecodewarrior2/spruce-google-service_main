@@ -153,7 +153,9 @@ For each new Inbox message:
      are kept in memory only. (0.6.136) Likewise a Google share or notification (Drive, Docs, Sheets, Forms, Calendar)
      sent by one of your people (Gmail confirmed Google sent it, and the account it names is of your domains and in your
      directory; for a Google Meet call, which names only an address, always in your directory; for a Docs comment, which
-     names only the person, a name in your directory) is inside mail: the AI doesn't read it by default, and only the rules move it;
+     names only the person, a name in your directory) is inside mail: the AI doesn't read it by default, and only the rules move it
+     ((0.6.218) except where the person is known only from the notification's own text or the account's name, which its sender
+     can write: the AI reads those, and a high score leaves them for review);
    - a mass mailer's placeholder left unfilled in the subject ({{Offer_Code}}, 0.6.18).
 
    A score of 3 is amber, 5 is flagged.

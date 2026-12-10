@@ -79,7 +79,9 @@ test('a Google Meet call from an account of your directory is inside; the addres
     const known = Object.assign({ staff: staff([SHARER, READER]) }, ctx);
     const r = await analyze(await readMessage(meet()), known);
     assert.equal(r.shareInside, true, JSON.stringify(r.signals.map(s => s.kind)));
-    assert.equal(r.ai.skipped, 'share');
+    // (0.6.218) The address is the account's own name, which it chooses: inside for the policy, but the AI reads it.
+    assert.equal(r.insideClaimed, true);
+    assert.equal(typeof r.ai.probability, 'number', JSON.stringify(r.ai));
     // Any Google account can call itself by an address: without the directory, or for an address it doesn't have, not inside.
     assert.equal((await analyze(await readMessage(meet()), ctx)).shareInside, undefined, 'the directory isn\'t known');
     assert.equal((await analyze(await readMessage(meet({ caller: `principal.notreal@${ORG}` })), known)).shareInside, undefined, 'not in the directory');
@@ -106,7 +108,9 @@ test('a Docs comment by a name in your directory is inside; a name that isn\'t, 
     const ctx = { mailbox: READER, orgDomains: [ORG], keepAiFacts: true, colleagues };
     const r = await analyze(await readMessage(comment()), ctx);
     assert.equal(r.shareInside, true, JSON.stringify(r.signals.map(s => s.kind)));
-    assert.equal(r.ai.skipped, 'share');
+    // (0.6.218) A name alone (the account's to choose): inside for the policy, but the AI reads it.
+    assert.equal(r.insideClaimed, true);
+    assert.equal(typeof r.ai.probability, 'number', JSON.stringify(r.ai));
     assert.equal((await analyze(await readMessage(comment({ name: 'Prize Desk' })), ctx)).shareInside, undefined, 'a name not in the directory');
     assert.equal((await analyze(await readMessage(comment()), { mailbox: READER, orgDomains: [ORG] })).shareInside, undefined, 'no directory');
     assert.equal((await analyze(await readMessage(comment({ dmarc: 'fail' })), ctx)).shareInside, undefined, 'Gmail didn\'t confirm Google');

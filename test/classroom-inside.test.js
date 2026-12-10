@@ -47,13 +47,16 @@ const lateSubmission = (name = 'Sky Studentson') => Buffer.from([`From: "${name}
         .map(t => `<p><a href="https://accounts.google.com/AccountChooser?continue=https://classroom.google.com/c/MTIz">${t}</a></p>`).join('')
     + `<p>Submitted late: ${name}, 3 days late.</p><p>Google LLC. This email was sent to you because you indicated that you'd like to receive email notifications from Google Classroom.</p>`].join('\r\n'));
 
-test('the AI doesn\'t read a Classroom notification about one of your people, as it doesn\'t read staff mail ("AI reads staff email" off)', async (t) => {
+test('a Classroom notification about one of your people: inside for the policy; (0.6.218) the AI reads one that names the person only by name', async (t) => {
     const ctx = { mailbox: TEACHER, orgDomains: [ORG, STUDENTS], classroom, keepAiFacts: true };
     const r = await analyze(await readMessage(lateSubmission()), ctx);
     assert.equal(r.classroomInside, true);
     assert.equal(r.aiFacts.org, 'inside');
-    assert.equal(r.ai.skipped, 'classroom', JSON.stringify(r.ai));
-    assert.equal(r.ai.probability, null);
+    // (0.6.218) Classroom names the student only (a name the account chooses): still inside for the policy, but the AI reads
+    // it, told "your organization", so a lure under a student's name is left for review. A genuine one scores near nothing.
+    assert.equal(r.insideClaimed, true);
+    assert.equal(typeof r.ai.probability, 'number', JSON.stringify(r.ai));
+    assert.ok(r.ai.probability < 0.05, JSON.stringify(r.ai));
     // "AI reads staff email" on: it reads this too, told "your organization".
     const on = await analyze(await readMessage(lateSubmission()), Object.assign({ aiInside: true }, ctx));
     assert.equal(typeof on.ai.probability, 'number', JSON.stringify(on.ai));

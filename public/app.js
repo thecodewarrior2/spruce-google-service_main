@@ -1161,7 +1161,9 @@
             return h('div', { class: 'empty', text: m.ai && m.ai.error ? `The model gave no score (${m.ai.error}).` : 'The model gave no score.' });
         }
         const inside = !!m.inside || !!m.classroomInside || !!m.shareInside;
-        const who = m.classroomInside && !m.inside ? 'it is a Google Classroom notification about one of your teachers or students (mail from inside)' : m.shareInside && !m.inside ? 'it is a Google share sent by one of your people (mail from inside)' : 'the sender is inside your organization';
+        // (0.6.218) insideClaimed: named as one of yours only in the notification's own text or its account's name, so the AI read it
+        const who = m.insideClaimed && !m.inside ? 'it is a Google notification that names one of your people only in its own text or its account\'s name, which whoever sent it can write (treated as mail from inside, but read by the AI)'
+            : m.classroomInside && !m.inside ? 'it is a Google Classroom notification about one of your teachers or students (mail from inside)' : m.shareInside && !m.inside ? 'it is a Google share sent by one of your people (mail from inside)' : 'the sender is inside your organization';
         const where = ai >= aiThreshold ? (inside ? (aiMovesInside ? `at or over the move line (${pct(aiThreshold)}): the AI score alone moves it, though ${who} ("Let the AI alone move staff email" is on)`
                 : `at or over the move line (${pct(aiThreshold)}), but ${who}, so the AI score alone doesn't move it ("Let the AI alone move staff email" is off)`) : `at or over the move line (${pct(aiThreshold)}): the AI score alone moves an outside email`)
             : ai >= aiSuspicious ? `over the suspicious line (${pct(aiSuspicious)}), under the move line (${pct(aiThreshold)}): recorded as suspicious, not moved`

@@ -118,8 +118,11 @@ function readRoute(facts, ctx = {}) {
     if (!senderDomain) return out;
     const own = ctx.orgDomains || [];
     const inOrg = (d) => own.some(o => E.isOwnDomain(String(d || '').toLowerCase(), o));
-    // The organization's own mail (DMARC passing for its domain) isn't judged by its route here.
-    if (inOrg(senderDomain) && dmarcPass && !auth.tamper) return out;
+    // The organization's own mail (DMARC passing for its domain) isn't judged by its route here (the measured signs below).
+    // (0.6.218) Its signature is still checked for what it leaves out (dkim-copied, dkim-appended, dkim-unsigned-header): a
+    // genuine staff email re-sent from outside with text added past its signed length, or a new subject or Reply-To, passed
+    // as staff mail before (the AI skipped, the staff brakes on), since this returned before those checks.
+    const ownMail = inOrg(senderDomain) && dmarcPass && !auth.tamper;
     const spfAligned = auth.spf === 'pass' && sameOrg(E, auth.spfDomain, fromDomain);
     const sigs = dkimSignatures(headers);
     // The signatures Gmail verified: by their start (header.b), else every one whose domain passed.
@@ -143,11 +146,11 @@ function readRoute(facts, ctx = {}) {
     if (server) out.server = Object.assign({}, server, { org: serverOrg, senders: serverIsSenders });
 
     // The delivering server isn't the sender's, and the sender's domain doesn't list it.
-    if (server && auth.spf !== 'pass' && !serverIsSenders) {
+    if (!ownMail && server && auth.spf !== 'pass' && !serverIsSenders) {
         signs.push({ weight: 0, kind: 'route-unrelated-server', text: `Gmail received it from ${server.name || 'a server with no name'} (${server.ip}), which isn't ${senderDomain}'s own server, and ${senderDomain}'s list of its mail servers (SPF) doesn't include it. Not counted yet: being measured.` });
     }
     // A signed email addressed to someone else, brought here by a server that isn't the signer's.
-    if (dmarcPass && aligned.length && !spfAligned && aligned.some(s => s.h.includes('to'))) {
+    if (!ownMail && dmarcPass && aligned.length && !spfAligned && aligned.some(s => s.h.includes('to'))) {
         const toList = (facts.to || []).map(a => String(a).toLowerCase());
         const mailbox = String(ctx.mailbox || '').toLowerCase();
         const forUs = (mailbox && toList.includes(mailbox)) || toList.some(a => inOrg(a.split('@')[1]));
@@ -159,7 +162,7 @@ function readRoute(facts, ctx = {}) {
     // A signature made days before the email reached Gmail.
     const gmailAt = (() => { const v = headers.filter(([h]) => h === 'received').map(([, x]) => x).find(x => new RegExp(`\\bby ${receiver.replace(/\./g, '\\.')}\\b`, 'i').test(x)); const d = v ? Date.parse(v.split(';').pop().trim()) : NaN; return Number.isFinite(d) ? d : null; })();
     const ages = aligned.filter(s => s.t).map(s => (gmailAt ? gmailAt / 1000 : 0) - s.t);
-    if (gmailAt && ages.length && Math.min(...ages) > 3 * 86400) {
+    if (!ownMail && gmailAt && ages.length && Math.min(...ages) > 3 * 86400) {
         const days = Math.floor(Math.min(...ages) / 86400);
         signs.push({ weight: 0, kind: 'route-old-signature', text: `${signer}'s signature was made ${days} days before the email reached Gmail: genuine mail is signed as it is sent. Not counted yet: being measured.` });
     }

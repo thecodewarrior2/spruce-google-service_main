@@ -73,7 +73,7 @@ function slimmer() {
         arrival: r.arrival ? Object.freeze({ at: r.arrival.at, action: I(r.arrival.action), score: r.arrival.score, status: I(r.arrival.status),
             ai: r.arrival.ai && typeof r.arrival.ai.probability === 'number' ? Object.freeze({ probability: r.arrival.ai.probability, model: I(r.arrival.ai.model) }) : null,
             ver: r.arrival.ver ? verOf(r.arrival.ver, I) : undefined }) : undefined,
-        classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined,
+        classroomInside: r.classroomInside || undefined, shareInside: r.shareInside || undefined, insideClaimed: r.insideClaimed || undefined,   // (0.6.218)
         // (0.6.195) The combined score in preview (src/combined.js): Health → Combined score.
         shadow: r.shadow && r.shadow.verdict ? Object.freeze({ verdict: I(r.shadow.verdict), L: r.shadow.L, kind: I(r.shadow.kind), ai: r.shadow.ai,
             parts: Object.freeze(Object.assign({}, r.shadow.parts)), changes: Object.freeze((r.shadow.changes || []).map(I)), proof: Object.freeze((r.shadow.proof || []).map(I)) }) : undefined,

@@ -99,7 +99,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   notification shows only the person's name: it counts when the name is in your directory (an outside account shown in
   its text never does). The AI doesn't read it by default and isn't told "a colleague's name on an outside address";
   its score, the spam signs and Skip review never move it alone, and every rule check still reads it. A share from a
-  personal account or another organization is judged as before. (0.6.94) Inside too: a staff
+  personal account or another organization is judged as before. (0.6.218) Only the Reply-To Google sets is Google's own
+  word: when the person is known only from the notification's text (where the sharer's own words are: a comment, a note,
+  the document's title) or from the account's name (a Meet caller's address, a commenter's or a Classroom student's
+  name), it is still inside for the policy, but the AI reads it, so a high score leaves it for review (never moved by the
+  AI alone). Every "Name (address)" in the text is read: one naming an outside account wins over one claiming yours, and
+  two different addresses of yours for one name count as none. (0.6.94) Inside too: a staff
   account signing with another staff member's name ("Jordan Exampleton" writing from sam.testwood@) counts 3, unless an admin allowed that
   account (Safe (false alarm): a school system or shared account that signs as staff). (0.6.114) The account owner's own name
   shortened (a middle name or a second surname left out) is her own, even when it is another staff member's full name. The directory also says
@@ -110,7 +115,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   Gmail had to write itself because the sending program gave none or a broken one (half a point, outside mail only, 0.6.91),
   and a "RE:" that answers nothing in the mailbox (a fake reply chain).
 - **Route** (0.6.145): only Gmail's own record of the server that handed the email over is read (every earlier "Received"
-  line was written by servers the sender chose). Counted: when the sender check passed only through the sender's DKIM
+  line was written by servers the sender chose). (0.6.218) Mail from your own domains gets the signature checks below too
+  (only the measured route signs are left off it): a staff email re-sent from outside with text added, or a new Subject or
+  Reply-To, isn't staff mail. Counted: when the sender check passed only through the sender's DKIM
   signature, text after the signature's length limit (`l=`; 0.6.180: or a picture, link or form there), two copies of one
   signature, one changed (0.6.180: `dkim-copied`, 3; (0.6.213) not one header repeated exactly, every tag the same, as
   Microsoft 365 does when mail passes through it twice, nor when another of the sender's signatures, no copy of any, passed
