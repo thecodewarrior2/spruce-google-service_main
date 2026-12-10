@@ -6,7 +6,9 @@
 // here and dropped, and the page gets only the findings, each file's size and its SHA-256 (to look it up elsewhere).
 //
 // This informs an admin; it judges nothing (the checks use src/engine/attachments.js, whose findings are included here
-// too). "Nothing unusual found" is not a promise that a file is safe: no virus database is consulted.
+// too). (0.6.210) With a saved key, each file's SHA-256 (only that) is looked up in MalwareBazaar and AlienVault OTX
+// (src/intel/hash-lookup.js). "Nothing unusual found" is still not a promise that a file is safe: a file those services
+// don't know may be new.
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { readAttachments, kindOf, pictureSize, LIMITS } = require('./engine/attachments');
@@ -267,7 +269,9 @@ async function inspectOne(f, engineFound) {
 
 // files: [{ name, type, size, content: Buffer, inline }] (src/engine/mime.js attachmentFiles). Returns, per file: name,
 // type, size, inline, what it is, its SHA-256, a verdict ('danger' | 'warn' | 'none') and the findings.
-async function inspectFiles(files) {
+// (0.6.210) lookup: src/intel/hash-lookup.js lookup(shas) (MalwareBazaar, OTX), or null: each file's fingerprint is looked up, a
+// known one is dangerous, and every file says what each service answered (lookups).
+async function inspectFiles(files, { lookup = null } = {}) {
     const list = (files || []).slice(0, MAX_FILES);
     const out = [];
     for (const f of list) {
@@ -283,6 +287,19 @@ async function inspectFiles(files) {
         out.push({ name: String(f.name || '').slice(0, 300), type: String(f.type || '').slice(0, 100), size: b.length || f.size || 0, inline: !!f.inline,
             is: LABEL[kind] || LABEL.other, sha256: b.length ? crypto.createHash('sha256').update(b).digest('hex') : null,
             verdict, findings: findings.slice(0, 30), inside });
+    }
+    if (lookup) {
+        let answers = new Map();
+        try { answers = await lookup(out.map(f => f.sha256).filter(Boolean)); } catch (e) { /* said per file below */ }
+        for (const f of out) {
+            if (!f.sha256) continue;
+            const a = answers.get(f.sha256) || { malwarebazaar: { state: 'error', error: 'couldn\'t be asked' }, otx: { state: 'error', error: 'couldn\'t be asked' } };
+            f.lookups = a;
+            const mb = a.malwarebazaar, ox = a.otx, known = [];
+            if (mb && mb.state === 'found') known.push({ level: 'danger', text: `MalwareBazaar knows this file as malware${mb.family ? `: ${mb.family}` : ''}${mb.firstSeen ? `, first seen ${mb.firstSeen.slice(0, 10)}` : ''}${mb.tags && mb.tags.length ? ` (${mb.tags.join(', ')})` : ''}.` });
+            if (ox && ox.state === 'found') known.push({ level: 'danger', text: `AlienVault OTX: ${ox.pulses} community report${ox.pulses === 1 ? '' : 's'} name${ox.pulses === 1 ? 's' : ''} this file${ox.families && ox.families.length ? ` (${ox.families.join(', ')})` : ''}.` });
+            if (known.length) { f.findings = [...known, ...f.findings].slice(0, 30); f.verdict = 'danger'; f.known = true; }
+        }
     }
     return { files: out, more: Math.max(0, (files || []).length - list.length) };
 }

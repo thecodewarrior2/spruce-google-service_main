@@ -1412,10 +1412,11 @@ class Service {
     async inspectAttachments(key, by) {
         const { rec, raw } = await this.readForAdmin(key, 'its attachments');
         const facts = await readMessage(raw, { ownDomains: this.cfg.orgDomains });
-        const out = await require('./file-inspect').inspectFiles(facts.attachmentFiles || []);
+        const hl = this.intel && this.intel.hashLookup;
+        const out = await require('./file-inspect').inspectFiles(facts.attachmentFiles || [], { lookup: hl ? (shas) => hl.lookup(shas) : null });
         const bad = out.files.filter(f => f.verdict === 'danger').length, odd = out.files.filter(f => f.verdict === 'warn').length;
         await this.store.addEvent({ kind: 'check', user: rec.user,
-            text: `${by} inspected the attachments and pictures (${out.files.length}) of an email to ${rec.user} from ${(rec.sender && rec.sender.domain) || 'an unknown sender'}: ${bad} dangerous, ${odd} suspicious (read from Gmail just now; nothing opened or stored).` });
+            text: `${by} inspected the attachments and pictures (${out.files.length}) of an email to ${rec.user} from ${(rec.sender && rec.sender.domain) || 'an unknown sender'}: ${bad} dangerous, ${odd} suspicious${out.files.some(f => f.known) ? `, ${out.files.filter(f => f.known).length} known malware` : ''} (read from Gmail just now; nothing opened or stored${hl ? '; only fingerprints were looked up' : ''}).` });
         return out;
     }
 

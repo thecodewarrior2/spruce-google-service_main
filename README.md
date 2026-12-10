@@ -498,7 +498,7 @@ shaded with a bar on its left edge).
 Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,
 Retraining examples). **Settings** opens on an **Overview**: each area as a tile with one line saying what it holds (the
 mode and the AI's move line on Policy's). Then **Protection** (Policy, Sender lists, Look-alikes, **Threat feeds**: Safe
-Browsing, Spamhaus, abuse.ch, Lumu and Reported numbers on one page, each a row that opens to its own settings and
+Browsing, Spamhaus, abuse.ch, Lumu, AlienVault OTX (0.6.210) and Reported numbers on one page, each a row that opens to its own settings and
 (0.6.208) starts with its state: On, Not working or Off),
 **Organization** (Mailboxes, Weekly summary, **Staff reports & clicks**: User reports and Link clicks; **Training &
 Classroom**: Phishing training and Google Classroom) and **System** (**Backup & retraining**, Update, About). The old
@@ -599,7 +599,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       (not loaded). (0.6.209) For an admin, **View original** (every header and part, as Gmail's "Show original":
       text, with Copy and Download as text) and **Inspect the attachments** (each file and picture checked on the
       service for what makes it suspicious, and marked Dangerous, Suspicious or Nothing unusual found, with what was
-      found and its SHA-256; nothing is opened, shown or downloaded; docs/PRIVACY.md). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
+      found and its SHA-256; nothing is opened, shown or downloaded; docs/PRIVACY.md; (0.6.210) with the abuse.ch key
+      and an AlienVault OTX key saved, each fingerprint is also looked up in MalwareBazaar and OTX, and a file they know
+      is Dangerous). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
       weighed most between the sentence of real text before and after it. When the whole email reads as genuine
       (under 50%), nothing is marked. Every sentence is shown; the first 40 are also scored on their own, and those
       the model's input leaves out (it keeps 60 sentences of a longer text: the first 40 and the last 20) are

@@ -17,6 +17,7 @@ const { createLumuHistory } = require('./lumu-history');
 const { createFcc } = require('./fcc');
 const { createFtc, testFtcKey, KEY_RE: FTC_KEY_RE } = require('./ftc');
 const { createSpamhaus, KEY_RE: SPAMHAUS_KEY_RE } = require('./spamhaus');
+const { createHashLookup, testOtxKey, KEY_RE: OTX_KEY_RE } = require('./hash-lookup');
 
 // secrets: Secret Manager for the Safe Browsing key (src/secrets.js), when install.sh set it up
 // (SAFE_BROWSING_SECRET); otherwise the key comes from SAFE_BROWSING_KEY, as before 0.5.23.
@@ -28,7 +29,7 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
     const sbKey = createSafeBrowsingKey({ cfg, store, secrets, http, log });
     if (secretsFor === undefined) {
         const mk = (name) => (name ? require('../secrets').createSecrets({ name }) : null);
-        secretsFor = { spamhaus: mk(cfg.spamhausSecret), abusech: mk(cfg.abusechSecret), lumu: mk(cfg.lumuSecret), ftc: mk(cfg.ftcSecret) };
+        secretsFor = { spamhaus: mk(cfg.spamhausSecret), abusech: mk(cfg.abusechSecret), lumu: mk(cfg.lumuSecret), ftc: mk(cfg.ftcSecret), otx: mk(cfg.otxSecret) };
     }
     const spamhaus = createSpamhaus({ cfg, store, resolver, log });
     const keys = {
@@ -37,7 +38,9 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         // (0.6.132) Lumu Defender's company key (src/intel/lumu.js)
         lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: secretsFor.lumu || null, keyRe: LUMU_KEY_RE, test: (k) => testLumuKey(http, k), log, offline }),
         // (0.6.199) the FTC's Do Not Call complaints (src/intel/ftc.js): a free api.data.gov key
-        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: secretsFor.ftc || null, keyRe: FTC_KEY_RE, test: (k) => testFtcKey(http, k), log, offline, upgradeWords: 'upgrade from Cloud Shell once (bash deploy/upgrade.sh from the unzipped new version); it sets up Secret Manager for it (spruce-ftc-key).' })
+        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: secretsFor.ftc || null, keyRe: FTC_KEY_RE, test: (k) => testFtcKey(http, k), log, offline, upgradeWords: 'upgrade from Cloud Shell once (bash deploy/upgrade.sh from the unzipped new version); it sets up Secret Manager for it (spruce-ftc-key).' }),
+        // (0.6.210) AlienVault OTX's key (src/intel/hash-lookup.js): known-malware lookups of a file's fingerprint
+        otx: createApiKey({ id: 'otx', label: 'OTX', store, secrets: secretsFor.otx || null, keyRe: OTX_KEY_RE, test: (k) => testOtxKey(http, k), log, offline, upgradeWords: 'upgrade from Cloud Shell once (bash deploy/upgrade.sh from the unzipped new version); it sets up Secret Manager for it (spruce-otx-key).' })
     };
     spamhaus.setKey(keys.spamhaus);
     // (always made: the ownership lookups use its registry list even when the site-age checks are off)
@@ -55,6 +58,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         sbKey,
         sbLists,
         keys,
+        // (0.6.210) MalwareBazaar's and OTX's answers for a file's SHA-256, when an admin inspects an email's files
+        hashLookup: offline ? null : createHashLookup({ http, keys }),
         // Spamhaus's DBL and ZRD (0.5.37; off by default): looked up per email when on, with a key.
         spamhaus,
         // the phishing lists, and abuse.ch's when it is on with a key (0.5.37), and Lumu's incidents (0.6.132)

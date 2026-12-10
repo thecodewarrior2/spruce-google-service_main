@@ -764,6 +764,7 @@ ul.plain-list li { margin: 2px 0; overflow-wrap: break-word; word-break: normal;
 .file-findings li.danger { color: var(--critical-text); font-weight: 600; }
 .file-findings li.warn { color: var(--warn-text); }
 .file-hash code { overflow-wrap: anywhere; }
+.file-lookups { color: var(--text-2); }
 .svc-badge.warn { background: var(--warning-soft); color: var(--warn-text); }
 .svc-badge.warn .svc-icon { background: var(--warning); }
 .ai-part { margin-top: 4px; }

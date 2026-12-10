@@ -591,7 +591,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     const sbKey = () => (service.intel && service.intel.sbKey) || null;
     // The optional services' keys (0.5.37): service.intel.keys.spamhaus, .abusech (src/intel/apikey.js).
     const apiKey = (id) => (service.intel && service.intel.keys && service.intel.keys[id]) || null;
-    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech'), lumu: apiKey('lumu'), ftc: apiKey('ftc') });
+    const backupKeys = () => ({ safeBrowsing: sbKey(), spamhaus: apiKey('spamhaus'), abusech: apiKey('abusech'), lumu: apiKey('lumu'), ftc: apiKey('ftc'), otx: apiKey('otx') });
     const safeBrowsingOn = async () => !!cfg.safeBrowsing && !!sbKey() && !!(await sbKey().get().catch(() => null));
     const safeBrowsingInfo = async () => {
         const k = sbKey();
@@ -628,6 +628,11 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         out.ftc = Object.assign(f ? await f.status() : { available: false, saved: null, health: null }, { on: true });
         if (service.intel && service.intel.ftc) out.ftc.data = await service.intel.ftc.status().catch(() => null);
         if (service.intel && service.intel.fcc) out.ftc.fcc = await service.intel.fcc.status().catch(() => null);
+        // (0.6.210) AlienVault OTX: used while a key is saved (Inspect the attachments' known-malware lookups)
+        const o = apiKey('otx');
+        out.otx = Object.assign(o ? await o.status() : { available: false, saved: null, health: null }, { on: true });
+        // (and whether MalwareBazaar can be asked: abuse.ch's key, Threat feeds → abuse.ch)
+        out.abusech.malwareBazaar = !!(out.abusech.saved);
         return out;
     };
     // The phishing lists that missed their download, for the overview: [{ id, name, missed, error, failedSince, updated }].
@@ -903,7 +908,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // version destroyed, the service turned off). The project ID typed in.
         'POST /api/keys/save': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech', 'lumu', 'ftc'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu', 'ftc', 'otx'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key`);
             if (bad) return bad;
@@ -912,12 +917,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             catch (e) { if (e.status) return { error: `${e.message} Nothing was saved.`, status: e.status }; throw e; }
             await service.adminNotice('settings', `${admin.email} saved a ${name} key${saved.tested ? ` (${name} accepted it)` : ''}.`);
             let turnedOn = false;
-            if (body.turnOn === true && id !== 'ftc' && !cfg[id]) { await service.setPolicy(id, true, admin.email); turnedOn = true; }
+            if (body.turnOn === true && id !== 'ftc' && id !== 'otx' && !cfg[id]) { await service.setPolicy(id, true, admin.email); turnedOn = true; }
             return { saved: true, tested: saved.tested, turnedOn };
         },
         'POST /api/keys/remove': async (q, body, admin) => {
             const id = String(body.id || '');
-            if (!['spamhaus', 'abusech', 'lumu', 'ftc'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
+            if (!['spamhaus', 'abusech', 'lumu', 'ftc', 'otx'].includes(id) || !apiKey(id)) return { error: 'That service isn\'t available here.', status: 409 };
             const name = apiKey(id).label;
             const bad = await projectCheck(admin, body, `the ${name} key (remove it)`);
             if (bad) return bad;
@@ -1363,7 +1368,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             }
             if (!once(`backup-export:${admin.email}`, 5000)) return { error: 'Exported a moment ago: try again in a few seconds.', status: 429 };
             const file = await Backup.exportSettings({ service, store, cfg, keys: backupKeys(), by: admin.email, includeKeys, passphrase: String(body.passphrase || ''), version: VERSION });
-            const names = file.keys ? file.keys.names.map(n => ({ safeBrowsing: 'Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu' }[n])) : [];
+            const names = file.keys ? file.keys.names.map(n => ({ safeBrowsing: 'Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu', ftc: 'FTC reported numbers', otx: 'OTX' }[n] || n)) : [];
             if (includeKeys) await service.alert('settings-export', `${admin.email} exported the settings with the API keys${names.length ? ` (${names.join(', ')})` : ' (none saved)'}, encrypted with a passphrase they typed (confirmed with the project ID).`);
             else await service.adminNotice('settings', `${admin.email} exported the settings (no API keys).`);
             return { file, name: `spruce-settings-${new Date().toISOString().slice(0, 10)}${includeKeys ? '-with-keys' : ''}.json` };

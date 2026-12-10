@@ -170,7 +170,9 @@ AC_SECRET=spruce-abusech-key
 LU_SECRET=spruce-lumu-key
 # 0.6.199: and the FTC's Do Not Call complaints (a free api.data.gov key; Settings → Sender lists → FTC reported numbers).
 FT_SECRET=spruce-ftc-key
-for sec in "$SB_SECRET" "$SH_SECRET" "$AC_SECRET" "$LU_SECRET" "$FT_SECRET"; do
+# 0.6.210: and AlienVault OTX's key (Settings → Threat feeds → OTX: known-malware lookups of a file's fingerprint).
+OT_SECRET=spruce-otx-key
+for sec in "$SB_SECRET" "$SH_SECRET" "$AC_SECRET" "$LU_SECRET" "$FT_SECRET" "$OT_SECRET"; do
     gcloud secrets describe "$sec" >/dev/null 2>&1 || retry gcloud secrets create "$sec" --replication-policy=automatic --quiet >/dev/null
     for r in roles/secretmanager.secretAccessor roles/secretmanager.secretVersionAdder roles/secretmanager.secretVersionManager; do
         retry gcloud secrets add-iam-policy-binding "$sec" --member="serviceAccount:$SA_RUN" --role="$r" --condition=None --quiet >/dev/null
@@ -286,7 +288,7 @@ WORKER_AUD="https://spruce-worker-$NUMBER.$REGION.run.app"
 IAP_AUD="/projects/$NUMBER/locations/$REGION/services/spruce-admin"
 COMMON=(MODE "$MODE" ORG_DOMAINS "$ORG_DOMAINS" DELEGATED_SA "$SA_DELEGATE" AI_MOVE_THRESHOLD "$AI_MOVE_THRESHOLD" AI_SUSPICIOUS_THRESHOLD "$AI_SUSPICIOUS_THRESHOLD" ALLOW_DOMAINS "$ALLOW_DOMAINS" ALLOW_ADDRESSES "$ALLOW_ADDRESSES" BRAKE_PER_HOUR "$BRAKE_PER_HOUR" CAMPAIGN_HOLD_AFTER "$CAMPAIGN_HOLD_AFTER"
     RETENTION_DAYS "$RETENTION_DAYS" TIME_ZONE "$TZ_NAME" GOOGLE_CLOUD_PROJECT "$PROJECT" CLOUD_RUN_REGION "$REGION" DASHBOARD_URL "https://spruce-admin-$NUMBER.$REGION.run.app"
-    SAFE_BROWSING_SECRET "projects/$PROJECT/secrets/$SB_SECRET" SPAMHAUS_SECRET "projects/$PROJECT/secrets/$SH_SECRET" ABUSECH_SECRET "projects/$PROJECT/secrets/$AC_SECRET" LUMU_SECRET "projects/$PROJECT/secrets/$LU_SECRET" FTC_SECRET "projects/$PROJECT/secrets/$FT_SECRET" AUDIT_DAYS "$AUDIT_DAYS" GAPS_ALERT_DAY "$GAPS_ALERT_DAY" GAPS_ALERT_MAILBOX "$GAPS_ALERT_MAILBOX" AUDIT_LOG "$([ "$AUDIT_LOG" = on ] && echo true || echo false)")
+    SAFE_BROWSING_SECRET "projects/$PROJECT/secrets/$SB_SECRET" SPAMHAUS_SECRET "projects/$PROJECT/secrets/$SH_SECRET" ABUSECH_SECRET "projects/$PROJECT/secrets/$AC_SECRET" LUMU_SECRET "projects/$PROJECT/secrets/$LU_SECRET" FTC_SECRET "projects/$PROJECT/secrets/$FT_SECRET" OTX_SECRET "projects/$PROJECT/secrets/$OT_SECRET" AUDIT_DAYS "$AUDIT_DAYS" GAPS_ALERT_DAY "$GAPS_ALERT_DAY" GAPS_ALERT_MAILBOX "$GAPS_ALERT_MAILBOX" AUDIT_LOG "$([ "$AUDIT_LOG" = on ] && echo true || echo false)")
 # Each service is labelled with its version and AI model's (deploy/upgrade.sh shows what changes).
 LABELS="spruce-version=$(echo "$VERSION" | tr '.' '-'),spruce-model=$(echo "${MODEL:-unknown}" | tr '.' '-'),spruce-install-level=$INSTALL_LEVEL"
 

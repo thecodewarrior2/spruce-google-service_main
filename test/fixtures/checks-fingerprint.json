@@ -1,5 +1,5 @@
 {
   "checksLevel": 135,
-  "fingerprint": "cd02fa42f23804f4ff68c75708800f26fba1c5166d2c7d01d007382e8cecfada",
-  "note": "Recorded by tools/checks-level.js --cosmetic: the menu's new places in alerts and comments (Mail → Campaigns, Mail → Re-checked, Settings → Look-alikes)"
+  "fingerprint": "4affc9b3bddb21febd99ee7690af6c88b1dc796b6bfe469546d0e605c4408adb",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.210: src/intel/index.js makes the OTX key and the attachment fingerprint lookups used only by Inspect the attachments; nothing judges differently"
 }

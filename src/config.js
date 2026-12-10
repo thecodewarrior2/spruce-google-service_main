@@ -130,6 +130,7 @@ function loadConfig(env = process.env) {
         abusech: bool(env.ABUSECH, false),
         abusechSecret: env.ABUSECH_SECRET || '',
         ftcSecret: env.FTC_SECRET || '',   // (0.6.199) Secret Manager's secret for the FTC's api.data.gov key
+        otxSecret: env.OTX_SECRET || '',   // (0.6.210) Secret Manager's secret for AlienVault OTX's key (Inspect the attachments)
         // (0.6.132) Lumu: the domains of the district's own open Lumu Defender incidents (src/intel/lumu.js), with its key.
         lumu: bool(env.LUMU, false),
         lumuSecret: env.LUMU_SECRET || '',

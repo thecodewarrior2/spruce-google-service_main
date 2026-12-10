@@ -41,8 +41,8 @@ const SECTIONS = [
     { id: 'keys', label: 'API keys', what: 'the Safe Browsing, Spamhaus, abuse.ch, Lumu and FTC keys, encrypted with your passphrase' }
 ];
 const SECTION_IDS = SECTIONS.map(s => s.id);
-const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'ftc'];
-const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu', ftc: 'FTC reported numbers' };
+const KEY_IDS = ['safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'ftc', 'otx'];
+const KEY_LABELS = { safeBrowsing: 'Google Safe Browsing', spamhaus: 'Spamhaus', abusech: 'abuse.ch', lumu: 'Lumu', ftc: 'FTC reported numbers', otx: 'AlienVault OTX' };
 const SWITCHES = ['digest', 'clickLogs', 'userReports', 'trainingExport'];
 const SWITCH_LABELS = { digest: 'Weekly summary email', clickLogs: 'Link clicks', userReports: 'User reports', trainingExport: 'Retraining export' };
 

@@ -1239,9 +1239,18 @@
         return h('div', { class: 'email-tools' }, h('div', { class: 'row' }, origBtn, insBtn), out);
     }
     const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
+    // (0.6.210) What a known-malware service answered for a file's fingerprint (src/intel/hash-lookup.js).
+    const LOOKUP_WORDS = (a, keyPage) => {
+        const st = a && a.state;
+        return st === 'found' ? 'known malware' : st === 'none' ? 'not known'
+            : st === 'nokey' ? `not asked: no key saved (Settings → Threat feeds → ${keyPage})` : st === 'refused' ? `refused the key (Settings → Threat feeds → ${keyPage})`
+            : `couldn't be asked${a && a.error ? ` (${a.error})` : ''}`;
+    };
     const VERDICT = { danger: ['bad', '!', 'Dangerous'], warn: ['warn', '?', 'Suspicious'], none: ['off', '–', 'Nothing unusual found'] };
     function fileReport(d) {
         const list = d.files || [];
+        const nokey = (f) => !f.lookups || (f.lookups.malwarebazaar.state === 'nokey' && f.lookups.otx.state === 'nokey');
+        const asked = list.some(f => !nokey(f));
         const bad = list.filter(f => f.verdict === 'danger').length, odd = list.filter(f => f.verdict === 'warn').length;
         const sum = bad ? `${num(bad)} of ${num(list.length)} ${list.length === 1 ? 'file is' : 'files are'} dangerous${odd ? `, ${num(odd)} suspicious` : ''}. Don't open ${bad + odd === 1 ? 'it' : 'them'}.`
             : odd ? `${num(odd)} of ${num(list.length)} ${list.length === 1 ? 'file is' : 'files are'} suspicious. Don't open ${odd === 1 ? 'it' : 'them'} unless you know why it is so.`
@@ -1249,7 +1258,7 @@
         return h('section', { class: 'file-report', 'aria-label': 'The attachments, inspected' },
             h('h4', { text: 'The attachments and pictures, inspected' }),
             h('div', { class: `alert ${bad ? 'critical' : odd ? 'warning' : 'info'}`, role: 'status' }, h('div', {}, h('b', { text: sum }),
-                list.some(f => f.verdict === 'none') ? ' Nothing unusual found is not a promise a file is safe: no virus database is checked.' : '',
+                list.some(f => f.verdict === 'none') ? (asked ? ' Nothing unusual found is not a promise a file is safe: a new file is in no malware database yet.' : ' Nothing unusual found is not a promise a file is safe: no virus database is checked.') : '',
                 ' Nothing was opened or shown here, and nothing is kept.')),
             h('ul', { class: 'file-list' }, list.map(f => {
                 const [cls, icon, word] = VERDICT[f.verdict] || VERDICT.none;
@@ -1262,9 +1271,13 @@
                         h('span', { class: 'sr-only', text: { danger: 'Danger: ', warn: 'Warning: ', info: 'Note: ' }[x.level] }), x.text.replace(/^./, c => c.toUpperCase())))) : null,
                     f.inside && f.inside.length ? h('details', { class: 'small' }, h('summary', { text: `What is inside (${num(f.inside.length)})` }),
                         h('ul', { class: 'mono' }, f.inside.map(n => h('li', { text: n })))) : null,
+                    !nokey(f) ? h('div', { class: 'small file-lookups' }, h('b', { text: 'Known malware: ' }),
+                        `MalwareBazaar: ${LOOKUP_WORDS(f.lookups.malwarebazaar, 'abuse.ch')} · OTX: ${LOOKUP_WORDS(f.lookups.otx, 'OTX')}.`) : null,
                     f.sha256 ? h('div', { class: 'small muted file-hash' }, 'SHA-256 ', h('code', { class: 'mono', text: f.sha256 }), ' ', copyButton(f.sha256, 'SHA-256')) : null);
             })),
-            d.more ? h('p', { class: 'small muted', text: `${num(d.more)} more not inspected (at most 30 an email).` }) : null);
+            d.more ? h('p', { class: 'small muted', text: `${num(d.more)} more not inspected (at most 30 an email).` }) : null,
+            list.length && !asked
+                ? h('p', { class: 'small muted' }, 'To also check each file against known malware (MalwareBazaar, AlienVault OTX; only its fingerprint is sent), save a key under ', h('a', { href: '#/otx', text: 'Settings → Threat feeds' }), '.') : null);
     }
     // (0.6.79) The terms of the line about the sender and links that the AI reads (vendor/spruce/ai.js modelInputParts), in plain
     // words: [term, meaning] for those this line has.
@@ -4755,7 +4768,8 @@
             benefits: [
                 ['Malware links. ', 'URLhaus lists the links spreading malware right now (fake invoices, "view document" downloads), which the phishing lists mostly don\'t cover.'],
                 ['Malware sites. ', 'ThreatFox lists domains and links of malware campaigns reported by security researchers.'],
-                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Found later).']],
+                ['Delivered mail too. ', 'Like the phishing lists, what a download adds is looked for in mail already delivered (Mail → Found later).'],
+                ['Known malware files (0.6.210). ', 'With the key saved, Inspect the attachments (an email\'s window) also asks MalwareBazaar whether each file is known malware. Only the file\'s fingerprint (SHA-256) is sent, never the file. This works while the key is saved, whether the lists above are on or off.']],
             costs: () => 'Costs: none (abuse.ch\'s data is free for non-commercial use with a key). The lists are downloaded once a day for the whole district, with the key; nothing about any email is sent to abuse.ch.',
             steps: [['Sign in at ', ['abuse.ch\'s authentication portal', 'https://auth.abuse.ch/'], ' (with a Google, Microsoft, GitHub or LinkedIn account) and copy your Auth-Key from your profile.'],
                 ['Paste it below with the project ID: it is tried with abuse.ch first (one small download).']],
@@ -4792,6 +4806,22 @@
                 ['Paste it above with the project ID: it is tried with the FTC\'s API first (one complaint of two days ago).'],
                 ['The Downloaded line (Status, above) shows how many of the last 30 days are complete and how many numbers they hold.']],
             placeholder: 'api.data.gov key'
+        },
+        // (0.6.210) AlienVault OTX: known-malware lookups of a file's fingerprint, for Inspect the attachments (src/intel/hash-lookup.js)
+        otx: {
+            title: 'AlienVault OTX', label: 'OTX', always: true, keyRow: 'Key', lookupsRow: 'Lookups', removeWords: 'Stops the lookups',
+            unsavedWords: 'Not used: no key saved.',
+            sub: 'AlienVault Open Threat Exchange: community reports of malware and attacks. When you inspect an email\'s attachments, each file\'s fingerprint is looked up there, and a file it knows is marked Dangerous, with how many reports name it. In use while a key is saved; no key, no lookups.',
+            benefits: [
+                ['Known malware files. ', 'A file security researchers have already reported is named as such, with its malware family where the reports give one.'],
+                ['Only a fingerprint. ', 'Only each file\'s SHA-256 is sent, never the file, its name or anything of the email; and only when an admin inspects an email\'s attachments.'],
+                ['Beside MalwareBazaar. ', 'With the abuse.ch key saved (Threat feeds → abuse.ch), MalwareBazaar is asked too; each answers on its own.'],
+                ['Not a verdict on unknown files. ', 'A file neither knows may simply be new: the inspection\'s own checks still apply, and "not known" never means safe.']],
+            costs: () => 'Costs: none (an OTX account and its key are free). Lookups happen only when an admin inspects an email\'s attachments, one per file; each answer is remembered for an hour.',
+            steps: [['Sign up or sign in at ', ['otx.alienvault.com', 'https://otx.alienvault.com/'], ' (a shared mailbox of the district is fine).'],
+                ['Open Settings (your name, top right) and copy the OTX Key (64 letters and digits).'],
+                ['Paste it above with the project ID: it is tried with OTX first (who the key belongs to).']],
+            placeholder: 'OTX Key'
         }
     };
     async function optionalPage(id) {
@@ -4800,7 +4830,7 @@
         const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
         const keyText = o.saved ? `Saved by ${o.saved.by}, ${when(o.saved.at)}. It is kept in Secret Manager and never shown here again.`
             : !o.available ? 'Can\'t be saved here yet: this installation needs bash deploy/upgrade.sh from Cloud Shell once (it sets up Secret Manager for the key).' : 'None saved.';
-        const working = def.always && !o.saved ? 'The FTC\'s list isn\'t used: no key saved (the FCC\'s is used without one).' : !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
+        const working = def.always && !o.saved ? (def.unsavedWords || 'The FTC\'s list isn\'t used: no key saved (the FCC\'s is used without one).') : !o.on ? 'Off.' : !o.saved ? 'On, but no key is saved.' : hl && !hl.ok ? `${def.label} refused (${when(hl.at)}): ${hl.error}` : hl ? `Working: last answer ${when(hl.at)}.` : 'On: nothing asked yet.';
         const bad = o.on && (!o.saved || (hl && !hl.ok)) && !(def.always && !o.saved);
         const sw = def.always ? null : o.on ? confirmForm('Turn off', '/api/policy', () => ({ key: id, value: false }), () => `${def.label} is off (within 30 seconds everywhere).`)
             : o.saved ? confirmForm('Turn on', '/api/policy', () => ({ key: id, value: true }), () => `${def.label} is on (within 30 seconds everywhere).`) : h('div', { class: 'small muted', text: 'Save a key below first.' });
@@ -4837,7 +4867,7 @@
                 h('ul', { class: 'benefits' }, def.benefits.map(([b, t]) => h('li', {}, h('b', { text: b }), t))),
                 h('div', { class: 'small muted', text: def.costs(o) })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
-                def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow(def.always ? 'FTC key' : 'Key', keyText), kvRow(def.always ? 'FTC lookups' : 'Lookups', working), quota,
+                def.always ? null : kvRow(def.label, o.on ? 'On' : 'Off'), kvRow(def.keyRow || (def.always ? 'FTC key' : 'Key'), keyText), kvRow(def.lookupsRow || (def.always ? 'FTC lookups' : 'Lookups'), working), quota,
                 kvRow('Changes', 'Each needs the Google Cloud project ID, applies everywhere within 30 seconds, and is noted in Health → Activity → What admins did. The key refused is an alert: the admins are emailed.')),
                 h('div', { class: 'actions' }, sw)),
             o.available ? h('section', { class: 'card spaced' }, h('h2', { text: o.saved ? 'Replace the key' : 'Add the key' }),
@@ -4850,7 +4880,7 @@
                     d.demoProjectId ? h('div', { class: 'small muted', text: `Demo mode: the project ID is ${d.demoProjectId}; any well-formed key is accepted, and nothing is sent anywhere.` }) : null,
                     h('div', { class: 'actions' }, save), err),
                 o.saved ? h('div', { class: 'spaced-top' }, h('h3', { text: 'Remove the key' }),
-                    h('div', { class: 'small muted', text: `${def.always ? 'Stops the downloads' : `Turns ${def.label} off`} and destroys every copy of the key in Secret Manager.` }),
+                    h('div', { class: 'small muted', text: `${def.always ? (def.removeWords || 'Stops the downloads') : `Turns ${def.label} off`} and destroys every copy of the key in Secret Manager.` }),
                     confirmForm('Remove the key', '/api/keys/remove', () => ({ id }), () => `The key was removed, and ${def.label} is off.`)) : null) : null,
             id === 'lumu' ? await lumuHistorySection() : null,
             h('section', { class: 'card spaced' }, h('h2', { text: 'Getting a key' }),
@@ -5389,7 +5419,9 @@
         ['spamhaus', 'Spamhaus', 'Lists of senders and sites that send spam or phishing.', spamhausPage, (d) => optionalState(d, 'spamhaus')],
         ['abusech', 'abuse.ch', 'Lists of sites that spread malware.', abusechPage, (d) => optionalState(d, 'abusech')],
         ['lumu', 'Lumu', 'Catches a click on a phishing link, and finds the email behind it.', () => optionalPage('lumu'), (d) => optionalState(d, 'lumu')],
-        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc'), (d) => optionalState(d, 'ftc')]];
+        ['ftc', 'Reported numbers', 'Phone numbers reported for scams, for the numbers in each email.', () => optionalPage('ftc'), (d) => optionalState(d, 'ftc')],
+        // (0.6.210)
+        ['otx', 'AlienVault OTX', 'Known malware files, when you inspect an email\'s attachments.', () => optionalPage('otx'), (d) => optionalState(d, 'otx')]];
     const feedsPage = (show) => joinedPage('Threat feeds', 'Outside lists the checks use. Open one to see whether it is on, how it is doing, and to change it.', FEEDS, { fold: true, show });
     const staffReportsPage = (show) => joinedPage('Staff reports & clicks', 'What your people report with Gmail\'s own "Report phishing", and the links they click in mail found to be phishing.',
         [['userreports', '', '', userReportsPage], ['clicks', '', '', clicksPage]], { show });
@@ -5409,7 +5441,7 @@
                 tile('#/settings', 'Policy', `${val('mode') === 'enforce' ? 'Enforce: flagged mail is moved to Spam.' : 'Monitor: nothing is moved, only recorded.'} The AI alone moves mail at ${pct(val('aiThreshold'))}.`),
                 tile('#/allowlist', 'Sender lists', `Trusted senders (${num(trusted)} domain${trusted === 1 ? '' : 's'}), spam senders, DMARC exceptions and the other lists.`),
                 tile('#/lookalikes', 'Look-alikes', 'Domains made to look like yours, and the ones that are really yours.'),
-                tile('#/feeds', 'Threat feeds', 'Safe Browsing, Spamhaus, abuse.ch, Lumu and reported numbers.')]),
+                tile('#/feeds', 'Threat feeds', 'Safe Browsing, Spamhaus, abuse.ch, Lumu, reported numbers and OTX.')]),
             group('Organization', [
                 tile('#/mailboxes', 'Mailboxes', 'Whose mail is checked.'),
                 tile('#/summary', 'Weekly summary', 'The email the admins get each week.'),
@@ -5428,7 +5460,7 @@
         helparchitecture: () => helpDocPage('architecture'), credits: creditsPage };
     // (0.6.205) The joined pages; the old addresses of their parts open them at that part.
     const ROUTES = Object.assign(ROUTES0, { setup: setupPage, feeds: (p) => feedsPage(p.get('open')),
-        safebrowsing: () => feedsPage('safebrowsing'), spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'),
+        safebrowsing: () => feedsPage('safebrowsing'), spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'), otx: () => feedsPage('otx'),
         staffreports: () => staffReportsPage(null), userreports: () => staffReportsPage('userreports'), clicks: () => staffReportsPage('clicks'),
         training: () => trainingClassroomPage(null), phishtraining: () => trainingClassroomPage('phishtraining'), classroom: () => trainingClassroomPage('classroom'),
         backup: () => backupRetrainingPage(null), retraining: () => backupRetrainingPage('retraining') });
@@ -5462,7 +5494,7 @@
         document.body.classList.toggle('moderator', mod);
     }
     // (0.6.205) The pages that are now a part of another: their old addresses open that page at that part.
-    const PAGE_OF = { message: 'messages', safebrowsing: 'feeds', spamhaus: 'feeds', abusech: 'feeds', lumu: 'feeds', ftc: 'feeds', clicks: 'staffreports', userreports: 'staffreports', phishtraining: 'training', classroom: 'training', retraining: 'backup' };
+    const PAGE_OF = { message: 'messages', safebrowsing: 'feeds', spamhaus: 'feeds', abusech: 'feeds', lumu: 'feeds', ftc: 'feeds', otx: 'feeds', clicks: 'staffreports', userreports: 'staffreports', phishtraining: 'training', classroom: 'training', retraining: 'backup' };
     function placeOf(name) {
         const page = PAGE_OF[name] || name;
         const section = Object.keys(SECTIONS).find(k => pagesOf(k).some(([p]) => p === page));

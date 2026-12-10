@@ -55,17 +55,30 @@ function eml({ fromName, from, to, subject, dmarc, html, extraHeaders = '', atta
 // PDF, a picture with an archive joined after its end, a Word file with a (fake) macro part, and an archive holding a script.
 function demoRiskyFiles() {
     const { zipSync, strToU8 } = require('fflate');
+    const FIXED = new Date('2026-11-02T12:00:00Z');   // (0.6.210) the same bytes each time: the demo's lookups know two of them by SHA-256
     const b64 = (x) => Buffer.from(x).toString('base64');
     const page = '<!doctype html><html><body><h1>Harbor Supply secure document</h1><form action="https://harbor-supply-invoices.example/view">'
         + '<input name="email" placeholder="Email"><input type="password" name="p" placeholder="Password"><button>View invoice</button></form></body></html>';
     const picture = Buffer.concat([Buffer.from(require('./qr-sample').QR_PNG_BASE64, 'base64'), Buffer.from('PK\x03\x04 made-up demo data joined after the picture ends, padding padding padding')]);
     const docm = zipSync({ '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
         'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Payment summary (demo)</w:t></w:r></w:p></w:body></w:document>'),
-        'word/vbaProject.bin': strToU8('made-up demo bytes, not a macro') });
-    const zip = zipSync({ 'Payment_details.pdf.js': strToU8('// a made-up demo file: it does nothing\n') });
+        'word/vbaProject.bin': strToU8('made-up demo bytes, not a macro') }, { mtime: FIXED });
+    const zip = zipSync({ 'Payment_details.pdf.js': strToU8('// a made-up demo file: it does nothing\n') }, { mtime: FIXED });
     return [{ name: 'Invoice_2450.pdf.html', type: 'text/html', base64: b64(page) }, { name: 'statement.png', type: 'image/png', base64: b64(picture) },
         { name: 'Remittance_Advice.docm', type: 'application/vnd.ms-word.document.macroEnabled.12', base64: b64(docm) },
         { name: 'Payment_details.zip', type: 'application/zip', base64: b64(zip) }];
+}
+// (0.6.210) Made-up known-malware answers for the demo's made-up files (src/intel/hash-lookup.js's form).
+function demoHashLookup(keys) {
+    const sha = (b64) => require('crypto').createHash('sha256').update(Buffer.from(b64, 'base64')).digest('hex');
+    const files = Object.fromEntries(demoRiskyFiles().map(f => [f.name, sha(f.base64)]));
+    const mb = { [files['Remittance_Advice.docm']]: { state: 'found', family: 'MadeupLoader', firstSeen: '2026-10-28 09:14:02', tags: ['docm', 'demo'], fileType: 'docm' } };
+    const otx = { [files['Remittance_Advice.docm']]: { state: 'found', pulses: 3, names: ['Made-up invoice lure campaign'], families: ['MadeupLoader'] },
+        [files['Payment_details.zip']]: { state: 'found', pulses: 1, names: ['Made-up script dropper'], families: [] } };
+    return { async lookup(shas) {
+        const mbOn = !!(await keys.abusech.get().catch(() => null)), otxOn = !!(await keys.otx.get().catch(() => null));
+        return new Map(shas.map(s => [s, { malwarebazaar: mbOn ? (mb[s] || { state: 'none' }) : { state: 'nokey' }, otx: otxOn ? (otx[s] || { state: 'none' }) : { state: 'nokey' } }]));
+    } };
 }
 function campaignTemplates() {
     return [
@@ -387,8 +400,12 @@ async function buildDemo({ now = Date.now(), cfg }) {
         spamhaus: createApiKey({ id: 'spamhaus', label: 'Spamhaus', store, secrets: memorySecrets(), keyRe: require('../intel/spamhaus').KEY_RE, test: async () => ({ ok: true }), offline: true }),
         abusech: createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: require('../intel/abusech').KEY_RE, test: async () => ({ ok: true }), offline: true }),
         lumu: createApiKey({ id: 'lumu', label: 'Lumu', store, secrets: memorySecrets(), keyRe: require('../intel/lumu').KEY_RE, test: async () => ({ ok: true }), offline: true }),
-        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: memorySecrets(), keyRe: require('../intel/ftc').KEY_RE, test: async () => ({ ok: true }), offline: true })
+        ftc: createApiKey({ id: 'ftc', label: 'FTC reported numbers', store, secrets: memorySecrets(), keyRe: require('../intel/ftc').KEY_RE, test: async () => ({ ok: true }), offline: true }),
+        otx: createApiKey({ id: 'otx', label: 'OTX', store, secrets: memorySecrets(), keyRe: require('../intel/hash-lookup').KEY_RE, test: async () => ({ ok: true }), offline: true })
     };
+    // (0.6.210) Inspect the attachments' known-malware lookups in the demo: nothing is sent anywhere. With a key saved (any key of
+    // the right form), MalwareBazaar "knows" the made-up Word file and OTX the made-up Word file and archive (made-up answers).
+    intel.hashLookup = demoHashLookup(intel.keys);
     // (0.6.199) The FCC's complaints in the demo: made-up status only; nothing is downloaded, no number is named.
     intel.fcc = { status: async () => ({ days: 30, at: now - 3 * 60 * 60 * 1000, numbers: 5476, error: null, triedAt: now - 3 * 60 * 60 * 1000 }), lookupFn: async () => () => null, step: async () => null };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };

@@ -142,3 +142,11 @@ test('0.6.209: the email\'s window: View original and Inspect the attachments, a
     assert.match(tools, /Nothing unusual found is not a promise a file is safe/);
     assert.match(js, /emailTools\(e, m\),/);
 });
+
+test('0.6.210: Threat feeds → AlienVault OTX, and each inspected file says what MalwareBazaar and OTX answered', () => {
+    assert.match(js, /\['otx', 'AlienVault OTX', [^\n]*\(\) => optionalPage\('otx'\), \(d\) => optionalState\(d, 'otx'\)\]/, 'a Threat feeds row with its state');
+    assert.match(js, /otx: \(\) => feedsPage\('otx'\)/);
+    assert.match(js, /otx: 'feeds'/, 'the menu marks Threat feeds');
+    assert.match(js, /`MalwareBazaar: \$\{LOOKUP_WORDS\(f\.lookups\.malwarebazaar, 'abuse\.ch'\)\} · OTX: \$\{LOOKUP_WORDS\(f\.lookups\.otx, 'OTX'\)\}\.`/);
+    assert.match(js, /only its fingerprint is sent\), save a key under ', h\('a', \{ href: '#\/otx'/, 'no keys: where to save them');
+});

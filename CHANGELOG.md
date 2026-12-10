@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.210: Attachments looked up in MalwareBazaar and AlienVault OTX
+
+For admins, in **Inspect the attachments** (0.6.209). No change to how email is judged (checks level stays 135): the
+lookups happen only when an admin inspects an email. **Installation change (`installLevel` 12):** run
+`bash deploy/upgrade.sh` from Cloud Shell once (Settings → Update won't install this version); it makes the secret
+`spruce-otx-key`.
+
+- Each attached file's SHA-256 fingerprint is looked up in **MalwareBazaar** (abuse.ch, with the abuse.ch Auth-Key
+  already saved for URLhaus and ThreatFox) and **AlienVault OTX** (its own key). A file either knows is marked
+  **Dangerous**, with the malware family or how many OTX pulses name it. Each file shows what each service answered
+  (known, not known, no key, key refused, not reachable). Only fingerprints are sent: never the file, its name or
+  anything about the email; answers are kept in memory for an hour.
+- **Settings → Threat feeds** has a new row, **AlienVault OTX**: what it adds, its key (tested, saved in Secret
+  Manager, removed), and its state. abuse.ch's page says its key also serves MalwareBazaar.
+- Settings backups carry the OTX key like the others. Demo: made-up answers once made-up keys are saved.
+
 ## 0.6.209: An email's original, and its attachments inspected
 
 For admins, in the email's window (Show the email). No change to how email is judged (checks level stays 135); no
