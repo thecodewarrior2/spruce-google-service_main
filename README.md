@@ -507,6 +507,8 @@ turns it off.
 
 ## The dashboard
 
+**Screenshots of every screen** (demo mode, made-up data): [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), in the repository.
+
 The dashboard keeps itself up to date: the page you're on is fetched again every 30 seconds while
 the tab is visible (not while you're typing in it, or using it otherwise). The bar at the top says
 when it last updated, and **Pause updates** stops it. Since 0.6.7:

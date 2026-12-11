@@ -15,6 +15,7 @@
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "pii": "node tools/pii-check.js --all",
     "demo": "DEMO=1 PORT=8080 node src/server.js",
+    "screenshots": "node tools/screenshots.js",
     "pretest": "node tools/fetch-model.js --quiet",
     "test": "node --test --test-force-exit test/*.test.js",
     "predemo": "node tools/fetch-model.js --quiet"
