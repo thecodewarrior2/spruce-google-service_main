@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.231: Google Forms are really read (Landing page on); a QR code's form is named as one
+
+- **Fixed: the Google Forms a link, a written address or a QR code leads to were never read.** 0.6.227 and 0.6.229 read them
+  with Landing page on, but the service never handed the form reader to the checks (only the tests did), so every form
+  stayed "not known" and a QR code leading to one always counted 1. Now, with Follow links and Landing page on, a public form
+  is read: one asking for no password or personal numbers makes the QR code count 0; one that asks for them counts 3.
+- **A QR code leading to a Google Form says so**: "leads to a Google Form (forms.gle, then docs.google.com)", with why it
+  wasn't read (Landing page off, or the form couldn't be read: one that needs a sign-in, for example). It said
+  "docs.google.com (a page anyone can make there)", which read like a Google Doc.
+- How email is judged changes (forms are now read): the checks level is raised, so recent delivered mail is checked again
+  after the update.
+
 ## 0.6.230: The AI can't be handed made-up sender facts
 
 - **The AI reads the service's facts, not the sender's copy of them.** The AI reads a line of facts the service writes

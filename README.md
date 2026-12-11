@@ -134,7 +134,7 @@ For each new Inbox message:
      where its link leads isn't known to be safe (1: a new or unknown site, a short link not followed, a page anyone can make,
      a dangerous link), or when it leads to a Google Form asking for a password, a sign-in code, a user name and sign-in or
      numbers a thief uses (1; 0.6.229: the form itself counts 3, whatever leads to it, a link, a written address or a QR
-     code; the form is read only with Landing page on). A QR code whose link leads to your own domain, an
+     code; the form is read only with Landing page on, which needs Follow links on; 0.6.231 fixed forms never being read). A QR code whose link leads to your own domain, an
      allowed link domain, the verified sender's own domain, a well-known site's own page or a site clean and registered a
      year or more, or that holds no web link, adds nothing.
    - "call this number" scams: a phone number to call about a purchase you didn't make (also "if this looks

@@ -61,7 +61,12 @@ test('a QR code whose link is dangerous adds 1, beside the dangerous link itself
 });
 
 test('a Google Form: unread, not known (1); read, asking for a password or numbers a thief uses, 3; asking for none, 0', async () => {
-    assert.equal(qrSign(await run(FORM)).weight, 1, 'Landing page off: the form isn\'t read, so it isn\'t known');
+    const unread = qrSign(await run(FORM));
+    assert.equal(unread.weight, 1, 'Landing page off: the form isn\'t read, so it isn\'t known');
+    // (0.6.231) Named as a Google Form (it said "docs.google.com (a page anyone can make there)", read as a Google Doc), with why.
+    assert.match(unread.text, /leads to a Google Form \(docs\.google\.com\): not read, as Settings → Policy → Landing page is off/);
+    const failed = qrSign(await run(FORM, { ctx: { follow: { landing: { PER_EMAIL: 3, read: async () => null, readForm: async () => null } } } }));
+    assert.match(failed.text, /a Google Form \(docs\.google\.com\): the service couldn't read it/);
     const forms = { [FORM]: ['Your school email', 'Your username', 'Your password'] };
     const landing = { PER_EMAIL: 3, read: async () => null, readForm: async (u) => { const q = forms[formAddress(u)]; return q ? { asks: formAsks(formPage(q)) } : null; } };
     const asks = await run(FORM, { ctx: { follow: { landing } } });
@@ -170,4 +175,18 @@ test('(0.6.229) a Google Form from any link or written address: read with Landin
     await analyze(await readMessage(Buffer.from(['From: Office <office@maple-schools.example>', `To: ${USER}`, 'Subject: Form',
         'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=maple-schools.example', 'Content-Type: text/html', '', `<a href="${FORM}">Form</a>`].join('\r\n'))), ctx());
     assert.equal(reads.length, n, 'mail from inside: never read');
+});
+
+test('(0.6.231) the service hands the Google Form reader to the checks when Landing page is on (it was left out: forms were never read)', async () => {
+    const { loadConfig } = require('../src/config');
+    const { Service } = require('../src/pipeline');
+    const { MemoryStore } = require('../src/store/memory');
+    const read = [];
+    const intel = { follower: { PER_EMAIL: 5, eligible: () => null, follow: async () => null }, landing: { PER_EMAIL: 3, read: async () => null, readForm: async (u) => { read.push(u); return { asks: [] }; } } };
+    const svcOf = (env) => new Service({ cfg: loadConfig(Object.assign({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER, FOLLOW_LINKS: 'short' }, env)), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} }, intel });
+    assert.equal(svcOf({}).linkFollower().landing, undefined, 'Landing page off: nothing read');
+    const f = svcOf({ LANDING_PAGE: 'on' }).linkFollower();
+    assert.equal(typeof f.landing.readForm, 'function');
+    assert.deepEqual(await f.landing.readForm(FORM), { asks: [] });
+    assert.deepEqual(read, [FORM]);
 });

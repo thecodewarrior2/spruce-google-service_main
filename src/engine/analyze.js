@@ -332,6 +332,10 @@ function qrCodeSign(E, qrs, judged, o = {}) {
         if (org.some(d => under(h, d))) return { state: 'safe', h, why: 'your own domain' };
         if (allowed.some(d => under(h, d))) return { state: 'safe', h, why: 'an allowed link domain' };
         if (form && form.asks) return { state: 'safe', h, why: 'a Google Form asking for no password or personal numbers' };
+        // (0.6.231) A Google Form named as one (it read "docs.google.com (a page anyone can make there)", taken for a Google Doc), and
+        // why it wasn't read.
+        if (isFormUrl(dest) || isFormUrl(j.url)) return { state: 'unknown', h: isFormUrl(j.url) && hostOf(j.url) !== h ? `${hostOf(j.url)}, then ${h}` : h, form: true,
+            why: o.formsOn ? 'the service couldn\'t read it (a form that needs a sign-in, for example)' : 'not read, as Settings → Policy → Landing page is off (it reads what a form asks for; it needs Follow links on)' };
         if (userPage(dest)) return { state: 'unknown', h, why: 'a page anyone can make there' };
         if (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) return { state: 'safe', h, why: 'a well-known site' };
         if (o.verified && senderReg && reg === senderReg && j.siteClean) return { state: 'safe', h, why: 'the sender\'s own verified domain' };
@@ -345,12 +349,14 @@ function qrCodeSign(E, qrs, judged, o = {}) {
     const bad = r.find(x => x.state === 'danger');
     if (bad) return { weight: 1, text: `It has ${codes}, whose link (to ${bad.h}) is dangerous: a QR code hides its link from the reader until a phone opens it.` };
     const unk = r.find(x => x.state === 'unknown');
+    if (unk && unk.form) return { weight: 1, text: `It has ${codes}, whose link leads to a Google Form (${unk.h}): ${unk.why}, so it isn't known to be safe. A QR code hides its link from the reader until a phone opens it.` };
     if (unk) return { weight: 1, text: `It has ${codes}, whose link leads to ${unk.h || 'a site'}${unk.why ? ` (${unk.why})` : ''}, not known to be safe: a QR code hides its link from the reader until a phone opens it.` };
     const hosts = [...new Set(r.map(x => `${x.h} (${x.why})`))].slice(0, 2).join('; ');
     return { weight: 0, text: `It has ${codes}, whose link${r.length === 1 ? ' leads' : 's lead'} to ${hosts}: known to be safe, not counted.` };
 }
 // (0.6.227) The Google Forms the links lead to, read at once (at most 2 an email): Map(url → { asks }). (0.6.229) Every link and
 // written web address, not only a QR code's: a QR code's first, then the email's own links, then the rest.
+const isFormUrl = (u) => /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(String(u || ''));
 async function readForms(judged, landing) {
     const out = new Map(), jobs = [];
     const rank = (j) => (/\bQR code/.test(String(j.from || '')) ? 0 : ownLink(j) ? 1 : 2);
@@ -660,8 +666,8 @@ async function analyzeOnce(facts, ctx = {}) {
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
     // (0.6.227) A Google Form a link leads to (0.6.229: any link or written address, not only a QR code's): what its questions
     // ask for (Landing page on; src/intel/landing.js readForm).
-    const qrFormsP = ctx.follow && ctx.follow.landing && typeof ctx.follow.landing.readForm === 'function' && !ctx.trusted && !inside
-        ? readForms(judged, ctx.follow.landing).catch(() => new Map()) : Promise.resolve(new Map());
+    const formsOn = !!(ctx.follow && ctx.follow.landing && typeof ctx.follow.landing.readForm === 'function' && !ctx.trusted && !inside);
+    const qrFormsP = formsOn ? readForms(judged, ctx.follow.landing).catch(() => new Map()) : Promise.resolve(new Map());
     // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and, when
     // Gmail confirmed it, its BIMI record and DMARC policy. Beside the lookups below, at most MAIL_RECORDS_WAIT_MS (weight 0).
     const mailRecordsP = ctx.mailRecords && !ctx.trusted && !inside ? mailRecordsOf(ctx.mailRecords, facts, verified, ctx.orgDomains || []) : Promise.resolve(null);
@@ -693,7 +699,7 @@ async function analyzeOnce(facts, ctx = {}) {
     const landing = await landingP;
     const qrForms = await qrFormsP;
     // (0.6.227) The QR code sign, now that its links are judged: counted only when where a link leads isn't known to be safe.
-    for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms }), s));
+    for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms, formsOn }), s));
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
     // (0.6.220) The keyword rules read the text with invisible characters taken out and words mixing alphabets folded to

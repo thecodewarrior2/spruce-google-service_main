@@ -214,7 +214,9 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   dangerous or its destination isn't known (a new site, an age the registry didn't give, a short link not followed, a page anyone
   can make on a big platform: a form, a shared file, a site, cloud storage); 1 when it leads to a Google Form asking for a
   password, a sign-in code, a user name and sign-in, a Social Security number, a bank account or card number, or a license or
-  passport number (read only with Landing page on; unread, a form is "not known": 1). (0.6.229) **Such a form counts 3 on its
+  passport number (read only with Landing page on, which needs Follow links on; unread, a form is "not known": 1, and
+  the QR code's sign names it as a Google Form and says why it wasn't read. 0.6.231: forms are really read; before, the reader
+  wasn't handed to the checks). (0.6.229) **Such a form counts 3 on its
   own** (`google-form-asks`), whatever leads to it: a link, a web address written in the email, or a QR code; 0 when every link leads to your own domain,
   an allowed link domain, the verified sender's own domain, a well-known site's own page, a Google Form read and asking for none
   of those, or a site clean at Cloudflare and registered a year or more, and 0 for a QR code with no web link (Wi-Fi, text).

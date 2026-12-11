@@ -1339,7 +1339,8 @@ class Service {
             if (!this._landing) this._landing = (this.intel && this.intel.landing) || require('./intel/landing').createLandingReader({ engine: spruce.load(), follower: f, store: this.store, log: this.log, now: () => this.now(),
                 onRead: () => this.count(this.dayOf(this.now()), 'landingRead') });
             const L = this._landing;
-            landing = { PER_EMAIL: L.PER_EMAIL, read: (u, x) => L.read(u, Object.assign({}, opts, x)) };
+            // (0.6.231) readForm too: without it the Google Forms a link leads to (0.6.227, 0.6.229) were never read outside the tests.
+            landing = { PER_EMAIL: L.PER_EMAIL, read: (u, x) => L.read(u, Object.assign({}, opts, x)), readForm: (u) => L.readForm(u) };
         }
         // (0.6.163) signInOnly: whether Follow links refuses a link only for its sign-in words (its landing page may then be read
         // as a sign-in address: src/intel/landing.js); only with Landing page on.
