@@ -103,3 +103,46 @@ test('the form reader: one redirect, only to a form; read once, kept a day as wh
     assert.ok(!asked.some(u => u.includes('elsewhere-madeup')));
     assert.equal(await L.readForm('https://login.elsewhere-madeup.example/form'), null, 'not a Google Form: never read');
 });
+
+// (0.6.228) A QR code's text and the web addresses written in an email.
+const { webAddressesIn } = require('../src/engine/mentions');
+const plain = (body, subject = 'Account notice') => readMessage(Buffer.from([
+    'From: Office Notices <notices@notices-madeup.example>', `To: ${USER}`, `Subject: ${subject}`, 'Message-ID: <m1@notices-madeup.example>',
+    'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=notices-madeup.example', 'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8', '', `<p>${body}</p>`].join('\r\n')));
+const listed = (hosts) => Object.assign(intelOf({}, hosts), {});
+
+test('the web addresses written in text: real endings only, not files, email addresses or abbreviations', () => {
+    const t = 'Go to secure-check.example now, or www.pay-portal.xyz/login, or https://evil.example/a. Write to help@desk-madeup.example. ' +
+        'See invoice.pdf and setup.exe, e.g. at 9 a.m. in the U.S., Dr.No, node.js 1.2.3. Also pay-here.example.';
+    assert.deepEqual(webAddressesIn(t).map(m => m.href), ['https://secure-check.example/', 'https://www.pay-portal.xyz/login', 'https://evil.example/a', 'https://pay-here.example/']);
+    assert.deepEqual(webAddressesIn('Visit secure-check.example', { skipHosts: new Set(['secure-check.example']) }), [], 'a site already linked');
+});
+
+test('a web address written in an email (not a link) is checked like a link: on a list or blocked, it is dangerous', async () => {
+    const r = await analyze(await plain('Your mailbox is full. Type unlock-mailbox.example in your browser to keep your mail.'),
+        { mailbox: USER, orgDomains: [ORG], intel: listed(['unlock-mailbox.example']) });
+    const d = r.signals.find(s => s.kind === 'dangerous-links');
+    assert.ok(d && d.weight === 5, JSON.stringify(r.signals.map(s => [s.kind, s.weight])));
+    assert.match(d.text, /unlock-mailbox\.example \(a web address written in the email, not a link\)/);
+    assert.ok(r.links.some(l => l.url === 'https://unlock-mailbox.example/' && l.from === 'a web address written in the email'));
+    const clean = await analyze(await plain('Our new site is www.oldsite-madeup.example, see you there.'), { mailbox: USER, orgDomains: [ORG], intel: intelOf({ 'oldsite-madeup.example': 3000 }) });
+    assert.ok(!clean.signals.some(s => s.kind === 'dangerous-links'), 'clean: nothing');
+    const subject = await analyze(await plain('Details inside.', 'Act now at unlock-mailbox.example'), { mailbox: USER, orgDomains: [ORG], intel: listed(['unlock-mailbox.example']) });
+    assert.ok(subject.links.some(l => l.from === 'a web address in the subject'));
+});
+
+test('a QR code: an address without https:// is a link; a number, an email or words are read with the email', async () => {
+    const bare = await run('www.newsite-madeup.example/pay', { ages: { 'newsite-madeup.example': 5 } });
+    assert.equal(qrSign(bare).weight, 1);
+    assert.match(qrSign(bare).text, /www\.newsite-madeup\.example, not known to be safe/);
+    const listedBare = await run('pay-now.example/inv', { unsafe: ['pay-now.example'] });
+    assert.equal(qrSign(listedBare).weight, 1);
+    assert.ok(listedBare.signals.some(s => s.kind === 'dangerous-links' && s.weight === 5));
+    const phone = await run('tel:+1-555-0100');
+    assert.equal(qrSign(phone).weight, 0);
+    assert.match(qrSign(phone).text, /no web link in it: not counted \(a number, an address or words in it are read with the email\)/);
+    const words = await run('Your account is locked. Verify at unlock-mailbox.example within 24 hours.', { unsafe: ['unlock-mailbox.example'] });
+    assert.ok(words.links.some(l => l.url === 'https://unlock-mailbox.example/' && /QR code/.test(l.from)), 'a web address in a QR code\'s words');
+    assert.equal(qrSign(words).weight, 1);
+});

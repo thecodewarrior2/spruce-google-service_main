@@ -192,6 +192,12 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   incidents (kept after the incident closes, until an admin removes it) anywhere in the headers: the Reply-To, Return-Path,
   Sender, a DKIM signature's domain, the Message-ID, any server the email passed through (Received lines), the address a
   webmail sender wrote from (X-Originating-IP), List-Unsubscribe. 5 points, enough to move it on its own.
+- **Web addresses written, not linked** (0.6.228): an address in the email's text, subject, hidden text, attachments, pictures'
+  words or a QR code's text ("type unlock-mailbox.example in your browser", www.…, an https:// address Gmail makes clickable) is
+  checked like a link, by every check below: on a list or blocked, it is dangerous like a link (5). A bare domain counts only
+  with a real web ending (not invoice.pdf, setup.exe, e.g., or the end of an email address); at most 40 an email. They aren't
+  given to the AI as the email's links. A QR code holding an address without https:// is a link too, and one holding a phone
+  number, an email address or words has them read with the email by the rules and the AI (Wi-Fi details aren't).
 - **Links:** phishing lists downloaded daily, Google Safe Browsing, Cloudflare's malware blocking, Spamhaus, abuse.ch and (since
   0.6.132) the domains of your own Lumu incidents
   when turned on, the site's age, hidden decoy links, and link text that names a different site. A link domain one

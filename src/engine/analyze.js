@@ -134,7 +134,7 @@ function insideLureSigns(E, { inside, relay, text, judged, orgDomains = [], keys
     if (!kinds.length) return [];
     const ST = require('../standing');
     const ours = (reg) => orgDomains.some(o => reg === o || reg.endsWith(`.${o}`) || o.endsWith(`.${reg}`));
-    for (const j of (judged || []).filter(x => x && !x.quoted).slice(0, INSIDE_LURE_LINKS)) {
+    for (const j of (judged || []).filter(x => x && !x.quoted && !x.mention).slice(0, INSIDE_LURE_LINKS)) {
         let host = '';
         try { host = new URL(j.finalUrl || j.url).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { continue; }
         const reg = E.registrableDomain(host) || host;
@@ -272,6 +272,31 @@ async function readLandings(judged, follower, who = {}) {
     }
     return (await Promise.all(jobs)).filter(Boolean).map(({ from, ...p }) => p);
 }
+// (0.6.228) The web addresses written in the email that aren't links: in its subject, its text (hidden text marked hidden),
+// the attachments' text, the pictures' words and a QR code's text. Not a site already linked (a link whose text shows its own
+// address), at most MENTIONS_MAX in all. [{ text, href, from, hidden? }] for judgeLinks.
+function mentionLinks(facts, att, judged) {
+    const M = require('./mentions');
+    const skip = new Set();
+    for (const j of judged || []) for (const u of [j.url, j.finalUrl]) { const h = hostOf(u); if (h) skip.add(h); }
+    const out = [];
+    const take = (text, from, hidden = false) => {
+        for (const m of M.webAddressesIn(text, { max: M.MENTIONS_MAX - out.length, skipHosts: skip })) {
+            const h = hostOf(m.href);
+            if (out.length >= M.MENTIONS_MAX || skip.has(h)) continue;
+            skip.add(h);
+            out.push(Object.assign({ text: m.text, href: m.href, from }, hidden ? { hidden: true } : {}));
+        }
+    };
+    take(att && att.qrText, 'a web address in a QR code\'s text');
+    take(facts.subject, 'a web address in the subject');
+    take([facts.visibleText, facts.middleText].filter(Boolean).join('\n'), 'a web address written in the email');
+    take(att && att.attachmentText, 'a web address in an attachment');
+    take(att && att.pictureText, 'a web address in a picture');
+    take(facts.hiddenText, 'a web address in the email\'s hidden text', true);
+    return out;
+}
+
 // (0.6.227) The QR code sign. A QR code hides its link from the reader, but the service reads it: the code itself counts only
 // when where its link leads can't be determined safe.
 //   - a link that leads to a Google Form asking for a password, a sign-in code, a user name and sign-in, or numbers a thief
@@ -288,8 +313,8 @@ const QR_FORM_WEIGHT = 3;
 function qrCodeSign(E, qrs, judged, o = {}) {
     const n = Number(qrs) || 0;
     const codes = n === 1 ? 'a QR code' : `${n} QR codes`;
-    const links = judged.filter(j => /^a QR code/.test(String(j.from || '')));
-    if (!links.length) return { weight: 0, text: `It has ${codes}, with no web link in ${n === 1 ? 'it' : 'them'}: not counted.` };
+    const links = judged.filter(j => /\bQR code/.test(String(j.from || '')));
+    if (!links.length) return { weight: 0, text: `It has ${codes}, with no web link in ${n === 1 ? 'it' : 'them'}: not counted (a number, an address or words in ${n === 1 ? 'it are' : 'them are'} read with the email).` };
     const org = (o.orgDomains || []).map(d => String(d).toLowerCase());
     const allowed = (o.allowLinkDomains || []).map(d => String(d).toLowerCase());
     const under = (h, d) => h === d || h.endsWith(`.${d}`);
@@ -327,7 +352,7 @@ function qrCodeSign(E, qrs, judged, o = {}) {
 async function readQrForms(judged, landing) {
     const out = new Map(), jobs = [];
     for (const j of judged) {
-        if (!/^a QR code/.test(String(j.from || '')) || jobs.length >= 2) continue;
+        if (!/\bQR code/.test(String(j.from || '')) || jobs.length >= 2) continue;
         const url = [j.finalUrl, j.url].find(u => u && /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(u));
         if (!url || out.has(url)) continue;
         out.set(url, null);
@@ -399,9 +424,10 @@ function yaraSigns(hits) {
 const OWN_EVIDENCE_RE = /^look-alike domain|username\/password|^link runs code/;
 // (0.6.103) A hidden or quoted link counts only for what the lookups found (a blocked or listed site, a new domain):
 // its own text isn't the email's.
-const ownLink = (j) => !j.hidden && !j.quoted;
+// (0.6.228) Not a web address only written in the text (mention): those are checked like links, but aren't the email's links.
+const ownLink = (j) => !j.hidden && !j.quoted && !j.mention;
 function linkSignals(judged) {
-    const web = judged.filter(j => ownLink(j) || j.network || j.lowRep);
+    const web = judged.filter(j => ownLink(j) || (j.mention && !j.hidden) || j.network || j.lowRep);
     const danger = web.filter(j => j.severity === 'danger');
     if (!danger.length) return [];
     const bad = danger.filter(j => j.network || OWN_EVIDENCE_RE.test(String(j.reason || '')));
@@ -417,6 +443,7 @@ function linkSignals(judged) {
     const named = worst.slice(0, 2).map(d => {
         const text = String(d.text || '').replace(/\s+/g, ' ').trim().slice(0, 50);
         const host = hostOf(d.finalUrl || d.url) || String(d.url || '').slice(0, 60);
+        if (d.mention) return `${host} (${d.from || 'written in the email'}, not a link)`;
         return text && text.toLowerCase() !== host.toLowerCase() ? `"${text}", which goes to ${host}` : host;
     }).filter(Boolean);
     const which = named.length ? ` The link${named.length > 1 ? 's' : ''}: ${named.join('; ')}${worst.length > named.length ? `, and ${worst.length - named.length} more` : ''}.` : '';
@@ -606,6 +633,9 @@ async function analyzeOnce(facts, ctx = {}) {
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
     // none for its QR code or attached page.
     const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
+    // (0.6.228) The web addresses written in the email but not linked (src/engine/mentions.js), checked like links: room of
+    // their own, marked mention (not given to the AI as links, nor counted as the email's links).
+    judged.push(...(await judgeLinks(E, mentionLinks(facts, att, judged))).map(j => Object.assign(j, { mention: true })));
     // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
     // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
     const followWho = { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh };

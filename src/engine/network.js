@@ -121,7 +121,7 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.6.134) Where a followed link ends is asked of Spamhaus first among the link sites: it is where the reader lands.
     const followedReg = new Set(web.filter(j => j.followed && j.finalUrl).map(j => E.registrableDomain(hostOf(j.finalUrl))).filter(Boolean));
     // (0.6.227) A QR code's link site first of all: its age decides whether a QR code counts (analyze.js qrCodeSign).
-    const qrReg = new Set(web.filter(j => /^a QR code/.test(String(j.from || ''))).map(j => E.registrableDomain(hostOf(j.finalUrl || j.url))).filter(Boolean));
+    const qrReg = new Set(web.filter(j => /\bQR code/.test(String(j.from || ''))).map(j => E.registrableDomain(hostOf(j.finalUrl || j.url))).filter(Boolean));
     const rank = (d) => (qrReg.has(d) ? 16 : 0) + (followedReg.has(d) ? 8 : 0) + (ownReg.has(d) ? 4 : 0) + (mailerReg.has(d) || brandReg.has(d) || typoReg.has(d) || decoyReg.has(d) ? 2 : 0) + (signInOf.get(d) ? 1 : 0);
     const ageDomains = [...signInOf.keys()].sort((a, b) => rank(b) - rank(a) || tieOf(a) - tieOf(b)).slice(0, LINK_AGE_LOOKUPS);
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and

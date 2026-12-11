@@ -607,7 +607,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
     const sha256s = [];                                  // (0.6.217) attached files' fingerprints: [{ name, sha256 }]
-    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0, adultRead = 0, adultMax = 0;
+    let skipped = 0, skippedPictures = 0, deferred = 0, qrs = 0, qrText = '', attachmentText = '', pictureText = '', pictureTextAi = '', ocrRead = 0, adultRead = 0, adultMax = 0;
     const sliceFiles = new Set();
     const addText = (cur, t) => { const x = String(t || '').replace(/[^\S\n]+/g, ' ').trim(); return !x || cur.length >= TEXT_MAX ? cur : (cur ? `${cur}\n${x}` : x).slice(0, TEXT_MAX); };
     // (0.6.104) Every file's name is checked (a double extension, a program); the first LIMITS.files are read, attachments
@@ -650,8 +650,18 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             },
             qr(code, from) {
                 qrs++;
-                if (/^https?:\/\//i.test(code)) this.link(code, from);
-                else found.push({ name, what: `${from}: ${code.slice(0, 80)}` });
+                const c = String(code || '').trim();
+                if (/^https?:\/\//i.test(c)) { this.link(c, from); return; }
+                // (0.6.228) A web address written without http(s):// (www.site.example, site.example/pay) is a link too: a phone
+                // opens it as one.
+                const bare = qrWebAddress(c);
+                if (bare) { this.link(bare, from); return; }
+                found.push({ name, what: `${from}: ${c.slice(0, 80)}` });
+                // (0.6.228) Anything else a QR code holds (a number to call or text, an email address, words) is read with the
+                // email: added to the attachments' text (the rules and the AI read it) and kept apart for the web addresses
+                // written in it (analyze.js mentionLinks). Wi-Fi details are left out (a network's name and key, nothing to judge).
+                const said = qrSays(c);
+                if (said) { attachmentText = addText(attachmentText, said); qrText = addText(qrText, said); }
             },
             sign(kind, weight, text) { if (!seenSigns.has(kind)) { seenSigns.add(kind); signals.push({ weight, kind, text }); found.push({ name, what: text }); } },
             text(t) { attachmentText = addText(attachmentText, t); },
@@ -732,9 +742,35 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
     // (qrCodeSign) once its link is judged: counted only when where it leads isn't known to be safe.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
-    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length, sha256s,
+    return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, qrText, attachmentText, pictureText, pictureTextAi, slices: slices.length, sha256s,
         ...(adultRead ? { adultPicture: { read: adultRead, score: adultMax } } : {}) };
 }
+// (0.6.228) A QR code that is only a web address written without http(s):// (www.site.example, site.example/pay): the address
+// to check, https://…; '' for anything else.
+function qrWebAddress(code) {
+    const m = /^((?:www\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?::\d{2,5})?([\/?#]\S*)?$/i.exec(String(code || '').trim());
+    if (!m) return '';
+    return require('./mentions').webTld(m[1], /^www\./i.test(m[1]) || !!m[2]) ? `https://${m[0]}` : '';
+}
+// (0.6.228) What a QR code that isn't a web link says, as text the email's checks read: a number to call or text, an email
+// address with its subject and words, or its own words. '' for Wi-Fi details (WIFI:…) and other configuration codes.
+function qrSays(code) {
+    const c = String(code || '').trim().slice(0, 2000);
+    if (!c || /^(WIFI|geo):/i.test(c)) return '';
+    // (a contact card or an event: its fields as words, a number or an address in them read like any)
+    if (/^(MECARD:|BEGIN:(VCARD|VCALENDAR|VEVENT))/i.test(c)) return `QR code: ${c.replace(/[;\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()}`;
+    let m;
+    if ((m = /^tel:(.+)$/i.exec(c))) return `QR code: call ${decodeSafe(m[1])}`;
+    if ((m = /^(?:smsto|sms):([^:?]+)(?:[:?](?:body=)?(.*))?$/i.exec(c))) return `QR code: text ${decodeSafe(m[1])}${m[2] ? `: ${decodeSafe(m[2])}` : ''}`;
+    if ((m = /^mailto:([^?]+)(?:\?(.*))?$/i.exec(c))) {
+        const q = new URLSearchParams(m[2] || '');
+        return `QR code: email ${decodeSafe(m[1])}${q.get('subject') ? `, subject: ${q.get('subject')}` : ''}${q.get('body') ? `: ${q.get('body')}` : ''}`;
+    }
+    if ((m = /^(?:matmsg):to:([^;]*);sub:([^;]*);body:([^;]*)/i.exec(c))) return `QR code: email ${m[1]}, subject: ${m[2]}: ${m[3]}`;
+    return `QR code: ${c}`;
+}
+const decodeSafe = (s) => { try { return decodeURIComponent(String(s)); } catch (e) { return String(s); } };
+
 // A picture's format by its first bytes ('' when it isn't one).
 function pictureKind(b) {
     if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';

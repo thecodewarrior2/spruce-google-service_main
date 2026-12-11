@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.228: Web addresses written in an email are checked; a QR code's text is read
+
+- **Every web address in an email is checked, linked or not.** An address written in the text ("type unlock-mailbox.example
+  in your browser"), the subject, hidden text, an attachment, a picture's words or a QR code's text, with or without https://
+  or www., is checked like a link: the phishing lists, Cloudflare, Safe Browsing and Spamhaus when on, the site's age, Follow
+  links when on. On a list or blocked, it is dangerous like a link (5), and the email says so: "… (a web address written in
+  the email, not a link)". Before, only links were checked (in an HTML email, an https:// address in the text, which Gmail
+  makes clickable, was not).
+  - A bare domain needs a real web ending (.com, .org, .xyz, a country's two letters…): file names (invoice.pdf, setup.exe),
+    abbreviations (e.g., a.m.) and email addresses aren't web addresses. At most 40 an email; a site already linked isn't
+    checked twice.
+  - They aren't given to the AI as links (its input stays the model's), and the link-shape checks (hidden decoy links, a
+    staff email's lure link) still read only real links.
+- **A QR code's text.** A QR code holding a web address without https:// (www.pay-portal.example/login) is a link, checked
+  and judged as in 0.6.227. One holding a phone number, a number to text, an email address, a contact card or words: they are
+  added to the attachments' text that the rules (the "call this number" checks among them) and the AI read, and a web
+  address in those words is checked. Wi-Fi details are left out. Its own sign stays 0 when it holds no web link.
+- How email is judged changes: the checks level is raised, so recent delivered mail is checked again after the update.
+
+
 ## 0.6.227: A QR code counts only when where it leads isn't known to be safe
 
 - **A QR code alone no longer adds a point.** Its link is read and checked like any other; the QR code's own sign now depends on
