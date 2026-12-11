@@ -134,10 +134,19 @@ For each new Inbox message:
      a personal account or an unconfirmed sender, 1 from a company Gmail confirmed;
    - (0.6.111) a link to a Google Apps Script web app (`script.google.com/macros/…`): anyone with a Google account can
      publish one on Google's own address: 3, suspicious on its own; not your own Workspace's scripts;
+   - (0.6.220) **Words written to slip past filters.** The scam, callback, request and self-vouching checks read the text
+     with invisible characters taken out (zero-width spaces, soft hyphens) and each word that mixes Latin letters with
+     Cyrillic or Greek look-alikes read as Latin ("pаssword" with a Cyrillic а); a word wholly in another alphabet is left
+     alone. Such words are noted (`disguised-words`, 0: measured first). Phone numbers count also without separators
+     (+18005550199, a toll-free 8005550199), with long or spaced dashes, or as (800)5550199. A long email's middle (past the
+     first 15,000 characters and before the last 5,000) is read by those checks too, up to 200,000 characters; more than
+     2,000 characters of hidden text is noted (`hidden-text-bulk`, 0). Bold "math" letters (𝗦𝗮𝗹𝗲) count 1, once an email
+     (2 in the subject and 2 again in the text before).
    - (0.6.111; 0.6.113 **Settings → Google Classroom**) a Google Classroom invitation (to join a class or to co-teach)
      from someone the district doesn't expect, judged by the teacher groups, the student groups and the allowed Classroom
      domains set there (only Classroom's own invitation emails are): an account of your own domains that isn't in a
-     teacher group (a student's "rogue" class), 3; (0.6.116) an account of one of your own domains that isn't on the
+     teacher group (a student's "rogue" class), 3 (0.6.220: a name with a title, "Mrs. Jane Madeup", is that teacher's, and
+     "Ms. Madeup" is when exactly one teacher in your groups has that surname); (0.6.116) an account of one of your own domains that isn't on the
      allowed list, once any of yours is (a students-only domain whose accounts shouldn't run classes), 3; an account at
      another organization that isn't an allowed Classroom
      domain, 3, or 5 when sent to someone in a student group; only a name shown, and not a teacher's (the teacher groups'

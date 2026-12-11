@@ -21,7 +21,9 @@ const KNOWN = new Map([
     ['8778665232', 'QuickBooks sales']
 ]);
 
-const NUMBER_RE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g;
+// (0.6.220) Also written without separators (+18005550199, a toll-free 8005550199), with the parentheses and no separator
+// ((800)5550199), and with spaced dashes (800 - 555 - 0199). Long dashes are made plain before (plainNumbers).
+const NUMBER_RE = /(?:(?:\+?1[\s.-]?)?\(\d{3}\)\s?[.-]?\s?\d{3}\s?[\s.-]?\s?\d{4}|(?:\+?1[\s.-]?)?\b\d{3}\s?[\s.-]\s?\d{3}\s?[\s.-]\s?\d{4}|\+1\d{10}|\b1?8(?:00|33|44|55|66|77|88)\d{7})\b/g;
 // "1-800-4INTUIT": letters on a phone's keypad.
 const VANITY_RE = /\b(?:\+?1[\s.-]?)?(8(?:00|33|44|55|66|77|88))[\s.-]([A-Z0-9]{3})[\s.-]?([A-Z0-9]{4})\b/g;
 const KEYPAD = { A: 2, B: 2, C: 2, D: 3, E: 3, F: 3, G: 4, H: 4, I: 4, J: 5, K: 5, L: 5, M: 6, N: 6, O: 6, P: 7, Q: 7, R: 7, S: 7, T: 8, U: 8, V: 8, W: 9, X: 9, Y: 9, Z: 9 };

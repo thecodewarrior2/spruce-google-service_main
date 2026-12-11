@@ -51,7 +51,9 @@ const PAY_SERVICES = new Map([['paypal.com', 'PayPal'], ['venmo.com', 'Venmo'], 
     ['intuit.com', 'QuickBooks'], ['stripe.com', 'Stripe'], ['freshbooks.com', 'FreshBooks'], ['waveapps.com', 'Wave'], ['zohoinvoice.com', 'Zoho Invoice']]);
 
 // A North American phone number (as the engine's SCAM_PHONE_RE), toll-free ones included.
-const PHONE_RE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/;
+// (0.6.220) Also written without separators (+18005550199, a toll-free 8005550199), with the parentheses and no separator
+// ((800)5550199), and with spaced dashes (800 - 555 - 0199). Long dashes are made plain before (plainNumbers).
+const PHONE_RE = /(?:(?:\+?1[\s.-]?)?\(\d{3}\)\s?[.-]?\s?\d{3}\s?[\s.-]?\s?\d{4}|(?:\+?1[\s.-]?)?\b\d{3}\s?[\s.-]\s?\d{3}\s?[\s.-]\s?\d{4}|\+1\d{10}|\b1?8(?:00|33|44|55|66|77|88)\d{7})\b/;
 const MONEY_RE = /(?:[$€£]|\bUSD ?)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?\b|\b\d{1,3}(?:,\d{3})*\.\d{2}\s?(?:USD|dollars)\b/i;
 // The scam's own wording: call if it wasn't you, to cancel or dispute, or a "helpline".
 const NOT_YOU_RE = /\b(not (made|authori[sz]ed|placed|requested|initiated) by you|did(n'?t| not) (make|authori[sz]e|place|request|order|initiate)|unauthori[sz]ed (purchase|charge|transaction|payment|order)|(appears?|looks?|seems?) (unfamiliar|unrecogni[sz]ed|suspicious)|(do(n'?t| not)|did(n'?t| not)) recogni[sz]e|wasn'?t you|not you\b|if this (was|wasn'?t) (you|a mistake)|to (cancel|stop|dispute|reverse|refund)( (this|the|your))? (order|purchase|charge|payment|subscription|renewal|transaction)|cancel(l?ation)? (request|department|desk|line)|toll[- ]free|help ?line|billing (department|desk|team|support)|refund (department|desk|team))\b/i;

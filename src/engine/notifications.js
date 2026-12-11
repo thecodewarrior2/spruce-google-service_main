@@ -257,6 +257,15 @@ function classroomInviteSigns(E, relay, { colleagues = null, classroom = null, m
     const h = relay.name ? E.colleagueNameHash(relay.name) : '';
     const names = cr.teacherNames && cr.teacherNames.size ? cr.teacherNames : null;
     if (h && (names ? names.has(h) : (colleagues && colleagues.size && colleagues.has(h)))) return [];
+    // (0.6.220) A teacher's name with a title ("Mrs. Jane Madeup") is that teacher's: the title is left out, as the staff-name
+    // check leaves it out. A title and a surname alone ("Ms. Madeup") is a teacher's when exactly one teacher in your groups
+    // has that surname.
+    if (relay.name && names) {
+        const S = require('../staff-names');
+        if (cr.teacherStaffNames && cr.teacherStaffNames.has(S.staffNameHash(relay.name))) return [];
+        const sh = S.titledSurname(relay.name);
+        if (sh && cr.teacherSurnames && cr.teacherSurnames.get(sh) === 1) return [];
+    }
     if (!names && !(colleagues && colleagues.size)) return [];   // (nothing to compare the name with)
     return [{ weight: 3, kind: 'classroom-invite-unknown', text: `A Google Classroom invitation from ${relay.name ? `"${relay.name}", a name that isn't ${names ? 'in your teacher groups' : 'in your directory'}` : 'a teacher it doesn\'t name'}; Classroom doesn't show which account sent it. Scam and rogue classes invite students this way: join only a class your school expects.` }];
 }

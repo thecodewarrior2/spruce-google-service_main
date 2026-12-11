@@ -23,6 +23,10 @@ const MAX_TEXT = 20000;
 // read whole (they read at most 20,000; 0.5.57's 20,001 lost the last character). The extension cuts the same way.
 const HEAD_TEXT = 15000, TAIL_TEXT = MAX_TEXT - HEAD_TEXT - 1;
 const headTail = (t) => { const s = String(t || ''); return s.length <= MAX_TEXT ? s : `${s.slice(0, HEAD_TEXT)}\n${s.slice(-TAIL_TEXT)}`; };
+// (0.6.220) The part headTail leaves out (after the first HEAD_TEXT characters, before the last TAIL_TEXT), at most MIDDLE_MAX
+// characters: the keyword rules read it too (analyze.js middleSigns), so a lure in the middle of a long email isn't lost.
+const MIDDLE_MAX = 200000;
+const middleOf = (t) => { const s = String(t || ''); return s.length <= MAX_TEXT ? '' : s.slice(HEAD_TEXT, s.length - TAIL_TEXT).slice(0, MIDDLE_MAX); };
 const SKIP_TAGS = new Set(['head', 'style', 'script', 'noscript', 'template', 'title', 'meta', 'link', 'object', 'iframe']);
 const BLOCK_TAGS = new Set(['p', 'div', 'br', 'li', 'tr', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'center', 'blockquote', 'section', 'article', 'header', 'footer', 'hr', 'ul', 'ol']);
 const QUOTE_CLASSES = /\b(gmail_quote|gmail_quote_container|gmail_extra|yahoo_quoted|moz-cite-prefix)\b/;
@@ -176,12 +180,13 @@ const LINK_ROOM = { visible: 500, other: 300, inert: 50 };
 function readHtml(html, { reply = true } = {}) {
     const bounded = boundHtml(html);
     const doc = parseDocument(bounded.html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+    let over = '';   // (0.6.220) the visible text past MAX_TEXT, up to MIDDLE_MAX + TAIL_TEXT characters (middleText)
     let visible = '', rest = '', hidden = '', quoted = '', afterGap = 0, gapSeen = false, preheader = '', pictures = 0;
     const links = [], kept = { visible: 0, other: 0, inert: 0 };
     let truncated = false;
     const push = (where, t) => {
         // The visible text past MAX_TEXT: only its last TAIL_TEXT characters are kept (rest), for headTail.
-        if (where === 'visible') { if (visible.length < MAX_TEXT) visible += t; else { rest += t; if (rest.length > 4 * TAIL_TEXT) rest = rest.slice(-TAIL_TEXT); } }
+        if (where === 'visible') { if (visible.length < MAX_TEXT) visible += t; else { rest += t; if (rest.length > 4 * TAIL_TEXT) rest = rest.slice(-TAIL_TEXT); if (over.length < MIDDLE_MAX + TAIL_TEXT) over += t; } }
         else if (where === 'hidden') { if (hidden.length < MAX_TEXT) hidden += t; }
         else if (quoted.length < MAX_TEXT) quoted += t;
     };
@@ -245,6 +250,9 @@ function readHtml(html, { reply = true } = {}) {
     walk(doc, { where: 'visible', base: 'visible', markup: { hard: false, tiny: false, invisible: false } });
     const clean = (t) => t.replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     let visibleText = clean(headTail(visible + rest));
+    // (0.6.220) The middle headTail left out: of everything kept when it all fit, else from HEAD_TEXT to where over stopped.
+    const whole = visible + over;
+    const middleText = visible.length + rest.length <= MAX_TEXT ? '' : clean(over.length < MIDDLE_MAX + TAIL_TEXT ? middleOf(whole) : whole.slice(HEAD_TEXT, HEAD_TEXT + MIDDLE_MAX));
     const layout = [];
     if (gapSeen && afterGap >= FILLER_MIN) layout.push('text after a large blank gap');
     // Under 60 visible characters with a picture: an email of pictures, whose preheader stands in for its text.
@@ -252,7 +260,7 @@ function readHtml(html, { reply = true } = {}) {
         layout.push('images only');
         if (preheader) visibleText = `${preheader}\n${visibleText}`.trim();
     }
-    return Object.assign({ visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures }, bounded.deep ? { deepMarkup: true } : {}, truncated ? { linksTruncated: true } : {});
+    return Object.assign({ visibleText, hiddenText: clean(hidden), quotedText: clean(quoted), preheader, layout, links, pictures }, middleText ? { middleText } : {}, bounded.deep ? { deepMarkup: true } : {}, truncated ? { linksTruncated: true } : {});
 }
 
-module.exports = { readHtml, hiddenByOwnMarkup, markupState, boundHtml, headTail, GAP_PX, FILLER_MIN, MAX_TEXT, HEAD_TEXT, TAIL_TEXT };
+module.exports = { readHtml, hiddenByOwnMarkup, markupState, boundHtml, headTail, middleOf, MIDDLE_MAX, GAP_PX, FILLER_MIN, MAX_TEXT, HEAD_TEXT, TAIL_TEXT };

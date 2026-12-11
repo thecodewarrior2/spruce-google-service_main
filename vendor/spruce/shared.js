@@ -100,7 +100,9 @@ function registrableDomain(hostname) {
 // and never logged in full. They are only unwrapped by strict offline decoders.
 // ---------------------------------------------------------------------------
 const SINGLE_USE_PATH_RE = /\/(reset|forgot|password|passwd|verify|verification|validate|activate|activation|confirm|confirmation|login|log-in|signin|sign-in|signup|sign-up|auth|oauth|magic|otp|invitation|invite|accept|approve|redeem|claim|rsvp|unsubscribe|unsub|optout|opt-out|optin|opt-in|subscribe|preferences|manage|remove)(?=[\/_.?#&=-]|$)/i;
-const SINGLE_USE_PARAM_RE = /(token|code|auth|key|nonce|ticket|sig|signature|magic|otp|hash|session|jwt|reset|verify|confirm|unsub\w{0,30}|optout)=/i;   // (service 0.6.178, F32: bounded)
+// (service 0.6.178, F32: the unsub… part bounded to 30 characters.) (0.6.220) The whole parameter name only: "zipcode=",
+// "promocode=" and "barcode=" no longer read as a one-time code.
+const SINGLE_USE_PARAM_RE = /(?:^|[?&;#/])(token|code|auth|key|nonce|ticket|sig|signature|magic|otp|hash|session|jwt|reset|verify|confirm|unsub\w{0,30}|optout)=/i;
 const SINGLE_USE_TEXT_RE = /\b(reset|forgot|password|verify|verification|confirm|activate|log ?in|sign ?in|unsubscribe|unsub|opt[- ]?out|manage (?:your )?(?:email )?(?:preferences|subscription)|update (?:your )?preferences|accept (?:the )?invitation|approve|redeem|claim|magic link|one[- ]time)\b/i;
 
 function isSingleUseToken(urlString, linkText = '') {
@@ -1213,7 +1215,9 @@ function parseAuthResults(raw, receiver) {
 
 // Text that suggests a call-or-pay scam inside a genuine notification (attackers put it in fields
 // such as account or organization names that the company's system then mails out).
-const SCAM_PHONE_RE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/;
+// (0.6.220) Also written without separators (+18005550199, a toll-free 8005550199), with the parentheses and no separator
+// ((800)5550199), and with spaced dashes (800 - 555 - 0199). Long dashes are made plain before (plainNumbers).
+const SCAM_PHONE_RE = /(?:(?:\+?1[\s.-]?)?\(\d{3}\)\s?[.-]?\s?\d{3}\s?[\s.-]?\s?\d{4}|(?:\+?1[\s.-]?)?\b\d{3}\s?[\s.-]\s?\d{3}\s?[\s.-]\s?\d{4}|\+1\d{10}|\b1?8(?:00|33|44|55|66|77|88)\d{7})\b/;
 
 // "Call this number" (callback) scams: a phone number to call about a purchase, renewal or charge.
 // Attackers also type such text into fields a company's own system mails out (an organization or
@@ -1236,7 +1240,10 @@ function subjectScamSigns(subject) {
         if (CALLBACK_NOT_YOU_RE.test(s) || CALLBACK_URGE_RE.test(s)) out.push({ weight: 5, kind: 'callback-subject', text: 'Its subject gives a phone number to call about a purchase or charge you didn\'t make: the "call this number" scam. Even emails really sent by a company can carry it (attackers type it into names its system mails out). Don\'t call it.' });
         else if (CALLBACK_CALL_RE.test(s)) out.push({ weight: 3, kind: 'callback-subject-number', text: 'Its subject gives a phone number to call about a purchase or payment, which genuine notifications rarely do.' });
     }
-    if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 2, text: 'Its subject uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃) to slip past filters.' });
+    // (0.6.220) 1, with a kind, and once an email (analyze.js keeps the subject's or the text's, not both): the rules read
+    // these letters as plain ones (NFKC), so they hide nothing from them; shops use them for emphasis. It was 2 in the subject
+    // and 2 again in the text, so a verified newsletter in bold letters reached 5.
+    if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 1, kind: 'math-letters', text: 'Its subject uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃), as some filter-dodging mail does.' });
     // (0.6.18) A mass mailer's merge field left unfilled ({{FirstName}}, {{ Offer_Code }}): bulk mail sent by a
     // tool its sender didn't set up, which is how spam and scam runs go out.
     if (UNFILLED_FIELD_RE.test(s)) out.push({ weight: 2, kind: 'unfilled-placeholder', text: 'Its subject has a mass mailer\'s placeholder left unfilled ({{…}}): bulk mail from a tool its sender didn\'t set up, as scam and spam runs are.' });
@@ -1263,7 +1270,7 @@ function bodyScamSigns(text) {
     if (SCAM_PHONE_RE.test(t) && CALLBACK_MONEY_RE.test(t) && CALLBACK_NOT_YOU_RE.test(t)) {
         out.push({ weight: 3, kind: 'callback-body', text: 'It asks you to call a phone number if you didn\'t make a purchase: the "call this number" scam. Contact the company through its official website instead.' });
     }
-    if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 2, text: 'Its text uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃) to slip past filters.' });
+    if ((raw.match(MATH_LETTERS_RE) || []).length >= 2) out.push({ weight: 1, kind: 'math-letters', text: 'Its text uses look-alike "mathematical" letters (such as 𝐔𝐒𝐃), as some filter-dodging mail does.' });
     return out;
 }
 

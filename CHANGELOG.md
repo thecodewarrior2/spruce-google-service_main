@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.220: Disguised words, phone numbers and long emails read by the checks
+
+From the rules scan's remaining items, each checked against the code with made-up emails first.
+
+- **Disguised words.** "password" written with a zero-width space, a soft hyphen or a Cyrillic "а" stopped the password-
+  request rule (only the AI still caught it). The scam, callback, request and self-vouching checks now read the text
+  with invisible characters taken out and each word that mixes Latin letters with Cyrillic or Greek look-alikes read as
+  Latin. A word wholly in another alphabet is left alone, so Russian or Greek text isn't changed. A new note,
+  `disguised-words`, weighs 0 for now (measured first). The AI's input is unchanged.
+- **Phone numbers.** The callback checks missed 8005550199, +18005550199, (800)5550199, 800–555–0199 (long dashes) and
+  800 - 555 - 0199. They read all of these now. A plain ten-digit number counts only when it is toll-free (800, 833, 844,
+  855, 866, 877, 888), since order and account numbers look the same. Numbers outside North America still aren't read.
+- **Long emails.** Text over 20,000 characters kept its first 15,000 and last 5,000, so a lure in the middle was never
+  read. The scam, request and self-vouching checks now read the middle too, in pieces, up to 200,000 characters; a sign
+  found there says so. More than 2,000 characters of hidden text is noted (`hidden-text-bulk`, 0).
+- **Bold "math" letters** (𝗦𝗮𝗹𝗲) counted 2 in the subject and 2 again in the text, so a verified shop's newsletter
+  reached 5. Now 1, once an email, with its own kind (`math-letters`). The checks already read those letters as plain ones.
+- **Classroom invitations** from "Mrs. Jane Madeup" or "Ms. Madeup" counted 3 as an unknown teacher, because the title
+  wasn't left out. A name with a title is now that teacher's, and a title with a surname alone is a teacher's when exactly
+  one teacher in your groups has that surname.
+- **One-time links.** "zipcode=", "promocode=", "barcode=" and the like counted as one-time codes (the pattern matched the
+  end of any parameter name), so Follow links refused those links and Safe Browsing lookups dropped their query. Only the
+  whole parameter name counts now.
+
+Checks level 142.
+
 ## 0.6.219: Tracker links judged by where they end; training links can't carry another way to reach the sender
 
 **Mail-service tracker links (Follow links on All links).** A link whose text shows another site but goes through the

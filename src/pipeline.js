@@ -1071,6 +1071,18 @@ class Service {
                 this._teacherNames = { teachers: out.teachers, byEmail: col.byEmail, names: new Set([...out.teachers].map(t => col.byEmail.get(t)).filter(Boolean)) };
             }
             out.teacherNames = this._teacherNames.names;
+            // (0.6.220) And as the staff-name check compares names (titles left out), with each surname's count among the
+            // teachers, for an invitation signed "Ms. Madeup" (notifications.js classroomInviteSigns).
+            const st = col.staff;
+            if (st && st.byEmail) {
+                if (!this._teacherStaff || this._teacherStaff.teachers !== out.teachers || this._teacherStaff.staff !== st) {
+                    const surnames = new Map();
+                    for (const t of out.teachers) { const sh = st.surname && st.surname.get(t); if (sh) surnames.set(sh, (surnames.get(sh) || 0) + 1); }
+                    this._teacherStaff = { teachers: out.teachers, staff: st, names: new Set([...out.teachers].map(t => st.byEmail.get(t)).filter(Boolean)), surnames };
+                }
+                out.teacherStaffNames = this._teacherStaff.names;
+                out.teacherSurnames = this._teacherStaff.surnames;
+            }
         }
         // (0.6.121) The students' names too: a Classroom notification about one of them (a late submission, a comment) is
         // about someone of yours.

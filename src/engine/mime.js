@@ -5,7 +5,7 @@
 // sees, how the email hides text, the people in its address lines, and the attachments (their names and
 // types, and the files themselves in memory for the attachment checks, 0.5.34).
 const { simpleParser } = require('mailparser');
-const { readHtml, headTail } = require('./html');
+const { readHtml, headTail, middleOf } = require('./html');
 
 const MAX_RAW = 2 * 1024 * 1024;   // headerAnomalies reads at most this much of the message (the parser reads it all)
 
@@ -66,7 +66,7 @@ function textToHtmlish(text) {
     // Plain-text emails: the text is what a person sees (cut as html.js cuts it); links are the web addresses
     // in it (at most 300).
     const found = [...String(text || '').matchAll(/\bhttps?:\/\/[^\s<>"')\]]+/gi)];
-    return { visibleText: headTail(text), hiddenText: '', quotedText: '', preheader: '', layout: [], pictures: 0, ...(found.length > 300 ? { linksTruncated: true } : {}),
+    return { visibleText: headTail(text), ...(middleOf(text) ? { middleText: middleOf(text) } : {}), hiddenText: '', quotedText: '', preheader: '', layout: [], pictures: 0, ...(found.length > 300 ? { linksTruncated: true } : {}),
              // (0.6.108) Each link read to 8,192 characters, as html.js reads an href: uncapped, one link of megabytes held
              // the link decoders for minutes.
              links: found.slice(0, 300).map(m => ({ text: m[0].slice(0, 2000), href: m[0].slice(0, 8192), hidden: false, afterGap: false })) };
@@ -148,7 +148,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
     // (0.6.103) Quote markup sets text apart only in a reply (html.js readHtml).
     const read = mail.html ? readHtml(mail.html, { reply: !!(mail.inReplyTo || (mail.references && [].concat(mail.references).length)) }) : textToHtmlish(mail.text);
     // Plain-text part as well: some phishing puts different text there than in the HTML.
-    if (mail.html && mail.text && !read.visibleText.trim()) read.visibleText = headTail(mail.text);
+    if (mail.html && mail.text && !read.visibleText.trim()) { read.visibleText = headTail(mail.text); read.middleText = middleOf(mail.text) || undefined; }
     const to = [].concat(mail.to || []).flatMap(t => (t && t.value) || []).map(v => oneAt(v.address)).filter(Boolean);
     // The people the email names in its headers (display names and addresses), for the retraining
     // export's removal of names (src/training.js); never stored.
@@ -173,6 +173,7 @@ async function readMessage(raw, { ownDomains = [] } = {}) {
         auth: routeChecked(deriveDmarc(arcForwarded(receiverAuth(rawHead), rawHead, oneAt(from.address), ownDomains), oneAt(from.address), ownDomains), { rawForHeaders: text, rawHead, senderAddress: oneAt(from.address), to }, ownDomains),
         visibleText: read.visibleText,
         hiddenText: read.hiddenText,
+        middleText: read.middleText || '',   // (0.6.220) a long email's cut middle, for the keyword rules only (html.js middleOf)
         quotedText: read.quotedText,
         layout: read.layout,
         pictures: read.pictures,

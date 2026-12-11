@@ -76,6 +76,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a
   personal account or a sender Gmail couldn't confirm, 1 from a company it confirmed.
+- (0.6.220) **Words disguised from filters** don't hide from the keyword checks: they read the text with invisible
+  characters taken out and words mixing Latin with Cyrillic or Greek look-alike letters read as Latin, phone numbers also
+  without separators or with long dashes, and a long email's middle (which the AI doesn't read) up to 200,000 characters.
+  Disguised words and a lot of hidden text are noted at 0 (measured first). Bold "math" letters count 1, once.
 - (0.6.113) **Google Classroom invitations** are judged by Settings → Google Classroom: your teacher groups, student
   groups and allowed Classroom domains. An invitation from your own domains' account that isn't a teacher's (a student's
   class) counts 3; (0.6.116) from one of your own domains left off the allowed list, once any of yours is on it (a

@@ -50,16 +50,28 @@ function ownNameHashes(name) {
 function staffNameHash(name) { return hashOfKey(staffNameKey(name)); }
 // The directory as kept: { byEmail: Map(address or alias → name hash), names: Set(name hashes), own: Map(address or alias →
 // Set of the hashes of its owner's name forms, ownNameHashes) }.
+// (0.6.220) A surname alone ("Ms. Madeup" on a Classroom invitation), as a one-way hash: the last word of a name of two words
+// or more, titles left out.
+const surnameHash = (word) => (word ? crypto.createHash('sha256').update(`spruce-surname|${String(word).toLowerCase()}`).digest('hex').slice(0, 16) : '');
+function surnameOf(name) { const w = nameWords(name); return w.length >= 2 ? surnameHash(w[w.length - 1]) : ''; }
+// A name written as a title and one word ("Ms. Madeup", "Coach Testwood"): that word's hash, or ''.
+const TITLE_RE = /^\s*(mr|mrs|ms|miss|mx|dr|prof|coach|sr|sra|srta)\.?\s+/i;
+function titledSurname(name) {
+    const n = String(name || '');
+    if (!TITLE_RE.test(n)) return '';
+    const w = nameWords(n.replace(TITLE_RE, ' ').replace(/^\s*coach\b/i, ' '));
+    return w.length === 1 ? surnameHash(w[0]) : '';
+}
 function staffDirectory(people) {
-    const byEmail = new Map(), names = new Set(), own = new Map();
+    const byEmail = new Map(), names = new Set(), own = new Map(), surname = new Map();
     for (const p of people || []) {
         const h = staffNameHash(p && p.name);
         if (!h) continue;
         names.add(h);
-        const forms = ownNameHashes(p.name);
-        for (const a of [p.email, ...[].concat(p.aliases || [])]) if (a) { byEmail.set(String(a).toLowerCase(), h); own.set(String(a).toLowerCase(), forms); }
+        const forms = ownNameHashes(p.name), sh = surnameOf(p.name);
+        for (const a of [p.email, ...[].concat(p.aliases || [])]) if (a) { byEmail.set(String(a).toLowerCase(), h); own.set(String(a).toLowerCase(), forms); if (sh) surname.set(String(a).toLowerCase(), sh); }
     }
-    return { byEmail, names, own };
+    return { byEmail, names, own, surname };
 }
 
 // The sign for one email, or none. who: { name, address } (the From line, or the person a platform's share names);
@@ -81,4 +93,4 @@ function insideNameSigns(who, { inside = false, staff = null, allowed = null, sh
         text: `${share ? `${share} sent it for` : 'It is signed'} “${shown}”, the name of someone in your organization, but it comes from another staff member's account (${address}). An account taken over, or someone posing as a colleague, writes like this. If a school system or a shared account sends under staff names, Mark safe: its mail isn't checked for this again.` }];
 }
 
-module.exports = { staffNameKey, staffNameHash, staffDirectory, insideNameSigns, ownNameHashes };
+module.exports = { staffNameKey, staffNameHash, staffDirectory, insideNameSigns, ownNameHashes, nameWords, surnameHash, titledSurname };

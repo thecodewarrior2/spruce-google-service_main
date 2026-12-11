@@ -19,6 +19,7 @@ const { fakeReplySigns } = require('./replychain');
 const { readAttachments } = require('./attachments');
 const { networkChecks } = require('./network');
 const { sendingService, mismatchHost } = require('./mailers');
+const KT = require('./keyword-text');
 const Route = require('./route');
 const HeaderIntel = require('./header-intel');
 
@@ -115,6 +116,28 @@ async function judgeLinks(E, links) {
         }
         if (!reason) { const cloud = E.cloudStoragePage(finalUrl); if (cloud) { reason = cloud.reason; severity = 'caution'; } }
         out.push({ text: l.text, url: href, finalUrl, severity, reason, hidden: !!l.hidden, quoted: l.quoted ? true : undefined, from: l.from || undefined });
+    }
+    return out;
+}
+
+// (0.6.220) The keyword rules over a long email's cut middle (html.js middleText), in pieces of MIDDLE_PIECE characters
+// overlapping by 300; only signs the rest of the text didn't give. The math-letters sign isn't read there (it says nothing
+// about a lure). HIDDEN_BULK: more hidden characters than this make the hidden-text-bulk note.
+const MIDDLE_PIECE = 20000, MIDDLE_MAX = 200000, HIDDEN_BULK = 2000;
+function middleSigns(E, middle, { subject = '', bodyText = '', allText = '' } = {}) {
+    const m = String(middle || '').slice(0, MIDDLE_MAX);
+    if (!m.trim()) return [];
+    const keyOf = (x) => x.kind || x.text;
+    const have = new Set([...E.bodyScamSigns(bodyText), ...E.highRiskRequestSigns(bodyText), ...E.selfVouchingSigns(allText)].map(keyOf));
+    const out = [];
+    for (let i = 0; i < m.length; i += MIDDLE_PIECE - 300) {
+        const piece = KT.keywordText(E, m.slice(i, i + MIDDLE_PIECE));
+        for (const x of [...E.bodyScamSigns(piece), ...E.highRiskRequestSigns(piece), ...E.selfVouchingSigns(`${subject}\n${piece}`)]) {
+            if (x.kind === 'math-letters' || have.has(keyOf(x))) continue;
+            have.add(keyOf(x));
+            out.push(Object.assign({}, x, { text: `${x.text} (In the middle of a long email, past what the AI reads.)` }));
+        }
+        if (i + MIDDLE_PIECE >= m.length) break;
     }
     return out;
 }
@@ -472,11 +495,14 @@ async function analyzeOnce(facts, ctx = {}) {
     const landing = await landingP;
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
+    // (0.6.220) The keyword rules read the text with invisible characters taken out and words mixing alphabets folded to
+    // Latin (keyword-text.js); the AI's input is unchanged.
+    const kwSubject = KT.keywordText(E, facts.subject), kwBody = KT.keywordText(E, bodyText), kwAll = KT.keywordText(E, allText);
     const ownership = await ownershipP;
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
     const safeOne = (f) => { try { return f(); } catch (e) { return null; } };
     const headerSigns = safe(() => E.headerAnomalies(facts.rawForHeaders, mailbox, E.gmailReceiver));
-    const subjectScam = safe(() => E.subjectScamSigns(facts.subject));
+    const subjectScam = safe(() => E.subjectScamSigns(kwSubject));
     const signals = [
         ...headerSigns,
         // (0.6.91) Google wrote the Message-ID itself (not one of the header checks the AI reads).
@@ -501,7 +527,7 @@ async function analyzeOnce(facts, ctx = {}) {
         // A colleague named in an outside share's subject or text ("Dana Madeup asked me to share…").
         ...safe(() => (share ? N.colleagueMentionSigns(E, { subject: facts.subject, text: bodyText,
             colleagues: ctx.colleagues || null, selfHash: ctx.selfNameHash || '', exclude: [relay ? relay.name : facts.senderName], orgDomains: ctx.orgDomains || [] }) : [])),
-        ...(share ? N.shareLureSigns(`${facts.subject}\n${bodyText}`) : []),
+        ...(share ? N.shareLureSigns(`${kwSubject}\n${kwBody}`) : []),
         ...N.massShareSigns(share ? Number(ctx.shareReach) || 0 : 0),
         ...safe(() => E.ownNameSigns(facts.senderName, facts.senderAddress, mailbox)),
         ...insideSpoofSigns(E, facts, ctx.orgDomains || [], ownAddress, verified),
@@ -511,28 +537,37 @@ async function analyzeOnce(facts, ctx = {}) {
         // charge is one fact, and a genuine bank's fraud alert reads the same in both places. The subject's own
         // weight (5, or 3) stands; a callback only in the text still gets its 3.
         ...safe(() => {
-            const body = E.bodyScamSigns(bodyText);
+            const body = E.bodyScamSigns(kwBody);
             const skipCallback = subjectScam.some(x => x.kind === 'callback-subject' || x.kind === 'callback-subject-number')
-                || require('./callback').payServiceReceipt(E, { subject: facts.subject, bodyText, senderAddress: facts.senderAddress, verified, inside, relay: !!relay });
+                || require('./callback').payServiceReceipt(E, { subject: kwSubject, bodyText: kwBody, senderAddress: facts.senderAddress, verified, inside, relay: !!relay });
             return skipCallback ? body.filter(x => x.kind !== 'callback-body') : body;
         }),
         // (0.6.18) A security-software bill with a number to call, from a free mail account: the callback scam.
-        ...safe(() => (relay ? [] : E.freeMailBillSigns(facts.subject, bodyText, facts.senderAddress, E.isPersonalMailDomain))),
+        ...safe(() => (relay ? [] : E.freeMailBillSigns(kwSubject, kwBody, facts.senderAddress, E.isPersonalMailDomain))),
         // (0.6.111) The callback scam under other companies' names, through a payment service's note, or in a file (callback.js).
-        ...safe(() => require('./callback').callbackSigns(E, { subject: facts.subject, bodyText, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
+        ...safe(() => require('./callback').callbackSigns(E, { subject: kwSubject, bodyText: kwBody, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
             senderAddress: facts.senderAddress, verified, inside, relay: !!relay })),
-        ...safe(() => E.selfVouchingSigns(allText)),
+        ...safe(() => E.selfVouchingSigns(kwAll)),
         ...safe(() => E.layoutSigns(facts.layout)),
         // (0.6.115) A message cut into picture pieces with no text, and a file named after the reader (attachments.js reads the
         // pieces as one picture, so the callback and other checks see its words).
         ...safe(() => (inside || relay ? [] : pictureTrickSigns(E, facts, att, { mailbox, verified, thread: realThread }))),
-        ...safe(() => E.highRiskRequestSigns(bodyText)),
+        ...safe(() => E.highRiskRequestSigns(kwBody)),
         // (0.6.191) With the full picture check, the scam and request checks read the words in the pictures too (a lure written
         // as a picture); a sign the text already gave isn't given twice.
-        ...safe(() => (fullPictures ? pictureWordSigns(E, bodyText, att.pictureText) : [])),
+        ...safe(() => (fullPictures ? pictureWordSigns(E, kwBody, KT.keywordText(E, att.pictureText)) : [])),
         // (0.6.192) The adult-picture check (Policy → Adult pictures, off by default): a picture alone never makes an email
         // suspicious (a note, weight 0); with the words also saying adult content or sextortion (src/adult.js), it weighs.
         ...safe(() => adultPictureSigns(att.adultPicture, adultTextOf())),
+        // (0.6.220) Words written to slip past filters (an invisible character inside, a look-alike letter from another
+        // alphabet): measured first (0). The keyword rules above already read them plainly.
+        ...safe(() => KT.disguisedWordSigns(facts.subject, bodyText)),
+        // (0.6.220) A long email's middle (past the first 15,000 characters and before the last 5,000, which is all the AI and
+        // the rules above read): the scam, request and self-vouching rules read it too, in pieces, up to 200,000 characters.
+        // A sign the rest of the text already gave isn't given twice.
+        ...safe(() => middleSigns(E, facts.middleText, { subject: facts.subject, bodyText: kwBody, allText: kwAll })),
+        // (0.6.220) A lot of hidden text (display:none and the like): measured first (0).
+        ...((facts.hiddenText || '').length > HIDDEN_BULK ? [{ weight: 0, kind: 'hidden-text-bulk', text: `It carries ${(facts.hiddenText || '').length >= 20000 ? '20,000 or more' : (facts.hiddenText || '').length.toLocaleString('en-US')} characters of text a reader doesn't see (hidden by its own markup), as filler to mislead filters is. Measured, not counted yet.` }] : []),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
         ...safe(() => (relay ? [] : fakeReplySigns(facts, { threadSize: ctx.threadSize == null ? null : Number(ctx.threadSize), outside: !inside, firstTime: !!ctx.firstTime }))),
@@ -573,6 +608,8 @@ async function analyzeOnce(facts, ctx = {}) {
             : inside ? [] : require('../school-lookalike').schoolLookalikeSigns(E, facts, { orgDomains: ctx.orgDomains || [],
             keys: ctx.correspondents || null, senderAge: typeof net.senderAge === 'number' ? net.senderAge : null, verified, bodyText })))
     ];
+    // (0.6.220) The math-letters sign once an email: the subject's, or else the text's.
+    { const m = signals.filter(x => x && x.kind === 'math-letters'); for (const x of m.slice(1)) signals.splice(signals.indexOf(x), 1); }
     // A colleague's name with a title or the organization's name added ("Misty Samplefield, Principal", "Misty
     // Samplefield - Maple Schools"), which impersonators write and the exact match misses (0.5.43).
     if (!relay) safe(() => colleagueWithTitle(E, facts, signals, ctx));
@@ -935,7 +972,7 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
     const lower = name.toLowerCase();
     if (INSIDE_TITLE_RE.test(name) || orgWords.some(w => lower.includes(w))) why.push(`with a title or your organization's name in the sender's name ("${name.trim().slice(0, 60)}")`);
     let asks = false;
-    try { asks = E.highRiskRequestKinds(bodyText).length > 0; } catch (e) { asks = false; }
+    try { asks = E.highRiskRequestKinds(KT.keywordText(E, bodyText)).length > 0; } catch (e) { asks = false; }
     if (asks || IMPERSONATOR_RE.test(`${facts.subject || ''}\n${bodyText || ''}`)) why.push('asking for what impersonators ask (a favor, a phone number, payment or payroll details, codes or passwords)');
     // (0.6.19) Only the domain resembling the organization's (a local group's domain with the town's name in it): it
     // counts only together with another warning sign (signsNeedingCompany).
