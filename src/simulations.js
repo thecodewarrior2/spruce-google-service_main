@@ -148,6 +148,24 @@ function domainsFrom(E, text) {
 
 // --- Matching ---------------------------------------------------------------------------------------------
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+// (0.6.219) Another way to reach the sender than the training links: 'reply-to', 'phone' or 'address', or null. An address
+// counts when its domain is none of the sender's, the training domains or the recipients'.
+const TEXT_ADDRESS_RE = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63})\b/g;
+function otherContact(E, facts, domains) {
+    const reg = (d) => { const x = String(d || '').toLowerCase().replace(/\.+$/, ''); try { return E.registrableDomain(x) || x; } catch (e) { return x; } };
+    const domainOf = (a) => String(a || '').toLowerCase().split('@')[1] || '';
+    const ok = new Set([reg(domainOf(facts.senderAddress)), ...domains.map(reg)]);
+    for (const a of [].concat(facts.to || [], facts.cc || [])) ok.add(reg(domainOf(typeof a === 'string' ? a : a && a.address)));
+    ok.delete('');
+    const known = (d) => { const r = reg(d); return ok.has(r) || domains.some(x => d === x || d.endsWith(`.${x}`)); };
+    if ((facts.replyTo || []).some(a => !known(domainOf(a)))) return 'reply-to';
+    const text = `${facts.subject || ''}\n${String(facts.visibleText || '').slice(0, 50000)}`;
+    let plain = text;
+    try { plain = require('./engine/callback').plainNumbers(text); } catch (e) { plain = text; }
+    if (/(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/.test(plain)) return 'phone';
+    for (const m of text.matchAll(TEXT_ADDRESS_RE)) if (!known(m[1].toLowerCase())) return 'address';
+    return null;
+}
 // The rule or domain an email matches ({ name, by: 'header' | 'links' }), or null. settings: state/phishTraining.
 async function matchTraining(E, facts, settings) {
     if (!settings || (!(settings.rules || []).length && !(settings.domains || []).length)) return null;
@@ -190,6 +208,11 @@ async function matchTraining(E, facts, settings) {
             all = all.concat(att.links.map(l => l.href));
         }
         if (!all.length || all.length > 100) return null;
+        // (0.6.219) The training link domains are public (every customer of the vendor links to them), so an outsider could
+        // send an email whose links all go there and put the lure elsewhere: a Reply-To at another domain, a phone number to
+        // call, an address to write to. An email that carries one of those is not matched by its links (a header rule, with
+        // the vendor's secret token or sending addresses, still matches a vendor's reply-to or callback exercise).
+        if (otherContact(E, facts, domains)) return null;
         const raw = all;
         // (security gateways' rewrites unwrapped offline first: the real destination counts)
         // (0.6.174) Only by the strict decoders (Safe Links, Proofpoint, Mimecast...): a generic decoder reads the destination a
@@ -230,4 +253,4 @@ async function trainingMiss(E, facts, settings) {
     return out;
 }
 
-module.exports = { matchTraining, trainingMiss, ruleFrom, refusedRule, domainsFrom, refusedDomain, deliveringIp, ipInList, validIpEntry, hashValue, PRESETS, MAX_RULES, MAX_DOMAINS };
+module.exports = { otherContact, matchTraining, trainingMiss, ruleFrom, refusedRule, domainsFrom, refusedDomain, deliveringIp, ipInList, validIpEntry, hashValue, PRESETS, MAX_RULES, MAX_DOMAINS };

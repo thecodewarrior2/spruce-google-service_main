@@ -15,7 +15,8 @@
 //     run (so a redirect built by code or after a click isn't followed); in 'short' mode, only the short-link services
 //     themselves, and no page is read.
 //   - Acting for the reader (a click counted, an unsubscribe, a one-time link used). → Never an unsubscribe, sign-in,
-//     password-reset or one-time link (E.isSingleUseToken), never a mailing service's per-reader click tracking, never a
+//     password-reset or one-time link (E.isSingleUseToken), never a mailing service's per-reader click tracking (0.6.219: but
+//     in 'all', a tracker link whose text shows another site, at most two an email: its click is counted), never a
 //     verified sender's own links (its own site and click tracking: they lead where it says), never the organization's
 //     own or a big brand's sites; a chain stops (unrequested) at the first step that is one of them. Never mail from
 //     inside or from Trusted senders. Each answer is kept a day, so a campaign's link is followed once. (0.6.163) A link refused
@@ -248,7 +249,9 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const ok = signIn ? 'sign-in-words' : null;
         if (isShortener(host)) return ok;
         if (o.mode !== 'all') return 'refused';
-        if (under(host, trackers) || under(host, o.orgDomains || [])) return 'refused';
+        // (0.6.219) A mailing service's click tracking only with o.tracker: a tracker link whose text shows another site, which
+        // the checks would otherwise only soften (src/engine/analyze.js followLinks: at most TRACKER_PER_EMAIL an email).
+        if ((under(host, trackers) && !o.tracker) || under(host, o.orgDomains || [])) return 'refused';
         const reg = regOf(host);
         if (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) return 'refused';
         if (o.verified && o.senderDomain && reg === regOf(String(o.senderDomain).toLowerCase())) return 'refused';

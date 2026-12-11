@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.219: Tracker links judged by where they end; training links can't carry another way to reach the sender
+
+**Mail-service tracker links (Follow links on All links).** A link whose text shows another site but goes through the
+click tracker of the mail service that sent the email was only a warning (1 point), because where it leads isn't known
+until it's clicked. A lure sent from a hijacked mailing account went out that way. With Settings → Policy → Follow links
+on All links, up to 2 such links an email are now followed, and the link is judged by where it ends: not flagged when it
+ends on the site its text shows, dangerous when it ends anywhere else (and checked against the lists like any link). The
+mailing service counts that request as the reader's click; the Settings text and PRIVACY.md say so. A tracker link with
+ordinary text ("Listen now") is still never followed. With Short links only or Follow links off, nothing changes.
+
+**Phishing training's link domains.** The vendor's link domains are public (every customer of the vendor links to them).
+An email whose links all went there was let through unchecked even when it also carried its lure another way. Now an
+email isn't matched by its links when it also has a Reply-To at another domain, a phone number, or an email address at
+another domain in its text (the sender's, the training domains and the recipients' don't count). A header rule (the
+vendor's secret token or sending addresses) still matches, so a vendor's reply-to or callback exercise needs one. On
+Settings → Human Risk Management, a rule with a token but no sending addresses now says that anyone who got one
+training email could copy the token.
+
+Checks level 141.
+
 ## 0.6.218: A replayed district email isn't staff mail; a notification can't claim one of your people in its own text
 
 Changes how email is judged (checks level 140: after the update, recent delivered mail is checked again). No installation

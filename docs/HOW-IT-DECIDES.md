@@ -133,6 +133,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   the same); a signature made days before it arrived; and the delivering server on Spamhaus's IP lists (ZEN) or domain list
   (DBL), the phishing lists, or ThreatFox's or Lumu's server addresses. They get weights once reviews show which ones
   find phishing rather than false alarms: (0.6.160) Health → Proposed weights shows what your answers say they should be.
+- **Mail-service tracker links** (0.6.219, with Settings → Policy → Follow links on All links): a link whose text shows
+  another site but goes through the click tracker of the mail service that sent the email was only a warning (1),
+  because where it leads isn't known until it's clicked. Up to 2 such links an email are now followed, and the link is
+  judged by where it ends: not flagged when that is the site its text shows, dangerous otherwise (a hijacked mailing
+  account's lure). The service counts the request as the reader's click. Short links only or off: a warning, as before.
 - **Landing pages** (0.6.161, Settings → Policy → Landing page, off by default, with Follow links on): the page a
   followed link ends on is read once as text (never run; 0.6.171: for at most 0.3 s, so a page nested thousands of tags deep
   is judged on what was read by then) for a password field, a sign-in form sending what is typed to

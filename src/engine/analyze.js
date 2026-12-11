@@ -18,6 +18,7 @@ const N = require('./notifications');
 const { fakeReplySigns } = require('./replychain');
 const { readAttachments } = require('./attachments');
 const { networkChecks } = require('./network');
+const { sendingService, mismatchHost } = require('./mailers');
 const Route = require('./route');
 const HeaderIntel = require('./header-intel');
 
@@ -124,9 +125,28 @@ async function judgeLinks(E, links) {
 // (0.6.171) All within FOLLOW_EMAIL_MS (each link's chain stops at it): a slow server held an email's processing as long as
 // it liked.
 const FOLLOW_EMAIL_MS = 20000;
-async function followLinks(E, judged, follower, who = {}) {
+// (0.6.219) A link whose text shows another site but which goes through a mail service's click tracker (a known tracker, or
+// the third party whose DKIM signature Gmail verified on the email: mailers.js) was only softened to a warning by the
+// network checks, "where it leads isn't known until it's clicked": a hijacked mailing account's lure went out that way. With
+// Follow links on all links, at most TRACKER_PER_EMAIL of them an email are followed (a click counted for the reader, the
+// price the setting states), and the link is judged by where it ends: the site its text shows, or a dangerous one.
+const TRACKER_PER_EMAIL = 2;
+function trackerMismatch(E, j, facts) {
+    if (!j || j.severity !== 'danger' || (j.finalUrl && j.finalUrl !== j.url)) return false;
+    const h = mismatchHost(j.reason);
+    let own = '';
+    try { own = new URL(j.url).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return false; }
+    if (!h || h !== own) return false;
+    try {
+        if (E.emailTrackerProvider && E.emailTrackerProvider(j.url)) return true;
+        const reg = E.registrableDomain(h);
+        if (E.builtinTrackers && (E.builtinTrackers.has(h) || E.builtinTrackers.has(reg))) return true;
+        return !!(facts && sendingService(h, facts, E.registrableDomain));
+    } catch (e) { return false; }
+}
+async function followLinks(E, judged, follower, who = {}, facts = null) {
     const out = [];
-    let tried = 0;
+    let tried = 0, trackers = 0;
     const until = Date.now() + FOLLOW_EMAIL_MS;
     who = Object.assign({}, who, { until });
     // (0.6.172) The links chosen first, then followed at once (one request per address), and their answers applied in the
@@ -134,14 +154,16 @@ async function followLinks(E, judged, follower, who = {}) {
     const chosen = [];
     for (const j of judged) {
         if (tried >= follower.PER_EMAIL) break;
-        if (j.severity === 'danger' || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', who)) continue;
+        const viaTracker = follower.mode === 'all' && trackers < TRACKER_PER_EMAIL && trackerMismatch(E, j, facts);
+        if ((j.severity === 'danger' && !viaTracker) || (j.finalUrl && j.finalUrl !== j.url) || !follower.eligible(j.url, j.text || '', viaTracker ? Object.assign({}, who, { tracker: true }) : who)) continue;
         tried++;
+        if (viaTracker) { trackers++; j.viaTracker = true; }
         j.followTried = true;   // (0.6.161) only such a link's landing page may be read (readLandings)
         chosen.push(j);
     }
     const asked = new Map();
     const answers = await Promise.all(chosen.map((j) => {
-        if (!asked.has(j.url)) asked.set(j.url, follower.follow(j.url, j.text || '', who).catch(() => null));
+        if (!asked.has(j.url)) asked.set(j.url, follower.follow(j.url, j.text || '', j.viaTracker ? Object.assign({}, who, { tracker: true }) : who).catch(() => null));
         return asked.get(j.url);
     }));
     for (let k = 0; k < chosen.length; k++) {
@@ -152,13 +174,15 @@ async function followLinks(E, judged, follower, who = {}) {
         // and Cloudflare too (network.js), and kept for the re-checks, so a list that adds one later finds the email.
         const hostOf0 = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };
         const ends = new Set([hostOf0(j.url), hostOf0(j.finalUrl)]);
-        j.followed = { hops: r.hops.length, via: [...new Set((r.hops || []).map(h => String(h || '').toLowerCase().replace(/\.+$/, '')).filter(h => h && !ends.has(h)))].slice(0, 4) };
+        j.followed = Object.assign({ hops: r.hops.length, via: [...new Set((r.hops || []).map(h => String(h || '').toLowerCase().replace(/\.+$/, '')).filter(h => h && !ends.has(h)))].slice(0, 4) }, j.viaTracker ? { tracker: true } : {});
+        // (0.6.219) A tracker link is judged again from scratch by where it ends: its text against the destination.
+        if (j.viaTracker) { j.severity = null; j.reason = null; }
         let reason = null;
         try { reason = E.detectLinkProblem(j.text || '', j.url, j.finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
         if (reason) { const sev = E.linkProblemSeverity(reason); if (!j.severity || sev === 'danger') { j.reason = reason; j.severity = sev; } }
         if (!j.severity) { const cloud = E.cloudStoragePage(j.finalUrl); if (cloud) { j.reason = cloud.reason; j.severity = 'caution'; } }
         const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
-        out.push(Object.assign({ from: host(j.url), to: host(j.finalUrl) }, r.pageSteps ? { page: true } : {}));
+        out.push(Object.assign({ from: host(j.url), to: host(j.finalUrl) }, r.pageSteps ? { page: true } : {}, j.viaTracker ? { tracker: true } : {}));
     }
     return out;
 }
@@ -419,7 +443,7 @@ async function analyzeOnce(facts, ctx = {}) {
     // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
     // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
     const followWho = { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh };
-    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho).catch(() => []) : [];
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho, facts).catch(() => []) : [];
     // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
     // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and, when
@@ -530,7 +554,7 @@ async function analyzeOnce(facts, ctx = {}) {
         ...safe(() => orgDomainInsideSigns(E, facts, judged, ctx.orgDomains || [])),
         ...safe(() => hiddenDecoyLinkSigns(E, judged, facts, verified)),
         // (0.6.111) Links followed (Settings → Policy → Follow links): where they led, for the reader of the record.
-        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Link${followed.length === 1 ? '' : 's'} followed through ${followed.length === 1 ? 'its' : 'their'} redirects to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; no page was run${followed.some(f => f.page) ? ' (a page\'s own redirect was read from its text, as 0.6.135 does with All links)' : ''}.` }] : []),
+        ...(followed.length ? [{ weight: 0, kind: 'links-followed', text: `Link${followed.length === 1 ? '' : 's'} followed through ${followed.length === 1 ? 'its' : 'their'} redirects to see where ${followed.length === 1 ? 'it leads' : 'they lead'} (Settings → Policy → Follow links): ${followed.slice(0, 3).map(f => `${f.from} → ${f.to}`).join('; ')}. The destination was checked like any link; no page was run${followed.some(f => f.page) ? ' (a page\'s own redirect was read from its text, as 0.6.135 does with All links)' : ''}.${followed.some(f => f.tracker) ? ' A mail service\'s click tracker whose text shows another site was followed too (0.6.219), so its click was counted.' : ''}` }] : []),
         // (0.6.111) A link to a Google Apps Script web app (anyone's, on Google's own address).
         ...safe(() => appsScriptSigns(judged, ctx.orgDomains || [])),
         // (0.6.87) A look-alike of a company that mails you (src/correspondents.js): ctx.correspondents, the standing keys of

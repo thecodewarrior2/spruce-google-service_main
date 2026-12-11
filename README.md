@@ -213,7 +213,11 @@ and its registry date isn't recent (180 days or more; 0.6.177: a date the regist
 vouches, except for a known email service's tracker). (The engine's own click-tracker recognition, such
 as Mailchimp's, SendGrid's and, since 0.6.24, Adobe Campaign's, still applies.) Then it is a warning: the link is amber,
 and the email gets 1 point, never enough to move it alone. Blocked, listed, recently registered, or not
-checked (a lookup that didn't answer): dangerous, as before.
+checked (a lookup that didn't answer): dangerous, as before. (0.6.219) With Follow links on **All links**, up
+to 2 such tracker links an email are followed, so the link is judged by where it ends instead: not flagged when
+it ends on the site its text shows, dangerous when it ends anywhere else. This catches a lure sent from a
+hijacked mailing account. The mailing service counts that request as the reader's click. With Short links only
+or Follow links off, nothing changes.
 
 **Re-checking delivered mail** (0.5.35; Settings → Policy, on by default; `RECHECK`). Phishing sites are
 often put on a list hours after their email arrived. Each email left in the Inbox keeps, with its "checked"
@@ -818,7 +822,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     incidents have named, kept after the incident closes; an admin removes one (or puts it back), with the project ID.
   - **Human Risk Management** (0.5.44 as Phishing training; renamed in 0.6.211; off until set): your training service's test emails (KnowBe4, Wizer…) let
     through unchecked, recognized by the vendor's header with a secret token or its sending addresses, or by all
-    their links going to the vendor's own domains; with step-by-step instructions. A rule can be edited in place
+    their links going to the vendor's own domains; with step-by-step instructions. (0.6.219) Those link domains are
+    public, so an email that also gives another way to reach the sender (a Reply-To at another domain, a phone number,
+    an email address at another domain in its text) isn't matched by its links: a vendor's reply-to or callback
+    exercise needs a header rule. A rule with a secret token but no sending addresses says that anyone who got one
+    training email could copy its token. A rule can be edited in place
     (**Edit**, 0.5.61): its secret value is kept unless a new one is typed or it is removed. Each change needs the
     project ID. When an email has a rule's header but doesn't match it (sent from an address the rule doesn't list,
     say), the rule's row says so and why, as does Check an email (0.6.32).

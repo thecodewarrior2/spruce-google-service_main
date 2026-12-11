@@ -103,7 +103,9 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    a personal mail provider's sender only by the dismissed copies' own addresses, and no copy whose link list isn't
    whole; Safe (false alarm) answers only waiting copies whose sender Gmail confirmed, with no strong evidence.
 5. **A phishing-training email** matching Settings → Human Risk Management (`src/simulations.js`, 0.5.44) is let
-   through here: counted, nothing else.
+   through here: counted, nothing else. (0.6.219) A match by the vendor's link domains alone is refused when the email
+   gives another way to reach the sender (`otherContact`: a Reply-To, a phone number or an address in the text at a
+   domain that is none of the sender's, the training domains or the recipients'); a header rule still matches.
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
    weight (below). The sum is the rules' score: 3 is amber (suspicious), 5 is flagged.
 7. **The AI model** (phish-tiny, `src/engine/model.js`) scores the email from 0 to 100%, unless the sender is
@@ -668,6 +670,12 @@ followed): its own address, read as a sign-in address.
   (`follower.eligible`): never unsubscribe, sign-in, password-reset or one-time links (`isSingleUseToken`), mailing
   services' click tracking, a verified sender's own links, the organization's or a big brand's sites. Never for Trusted
   senders or mail from inside.
+- **Tracker links** (0.6.219): analyze.js `followLinks` also chooses a link flagged dangerous only because its text shows
+  another site while it goes to a mail service's click tracker (`trackerMismatch`: a known tracker, or the email's
+  third-party DKIM signer, `mailers.js sendingService`), at most `TRACKER_PER_EMAIL` (2) an email, only in `all` mode, and
+  asks follow.js with `o.tracker` (which lifts only the click-tracking refusal). When it ends somewhere, the link's
+  severity and reason are worked out again from its text and the destination, so network.js no longer softens it; the
+  record's `followed.tracker` and the links-followed line say so.
 - **The sign-in exception** (0.6.163, the maintainer's decision "Read only"): follow.js `refusal(url, text, o)` says why an
   address isn't requested: `null` (it may be), `'refused'`, or `'sign-in-words'` when the single-use rule refused it only
   for its sign-in words (`signInWordsOnly`: a host or path word login, log-in, signin, sign-in, verify, verification,
