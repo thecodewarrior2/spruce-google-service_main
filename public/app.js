@@ -2006,6 +2006,7 @@
         ['skip', 'Skip review', []],
         ['links', 'Links & web pages', ['followLinks', 'landingPage']],
         ['pictures', 'Pictures', ['pictureChecks', 'adultPictures']],
+        ['files', 'Attached files', ['yaraScan']],
         ['senders', 'Senders & look-alikes', ['senderStanding', 'nearCopyAnswers', 'certWatch']],
         ['brake', 'Safety brake', ['brakePerHour']],
         ['records', 'Re-checks & records', ['recheck', 'timeZone', 'retentionDays', 'answersLogDays']],
@@ -2029,7 +2030,7 @@
         // value outlined), so what is on shows at a glance instead of in a run of plain text.
         const SHORT = { aiThreshold: 'Moves at', aiSuspicious: 'Suspicious from', aiScansInside: 'Reads staff email', aiMovesInside: 'Moves staff email alone',
             suspiciousLabel: 'Label', ignoreSuspicious: 'Ignore suspicious', followLinks: 'Follow links', landingPage: 'Landing page', pictureChecks: 'Picture checks',
-            adultPictures: 'Adult pictures', senderStanding: 'Sender standing', nearCopyAnswers: 'Near-copy answers', certWatch: 'Certificate logs',
+            adultPictures: 'Adult pictures', senderStanding: 'Sender standing', nearCopyAnswers: 'Near-copy answers', certWatch: 'Certificate logs', yaraScan: 'YARA scan',
             recheck: 'Re-check', retentionDays: 'Records kept', timeZone: 'Time zone' };
         const chip = (pv) => (pv ? h('span', { class: `pol-pill ${pv.state}`, text: pv.text }) : null);
         const lineChips = (keys) => keys.flatMap((k, i) => {
@@ -2044,6 +2045,7 @@
             skip: skipOn ? [chip({ text: 'On', state: 'on' }), ` ${num(skipOn)} sign${skipOn === 1 ? '' : 's'} sent straight to Spam`] : [chip({ text: 'Off', state: 'off' }), ' everything flagged is reviewed'],
             links: lineChips(['followLinks', 'landingPage']),
             pictures: lineChips(['pictureChecks', 'adultPictures']),
+            files: lineChips(['yaraScan']),
             senders: lineChips(['senderStanding', 'nearCopyAnswers', 'certWatch']),
             // No number set is the automatic brake (the safe default). (0.6.222) Off (-1): who turned it off and when.
             brake: brakeN === -1 ? [chip(pillOf('brakePerHour', brakeN)), ` ${d.brakeOff && d.brakeOff.at ? `since ${new Date(d.brakeOff.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${d.brakeOff.by ? `, by ${d.brakeOff.by}` : ''} · ` : d.brakeOff && d.brakeOff.env ? 'in settings.env (BRAKE_PER_HOUR=off) · ' : ''}you are alerted at ${num(d.brakeLimit)} moves an hour, nothing stops`]
@@ -4288,6 +4290,13 @@
         { key: 'landingPage', label: 'Landing page', show: (v, d) => (v ? `On${d.followLinks === 'short' || d.followLinks === 'all' ? '' : ', but Follow links is off, so no page is read until it is on'}: after a link in an outside email is followed${d.followLinks === 'short' ? ' (short links only: only their destinations)' : ''}, the page it ends on is asked for once (one request, at most 5 seconds and 512 KB) and read as text for a few facts: a password field, a sign-in form that sends what is typed to another site, the brand it names and whether the site is that brand's, a parked or error page. Nothing on it runs, no form is sent, no cookies are kept, and nothing else on it (pictures, scripts, frames, its links) is fetched. A sign-in address (login, verify…) is read without its query string, never when its path looks like it carries a one-time code. Only those answers are kept, a day; the signs they make weigh 0 (measured on the email's page and in Health → Model health, not counted)`
             : 'Off: no page a link leads to is read (the default)') },
         // (0.6.162) Off by default (src/intel/certlog.js): crt.sh asked once a day, a second source for Settings → Look-alikes.
+        // (0.6.225) Off by default: YARAify's public rules run on attached files inside the service (src/intel/yara.js).
+        { key: 'yaraScan', label: 'YARA scan of attachments', show: (v, d) => {
+            const y = d.yara || {};
+            const rules = y.count ? ` ${num(y.count)} rules${y.failed ? ` (${num(y.failed)} left out: YARA-X can't build them)` : ''}, downloaded ${y.updated ? when(y.updated) : 'not yet'}${y.built ? '' : y.skipped ? `; not built on this instance: ${y.skipped}` : '; built when the first file arrives'}.` : ' The rules are downloaded with the next daily threat-list run.';
+            return v ? `On: each attached file (up to 10 per email; files inside an archive aren't scanned yet) is scanned inside the service with YARAify's public rules (abuse.ch), once per file: the answer is kept by the file's fingerprint. No file is sent anywhere${y.hashLookup ? '; for programs, scripts, archives, Office files and PDFs only the fingerprint is looked up in YARAify first' : ''}. A rule naming a malware family counts 5; any other rule is shown, not counted yet.${rules}`
+                : 'Off (the default): attached files aren\'t scanned with YARA rules. Turned on, YARAify\'s public rules are downloaded once a day and run on attached files inside the service; no file is sent anywhere.';
+        } },
         { key: 'certWatch', label: 'Certificate logs', show: (v, d) => (v ? `On${d.lookalikeWatch ? '' : ', but the look-alike watch is off (LOOKALIKE_WATCH), so nothing is asked until it is on'}: once a day, crt.sh (a public search of the Certificate Transparency logs, where every web certificate is written when it is issued) is asked for certificates whose names contain your domain's name. A domain whose own name imitates yours joins Settings → Look-alikes, marked "found in certificate logs", with the same alert and the same sign in mail as one the DNS watch finds. Only your domain's name is sent, to crt.sh; nothing about any email`
             : 'Off: only the DNS watch looks for look-alikes of your domain (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
@@ -4333,7 +4342,7 @@
     // Each setting's default, and how the page names it when it is in force (0.6.0).
     // (0.6.191) The re-check after an update's hours as set (the policy's value), not as in force (0 while re-checks are off).
     const updateHours = (P, d) => { const p = (P || {}).recheckAfterUpdateHours; const v = p && p.value !== undefined ? p.value : d.recheckAfterUpdateHoursSet !== undefined ? d.recheckAfterUpdateHoursSet : d.recheckAfterUpdateHours; return Number(v) || 0; };
-    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], pictureChecks: ['quick', 'Default'], adultPictures: ['off', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'], answersLogDays: [90, 'Default'] };
+    const POLICY_DEFAULTS = { mode: ['monitor', 'Safe default'], aiMovesInside: [false, 'Safe default'], aiScansInside: [false, 'Default'], suspiciousLabel: [false, 'Default'], followLinks: ['off', 'Safe default'], landingPage: [false, 'Safe default'], certWatch: [false, 'Default'], yaraScan: [false, 'Default'], ignoreSuspicious: [false, 'Default'], senderStanding: ['show', 'Default'], nearCopyAnswers: ['all', 'Default'], pictureChecks: ['quick', 'Default'], adultPictures: ['off', 'Default'], recheck: [true, 'Default'], brakePerHour: [0, 'Safe default'], recheckAfterUpdateHours: [24, 'Default'], answersLogDays: [90, 'Default'] };
     const entries = (l, none) => {
         const list = l || [];
         if (!list.length) return h('div', { text: none });
@@ -4346,7 +4355,7 @@
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
         { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
     ];
-    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', pictureChecks: 'PICTURE_CHECKS', adultPictures: 'ADULT_PICTURES', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
+    const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', yaraScan: 'YARA_SCAN', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', pictureChecks: 'PICTURE_CHECKS', adultPictures: 'ADULT_PICTURES', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
     function policyCard(d, ROWS, title, sub) {
         const P = d.policy || {};
         let openKey = null;
@@ -4359,7 +4368,7 @@
             if (p.changed) return `Changed here by ${p.changed.by}, ${when(p.changed.at)}. settings.env (${ENV_NAME[key]}) says ${short(key, p.env)}.`;
             if (p.replaced) return `From settings.env (${ENV_NAME[key]}). It replaced ${short(key, p.replaced.value)}, set here by ${p.replaced.by}.`;
             // (install.sh doesn't pass these: off, or for recheck on, unless changed here or set in the services' environment)
-            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage' || key === 'certWatch') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
+            if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'landingPage' || key === 'certWatch' || key === 'yaraScan') return p.env ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
             if (key === 'recheck') return p.env ? `On: the default (${ENV_NAME[key]}).` : `Off in the services' environment (${ENV_NAME[key]}=false).`;
             if (key === 'senderStanding') return p.env === 'show' || !p.env ? `Show only: the default (${ENV_NAME[key]}).` : `${p.env === 'on' ? 'On' : 'Off'} in the services' environment (${ENV_NAME[key]}).`;
             if (key === 'adultPictures') return p.env === 'on' ? `On in the services' environment (${ENV_NAME[key]}).` : `Off: the default (${ENV_NAME[key]}).`;
@@ -4490,6 +4499,12 @@
             choices.addEventListener('change', () => { agreeBox.hidden = !(choices.querySelector('input:checked').value === 'on' && !value); const c = agreeBox.querySelector('input'); if (c) c.checked = false; update(); });
             read = () => choices.querySelector('input:checked').value === 'on';
             extra = [choices, agreeBox, h('div', { class: 'small muted', text: `Needs Follow links on (${d.followLinks === 'all' ? 'it is: all links' : d.followLinks === 'short' ? 'it is: short links only, so only their destinations are read' : 'it is off now'}). Only for outside mail, never Trusted senders or mail from inside, and never a link Follow links doesn't follow (unsubscribe, password-reset and one-time links, click tracking, a verified sender's own links, your own and big brands' sites), except a sign-in address refused only because it says login, sign-in, verify or auth: that one is read without its query string (where one-time codes travel), never when its path looks like it carries a code, and no redirect is followed. Read: one request a page (GET), at most 5 seconds and 512 KB of a web page's text, at most 3 pages an email, 600 an hour, 60 to one site; addresses inside a private network are refused; tracking codes and any email address in the link are left out of the request; a fixed browser name that names no one; no cookies. Never: running its scripts, sending a form, fetching its pictures, scripts, frames or links. Kept: a password field (yes/no), a form sending elsewhere, a sign-in look, a parked or error page, the brand it names and whether the site is that brand's, the host and the answer's status, for a day; never its text. Its signs weigh 0: measured, not counted.` })];
+        } else if (key === 'yaraScan') {
+            // (0.6.225) Off by default.
+            const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-yara-scan', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));
+            const choices = h('div', { class: 'choices' }, radio(false, 'Off: attached files aren\'t scanned with YARA rules (the default)'), radio(true, 'On: scan attached files with YARAify\'s public rules, inside the service'));
+            read = () => choices.querySelector('input:checked').value === 'on';
+            extra = [choices, h('div', { class: 'small muted', text: 'The rules (community-written, from abuse.ch\'s YARAify) are downloaded once a day and run with YARA-X inside the service: no file leaves it. A rule naming a malware family counts 5; general rules ("packed", "obfuscated") are shown on the email but not counted yet, so their false alarms can be seen first. About 160 MB of the worker\'s memory once built; when the worker is short of memory the rules aren\'t built and files aren\'t scanned.' })];
         } else if (key === 'certWatch') {
             // (0.6.162) Off by default; a second source of look-alikes for the existing watch.
             const radio = (v, label) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'policy-cert-watch', value: v ? 'on' : 'off', checked: !!value === v }), h('span', { text: label }));

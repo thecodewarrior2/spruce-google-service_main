@@ -71,6 +71,11 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
 - **(0.6.192) Adult pictures** (off by default): up to 6 pictures an email decoded and given to a small model (a fraction of a
   second each; each picture scored once an instance).
 
+- **(0.6.225) The YARA scan of attachments** (off by default): at 10,000 mailboxes, roughly $1.50 to $2 a month. Scanning
+  is about a tenth of a second a file (under $0.10), each file once by its fingerprint; building the rules once an instance
+  (about 5 seconds) and keeping the answers, about $0.50. Built, the rules use about 160 MB of the worker's memory; this
+  version doesn't raise the worker's memory, so a worker short of it skips the scan (raising it later: about $1 a month).
+
 - **The region.** Firestore in `us-east1` costs twice what it does in `us-central1` or `us-west1`, the
   only US region that does. The region is chosen at install and can't be changed later: a district
   moving out of `us-east1` installs again in a new project.

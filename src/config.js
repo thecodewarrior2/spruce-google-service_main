@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
+const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
 const PUSH_RAMP = [4, 8, 16, 16, 32];
 function pushRamp(v) {
     if (v === undefined || v === '') return PUSH_RAMP.slice();
@@ -147,6 +147,9 @@ function loadConfig(env = process.env) {
         // (0.6.162) Settings → Policy → Certificate logs (src/intel/certlog.js): OFF by default; with the look-alike watch on,
         // crt.sh is asked once a day for new certificates whose names contain your domain's name (a second source of look-alikes).
         certWatch: bool(env.CERT_WATCH, false),
+        // (0.6.225) Settings → Threat feeds → YARA scan of attachments (src/intel/yara.js): OFF by default; YARAify's public rules,
+        // downloaded once a day, run on attached files inside the service (YARA-X). No file is sent anywhere.
+        yaraScan: bool(env.YARA_SCAN, false),
         // (0.6.75) Ignore suspicious: OFF by default (a policy setting). On, an email that is suspicious but not moved is still
         // checked, recorded and looked at again an hour and a day later (moved if it then should be), but Review doesn't list
         // it (no Suspicious tab, not counted as waiting) and it gets no Suspicious label.

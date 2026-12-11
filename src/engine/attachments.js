@@ -602,7 +602,8 @@ const SHA_MAX = 10;                                      // (0.6.217) attached f
 // look for a QR code (qrLikely); one that finds its corner squares is read in full. deferred counts those the quick look
 // passed over; analyze.js reads them all when a QR code was found, the email is only pictures, or it turns out suspicious
 // or worse. Attached files (pictures, PDFs, Office files) are always read in full.
-async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures, adultPictures = false } = {}) {
+// (0.6.225) keepBytes: each fingerprinted file also gives its bytes (buf), for the YARA scan (src/intel/yara.js); never kept.
+async function readAttachments(files, { outside = true, budgetMs = LIMITS.budgetMs, readPictures = false, inlinePictures = true, ocrMax = LIMITS.ocrPictures, adultPictures = false, keepBytes = false } = {}) {
     const deadline = Date.now() + budgetMs;
     const links = [], signals = [], found = [], seenLinks = new Set(), seenSigns = new Set();
     const sha256s = [];                                  // (0.6.217) attached files' fingerprints: [{ name, sha256 }]
@@ -673,7 +674,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         const kind = kindOf(f);
         // (0.6.217) Attached files' fingerprints (SHA-256), for the known-malware list (src/intel/feeds.js hashHit) and
         // the re-check index (src/recheck.js): the hash of the bytes, nothing else; never stored readable.
-        if (!f.inline && sha256s.length < SHA_MAX) sha256s.push({ name, sha256: crypto.createHash('sha256').update(buf).digest('hex') });
+        if (!f.inline && sha256s.length < SHA_MAX) sha256s.push(Object.assign({ name, sha256: crypto.createHash('sha256').update(buf).digest('hex') }, keepBytes ? { buf } : {}));
         // (0.6.217) A program by its content (kindOf: an EXE renamed "invoice.pdf", an ELF, a Mac program). A name that
         // already says a program got its sign above (risky-attachment, double-extension); the content check catches the
         // name that lies.

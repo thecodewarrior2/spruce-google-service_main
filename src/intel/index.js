@@ -7,6 +7,7 @@ const { createRdap } = require('./rdap');
 const { createOwnership } = require('./ownership');
 const { createWhois } = require('./whois');
 const { sslblFeeds } = require('./sslbl');
+const { createYara } = require('./yara');
 const { createCompanyIndex } = require('./companies');
 const { createSafeBrowsingKey } = require('./sbkey');
 const { createSbLists } = require('./sbupdate');
@@ -75,6 +76,8 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         // (0.6.47) With WHOIS for a registrant RDAP leaves blank (port 43; the domain name only).
         ownership: createOwnership({ http, store, engine, rdapServer: (tld) => rdap.serverFor(tld), whois: offline || fetchImpl ? null : createWhois(), learn: companies.learn }),   // (no WHOIS with a made-up fetch: tests)
         companies,
+        // (0.6.225) The YARA scan of attachments (off by default): YARAify's public rules, run inside the service.
+        yara: createYara({ cfg, store, http, keys: { abusech: keys.abusech }, log, memoryHigh: () => { try { return require('../engine/attachments').memoryHigh(); } catch (e) { return false; } } }),
         // the look-alike watch's lookups (0.5.36): candidate names only, to Cloudflare's public resolver
         dnsCheck: cfg.lookalikeWatch ? createDnsCheck({ http }) : null,
         http

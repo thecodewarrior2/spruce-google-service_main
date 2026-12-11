@@ -295,6 +295,32 @@ function mailRecordsOf(reader, facts, verified, orgDomains) {
     return Promise.race([look, late]).finally(() => clearTimeout(timer));
 }
 
+// (0.6.225) The YARA scan's finds (src/intel/yara.js) as signs: a rule naming a malware family, or ClamAV naming the file
+// malware in YARAify's earlier scan of it: 5. Any other rule: shown, not counted yet (weight 0, measured).
+const YARA_WAIT_MS = 8000;
+function yaraSigns(hits) {
+    const out = [];
+    const fam = [], clam = [], general = [];
+    for (const h of hits || []) {
+        const f = (h.matches || []).find(m => m.family);
+        if (f) fam.push({ h, m: f });
+        else if ((h.clamav || []).length) clam.push(h);
+        else if ((h.matches || []).length) general.push(h);
+    }
+    if (fam.length) {
+        const { h, m } = fam[0];
+        out.push({ weight: 5, kind: 'attachment-yara-malware', text: `The attachment ${h.name} matches the YARA rule ${m.rule}, which names the malware family ${m.family} (YARAify's public rules, abuse.ch${m.via === 'YARAify' ? ', from YARAify\'s earlier scan of the same file' : ''}). The file was scanned inside the service; it was sent nowhere.${fam.length > 1 ? ` ${fam.length - 1} more attached file${fam.length > 2 ? 's match' : ' matches'} such a rule.` : ''}` });
+    } else if (clam.length) {
+        const h = clam[0];
+        out.push({ weight: 5, kind: 'attachment-yaraify-known', text: `The attachment ${h.name} is a file YARAify (abuse.ch) has scanned before: ClamAV names it ${h.clamav.slice(0, 2).join(', ')}. Only its fingerprint was looked up; the file was sent nowhere.` });
+    }
+    if (general.length && !fam.length && !clam.length) {
+        const h = general[0];
+        out.push({ weight: 0, kind: 'attachment-yara-rule', text: `The attachment ${h.name} matches the YARA rule${h.matches.length > 1 ? 's' : ''} ${h.matches.slice(0, 3).map(m => m.rule).join(', ')} (YARAify's public rules, abuse.ch: a general rule, naming no malware family). Not counted yet: being measured.` });
+    }
+    return out;
+}
+
 // The extension's emailContentSignals: links flagged dangerous (hidden links not counted). 5 when two or more,
 // or every link, are dangerous; else 3.
 // (0.6.25) The links sign has one weight however many links are flagged, set by the worst of them:
@@ -501,9 +527,11 @@ async function analyzeOnce(facts, ctx = {}) {
     // as a picture under a line or two of text isn't missed. The AI is given them only where it was before (aiPictures).
     const shortNotePicture = shortNoteWithPicture(facts, { inside, relay: !!relay });
     const readPictures = aiPictures || fullPictures || shortNotePicture;
+    // (0.6.225) The YARA scan of attachments (src/intel/yara.js; off by default): not for allowlisted senders' mail.
+    const yaraOn = !ctx.trusted && !!(ctx.intel && ctx.intel.yara && typeof ctx.intel.yara.on === 'function' && ctx.intel.yara.on());
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
         : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false,
-            ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}), adultPictures: ctx.adultPictures === 'on' }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
+            ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}), adultPictures: ctx.adultPictures === 'on', keepBytes: yaraOn }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
     // (0.6.106) Links in quote markup count as the email's own unless the conversation is real (Gmail's thread holds an
     // earlier message): In-Reply-To and References are the sender's to write, so a new email with a made-up one could
     // set its lure's links apart as "an earlier message", judged only by their lookups.
@@ -538,9 +566,14 @@ async function analyzeOnce(facts, ctx = {}) {
     const headerLookP = ctx.trusted ? Promise.resolve({ signs: [], hits: [] }) : HeaderIntel.headerLookups(ctx.intel || null, facts, { orgDomains: ctx.orgDomains || [] }).catch(() => ({ signs: [], hits: [] }));
     const net = await networkChecks(E, ctx.trusted ? null : (ctx.intel || null), facts, judged, Object.assign({}, ctx, { orgDomains: ctx.orgDomains || [] }))
         .catch(() => ({ signals: [], checks: { failed: true } }));
+    // (0.6.225) The YARA scan: the fingerprinted files with their bytes, then the bytes dropped (never kept with the record).
+    const yaraItems = (att.sha256s || []).filter(a => a.buf);
+    const yaraP = yaraOn && yaraItems.length ? ctx.intel.yara.scanFiles(yaraItems, { deadline: Date.now() + YARA_WAIT_MS }).catch(() => []) : Promise.resolve([]);
     const routeLook = await routeLookP;
     const headerLook = await headerLookP;
     const hashHits = await hashLookP;
+    const yaraHits = await yaraP;
+    for (const a of att.sha256s || []) delete a.buf;
     const landing = await landingP;
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
@@ -631,6 +664,7 @@ async function analyzeOnce(facts, ctx = {}) {
         ...(inside ? [] : route.signs), ...routeLook.signs, ...headerLook.signs,
         // (0.6.217) An attached file whose fingerprint (SHA-256) is on the known-malware list: the file itself is known
         // malware, whatever its name. One sign, naming up to 2 files. The matching is local: the file was sent nowhere.
+        ...yaraSigns(yaraHits),
         ...(hashHits.length ? [{ weight: 5, kind: 'attachment-on-list', text: hashHits.length === 1
             ? `The attachment ${hashHits[0].name} is a file ${hashHits[0].list} knows as malware: its fingerprint (the SHA-256 of its bytes) is on the list. The file itself was sent nowhere.`
             : `The attachments ${hashHits.slice(0, 2).map(x => x.name).join(' and ')} are files ${hashHits[0].list} knows as malware: their fingerprints (the SHA-256 of their bytes) are on the list. The files themselves were sent nowhere.` }] : []),

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.225: A YARA scan of attached files, inside the service (off by default)
+
+- **The YARA scan of attachments** (Settings → Policy, "Attached files"; `YARA_SCAN`; off by default): YARAify's public
+  rules (abuse.ch, CC0, about 2,100 community-written rules) are downloaded once a day and run with YARA-X (VirusTotal's
+  open-source engine, BSD-3, a library inside the service: not the VirusTotal service) on each attached file, up to 10
+  an email. **No file is sent anywhere.** Files inside an archive aren't scanned yet.
+  - A rule that names a malware family: a sign of 5, naming the file, the rule and the family. Any other rule ("packed",
+    "obfuscated"): shown on the email, not counted yet, so its false alarms can be seen first.
+  - With the abuse.ch Auth-Key added, a program, script, archive, Office file or PDF has only its SHA-256 fingerprint
+    looked up in YARAify first (never the file; it is never uploaded). What YARAify already found on it counts the same
+    way; ClamAV's names count 5, its "potentially unwanted" ones don't.
+  - Each file's answer is kept by its fingerprint (a day, or until the rules change), so a file sent to many people is
+    scanned once.
+  - Each rule file is built alone at the daily download; one that doesn't build is left out (9 of 2,113 now). Built, the
+    rules use about 160 MB of the worker's memory; when the worker is short of memory they aren't built and files aren't
+    scanned (Settings → Policy says so). The worker's memory isn't raised by this version.
+  - Like all abuse.ch data, never used for retraining.
+- How email is judged changes (when it's on): the checks level is raised, so recent delivered mail is checked again after
+  the update.
+
+
 ## 0.6.224: The dangerous link is named; a user name in a link isn't a disguise by itself; abuse.ch's SSL Blacklist
 
 - **"Flagged as dangerous" names the link:** the text the reader sees and the site it goes to (the first two of the worst),

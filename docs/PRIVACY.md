@@ -329,6 +329,12 @@ can be turned off):
   matched against are the ones the site check already gets from Cloudflare, and the certificate a link's server shows when
   Follow links connects to it (its SHA-1 fingerprint, not kept beyond the link's Follow links answer). Like all abuse.ch
   data, not used for retraining.
+- The YARA scan of attachments (0.6.225, off by default): YARAify's rules (abuse.ch, CC0) are one file downloaded once a
+  day; the attached files are scanned inside the service by YARA-X (an open-source library: no network of its own) and
+  **never sent anywhere**, never uploaded to YARAify or VirusTotal. With the abuse.ch Auth-Key, the SHA-256 fingerprint of
+  a program, script, archive, Office file or PDF (nothing else about the file or the email) is looked up in YARAify. Each
+  file's answer (the rules matched, by name) is kept by its fingerprint for a day; the file's bytes are dropped as soon as
+  the email is checked. Like all abuse.ch data, not used for retraining.
 - URLhaus, ThreatFox and MalwareBazaar's recent files (abuse.ch, 0.5.37 and 0.6.217, off by default): abuse.ch's
   terms of use, for not-for-profit use with a free Auth-Key; their data may not be used to train or improve an AI
   model, so the retraining export leaves out what they found (Spamhaus's data likewise).

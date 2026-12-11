@@ -316,7 +316,7 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
 // (0.6.193) The sub-labels of SPRUCE/Moved: what a moved email was classified as.
 const MOVED_CLASSES = ['Phishing', 'Spam', 'Adult', 'Suspicious'];
-const POLICY_KEYS = ['mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
+const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
@@ -425,11 +425,11 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
             : bad(`The AI suspicious line is from 50% to the move threshold (${pc(ceiling)}). To go higher, raise the move threshold first.`);
     }
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') {
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' || key === 'yaraScan') {
         if (v === true || v === false) return v;
         const t = String(v).trim().toLowerCase();
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
-            : bad({ landingPage: 'Landing page is on or off.', certWatch: 'Certificate logs is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
+            : bad({ yaraScan: 'The YARA scan of attachments is on or off.', landingPage: 'Landing page is on or off.', certWatch: 'Certificate logs is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
     }
     // (0.6.222) 'off' (kept as -1): the domain-wide brake is off.
     if (key === 'brakePerHour') { if (/^\s*off\s*$/i.test(String(v)) || Number(v) === -1) return -1; const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, off, or a whole number of moves an hour from 10 to 100,000.'); }
@@ -455,7 +455,7 @@ function policyWords(key, v) {
     if (key === 'brakePerHour') return Number(v) === -1 ? 'off (moving never stops on its own)' : Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays' || key === 'answersLogDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
-    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') return v ? 'on' : 'off';
+    if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' || key === 'yaraScan') return v ? 'on' : 'off';
     return String(v);
 }
 
@@ -795,6 +795,9 @@ class Service {
             : key === 'landingPage' ? (value
                 ? `${by} turned on Landing page on the dashboard (${how}): ${this.cfg.followLinks === 'short' || this.cfg.followLinks === 'all' ? 'the' : 'once Follow links is on, the'} page a followed link in an outside email ends on is asked for once (one GET, at most 5 seconds and 512 KB, no cookies, nothing run, no form sent, nothing else on it fetched) and read for a password field, a sign-in form sending elsewhere, the brand it names and whether its site is that brand's, and a parked or error page. A sign-in address Follow links never follows (login, verify…) is read without its query string, never when its path looks like it carries a one-time code. Only those answers are kept (a day); the signs they make weigh 0 (measured, not counted). The page's site sees a request from Google Cloud.`
                 : `${by} turned off Landing page on the dashboard (${how}): no page a link leads to is read any more.`)
+            : key === 'yaraScan' ? (value
+                ? `${by} turned on the YARA scan of attachments on the dashboard (${how}): YARAify's public rules (abuse.ch) are downloaded once a day and run on attached files inside the service; no file is sent anywhere (with the abuse.ch key, only a file's fingerprint is looked up).`
+                : `${by} turned off the YARA scan of attachments on the dashboard (${how}): attached files aren't scanned with YARA rules any more.`)
             : key === 'certWatch' ? (value
                 ? `${by} turned on Certificate logs on the dashboard (${how}): ${this.cfg.lookalikeWatch ? 'once a day' : 'once the look-alike watch is on (LOOKALIKE_WATCH), once a day'}, crt.sh (a public search of the Certificate Transparency logs) is asked for new certificates whose names contain your domain's name; a domain whose own name imitates yours joins Settings → Look-alikes, marked "found in certificate logs", with the same alert and sign as one the DNS watch finds. Only your domain's name is sent, to crt.sh.`
                 : `${by} turned off Certificate logs on the dashboard (${how}): crt.sh isn't asked any more; the look-alikes it found stay on the list.`)
@@ -3780,6 +3783,10 @@ class Service {
             // What the downloads added: delivered mail that has it is checked again (0.5.35).
             const added = takeAdded(out);
             if (added.length) { try { out.recheck = await this.recheckFromLists(added); } catch (e) { out.recheck = { error: String(e.message || e).slice(0, 200) }; this.log.error('re-check, finding the emails:', e); } }
+        }
+        // (0.6.225) YARAify's rules, once a day, when the YARA scan of attachments is on.
+        if (this.intel && this.intel.yara && this.intel.yara.on()) {
+            try { out.yara = await this.intel.yara.sync(); } catch (e) { out.yara = { error: String(e.message || e).slice(0, 200) }; this.log.error('YARA rules:', e); }
         }
         if (sbLists) out.sbLists = sbLists;
         // (0.6.199) The FTC's reported numbers: the past days not yet downloaded (with a key saved).

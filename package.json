@@ -1,8 +1,8 @@
 {
   "name": "spruce-gmail-service",
-  "version": "0.6.224",
+  "version": "0.6.225",
   "installLevel": 12,
-  "checksLevel": 145,
+  "checksLevel": 146,
   "private": true,
   "description": "S.P.R.U.C.E+ for a whole Google Workspace domain: checks every new email with the extension's own checks and AI model, and moves suspicious ones to Spam (or only records them, in monitor mode), with an admin dashboard.",
   "license": "UNLICENSED",
@@ -22,6 +22,7 @@
   "dependencies": {
     "@google-cloud/firestore": "^9.4.0",
     "@tesseract.js-data/eng": "1.0.0",
+    "@virustotal/yara-x": "1.25.0",
     "fflate": "^0.8.3",
     "google-auth-library": "^11.3.3",
     "htmlparser2": "^12.0.0",

@@ -78,14 +78,17 @@ function createHttp({ fetch: fetchImpl = fetch, now = () => Date.now(), parallel
                     if (n > maxBytes) { ctl.abort(); throw new Error(`${host}: the answer is larger than ${maxBytes} bytes`); }
                     chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
                 }
-                return Buffer.concat(chunks).toString('utf8');
+                return Buffer.concat(chunks);
             } finally { clearTimeout(timer); }
         };
-        const text = () => once || (once = read());
+        const bytes = () => once || (once = read());
+        const text = async () => (await bytes()).toString('utf8');
         return new Proxy(res, {
             get(t, p) {
                 if (p === 'text') return text;
                 if (p === 'json') return async () => JSON.parse(await text());
+                // (0.6.225) a binary answer (YARAify's rules zip), within the same limits
+                if (p === 'arrayBuffer') return async () => { const b = await bytes(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
                 const v = Reflect.get(t, p, t);
                 return typeof v === 'function' ? v.bind(t) : v;
             }
