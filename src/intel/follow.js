@@ -222,6 +222,8 @@ function createFollower({ engine, store = null, log = console, request = null, r
         if (late.unref) late.unref();
         const req = lib.request(u, { method: page ? 'GET' : method, lookup, timeout: HOP_MS, headers: { 'user-agent': UA, accept: page ? 'text/html' : '*/*' }, agent: false }, (res) => {
             const out = { status: res.statusCode, location: res.headers.location || null, retryAfter: res.headers['retry-after'] || null };
+            // (0.6.224) The certificate the server showed (HTTPS): its SHA-1 fingerprint only, for abuse.ch's SSL Blacklist.
+            try { const c = res.socket && typeof res.socket.getPeerCertificate === 'function' ? res.socket.getPeerCertificate() : null; if (c && c.fingerprint) out.certSha1 = String(c.fingerprint).replace(/:/g, '').toLowerCase(); } catch (e) { /* none */ }
             if (!page || !/^text\/html\b/i.test(String(res.headers['content-type'] || ''))) { clearTimeout(late); res.destroy(); resolveP(out); return; }   // the body is never read
             const chunks = []; let size = 0, over = false;
             const done = () => { if (over) return; over = true; clearTimeout(late); res.destroy(); out.html = Buffer.concat(chunks).toString('utf8'); resolveP(out); };
@@ -284,7 +286,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
             if (c && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
         }
         let cur = start, pageSteps = 0;
-        const hops = [], until = Math.min(Date.now() + LINK_MS, Number.isFinite(o.until) ? o.until : Infinity);
+        const hops = [], certs = [], until = Math.min(Date.now() + LINK_MS, Number.isFinite(o.until) ? o.until : Infinity);
         for (let i = 0; i < MAX_HOPS; i++) {
             if (i > 0 && Date.now() >= until) { stats.late = (stats.late || 0) + 1; break; }   // (0.6.171) where it got to
             if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
@@ -305,6 +307,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
                 return failed(key);
             }
             hops.push(host);
+            if (r.certSha1 && certs.length < MAX_HOPS && !certs.some(c => c.sha1 === r.certSha1)) certs.push({ host, sha1: r.certSha1 });
             let next;
             if (!(r.status >= 300 && r.status < 400) || !r.location) {
                 // (0.6.135) 'all' only: a web page that sends its reader on by itself (a meta refresh, a written-out script
@@ -331,7 +334,9 @@ function createFollower({ engine, store = null, log = console, request = null, r
             // the ones never followed); otherwise it is where the link leads, unrequested.
             if (!eligible(cur, '', o)) break;
         }
-        const value = cur !== start ? Object.assign({ final: cur.slice(0, 2000), hops }, pageSteps ? { pageSteps } : {}) : null;
+        // (0.6.224) A link that went nowhere else still has its server's certificate (final: null, certs).
+        const value = cur !== start ? Object.assign({ final: cur.slice(0, 2000), hops }, pageSteps ? { pageSteps } : {}, certs.length ? { certs } : {})
+            : certs.length ? { final: null, hops, certs } : null;
         memory.set(key, { at: now(), value });
         if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});

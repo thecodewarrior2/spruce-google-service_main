@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.224: The dangerous link is named; a user name in a link isn't a disguise by itself; abuse.ch's SSL Blacklist
+
+- **"Flagged as dangerous" names the link:** the text the reader sees and the site it goes to (the first two of the worst),
+  so you no longer have to find it.
+- **A user name before a link's site** (https://name@site.example/…) is dangerous only when it pretends to be a site or a
+  brand (https://paypal.com@login-review.example/: the reader sees paypal.com, the link goes elsewhere). An ordinary user
+  name there is a caution, not counted.
+- **abuse.ch's SSL Blacklist** (free, CC0, no key; on with the phishing lists, `SSLBL_LISTS=off` turns it off): the
+  certificates botnet control servers use, and the servers seen with one in the past 30 days, downloaded once a day.
+  - A link whose site is at such a server's address (from the site check's own Cloudflare answer), or whose server showed
+    such a certificate when Follow links connected to it: dangerous (5).
+  - The sender's domain at such an address: a sign of 5. The server that delivered the email to Gmail being one: a sign
+    of 5 (the other lists' hits on that server stay measured).
+  - Nothing about any email is sent; like all abuse.ch data, never used for retraining.
+- How email is judged changes: the checks level is raised, so recent delivered mail is checked again after the update.
+
+
 ## 0.6.223: A Reply-To in the sender's own headers keeps the sender confirmed
 
 - **Fix 1 of the rules scan (variant b, the maintainer's choice).** A Reply-To at another organization that the sender's

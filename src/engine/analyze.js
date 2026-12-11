@@ -226,13 +226,15 @@ async function followLinks(E, judged, follower, who = {}, facts = null) {
     }));
     for (let k = 0; k < chosen.length; k++) {
         const j = chosen[k], r = answers[k];
+        // (0.6.224) The certificates the link's servers showed (Follow links), for the SSL Blacklist (network.js).
+        if (r && Array.isArray(r.certs) && r.certs.length) j.followed = Object.assign({}, j.followed, { certs: r.certs.slice(0, 6) });
         if (!r || !r.final) continue;
         j.finalUrl = dotless(r.final);
         // (0.6.134) And the sites in between (a short link to a redirect site to the destination): checked against the lists
         // and Cloudflare too (network.js), and kept for the re-checks, so a list that adds one later finds the email.
         const hostOf0 = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { return ''; } };
         const ends = new Set([hostOf0(j.url), hostOf0(j.finalUrl)]);
-        j.followed = Object.assign({ hops: r.hops.length, via: [...new Set((r.hops || []).map(h => String(h || '').toLowerCase().replace(/\.+$/, '')).filter(h => h && !ends.has(h)))].slice(0, 4) }, j.viaTracker ? { tracker: true } : {});
+        j.followed = Object.assign({ hops: r.hops.length, via: [...new Set((r.hops || []).map(h => String(h || '').toLowerCase().replace(/\.+$/, '')).filter(h => h && !ends.has(h)))].slice(0, 4) }, j.viaTracker ? { tracker: true } : {}, r.certs && r.certs.length ? { certs: r.certs.slice(0, 6) } : {});
         // (0.6.219) A tracker link is judged again from scratch by where it ends: its text against the destination.
         if (j.viaTracker) { j.severity = null; j.reason = null; }
         let reason = null;
@@ -318,7 +320,15 @@ function linkSignals(judged) {
     const n = danger.length, total = web.length;
     const count = n === total ? (n === 1 ? 'Its only link is' : `All ${n} of its links are`) : `${n} of its ${total} links ${n === 1 ? 'is' : 'are'}`;
     const tail = bad.length ? '' : low.length ? ' Its site is new or has a low reputation.' : ' Nothing is known against the site (not blocked, listed or new), so it counts 2.';
-    return [{ weight, kind: 'dangerous-links', text: `${count} flagged as dangerous${why ? ` (${why})` : ''}.${tail}` }];
+    // (0.6.224) Which links: their text as the reader sees it and the site each goes to (the first two of the worst).
+    const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+    const named = worst.slice(0, 2).map(d => {
+        const text = String(d.text || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+        const host = hostOf(d.finalUrl || d.url) || String(d.url || '').slice(0, 60);
+        return text && text.toLowerCase() !== host.toLowerCase() ? `"${text}", which goes to ${host}` : host;
+    }).filter(Boolean);
+    const which = named.length ? ` The link${named.length > 1 ? 's' : ''}: ${named.join('; ')}${worst.length > named.length ? `, and ${worst.length - named.length} more` : ''}.` : '';
+    return [{ weight, kind: 'dangerous-links', text: `${count} flagged as dangerous${why ? ` (${why})` : ''}.${which}${tail}` }];
 }
 
 // (0.5.64) Whose the sender's domain is (src/intel/ownership.js), only when the sender's name claims a brand

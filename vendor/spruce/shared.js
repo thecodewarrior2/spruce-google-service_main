@@ -251,8 +251,17 @@ function detectLinkProblem(visibleText, originalUrl, finalUrl, trackerDomains, f
     try { dest = new URL(finalUrl); } catch (e) { return null; }
     const host = dest.hostname.toLowerCase();
 
+    // (0.6.224) A user name (or a password) before the site in a link's address (https://name@site.example/…) is a disguise
+    // only when it pretends to be a site or a brand (https://paypal.com@evil.example/: the reader sees paypal.com, the link
+    // goes to evil.example): then dangerous. An ordinary user name there isn't deception: a caution, not counted.
     if (dest.username || dest.password) {
-        return 'link hides its real destination behind a username/password prefix';
+        let who = '';
+        try { who = decodeURIComponent(`${dest.username}${dest.password ? ':' + dest.password : ''}`).toLowerCase(); } catch (e) { who = String(dest.username || '').toLowerCase(); }
+        const looksLikeSite = /(^|[^a-z0-9])(www\.|https?:)/.test(who) || /[a-z0-9-]+\.[a-z]{2,}(?:$|[\/:?#.])/.test(who);
+        let claimsBrand = false;
+        try { claimsBrand = !!displayNameBrand(who.replace(/[._:%-]+/g, ' '), 'x@unknown.example'); } catch (e) { claimsBrand = false; }
+        if (looksLikeSite || claimsBrand) return `link hides its real destination behind a username/password prefix: it shows "${who.slice(0, 60)}" before the @, but goes to ${host}`;
+        return `link's address has a user name before its site (${host}), not a disguise on its own`;
     }
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) {
         return 'link points to a raw IP address instead of a domain name';

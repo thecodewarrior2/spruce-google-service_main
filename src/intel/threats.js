@@ -86,7 +86,8 @@ function createThreats({ http, cfg, engine, version = '0', sbKey = null, store =
         const ips = (sec.Answer || []).filter(a => a.type === 1 || a.type === 28).map(a => String(a.data || ''));
         if (sec.Status === 0) {
             if (ips.some(ip => SINKHOLE_RE.test(ip))) return { verdict: 'unsafe', by: 'Cloudflare Security', reason: 'Cloudflare Security blocks it as malware or phishing' };
-            return { verdict: ips.length ? 'clean' : 'unknown', by: 'Cloudflare Security' };
+            // (0.6.224) and the site's addresses (at most 8), for the SSL Blacklist's botnet control servers (network.js)
+            return Object.assign({ verdict: ips.length ? 'clean' : 'unknown', by: 'Cloudflare Security' }, ips.length ? { ips: ips.slice(0, 8) } : {});
         }
         if (sec.Status === 3) {
             const ref = await doh(CF_REFERENCE, host);

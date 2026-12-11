@@ -245,10 +245,18 @@ async function routeLookups(intel, server) {
         if (intel.spamhaus && intel.spamhaus.checkDomains) jobs.push(intel.spamhaus.checkDomains([server.org]).then(m => { const r = m.get(server.org); if (r && r.dbl) found.push(`Spamhaus DBL (${r.dbl.list})`); }).catch(() => {}));
         if (intel.feeds && intel.feeds.domainHit) jobs.push(intel.feeds.domainHit(server.name).then(n => { if (n) found.push(n); }).catch(() => {}));
     }
-    if (intel.feeds && intel.feeds.ipHit) jobs.push(intel.feeds.ipHit(server.ip).then(n => { if (n) found.push(n); }).catch(() => {}));
+    // (0.6.224) Every list the address is on (ipLists), so the SSL Blacklist's is seen even when another list has it too.
+    if (intel.feeds && (intel.feeds.ipLists || intel.feeds.ipHit)) jobs.push((intel.feeds.ipLists ? intel.feeds.ipLists(server.ip) : intel.feeds.ipHit(server.ip).then(n => (n ? [n] : [])))
+        .then(ns => { for (const n of ns || []) if (n) found.push(n); }).catch(() => {}));
     await Promise.all(jobs);
     const lists = [...new Set(found)];
-    const signs = lists.length ? [{ weight: 0, kind: 'route-server-listed', text: `The server that delivered it to Gmail (${server.name || 'no name'}, ${server.ip}) is on ${lists.join(', ')}. Not counted yet: being measured.` }] : [];
+    const { isSslbl } = require('../intel/sslbl');
+    const c2 = lists.filter(isSslbl), others = lists.filter(n => !isSslbl(n));
+    const signs = [];
+    // (0.6.224) A botnet control server (abuse.ch's SSL Blacklist: seen with a certificate botnets use) delivering mail:
+    // counted, 5, as the maintainer asked ("block it"). The other lists stay measured.
+    if (c2.length) signs.push({ weight: 5, kind: 'route-server-c2', text: `The server that delivered it to Gmail (${server.name || 'no name'}, ${server.ip}) is a botnet control server on ${c2.join(', ')}: it has used a certificate known to be malware's.` });
+    if (others.length) signs.push({ weight: 0, kind: 'route-server-listed', text: `The server that delivered it to Gmail (${server.name || 'no name'}, ${server.ip}) is on ${others.join(', ')}. Not counted yet: being measured.` });
     return { signs, found: lists };
 }
 

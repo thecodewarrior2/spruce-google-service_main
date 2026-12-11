@@ -324,6 +324,11 @@ can be turned off):
 - HaGeZi Threat Intelligence Feeds: GPL-3.0 (the list is used by the service, not redistributed).
 - TweetFeed: CC0 1.0.
 - Sefinek: MIT.
+- The SSL Blacklist (abuse.ch, 0.6.224, on with the phishing lists): CC0 for any use (abuse.ch terms of use, 3.4), no key;
+  two files downloaded once a day (sslblacklist.csv, sslipblacklist.csv), nothing about any email sent. The addresses it is
+  matched against are the ones the site check already gets from Cloudflare, and the certificate a link's server shows when
+  Follow links connects to it (its SHA-1 fingerprint, not kept beyond the link's Follow links answer). Like all abuse.ch
+  data, not used for retraining.
 - URLhaus, ThreatFox and MalwareBazaar's recent files (abuse.ch, 0.5.37 and 0.6.217, off by default): abuse.ch's
   terms of use, for not-for-profit use with a free Auth-Key; their data may not be used to train or improve an AI
   model, so the retraining export leaves out what they found (Spamhaus's data likewise).

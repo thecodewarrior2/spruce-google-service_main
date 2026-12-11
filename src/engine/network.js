@@ -157,6 +157,28 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         allowedHits
     ]);
     checks.lists = !!intel.feeds;
+    // (0.6.224) abuse.ch's SSL Blacklist: a site (a link's, or the sender's domain's) whose address is a botnet control
+    // server's, as the site check found it (Cloudflare's answer), or a link whose server showed a certificate botnets use,
+    // when Follow links connected to it (follow.js). Either makes the link dangerous (5); the sender's domain, a sign of 5.
+    const { isSslbl } = require('../intel/sslbl');
+    const c2Of = new Map();
+    if (intel.feeds && intel.feeds.ipLists) {
+        await Promise.all([...hostResults.entries()].map(async ([h, r]) => {
+            for (const ip of (r && r.ips) || []) {
+                const name = ((await intel.feeds.ipLists(ip).catch(() => [])) || []).find(isSslbl);
+                if (name) { c2Of.set(h, { ip, name }); return; }
+            }
+        }));
+    }
+    const certOf = new Map();
+    if (intel.feeds && intel.feeds.certHit) {
+        await Promise.all(web.map(async j => {
+            for (const c of (j.followed && j.followed.certs) || []) {
+                const name = await intel.feeds.certHit(c.sha1).catch(() => null);
+                if (name) { certOf.set(j, { host: c.host, name }); return; }
+            }
+        }));
+    }
     if (shResults.size) checks.spamhaus = shResults.size;
     const shOf = (u) => { const h = hostOf(u); return h ? shResults.get(h) : null; };
 
@@ -173,6 +195,9 @@ async function networkChecks(E, intel, facts, judged, ctx) {
         if (listed && !isReport(listed)) found.push(`listed as phishing by ${listed}${on}`);
         const sh = shOf(j.finalUrl || j.url) || (followedShort(j) ? null : shOf(j.url));
         if (sh && sh.dbl && sh.dbl.severity === 'danger') found.push(`listed by Spamhaus's Domain Blocklist (${sh.dbl.list})`);
+        const cert = certOf.get(j);
+        if (cert) found.unshift(`its site (${cert.host}) showed a certificate botnet control servers use (${cert.name})`);
+        for (const h of [hostOf(j.finalUrl), followedShort(j) ? '' : hostOf(j.url)]) { const c = h && c2Of.get(h); if (c) { found.unshift(`its site (${h}) is at a botnet control server's address, ${c.ip} (${c.name})`); break; } }
         if (found.length) { j.severity = 'danger'; j.reason = found[0]; j.network = true; }
         else if (listed) {
             reported.push({ j, by: listed });
@@ -380,6 +405,9 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     if (sd && sd.verdict === 'unsafe') signals.push({ weight: 5, kind: 'sender-domain-blocked', text: `The sender's domain ${senderDomain} is blocked by Cloudflare Security as malware or phishing.` });
     else if (senderDomainListed && isReport(senderDomainListed)) signals.push({ weight: 2, kind: 'sender-domain-reported', text: `The sender's domain ${senderDomain} was reported as phishing or malware by ${senderDomainListed} (community reports).` });
     else if (senderDomainListed) signals.push({ weight: 5, kind: 'sender-domain-listed', text: `The sender's domain ${senderDomain} is listed as phishing by ${senderDomainListed}.` });
+    // (0.6.224) The sender's domain (or its organization's) at a botnet control server's address (the SSL Blacklist).
+    const sc2 = c2Of.get(senderDomain) || (senderReg ? c2Of.get(senderReg) : null);
+    if (sc2) signals.push({ weight: 5, kind: 'sender-domain-c2', text: `The sender's domain ${senderDomain} is at a botnet control server's address, ${sc2.ip} (${sc2.name}: a server seen with a certificate known to be malware's).` });
     if (reported.length) {
         const r = reported[0], host = hostOf(r.j.finalUrl || r.j.url);
         signals.push({ weight: 2, kind: 'reported-link', text: `${reported.length === 1 ? `A link's site (${host}) was` : `${reported.length} links' sites were`} reported as phishing or malware by ${r.by} in the last 30 days (community reports: a sign, not proof).` });

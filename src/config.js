@@ -201,6 +201,8 @@ function loadConfig(env = process.env) {
         gapsAlertDay: Math.min(1000, Math.max(1, Math.round(num(env.GAPS_ALERT_DAY, 10)))),
         gapsAlertMailbox: Math.min(1000, Math.max(1, Math.round(num(env.GAPS_ALERT_MAILBOX, 3)))),
         phishingLists: bool(env.PHISHING_LISTS, true),
+        // (0.6.224) abuse.ch's SSL Blacklist (src/intel/sslbl.js): free, no key; on with the phishing lists.
+        sslblLists: bool(env.SSLBL_LISTS, true),
         siteAge: bool(env.SITE_AGE, true),
         // Records
         store: env.STORE || (demo ? 'memory' : 'firestore'),

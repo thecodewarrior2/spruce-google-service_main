@@ -6,6 +6,7 @@ const { createFeeds } = require('./feeds');
 const { createRdap } = require('./rdap');
 const { createOwnership } = require('./ownership');
 const { createWhois } = require('./whois');
+const { sslblFeeds } = require('./sslbl');
 const { createCompanyIndex } = require('./companies');
 const { createSafeBrowsingKey } = require('./sbkey');
 const { createSbLists } = require('./sbupdate');
@@ -63,7 +64,7 @@ function createIntel({ cfg, store, engine, fetch: fetchImpl, version = '0', log 
         // Spamhaus's DBL and ZRD (0.5.37; off by default): looked up per email when on, with a key.
         spamhaus,
         // the phishing lists, and abuse.ch's when it is on with a key (0.5.37), and Lumu's incidents (0.6.132)
-        feeds: cfg.phishingLists ? createFeeds({ http, store, engine, log, extra: () => [...abusechFeeds({ cfg, key: keys.abusech, http }), ...lumuFeeds({ cfg, key: keys.lumu, http, history: lumuHistory })] }) : null,
+        feeds: cfg.phishingLists ? createFeeds({ http, store, engine, log, extra: () => [...abusechFeeds({ cfg, key: keys.abusech, http }), ...lumuFeeds({ cfg, key: keys.lumu, http, history: lumuHistory }), ...sslblFeeds({ cfg, http })] }) : null,
         lumuHistory,
         // (0.6.199) the numbers reported to the FTC's Do Not Call list, the last 30 days: downloaded while a key is saved
         ftc: offline ? null : createFtc({ http, store, key: keys.ftc, log }),
