@@ -77,7 +77,7 @@ function fetchPage(url, { lookup = checkedLookup(dns.lookup), timeoutMs = PAGE_M
             res0 = res;
             const out = { status: res.statusCode };
             // (0.6.163) A redirect is never followed: only its target's host is noted.
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { try { out.redirectHost = new URL(res.headers.location, u).hostname.toLowerCase().replace(/\.$/, '').slice(0, 253); } catch (e) { /* none */ } }
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { try { out.redirectHost = new URL(res.headers.location, u).hostname.toLowerCase().replace(/\.$/, '').slice(0, 253); out.redirectTo = new URL(res.headers.location, u).href.slice(0, 2048); } catch (e) { /* none */ } }
             if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(String(res.headers['content-type'] || ''))) { finish(null, out); return; }   // the body is never read
             const chunks = []; let size = 0;
             const done = () => { out.html = Buffer.concat(chunks).toString('utf8'); finish(null, out); };
@@ -316,7 +316,74 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
         await remember(key, value, CACHE_MS);
         return Object.assign({}, value, { from: 'network' });
     }
-    return { read, eligible, stats, PER_EMAIL };
+    // (0.6.227) A Google Form a QR code leads to (analyze.js qrCodeSign): what its questions ask for, read once, never sent or
+    // run. Only https://docs.google.com/forms/d/… and https://forms.gle/… (one redirect, only to such a form); the form is
+    // asked for at its own address with no query (no prefilled answers, no tracking). Kept a day per form, by a one-way hash:
+    // { asks: ['a password', …] } only, never the form's words. null when not read.
+    async function readForm(url) {
+        const target = formAddress(url);
+        if (!target) return null;
+        const key = crypto.createHash('sha256').update(`spruce-form|${target}`).digest('hex').slice(0, 32);
+        const mem = memory.get(key);
+        if (mem && now() - mem.at < (mem.value ? MEMORY_MS : FAIL_MS)) { stats.cached++; return mem.value; }
+        if (store && store.getCached) {
+            const c = await store.getCached('landing', key).catch(() => null);
+            if (c && Array.isArray(c.asks)) { stats.cached++; memory.set(key, { at: now(), value: c }); return c; }
+            if (c && c.failed) { stats.cached++; memory.set(key, { at: now(), value: null }); return null; }
+        }
+        if (now() - hour.start >= 3600 * 1000) hour = { start: now(), n: 0 };
+        if (hour.n >= PER_HOUR) { stats.refused++; return null; }
+        let page = target, r = null;
+        try {
+            for (let step = 0; step < 2; step++) {
+                hour.n++;
+                r = await ask(page);
+                stats.read++;
+                if (onRead) { try { await onRead(); } catch (e) { /* only a count */ } }
+                const st = Number(r && r.status) || 0;
+                if (st >= 300 && st < 400 && step === 0 && r.redirectTo) { const next = formAddress(r.redirectTo, true); if (!next) { r = null; break; } page = next; continue; }
+                break;
+            }
+        } catch (e) { r = null; stats.failed++; log.warn && log.warn(`Google Form: ${String(e && e.message || e).slice(0, 120)}`); }
+        if (!r || typeof r.html !== 'string' || (Number(r.status) || 0) >= 300) { await remember(key, null, FAIL_MS); return null; }
+        const value = { asks: formAsks(r.html) };
+        await remember(key, value, CACHE_MS);
+        return value;
+    }
+    return { read, readForm, eligible, stats, PER_EMAIL };
 }
 
-module.exports = { createLandingReader, fetchPage, parsePage, sendable, signInAddress, tokenLikePath, PAGE_MS, LANDING_MAX, PARSE_MS, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };
+// (0.6.227) A Google Form's own address, or null: https://docs.google.com/forms/d/<id>/viewform (no query), or a forms.gle
+// short link (unless onlyForm: then only the form itself, for the short link's redirect).
+function formAddress(url, onlyForm = false) {
+    let u;
+    try { u = new URL(String(url || '')); } catch (e) { return null; }
+    if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (host === 'forms.gle' && !onlyForm) { const m = /^\/([A-Za-z0-9_-]{6,40})\/?$/.exec(u.pathname); return m ? `https://forms.gle/${m[1]}` : null; }
+    if (host !== 'docs.google.com') return null;
+    const m = /^\/forms(?:\/u\/\d+)?\/d\/(e\/)?([A-Za-z0-9_-]{20,120})(?:\/|$)/.exec(u.pathname);
+    return m ? `https://docs.google.com/forms/d/${m[1] || ''}${m[2]}/viewform` : null;
+}
+// (0.6.227) What a form's questions ask for that a form has no business asking: sign-in details or numbers a thief uses. Read
+// from the question titles and descriptions in the page's text (Google writes them into the page, FB_PUBLIC_LOAD_DATA_).
+const FORM_ASKS = [
+    ['a password', /\b(pass ?words?|passcodes?|pass ?phrases?|contrase[nñ]as?|mot de passe)\b/i],
+    ['a sign-in code', /\b(verification|security|sign[\s-]?in|login|one[\s-]?time|2fa|mfa|authenticat\w*) codes?\b|\bpin( number| code)?\b/i],
+    ['a user name and sign-in', /\b(user ?names?|login (id|name|details|credentials)|sign[\s-]?in (details|credentials)|(account|login|school|network|e-?mail) credentials)\b/i],
+    ['a Social Security number', /\b(social security|ssn)\b/i],
+    ['a bank account or card number', /\b(bank account|account and routing|routing (and account )?numbers?|card numbers?|credit card|debit card|cvv|cvc|security code on (the|your) card|expiration date)\b/i],
+    ['a driver\'s license or passport number', /\b(driver'?s? licen[cs]e|passport) (numbers?|no\.?|#)/i]
+];
+function formAsks(html) {
+    let text = '';
+    const m = /FB_PUBLIC_LOAD_DATA_\s*=\s*(\[[\s\S]*?\]);\s*<\/script>/.exec(String(html || ''));
+    if (m) {
+        try { const strings = []; const walk = (x) => { if (typeof x === 'string') strings.push(x); else if (Array.isArray(x)) x.forEach(walk); }; walk(JSON.parse(m[1])); text = strings.join('\n'); } catch (e) { text = ''; }
+    }
+    if (!text) text = String(html || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+    text = text.slice(0, TEXT_MAX * 2);
+    return FORM_ASKS.filter(([, re]) => re.test(text)).map(([what]) => what);
+}
+
+module.exports = { formAddress, formAsks, createLandingReader, fetchPage, parsePage, sendable, signInAddress, tokenLikePath, PAGE_MS, LANDING_MAX, PARSE_MS, PER_EMAIL, PER_HOUR, PER_HOST_HOUR, CACHE_MS, FAIL_MS, UA };

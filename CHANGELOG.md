@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.227: A QR code counts only when where it leads isn't known to be safe
+
+- **A QR code alone no longer adds a point.** Its link is read and checked like any other; the QR code's own sign now depends on
+  what that check found:
+  - **3:** it leads to a Google Form that asks for a password, a sign-in code, a user name and sign-in, a Social Security
+    number, a bank account or card number, or a license or passport number.
+  - **1:** its link is dangerous (listed, blocked; the link counts on its own too), or where it leads isn't known to be safe:
+    a new site, one whose age the registry didn't give, a public short link not followed, a page anyone can make on a big
+    platform (a form, a shared file, a Google Site, cloud storage), or a site that couldn't be checked.
+  - **0 (shown, not counted):** every link leads to your own domain, an allowed link domain, the verified sender's own domain
+    (clean at Cloudflare), a well-known site's own page, a Google Form read and asking for none of the above, or a site
+    clean at Cloudflare and registered a year or more; or the QR code holds no web link (Wi-Fi details, text).
+- **The Google Form is read only with Settings → Policy → Landing page on** (off by default): its questions, once, at the
+  form's own address with no query (no prefilled answers), at most 2 an email; only what it asks for is kept, a day. With
+  Landing page off, a form a QR code leads to isn't known: 1, as before.
+- The sign's words say which: "whose link leads to … not known to be safe", "… is dangerous", "… a Google Form … that asks
+  for a password", or "… known to be safe, not counted".
+- How email is judged changes: the checks level is raised, so recent delivered mail is checked again after the update.
+
+
 ## 0.6.226: URLhaus once a day, and a 73-hour wait after a rate limit
 
 - **URLhaus is asked at most once a day.** Before, a failed download was tried again every 3 hours, and an admin's

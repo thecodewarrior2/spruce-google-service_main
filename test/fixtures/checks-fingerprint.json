@@ -1,5 +1,5 @@
 {
-  "checksLevel": 146,
-  "fingerprint": "747078ad317ad6988dc87e22dbbf8bcf5089767c759bf0dedb764f3ea8066ed1",
-  "note": "Recorded by tools/checks-level.js --cosmetic: URLhaus download timing: at most once a day, a 73-hour wait after a rate limit; nothing judged differently"
+  "checksLevel": 147,
+  "fingerprint": "d683aade592006bd7c0acbf99edd299d690cefe048b8a2b4fca41f46616d3189",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

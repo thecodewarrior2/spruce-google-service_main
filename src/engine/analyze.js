@@ -272,6 +272,72 @@ async function readLandings(judged, follower, who = {}) {
     }
     return (await Promise.all(jobs)).filter(Boolean).map(({ from, ...p }) => p);
 }
+// (0.6.227) The QR code sign. A QR code hides its link from the reader, but the service reads it: the code itself counts only
+// when where its link leads can't be determined safe.
+//   - a link that leads to a Google Form asking for a password, a sign-in code, a user name and sign-in, or numbers a thief
+//     uses (Landing page on: readQrForms): 3;
+//   - a dangerous link (a list, Safe Browsing, Cloudflare…; the link counts on its own as well), or one whose destination isn't
+//     known to be safe: 1;
+//   - every link known to be safe, or no link at all (a QR code holding text): 0, shown.
+// Safe: not flagged, and leading to the organization's own domain, an allowed link domain, the verified sender's own domain
+// (clean at Cloudflare), a well-known site's own page (not a page anyone can make there: a form, a shared file, a site,
+// cloud storage), a Google Form read and asking for none of the above, or a site clean at Cloudflare and registered for a year
+// or more (MAILER_MIN_AGE_DAYS). A public short link not followed is never known.
+const QR_SAFE_DAYS = 365;
+const QR_FORM_WEIGHT = 3;
+function qrCodeSign(E, qrs, judged, o = {}) {
+    const n = Number(qrs) || 0;
+    const codes = n === 1 ? 'a QR code' : `${n} QR codes`;
+    const links = judged.filter(j => /^a QR code/.test(String(j.from || '')));
+    if (!links.length) return { weight: 0, text: `It has ${codes}, with no web link in ${n === 1 ? 'it' : 'them'}: not counted.` };
+    const org = (o.orgDomains || []).map(d => String(d).toLowerCase());
+    const allowed = (o.allowLinkDomains || []).map(d => String(d).toLowerCase());
+    const under = (h, d) => h === d || h.endsWith(`.${d}`);
+    const senderReg = o.senderDomain ? E.registrableDomain(String(o.senderDomain).toLowerCase()) : '';
+    const shortener = (h) => (E.publicShorteners || []).some(d => under(h, d));
+    const userPage = (u) => { try { return !!E.cloudStoragePage(u) || require('./notifications').isShareLink(u) || /^https:\/\/(forms\.gle|docs\.google\.com\/forms|sites\.google\.com)\//i.test(u); } catch (e) { return true; } };
+    const judge = (j) => {
+        const dest = j.finalUrl || j.url, h = hostOf(dest), reg = h ? (E.registrableDomain(h) || h) : '';
+        const form = (o.forms && (o.forms.get(dest) || o.forms.get(j.url))) || null;
+        if (form && form.asks && form.asks.length) return { state: 'form', h, asks: form.asks };
+        if (j.severity === 'danger') return { state: 'danger', h };
+        if (j.severity) return { state: 'unknown', h };
+        if (!h) return { state: 'unknown', h };
+        if (shortener(h) && !(j.finalUrl && j.finalUrl !== j.url)) return { state: 'unknown', h, why: 'a short link that wasn\'t followed' };
+        if (org.some(d => under(h, d))) return { state: 'safe', h, why: 'your own domain' };
+        if (allowed.some(d => under(h, d))) return { state: 'safe', h, why: 'an allowed link domain' };
+        if (form && form.asks) return { state: 'safe', h, why: 'a Google Form asking for no password or personal numbers' };
+        if (userPage(dest)) return { state: 'unknown', h, why: 'a page anyone can make there' };
+        if (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) return { state: 'safe', h, why: 'a well-known site' };
+        if (o.verified && senderReg && reg === senderReg && j.siteClean) return { state: 'safe', h, why: 'the sender\'s own verified domain' };
+        if (j.siteClean && typeof j.siteDays === 'number' && j.siteDays >= QR_SAFE_DAYS) return { state: 'safe', h, why: `clean at Cloudflare, registered ${Math.floor(j.siteDays / 365)} year${j.siteDays >= 730 ? 's' : ''} ago` };
+        return { state: 'unknown', h };
+    };
+    const r = links.map(judge);
+    const form = r.find(x => x.state === 'form');
+    if (form) return { weight: QR_FORM_WEIGHT, text: `It has ${codes}, whose link leads to a Google Form (${form.h}) that asks for ${form.asks.join(', ')}. A QR code hides this from the reader until a phone opens it (the form was read as text by the service, never filled in).` };
+    const bad = r.find(x => x.state === 'danger');
+    if (bad) return { weight: 1, text: `It has ${codes}, whose link (to ${bad.h}) is dangerous: a QR code hides its link from the reader until a phone opens it.` };
+    const unk = r.find(x => x.state === 'unknown');
+    if (unk) return { weight: 1, text: `It has ${codes}, whose link leads to ${unk.h || 'a site'}${unk.why ? ` (${unk.why})` : ''}, not known to be safe: a QR code hides its link from the reader until a phone opens it.` };
+    const hosts = [...new Set(r.map(x => `${x.h} (${x.why})`))].slice(0, 2).join('; ');
+    return { weight: 0, text: `It has ${codes}, whose link${r.length === 1 ? ' leads' : 's lead'} to ${hosts}: known to be safe, not counted.` };
+}
+// (0.6.227) The Google Forms the QR codes' links lead to, read at once (at most 2 an email): Map(url → { asks }).
+async function readQrForms(judged, landing) {
+    const out = new Map(), jobs = [];
+    for (const j of judged) {
+        if (!/^a QR code/.test(String(j.from || '')) || jobs.length >= 2) continue;
+        const url = [j.finalUrl, j.url].find(u => u && /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(u));
+        if (!url || out.has(url)) continue;
+        out.set(url, null);
+        jobs.push(landing.readForm(url).then(v => { if (v) out.set(url, v); else out.delete(url); }, () => out.delete(url)));
+    }
+    await Promise.all(jobs);
+    return out;
+}
+const safeQr = (f, fallback) => { try { return f(); } catch (e) { return { weight: fallback.weight, text: fallback.text }; } };
+
 // (0.6.161) The landing pages' signs: weight 0, measured, not counted (shown on the email, counted in Health → Model health,
 // Signs on false alarms), so reviews can show whether they find phishing before they get a weight. Added after the verdict.
 function landingSigns(pages) {
@@ -546,6 +612,9 @@ async function analyzeOnce(facts, ctx = {}) {
     const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho, facts).catch(() => []) : [];
     // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
+    // (0.6.227) A Google Form a QR code leads to: what its questions ask for (Landing page on; src/intel/landing.js readForm).
+    const qrFormsP = ctx.follow && ctx.follow.landing && typeof ctx.follow.landing.readForm === 'function' && !ctx.trusted && !inside
+        ? readQrForms(judged, ctx.follow.landing).catch(() => new Map()) : Promise.resolve(new Map());
     // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and, when
     // Gmail confirmed it, its BIMI record and DMARC policy. Beside the lookups below, at most MAIL_RECORDS_WAIT_MS (weight 0).
     const mailRecordsP = ctx.mailRecords && !ctx.trusted && !inside ? mailRecordsOf(ctx.mailRecords, facts, verified, ctx.orgDomains || []) : Promise.resolve(null);
@@ -575,6 +644,9 @@ async function analyzeOnce(facts, ctx = {}) {
     const yaraHits = await yaraP;
     for (const a of att.sha256s || []) delete a.buf;
     const landing = await landingP;
+    const qrForms = await qrFormsP;
+    // (0.6.227) The QR code sign, now that its links are judged: counted only when where a link leads isn't known to be safe.
+    for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms }), s));
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
     // (0.6.220) The keyword rules read the text with invisible characters taken out and words mixing alphabets folded to

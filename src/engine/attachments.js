@@ -728,7 +728,8 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         } catch (e) { skipped++; }
     }
     // A QR code from outside is a sign on its own (small): its link is judged like the others. From inside, a web
-    // page sent as a file (1) doesn't count: staff send them.
+    // page sent as a file (1) doesn't count: staff send them. (0.6.227) Its weight and words are decided in analyze.js
+    // (qrCodeSign) once its link is judged: counted only when where it leads isn't known to be safe.
     if (qrs && outside) signals.push({ weight: 1, kind: 'qr-code', text: `It has ${qrs === 1 ? 'a QR code' : `${qrs} QR codes`}: a QR code hides its link from the reader (and from most checks) until a phone opens it.` });
     if (!outside) for (let i = signals.length - 1; i >= 0; i--) if (signals[i].kind === 'html-attachment') signals.splice(i, 1);
     return { links, signals, found: found.slice(0, 20), skipped, skippedPictures, deferred, qrs, attachmentText, pictureText, pictureTextAi, slices: slices.length, sha256s,

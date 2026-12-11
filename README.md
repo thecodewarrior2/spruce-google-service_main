@@ -130,7 +130,12 @@ For each new Inbox message:
    - a new sender from outside the organization;
    - a fake reply chain ("RE:" answering nothing this mailbox has, 0.5.33): 2 when its headers name no earlier email,
      1 (0.6.23) when they do but the mailbox doesn't have it (copied in partway, or the earlier mail deleted);
-   - a QR code, a sign-in page or script sent as a file, a risky attachment (0.5.34).
+   - a QR code, a sign-in page or script sent as a file, a risky attachment (0.5.34). (0.6.227) A QR code counts only when
+     where its link leads isn't known to be safe (1: a new or unknown site, a short link not followed, a page anyone can make,
+     a dangerous link), or when it leads to a Google Form asking for a password, a sign-in code, a user name and sign-in or
+     numbers a thief uses (3; the form is read only with Landing page on). A QR code whose link leads to your own domain, an
+     allowed link domain, the verified sender's own domain, a well-known site's own page or a site clean and registered a
+     year or more, or that holds no web link, adds nothing.
    - "call this number" scams: a phone number to call about a purchase you didn't make (also "if this looks
      unfamiliar"), and (0.6.18) a bill or renewal for security software or a tech-support plan (McAfee, Norton,
      Geek Squad…) with an amount and a number to call, sent from a free mail account: flagged on its own;
