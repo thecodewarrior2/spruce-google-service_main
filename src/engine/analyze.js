@@ -120,6 +120,34 @@ async function judgeLinks(E, links) {
     return out;
 }
 
+// (0.6.221) A taken-over staff account writes to colleagues from inside, where most checks are quiet (and the AI too, unless
+// "AI reads staff email" is on): Gmail confirms the sender, the name is the account's own. What it asks gives it away: a
+// password, a code, a sign-in approval, new bank details, gift cards, a wire or remote access (the request check's kinds),
+// with a link to a site outside the organization that isn't a well-known company's and that none of the companies with
+// standing here (src/standing.js, correspondents' keys) send from. 1: with one more sign it is suspicious (3 with the
+// request's own 1), never moved alone.
+const INSIDE_LURE_LINKS = 10;
+function insideLureSigns(E, { inside, relay, text, judged, orgDomains = [], keys = null }) {
+    if (!inside || relay) return [];
+    let kinds = [];
+    try { kinds = E.highRiskRequestKinds(text); } catch (e) { kinds = []; }
+    if (!kinds.length) return [];
+    const ST = require('../standing');
+    const ours = (reg) => orgDomains.some(o => reg === o || reg.endsWith(`.${o}`) || o.endsWith(`.${reg}`));
+    for (const j of (judged || []).filter(x => x && !x.quoted).slice(0, INSIDE_LURE_LINKS)) {
+        let host = '';
+        try { host = new URL(j.finalUrl || j.url).hostname.toLowerCase().replace(/\.+$/, ''); } catch (e) { continue; }
+        const reg = E.registrableDomain(host) || host;
+        if (!reg || ours(reg)) continue;
+        let known = false;
+        try { known = !!((E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(reg)) || (E.brandOfDomain && E.brandOfDomain(reg)) || (E.companyNameOf && E.companyNameOf(reg))); } catch (e) { known = false; }
+        if (known || (keys && keys.size && keys.has(ST.keyOf(reg)))) continue;
+        const what = { password: 'a password', code: 'a code', approve: 'a sign-in approval', bank: 'new bank details', giftcard: 'gift cards', wire: 'a wire transfer', remote: 'remote access' };
+        return [{ weight: 1, kind: 'inside-request-outside-link', text: `From one of your own accounts, it asks for ${[...new Set(kinds.map(k => what[k.kind] || k.what))].slice(0, 2).join(' and ')} and links to ${reg}, a site outside your organization that isn't a well-known company's and that none of the companies that mail you use. A taken-over staff account phishes colleagues this way.` }];
+    }
+    return [];
+}
+
 // (0.6.220) The keyword rules over a long email's cut middle (html.js middleText), in pieces of MIDDLE_PIECE characters
 // overlapping by 300; only signs the rest of the text didn't give. The math-letters sign isn't read there (it says nothing
 // about a lure). HIDDEN_BULK: more hidden characters than this make the hidden-text-bulk note.
@@ -148,6 +176,13 @@ function middleSigns(E, middle, { subject = '', bodyText = '', allText = '' } = 
 // (0.6.171) All within FOLLOW_EMAIL_MS (each link's chain stops at it): a slow server held an email's processing as long as
 // it liked.
 const FOLLOW_EMAIL_MS = 20000;
+const SHORT_NOTE = 200;   // (0.6.221) an outside email's own text under this many characters: its attached pictures are read
+function shortNoteWithPicture(facts, { inside = false, relay = false } = {}) {
+    if (inside || relay) return false;
+    if (String(facts.quotedText || '').replace(/\s+/g, '').length >= 60) return false;
+    if (String(facts.visibleText || '').replace(/\s+/g, '').length >= SHORT_NOTE) return false;
+    return (facts.attachmentFiles || []).some(a => a && !a.inline && /^image\/(png|jpe?g)/i.test(String(a.type || '')));
+}
 // (0.6.219) A link whose text shows another site but which goes through a mail service's click tracker (a known tracker, or
 // the third party whose DKIM signature Gmail verified on the email: mailers.js) was only softened to a warning by the
 // network checks, "where it leads isn't known until it's clicked": a hijacked mailing account's lure went out that way. With
@@ -451,7 +486,11 @@ async function analyzeOnce(facts, ctx = {}) {
     // (0.6.191) The full picture check reads the words in every email's pictures (up to LIMITS.ocrPicturesFull) for the
     // checks below; the AI is still given them only where it was before (aiPictures), so its input doesn't change.
     const fullPictures = ctx.pictureChecks === 'full';
-    const readPictures = aiPictures || fullPictures;
+    // (0.6.221) And an outside email whose own text is short (under SHORT_NOTE characters, as callback.js's "bill only in a
+    // file" sign counts it) with a picture attached: its words are read for the checks, so a bill with a number to call sent
+    // as a picture under a line or two of text isn't missed. The AI is given them only where it was before (aiPictures).
+    const shortNotePicture = shortNoteWithPicture(facts, { inside, relay: !!relay });
+    const readPictures = aiPictures || fullPictures || shortNotePicture;
     const att = ctx.readAttachments === false ? { links: [], signals: [], found: [], skipped: 0 }
         : await readAttachments(facts.attachmentFiles || [], { outside: !inside, readPictures, inlinePictures: pictureOnly || ctx.allPictures !== false,
             ...(fullPictures ? { ocrMax: LIMITS_OCR_FULL } : {}), adultPictures: ctx.adultPictures === 'on' }).catch(() => ({ links: [], signals: [], found: [], skipped: 0 }));
@@ -559,6 +598,9 @@ async function analyzeOnce(facts, ctx = {}) {
         // (0.6.192) The adult-picture check (Policy → Adult pictures, off by default): a picture alone never makes an email
         // suspicious (a note, weight 0); with the words also saying adult content or sextortion (src/adult.js), it weighs.
         ...safe(() => adultPictureSigns(att.adultPicture, adultTextOf())),
+        // (0.6.221) A staff account asking for a password, a code, bank details or payment, with a link to an outside site
+        // nobody who mails you uses: how a taken-over staff account phishes colleagues (1).
+        ...safe(() => insideLureSigns(E, { inside, relay, text: kwBody, judged, orgDomains: ctx.orgDomains || [], keys: ctx.correspondents || null })),
         // (0.6.220) Words written to slip past filters (an invisible character inside, a look-alike letter from another
         // alphabet): measured first (0). The keyword rules above already read them plainly.
         ...safe(() => KT.disguisedWordSigns(facts.subject, bodyText)),
@@ -1265,4 +1307,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { shortNoteWithPicture, openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

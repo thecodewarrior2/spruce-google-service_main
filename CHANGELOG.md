@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.221: Staff accounts asking for credentials; Mark safe per name; pictures under a short note
+
+- **A staff account asking for credentials or payment.** A district email (Gmail confirmed the sender) asking for a
+  password and bank details with a link to an unknown outside site scored 1, and the AI didn't read it (it reads staff
+  mail only when "AI reads staff email" is on). A new sign, `inside-request-outside-link`, counts 1 when staff mail asks for
+  a password, a code, a sign-in approval, new bank details, gift cards, a wire or remote access, and links to a site that
+  is outside your organization, isn't a well-known company's, and isn't used by any company with standing here. With the
+  request's own 1 that makes 2: not suspicious alone, suspicious with one more sign (the maintainer's choice of weight).
+- **Mark safe per name.** Mark safe on an email signed with another staff member's name excused that account for every
+  staff name, until an admin removed it. Now it covers only the name it was marked safe for (kept as a one-way hash), at
+  most 20 an account; the same account signing as someone else is checked again, and Undo takes back only that name.
+  Settings → Sender lists → Accounts that send under staff names has a **Names allowed** column. Allowances given before
+  0.6.221 cover every name, as before.
+- **Pictures under a short note.** An attached picture's words were read only when the email had almost no text (under
+  60 characters). They are now read when an outside email's own text is under 200 characters, the limit the "bill only in
+  a file" sign uses, so a bill with a number to call sent as a picture under a line or two of text is read. The AI's input
+  is unchanged.
+
+Checks level 143.
+
 ## 0.6.220: Disguised words, phone numbers and long emails read by the checks
 
 From the rules scan's remaining items, each checked against the code with made-up emails first.

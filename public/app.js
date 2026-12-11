@@ -2115,15 +2115,16 @@
     }
     // (0.6.52) Promotional senders kept: companies an admin answered Keep in Review → Promotional; an admin removes one (its
     // promotional mail is listed again). (0.6.90) Promotional senders sent to Spam, the same way: companies answered Spam there.
-    async function promoCompanyCard({ api: path, title, sub, byHead, removed, nameHead = 'Company', empty = 'No company yet.' }) {
+    // (0.6.221) extra: { head, get(row) }, a column after the first (Accounts that send under staff names: Names allowed).
+    async function promoCompanyCard({ api: path, title, sub, byHead, removed, nameHead = 'Company', empty = 'No company yet.', extra = null }) {
         let list = [];
         try { list = (await api(path)).list || []; } catch (e) { return null; }
         const card = h('section', { class: 'card spaced' }, h('h2', { text: title }), h('p', { class: 'sub', text: sub }));
         const draw = (rows) => {
             card.querySelectorAll('table, p.empty').forEach(t => t.remove());
             if (!rows.length) { card.append(h('p', { class: 'empty', text: empty })); return; }
-            card.append(h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, [nameHead, byHead, 'Since', ''].map(t => h('th', { text: t })))),
-                h('tbody', {}, rows.map(r => h('tr', {}, h('td', { text: r.company }), h('td', { text: r.from === 'earlier' ? `${r.by || ''} (an earlier answer)` : (r.by || '') }), h('td', { 'data-sort': String(r.at || 0), text: dayOf(r.at) }),
+            card.append(h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, [nameHead, ...(extra ? [extra.head] : []), byHead, 'Since', ''].map(t => h('th', { text: t })))),
+                h('tbody', {}, rows.map(r => h('tr', {}, h('td', { text: r.company }), extra ? h('td', { text: extra.get(r) }) : null, h('td', { text: r.from === 'earlier' ? `${r.by || ''} (an earlier answer)` : (r.by || '') }), h('td', { 'data-sort': String(r.at || 0), text: dayOf(r.at) }),
                     h('td', {}, isModerator() ? null : h('button', { class: 'btn', type: 'button', onclick: async (e) => {
                         e.target.disabled = true;
                         try { const out = await api(path, { method: 'POST', body: { company: r.company } }); toast(removed(r.company)); draw(out.list || []); }
@@ -2136,8 +2137,10 @@
         sub: 'Companies whose promotional mail an admin chose to keep (Review → Promotional → Keep). Each is the sender\'s own domain, never the platform it sends through.',
         removed: (c) => `${c}'s promotional mail is listed in Review again.` });
     // (0.6.94) Accounts in your domains an admin allowed to send under other staff members' names (a Safe (false alarm) on such an email).
+    // (0.6.221) Each allowance covers the names it was marked safe for (Names allowed); one from before 0.6.221 covers every name.
     const staffSendersCard = () => promoCompanyCard({ api: '/api/staff-name-senders', title: 'Accounts that send under staff names', byHead: 'Allowed by', nameHead: 'Account', empty: 'No account yet.',
-        sub: 'Accounts in your domains whose mail is signed with other staff members\' names on purpose: a school system, a merge tool or a shared office account. An admin marked such an email safe, so their mail isn\'t checked for another staff member\'s name. Remove one to check it again.',
+        extra: { head: 'Names allowed', get: (r) => (r.names == null ? 'Every name (allowed before 0.6.221)' : `${r.names} name${r.names === 1 ? '' : 's'} (${r.names === 1 ? 'marked safe' : 'latest'} ${when(r.namesAt)})`) },
+        sub: 'Accounts in your domains whose mail is signed with other staff members\' names on purpose: a school system, a merge tool or a shared office account. An admin marked such an email safe. Since 0.6.221 that covers only the names it was marked safe for: the same account signing as someone else is checked again. Remove an account to check it for every name again.',
         removed: (c) => `${c}'s mail is checked for another staff member's name again.` });
     const promoSpamCard = () => promoCompanyCard({ api: '/api/promotional-spam', title: 'Promotional senders sent to Spam', byHead: 'Answered Spam by',
         sub: 'Companies whose promotional mail an admin answered Spam (Review → Promotional, with "also send future mail straight to Spam"): their later promotional mail goes straight to Spam, from any of their addresses or mailing subdomains. Their receipts and other mail are checked as usual. A person who takes its mail back out of Spam keeps getting it.',

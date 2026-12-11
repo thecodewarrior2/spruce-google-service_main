@@ -96,7 +96,9 @@ For each new Inbox message:
      levels is flattened;
    - its attachments and pictures (0.5.34): QR codes in pictures, PDFs and Office files (0.6.189: every picture shown in the
      email gets a quick look for a QR code's corner squares, and one found is read in full; the rest are read in full when the
-     email is only pictures or turns out suspicious or worse; attached files always in full; 0.6.191: Settings → Policy →
+     email is only pictures or turns out suspicious or worse; attached files always in full; 0.6.221: the words in an
+     attached picture are read when an outside email's own text is under 200 characters, so a bill sent as a picture under
+     a line or two of text reaches the "call this number" checks; 0.6.191: Settings → Policy →
      Picture checks, Full, reads every picture in full and the words in up to 6 pictures an email every time; 0.6.192: Adult
      pictures, off by default, a small picture model's look for explicit pictures, never counted alone), links in PDFs and
      Office files, web pages and SVG pictures sent as files (a sign-in form, a script that builds or
@@ -307,8 +309,16 @@ brackets don't count), and the directory's aliases count as their owner's. Quiet
 nobody's (a nickname, a role, a group's name); an address that isn't a person's (a group, an alias the directory doesn't
 list, a system account whose directory name is no person's name); two staff with the same name. **Safe (false alarm)** on such an
 email allows its account (a school system, a merge tool or a shared office account that signs as staff): Settings → Sender
-lists → **Accounts that send under staff names** lists them, Undo takes it back, and Remove checks it again. The AI isn't
+lists → **Accounts that send under staff names** lists them, Undo takes it back, and Remove checks it again. (0.6.221)
+The allowance covers only the names it was marked safe for (the list's **Names allowed**, at most 20 an account): the same
+account signing as someone else is checked again. One given before 0.6.221 covers every name, as before. The AI isn't
 told (it doesn't read who sent inside mail).
+
+**A staff account asking for credentials or payment** (0.6.221): mail from one of your own accounts (Gmail confirmed it)
+that asks for a password, a code, a sign-in approval, new bank details, gift cards, a wire or remote access, and links to
+a site outside your organization that isn't a well-known company's and that none of the companies with standing here use,
+counts 1 (`inside-request-outside-link`). With the request's own 1 that is 2: not suspicious alone, suspicious with one more
+sign. A taken-over staff account phishes colleagues this way, where most other checks are quiet.
 
 **Another school district's look-alike** (0.6.184, `src/school-lookalike.js`): a sender or reply domain written like a
 school district's with a digit for a letter (`0akvaleschools.example`, `cedarva1eschools.example`) counts 5 when it is new

@@ -51,6 +51,7 @@ const PROMO_KEPT_MAX = 3000;
 const LEARNED_PHONES_MAX = 1000;   // (0.6.199) numbers learned from safe answers, at most
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
+const STAFF_SENDER_NAMES = 20;   // (0.6.221) staff names one account may be allowed to sign with (Accounts that send under staff names)
 const QUIET_EVERY_MS = 3 * HOUR, QUIET_END_HOUR = 6, QUIET_START_HOUR = 18;   // (0.6.189) the hourly job outside school hours
 const LIST_RETRY_MS = 3 * HOUR;   // a phishing list that missed its download is tried again this often (0.5.22)
 const ERRORS_ALERT = 25;   // errors in an hour that make an alert (0.5.29)
@@ -1158,7 +1159,8 @@ class Service {
     }
     async staffNameSendersSet() {
         if (!this._staffSenders || this.now() - this._staffSenders.at > 60000) this._staffSenders = { at: this.now(), all: (await this.store.getState('staffNameSenders').catch(() => null)) || {} };
-        return new Set(Object.keys(this._staffSenders.all));
+        // (0.6.221) Address → the Set of name hashes it may sign with, or null (an allowance from before 0.6.221: every name).
+        return new Map(Object.entries(this._staffSenders.all).map(([a, v]) => [a, v && Array.isArray(v.names) ? new Set(v.names) : null]));
     }
     // (0.6.199) Settings → Sender lists → Known phone numbers (state knownPhones: number → { label, by, at }): numbers whose
     // owner your admins know (a vendor's support line, your own offices), so a "call this number" email that gives only those
@@ -1269,24 +1271,35 @@ class Service {
     }
     async staffNameSenderList() {
         const all = (await this.store.getState('staffNameSenders')) || {};
-        return Object.entries(all).map(([company, v]) => ({ company, by: v.by, at: v.at })).sort((a, b) => (b.at || 0) - (a.at || 0));
+        // (0.6.221) names: how many staff names the account may sign with (null: every name, an allowance from before 0.6.221).
+        return Object.entries(all).map(([company, v]) => ({ company, by: v.by, at: v.at, names: Array.isArray(v.names) ? v.names.length : null, namesAt: v.namesAt || v.at }))
+            .sort((a, b) => (b.at || 0) - (a.at || 0));
     }
-    async addStaffNameSender(address, by) {
-        const a = String(address || '').toLowerCase();
+    // (0.6.221) Allowed for one name (nameHash, the one-way hash staff-names.js gives; never the name itself): the account's
+    // mail signed with that name isn't counted as posing as a colleague; another name still is. At most STAFF_SENDER_NAMES
+    // names an account. An allowance from before 0.6.221 (no names) covers every name and is left as it is.
+    // Returns { address, name, created } when something was added, else null.
+    async addStaffNameSender(address, by, nameHash = '') {
+        const a = String(address || '').toLowerCase(), n = /^[0-9a-f]{16}$/.test(String(nameHash || '')) ? String(nameHash) : '';
         const all = Object.assign({}, (await this.store.getState('staffNameSenders')) || {});
-        if (!a || all[a]) return false;
-        if (Object.keys(all).length >= 500) return false;
-        all[a] = { by, at: this.now() };
+        if (!a) return null;
+        const had = all[a];
+        if (had && !Array.isArray(had.names)) return null;                       // every name already
+        if (had && (!n || had.names.includes(n) || had.names.length >= STAFF_SENDER_NAMES)) return null;
+        if (!had && Object.keys(all).length >= 500) return null;
+        all[a] = had ? Object.assign({}, had, { names: [...had.names, n], namesAt: this.now() }) : Object.assign({ by, at: this.now() }, n ? { names: [n], namesAt: this.now() } : {});
         await this.store.setState('staffNameSenders', all);
         this._staffSenders = null;
-        await this.store.addEvent({ kind: 'settings', text: `${by} marked safe an email from ${a} signed with another staff member's name: ${a}'s mail isn't checked for that again (Settings → Sender lists → Accounts that send under staff names).` });
-        return true;
+        await this.store.addEvent({ kind: 'settings', text: `${by} marked safe an email from ${a} signed with another staff member's name: ${a}'s mail signed with that name isn't checked for it again${n ? '; another staff name still is' : ''} (Settings → Sender lists → Accounts that send under staff names).` });
+        return { address: a, name: n, created: !had };
     }
-    async removeStaffNameSender(address, by, { quiet = false } = {}) {
+    // name: (0.6.221) only that name's allowance (an Undo of the Mark safe that added it); the account goes when it has none left.
+    async removeStaffNameSender(address, by, { quiet = false, name = '' } = {}) {
         const a = String(address || '').toLowerCase();
         const all = Object.assign({}, (await this.store.getState('staffNameSenders')) || {});
         if (!all[a]) return { error: 'That account isn\'t on the list.', status: 404 };
-        delete all[a];
+        if (name && Array.isArray(all[a].names) && all[a].names.length > 1) all[a] = Object.assign({}, all[a], { names: all[a].names.filter(x => x !== name) });
+        else delete all[a];
         await this.store.setState('staffNameSenders', all);
         this._staffSenders = null;
         if (!quiet) await this.store.addEvent({ kind: 'settings', text: `${by} removed ${a} from Accounts that send under staff names: its mail is checked for another staff member's name again.` });
@@ -3307,7 +3320,8 @@ class Service {
         let staffSenderAdded = null;
         if (falseAlarm && !noRemember) {
             const sn = (rec.signals || []).find(x => x && x.kind === 'inside-name-mismatch' && x.address);
-            if (sn && await this.addStaffNameSender(sn.address, by).catch(() => false)) staffSenderAdded = sn.address;
+            const added = sn ? await this.addStaffNameSender(sn.address, by, sn.nameHash).catch(() => null) : null;
+            if (added) staffSenderAdded = added;
         }
         // (0.6.35) A Spam answer with "Also send future mail from this sender straight to Spam": a verified outside sender only.
         // (0.6.109) And why it wasn't added, said with the answer (before, a full list or an unverified sender added nothing,
@@ -3332,7 +3346,7 @@ class Service {
         // both, or unverified to both) goes back to what it matched.
         const newSpamSender = spamSenderAdded && !spamSenderWidened && !(await this.spamSenderWas(spamSenderAdded, rec));
         if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near || phonesLearned.length)
-            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded } : {}, phonesLearned.length ? { phones: phonesLearned } : {}) });
+            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded.address, ...(staffSenderAdded.name && !staffSenderAdded.created ? { staffSenderName: staffSenderAdded.name } : {}) } : {}, phonesLearned.length ? { phones: phonesLearned } : {}) });
         // A false alarm loses the Suspicious label it was given (0.5.33).
         if (falseAlarm && rec.suspiciousLabel) {
             try { const sl = await this.gmail.labelId(rec.user, this.cfg.suspiciousLabelName, { create: false }); if (sl) await this.gmail.modify(rec.user, rec.messageId, [], [sl]); out = await this.store.updateRecord(key, { suspiciousLabel: false }); }
@@ -3390,7 +3404,7 @@ class Service {
         } catch (e) { this.log.error(`undo ${key}:`, e); return { error: 'Gmail didn\'t take the email back: try again.', status: 502 }; }
         if (u.spamSender) await this.removeSpamSender(u.spamSender, by).catch(() => {});
         if (u.spamSenderMatch) await this.restoreSpamSenderMatch(u.spamSenderMatch.key, u.spamSenderMatch.match).catch(() => {});   // (0.6.129)
-        if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true }).catch(() => {});   // (0.6.94)
+        if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true, name: u.staffSenderName || '' }).catch(() => {});   // (0.6.94; 0.6.221: only the name it added)
         if (u.phones) await this.forgetLearnedPhones(u.phones, by).catch(() => {});   // (0.6.199)
         if (u.remembered) await this.forgetAnswer(u.remembered, by, { quiet: true }).catch(() => {});
         if (u.near) await this.forgetNear(u.near, by, { quiet: true }).catch(() => {});   // (0.6.159)

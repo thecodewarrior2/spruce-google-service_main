@@ -76,6 +76,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a
   personal account or a sender Gmail couldn't confirm, 1 from a company it confirmed.
+- (0.6.221) **A taken-over staff account** is quiet to most checks (Gmail confirms it; the AI reads staff mail only when
+  "AI reads staff email" is on). Staff mail asking for a password, a code, bank details, gift cards, a wire or remote
+  access with a link to an unknown outside site counts 1 (`inside-request-outside-link`), suspicious with one more sign.
+  Mark safe on a staff-name email covers only that name. An outside email whose own text is under 200 characters has its
+  attached pictures read for words.
 - (0.6.220) **Words disguised from filters** don't hide from the keyword checks: they read the text with invisible
   characters taken out and words mixing Latin with Cyrillic or Greek look-alike letters read as Latin, phone numbers also
   without separators or with long dashes, and a long email's middle (which the AI doesn't read) up to 200,000 characters.

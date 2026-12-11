@@ -76,12 +76,17 @@ function staffDirectory(people) {
 
 // The sign for one email, or none. who: { name, address } (the From line, or the person a platform's share names);
 // inside: the address is in your domains and Gmail confirmed it; staff: staffDirectory(); allowed: a Set of addresses
-// an admin allowed (staffNameSenders); share: the platform's name when it is a share notification.
+// an admin allowed (staffNameSenders: 0.6.221, a Map of address → the Set of name hashes allowed, or null for every name); share: the platform's name when it is a share notification.
 function insideNameSigns(who, { inside = false, staff = null, allowed = null, share = '' } = {}) {
     if (!inside || !staff || !staff.byEmail || !who || !who.name || !who.address) return [];
     const address = String(who.address).toLowerCase();
-    if (allowed && allowed.has(address)) return [];
     const claimed = staffNameHash(who.name);
+    // (0.6.221) An allowance covers the names it was given for (allowed: a Map of address → Set of name hashes; null for an
+    // allowance from before 0.6.221, which covers every name). A Set of addresses (as before) covers every name.
+    if (allowed && allowed.has(address)) {
+        const names = typeof allowed.get === 'function' ? allowed.get(address) : null;
+        if (!names || names.has(claimed)) return [];
+    }
     if (!claimed || !staff.names.has(claimed)) return [];
     const own = staff.byEmail.get(address);
     if (!own || own === claimed) return [];
@@ -89,7 +94,7 @@ function insideNameSigns(who, { inside = false, staff = null, allowed = null, sh
     const forms = staff.own && staff.own.get(address);
     if (forms && forms.has(claimed)) return [];
     const shown = String(who.name).replace(/\s+/g, ' ').trim().slice(0, 60);
-    return [{ weight: 3, kind: 'inside-name-mismatch', address,
+    return [{ weight: 3, kind: 'inside-name-mismatch', address, nameHash: claimed,
         text: `${share ? `${share} sent it for` : 'It is signed'} “${shown}”, the name of someone in your organization, but it comes from another staff member's account (${address}). An account taken over, or someone posing as a colleague, writes like this. If a school system or a shared account sends under staff names, Mark safe: its mail isn't checked for this again.` }];
 }
 
