@@ -9,7 +9,7 @@ const spruce = require('../src/engine/spruce');
 const { createSpamhaus, errorOf, TEST_DOMAIN } = require('../src/intel/spamhaus');
 const { createApiKey } = require('../src/intel/apikey');
 const { memorySecrets } = require('../src/intel/sbkey');
-const { abusechFeeds, urlhausUrls, threatfoxIocs, URLHAUS } = require('../src/intel/abusech');
+const { abusechFeeds, urlhausUrls, threatfoxIocs, URLHAUS, URLHAUS_HOLD_MS } = require('../src/intel/abusech');
 const { createFeeds } = require('../src/intel/feeds');
 const { createHttp } = require('../src/intel/http');
 const { MemoryStore } = require('../src/store/memory');
@@ -159,6 +159,66 @@ test('abuse.ch: URLhaus\'s CSV and ThreatFox\'s answer read; off (the default) n
     on = false;
     await feeds.sync({ force: true, only: ['openphish'] });
     assert.equal(await feeds.urlHit('http://drop3.malware-host.example/inv.zip'), null);
+});
+
+test('URLhaus is asked at most once a day: a failed download isn\'t tried again (3-hour retry, Re-check) until the next day', async () => {
+    let up = false, asked = 0, t = Date.UTC(2026, 11, 1, 6);
+    const csv = Array.from({ length: 25 }, (_, i) => `"${i}","2026-12-01 05:00:00","http://drop${i}.malware-host.example/a.zip","online"`).join('\n');
+    const fetch = async (url) => {
+        if (new URL(url).host === 'urlhaus-api.abuse.ch') { asked++; return up ? { ok: true, status: 200, text: async () => csv, headers: { get: () => null } } : { ok: false, status: 503, text: async () => '', headers: { get: () => null } }; }
+        return { ok: true, status: 200, text: async () => Array.from({ length: 30 }, (_, i) => `bad${i}.example`).join('\n'), headers: { get: () => null } };
+    };
+    const store = new MemoryStore(), http = createHttp({ fetch });
+    const key = createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: /^[A-Za-z0-9]{20,80}$/, test: async () => ({ ok: true }), log: silent });
+    await key.save(KEY, `it@${ORG}`);
+    const feeds = createFeeds({ http, store, engine: E, log: silent, now: () => t, extra: () => abusechFeeds({ cfg: { abusech: true }, key, http }) });
+    const r1 = await feeds.sync({ only: ['urlhaus'] });
+    assert.match(r1.feeds[0].error, /HTTP 503/);
+    assert.equal(asked, 1);
+    up = true;
+    for (const hours of [3, 6, 19]) {
+        t = Date.UTC(2026, 11, 1, 6 + hours);
+        const r = await feeds.sync({ retryFailed: true, only: ['urlhaus'] });
+        assert.deepEqual(r.feeds, [{ id: 'urlhaus', name: 'URLhaus (abuse.ch)', skipped: 'once a day' }], `${hours} hours later: not asked again`);
+    }
+    assert.equal(asked, 1);
+    assert.equal((await feeds.status()).find(l => l.id === 'urlhaus').missed, 'failed', 'still shown as missed');
+    t = Date.UTC(2026, 11, 2, 2);                         // 20 hours after the first attempt
+    const r2 = await feeds.sync({ retryFailed: true, only: ['urlhaus'] });
+    assert.equal(r2.feeds[0].count, 25);
+    assert.equal(asked, 2);
+    t += 60 * 60 * 1000;
+    assert.equal((await feeds.sync({ retryFailed: true, only: ['urlhaus'] })).feeds[0].skipped, 'recent');
+    assert.equal(asked, 2, 'downloaded: the next one is the next day\'s');
+});
+
+test('URLhaus rate-limits us (HTTP 429, or an answer saying so): not asked again for 73 hours, whatever asks', async () => {
+    for (const limited of [{ ok: false, status: 429, text: async () => '', headers: { get: () => null } }, { ok: true, status: 200, text: async () => 'Rate limit exceeded. Try again later.', headers: { get: () => null } }]) {
+        let up = false, asked = 0, t = Date.UTC(2026, 11, 1, 6);
+        const csv = Array.from({ length: 25 }, (_, i) => `"${i}","2026-12-01 05:00:00","http://drop${i}.malware-host.example/a.zip","online"`).join('\n');
+        const fetch = async (url) => {
+            if (new URL(url).host === 'urlhaus-api.abuse.ch') { asked++; return up ? { ok: true, status: 200, text: async () => csv, headers: { get: () => null } } : limited; }
+            return { ok: true, status: 200, text: async () => '', headers: { get: () => null } };
+        };
+        const store = new MemoryStore(), http = createHttp({ fetch, now: () => t });
+        const key = createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: /^[A-Za-z0-9]{20,80}$/, test: async () => ({ ok: true }), log: silent });
+        await key.save(KEY, `it@${ORG}`);
+        const feeds = createFeeds({ http, store, engine: E, log: silent, now: () => t, extra: () => abusechFeeds({ cfg: { abusech: true }, key, http }) });
+        const r1 = await feeds.sync({ only: ['urlhaus'] });
+        assert.match(r1.feeds[0].error, /rate limited; not asked again until 2026-12-04 07:00 UTC/);
+        up = true;
+        for (const hours of [3, 24, 48, 72]) {
+            t = Date.UTC(2026, 11, 1, 6) + hours * 3600 * 1000;
+            assert.equal((await feeds.sync({ retryFailed: true, only: ['urlhaus'] })).feeds[0].skipped, 'rate limit hold', `${hours} hours later`);
+            assert.equal((await feeds.sync({ force: true, only: ['urlhaus'] })).feeds[0].skipped, 'rate limit hold', 'not even forced');
+        }
+        assert.equal(asked, 1);
+        assert.match((await feeds.status()).find(l => l.id === 'urlhaus').error, /not asked again until/, 'the dashboard says until when');
+        t = Date.UTC(2026, 11, 1, 6) + URLHAUS_HOLD_MS;
+        const after = await feeds.sync({ only: ['urlhaus'] });
+        assert.equal(after.feeds[0].count, 25, JSON.stringify(after.feeds));
+        assert.equal(asked, 2);
+    }
 });
 
 test('the retraining export leaves out what abuse.ch and Spamhaus found (their terms: no AI training)', () => {

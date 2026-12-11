@@ -121,10 +121,17 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             // (0.6.132) A list fetched more often than daily says how often (minIntervalMs: Lumu's incidents, every 10 minutes).
             const interval = typeof feed.minIntervalMs === 'number' ? feed.minIntervalMs : SYNC_MIN_INTERVAL_MS;
             if (!force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < interval) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
+            // (0.6.226) A list whose service rate-limited us (rateHoldMs: URLhaus holds a client for 72 hours) isn't asked
+            // again until the hold is over, whatever asks (the daily download, the 3-hour retry, Re-check, force).
+            if (prev.holdUntil && now() < prev.holdUntil) { results.push({ id: feed.id, name: feed.name, skipped: 'rate limit hold', holdUntil: prev.holdUntil }); continue; }
+            // (0.6.226) A list asked for at most once a day (onceADay: URLhaus): no second attempt within the day, even
+            // after a failed download or an admin's Re-check; only force (a test) overrides it.
+            if (!force && feed.onceADay && prev.lastAttempt && now() - prev.lastAttempt < SYNC_MIN_INTERVAL_MS) { results.push({ id: feed.id, name: feed.name, skipped: 'once a day' }); continue; }
             try {
                 // (a keyed list makes its own request: fetchWith, src/intel/abusech.js)
                 // (0.6.170) storedOnly: a list that keeps its own history (Lumu's) answers from it, without asking its service
                 const res = feed.fetchWith ? await feed.fetchWith(storedOnly ? { storedOnly } : undefined) : await http.request(feed.url, {}, 60000);
+                if (res.status === 429) throw Object.assign(new Error('HTTP 429: rate limited'), { rateLimited: true });
                 if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `HTTP ${res.status}: the key was refused` : `HTTP ${res.status}`);
                 const text = feed.unpack ? await feed.unpack(res) : await res.text();
                 if (text.length > E.PHISH_FEED_MAX_BYTES) throw new Error(`too large (${text.length} bytes)`);
@@ -167,9 +174,11 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 health[feed.id] = { lastAttempt: now(), checkedAt: now() };
             } catch (e) {
                 // (never an address: a keyed list's has its key in it)
-                const error = String(e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 160);
-                results.push({ id: feed.id, name: feed.name, error, newly: !prev.error });
-                health[feed.id] = { lastAttempt: now(), error, failedSince: prev.error ? (prev.failedSince || now()) : now(), failures: (prev.error ? (prev.failures || 1) : 0) + 1 };
+                let error = String(e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 160);
+                const holdUntil = e.rateLimited && typeof feed.rateHoldMs === 'number' ? now() + feed.rateHoldMs : null;
+                if (holdUntil) error = `${error}; not asked again until ${new Date(holdUntil).toISOString().slice(0, 16).replace('T', ' ')} UTC`.slice(0, 200);
+                results.push(Object.assign({ id: feed.id, name: feed.name, error, newly: !prev.error }, holdUntil ? { holdUntil } : {}));
+                health[feed.id] = Object.assign({ lastAttempt: now(), error, failedSince: prev.error ? (prev.failedSince || now()) : now(), failures: (prev.error ? (prev.failures || 1) : 0) + 1 }, holdUntil ? { holdUntil } : {});
                 // (0.6.132) A list fetched every few minutes (frequent): the event once, when it starts failing.
                 if (!feed.frequent || !prev.error) await store.addEvent({ kind: 'error', text: `${feed.name} could not be updated (${error.slice(0, 120)}); the previous copy is kept.` });
             }

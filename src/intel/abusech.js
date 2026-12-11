@@ -18,6 +18,9 @@ const URLHAUS = (key) => `https://urlhaus-api.abuse.ch/v2/files/exports/${encode
 const MALWAREBAZAAR = (key) => `https://mb-api.abuse.ch/v2/files/exports/${encodeURIComponent(key)}/recent.csv`;
 const THREATFOX_API = 'https://threatfox-api.abuse.ch/api/v1/';
 const KEY_RE = /^[A-Za-z0-9]{24,80}$/;
+// (0.6.226) URLhaus's hold on a client that asked too often: 72 hours; we wait one more.
+const URLHAUS_HOLD_MS = 73 * 60 * 60 * 1000;
+const RATE_LIMIT_RE = /rate[\s_-]*limit|too many requests/i;
 
 // URLhaus's CSV: comment lines (#), then "id","dateadded","url","url_status",…: the url column.
 function urlhausUrls(text) {
@@ -61,10 +64,13 @@ function abusechFeeds({ cfg, key, http }) {
     };
     const base = { license: 'abuse.ch terms of use (not-for-profit; no AI training)', confidence: 'list', optional: 'abusech', enabled };
     return [
-        Object.assign({ id: 'urlhaus', name: 'URLhaus (abuse.ch)', kind: 'url', home: 'https://urlhaus.abuse.ch/',
+        // (0.6.226) Downloaded at most once a day, even after a failed download (no retry every 3 hours, no extra
+        // download from an admin's Re-check): the next attempt is the next day's. Rate-limited (HTTP 429, or an answer
+        // that says so), URLhaus holds the client for 72 hours: not asked again for 73 (rateHoldMs).
+        Object.assign({ id: 'urlhaus', name: 'URLhaus (abuse.ch)', kind: 'url', home: 'https://urlhaus.abuse.ch/', onceADay: true, rateHoldMs: URLHAUS_HOLD_MS,
             // (the key is in the address: made here, never kept or logged)
             fetchWith: async () => http.request(URLHAUS(await key.get()), {}, 60000),
-            unpack: async (res) => urlhausUrls(await res.text()) }, base),
+            unpack: async (res) => { const text = await res.text(); const urls = urlhausUrls(text); if (!urls && RATE_LIMIT_RE.test(text.slice(0, 2000))) throw Object.assign(new Error('rate limited'), { rateLimited: true }); return urls; } }, base),
         // (0.6.217) MalwareBazaar's files of the past 48 hours, as fingerprints (SHA-256): an attachment whose
         // fingerprint is on it is known malware (matched in src/engine/analyze.js; nothing about any email is sent).
         Object.assign({ id: 'malwarebazaar', name: 'MalwareBazaar recent files (abuse.ch)', kind: 'hash', home: 'https://bazaar.abuse.ch/',
@@ -92,4 +98,4 @@ async function testAbusechKey(http, key) {
     return { ok: true };
 }
 
-module.exports = { abusechFeeds, testAbusechKey, urlhausUrls, malwarebazaarHashes, threatfoxIocs, KEY_RE, URLHAUS, MALWAREBAZAAR, THREATFOX_API };
+module.exports = { URLHAUS_HOLD_MS, abusechFeeds, testAbusechKey, urlhausUrls, malwarebazaarHashes, threatfoxIocs, KEY_RE, URLHAUS, MALWAREBAZAAR, THREATFOX_API };

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.226: URLhaus once a day, and a 73-hour wait after a rate limit
+
+- **URLhaus is asked at most once a day.** Before, a failed download was tried again every 3 hours, and an admin's
+  Re-check asked again at once, so a district could ask URLhaus many times a day. Now one attempt a day, whether it worked
+  or not; a failure still shows on Today and Settings → About, and the next attempt is the next day's. The other lists
+  are unchanged.
+- **A rate limit is respected.** When URLhaus answers "too many requests" (HTTP 429, or an answer saying it is rate
+  limited), it holds the client for 72 hours: the service doesn't ask again for 73, whatever asks (the daily download,
+  the retry, Re-check). Settings → About shows the error and until when.
+- How email is judged doesn't change.
+
+
 ## 0.6.225: A YARA scan of attached files, inside the service (off by default)
 
 - **The YARA scan of attachments** (Settings → Policy, "Attached files"; `YARA_SCAN`; off by default): YARAify's public

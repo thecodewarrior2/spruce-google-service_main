@@ -130,6 +130,8 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What it means for mail:** the checks use that list's previous copy. A banner on Today says so.
 - **What to do:** Settings → About shows what went wrong, and has **Re-check the lists now**. It is tried
   again every 3 hours. A day's outage at the list's host is common; days of it usually mean the list moved.
+  (0.6.226) **URLhaus** is the exception: it is asked at most once a day, even after a failure or a Re-check. When it
+  rate-limits the service (it then holds a client for 72 hours), it isn't asked again for 73 hours; Settings → About says until when.
 
 ### A lookup service is down (`cloudflare-down`, `safeBrowsing-down`)
 - **When:** every Cloudflare Security (or Google Safe Browsing) lookup has failed for 30 minutes.
