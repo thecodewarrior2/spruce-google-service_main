@@ -68,10 +68,12 @@ test('0.6.211: the FTC status gives the last download, for About', async () => {
 test('0.6.212: Policy rows show their settings as chips; the automatic brake is never "Off"', () => {
     const page = js.slice(js.indexOf('async function settings()'), js.indexOf('const FOLD_LINES'));
     assert.match(page, /const lineChips = \(keys\) =>/);
-    assert.match(page, /brake: \[chip\(pillOf\('brakePerHour', brakeN\)\), brakeN \? ' then moving stops' : ` \$\{num\(d\.brakeLimit\)\} moves an hour now, then moving stops`\]/);
+    // (0.6.222) Off only when an admin chose it (-1); no number set is still the automatic brake.
+    assert.match(page, /: \[chip\(pillOf\('brakePerHour', brakeN\)\), brakeN \? ' then moving stops' : ` \$\{num\(d\.brakeLimit\)\} moves an hour now, then moving stops`\]/);
+    assert.match(page, /brake: brakeN === -1 \? \[chip/);
     assert.doesNotMatch(page, /brake: [^\n]*: 'Off'/, 'no number set is the automatic brake');
     assert.doesNotMatch(page, /onOff\(val\('senderStanding'\)\)/, 'Sender standing has three values');
-    assert.match(js, /case 'brakePerHour': return \{ text: Number\(v\) \? `\$\{num\(Number\(v\)\)\} an hour` : 'Automatic', state: 'on' \};/);
+    assert.match(js, /case 'brakePerHour': return Number\(v\) === -1 \? \{ text: 'Off', state: 'partial' \} : \{ text: Number\(v\) \? `\$\{num\(Number\(v\)\)\} an hour` : 'Automatic', state: 'on' \};/);
     assert.match(js, /h\('strong', \{ class: 'policy-lead', text: `\$\{m\[1\]\}:` \}\)/, 'the value before the colon stands out');
 });
 

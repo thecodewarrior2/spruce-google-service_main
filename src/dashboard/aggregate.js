@@ -7,6 +7,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
     const DAY = 24 * 60 * 60 * 1000;
+    // A user took back from Spam an email the rule checks flagged (a score of 5 or more) or, since 0.6.222, one the AI alone moved
+    // as phishing, and no admin has looked yet: an alert, Today's "Waiting for you", the weekly summary.
+    const rescueToCheck = (r) => r.state === 'released' && !!r.releasedByUser && !r.markedBy && (r.trigger === 'ai' || r.score >= 5);
     // Why an email was checked again (a record's recheck), as src/recheck.js foundWords says it (0.5.51: also a
     // look-alike found or marked a threat, and an update that changed the checks).
     const recheckReason = (rc) => {
@@ -672,5 +675,5 @@
             .sort((a, b) => b.count - a.count || (b.lastAt || 0) - (a.lastAt || 0));
     }
 
-    return { DAY, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
+    return { DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
 });

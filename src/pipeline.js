@@ -51,6 +51,7 @@ const PROMO_KEPT_MAX = 3000;
 const LEARNED_PHONES_MAX = 1000;   // (0.6.199) numbers learned from safe answers, at most
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
+const BRAKE_OFF_DAYS = 60;   // (0.6.222) days in enforce mode recommended before the brake is turned off (a recommendation)
 const STAFF_SENDER_NAMES = 20;   // (0.6.221) staff names one account may be allowed to sign with (Accounts that send under staff names)
 const QUIET_EVERY_MS = 3 * HOUR, QUIET_END_HOUR = 6, QUIET_START_HOUR = 18;   // (0.6.189) the hourly job outside school hours
 const LIST_RETRY_MS = 3 * HOUR;   // a phishing list that missed its download is tried again this often (0.5.22)
@@ -430,7 +431,8 @@ function policyValue(key, v, now = {}) {
         return ['on', 'true', 'yes', '1'].includes(t) ? true : ['off', 'false', 'no', '0'].includes(t) ? false
             : bad({ landingPage: 'Landing page is on or off.', certWatch: 'Certificate logs is on or off.', aiScansInside: 'Whether the AI reads mail from inside is on or off.', aiMovesInside: 'Whether the AI alone moves mail from inside is on or off.', safeBrowsing: 'Google Safe Browsing is on or off.', suspiciousLabel: 'The Suspicious label is on or off.', ignoreSuspicious: 'Ignore suspicious is on or off.', recheck: 'Re-checking delivered mail is on or off.', spamhaus: 'Spamhaus is on or off.', abusech: 'abuse.ch is on or off.', lumu: 'Lumu is on or off.' }[key]);
     }
-    if (key === 'brakePerHour') { const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, or a whole number of moves an hour from 10 to 100,000.'); }
+    // (0.6.222) 'off' (kept as -1): the domain-wide brake is off.
+    if (key === 'brakePerHour') { if (/^\s*off\s*$/i.test(String(v)) || Number(v) === -1) return -1; const n = Number(v); return n === 0 || (Number.isInteger(n) && n >= 10 && n <= 100000) ? n : bad('The brake is automatic, off, or a whole number of moves an hour from 10 to 100,000.'); }
     if (key === 'timeZone') { const z = String(v || '').trim(); return z && validTimeZone(z) ? z : bad('The time zone is an IANA name, for example America/New_York.'); }
     if (key === 'retentionDays') { const n = Number(v); return Number.isInteger(n) && n >= MIN_KEEP_DAYS && n <= MAX_KEEP_DAYS ? n : bad(`Records are kept a whole number of days, from ${MIN_KEEP_DAYS} to ${MAX_KEEP_DAYS}.`); }
     if (key === 'recheckAfterUpdateHours') { const n = Number(v); return UPDATE_RECHECK_HOURS.includes(n) ? n : bad('The re-check after an update goes back 0 (off), 6, 12, 24, 48 or 72 hours.'); }
@@ -450,7 +452,7 @@ function policyWords(key, v) {
     if (key === 'nearCopyAnswers') return v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam answers only' : 'all answers';
     if (key === 'followLinks') return v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off';
     if (key === 'aiThreshold' || key === 'aiSuspicious') return `${Math.round(Number(v) * 1000) / 10}%`;
-    if (key === 'brakePerHour') return Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
+    if (key === 'brakePerHour') return Number(v) === -1 ? 'off (moving never stops on its own)' : Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays' || key === 'answersLogDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
     if (key === 'aiScansInside' || key === 'aiMovesInside' || key === 'safeBrowsing' || key === 'spamhaus' || key === 'abusech' || key === 'lumu' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch') return v ? 'on' : 'off';
@@ -744,15 +746,29 @@ class Service {
         for (const k of ['_spamSenders', '_spamRemoved', '_senderListTest', '_remembered', '_brandSenders', '_promoKept', '_promoSpam', '_spamLearning', '_userReportsOn', '_learnedKeys', '_near']) this[k] = null;
         this.lookalikeCache = null; this.scopeCache = null;
     }
-    async setPolicy(key, raw, by) {
+    // (0.6.222) opts.early: the admin ticked "I understand" to turn the brake off before the recommended 60 days in enforce mode.
+    async setPolicy(key, raw, by, { early = false } = {}) {
         if (!POLICY_KEYS.includes(key)) throw Object.assign(new Error('That setting can\'t be changed on the dashboard.'), { status: 400 });
         const value = policyValue(key, raw, { orgDomains: this.cfg.orgDomains, aiThreshold: this.cfg.aiThreshold, aiSuspicious: this.cfg.aiSuspicious });
         await this.refreshPolicy({ force: true });
         const before = this.cfg[key];
         if (sameSetting(before, value)) return { key, value, unchanged: true };
+        // (0.6.222) The brake off: recommended only after BRAKE_OFF_DAYS in enforce mode. A recommendation, not a rule (someone
+        // tripping the brake on purpose can't be made to wait): before then, the admin ticks "I understand", and the record says so.
+        const brakeOff = key === 'brakePerHour' && value === -1, brakeBackOn = key === 'brakePerHour' && before === -1 && value !== -1;
+        const enf = brakeOff ? await this.enforceInfo() : null, tooEarly = !!(enf && (enf.days === null || enf.days < BRAKE_OFF_DAYS));
+        if (brakeOff && tooEarly && !early) throw Object.assign(new Error(`The service has ${enf.days === null ? 'not run in enforce mode' : `run ${enf.days} day${enf.days === 1 ? '' : 's'} in enforce mode`}; ${BRAKE_OFF_DAYS} are recommended before the brake is turned off. Tick "I understand" to turn it off anyway.`), { status: 400 });
         const rec = { value, env: this.cfg.envPolicy[key], before, by, at: this.now() };
         await this.store.setState(`policy-${key}`, rec);
         this.policyState[key] = rec; this.applyPolicy();
+        if (brakeOff) await this.store.setState('brakeOff', { by, at: rec.at, early: tooEarly, days: enf.days });
+        if (brakeBackOn) await this.store.setState('brakeOff', null);
+        if (key === 'mode') await this.store.setState('enforceSince', value === 'enforce' ? { at: rec.at } : null);
+        if (brakeOff) {
+            const text = `${by} turned the brake off on the dashboard (confirmed with the project ID${tooEarly ? `, before the recommended ${BRAKE_OFF_DAYS} days in enforce mode: ${enf.days === null ? 'not in enforce mode' : `${enf.days} day${enf.days === 1 ? '' : 's'}`}` : ''}): moving never stops on its own now. An alert still says when more than ${(await this.brakeLimit()).toLocaleString('en-US')} emails are moved in one hour. Spam keeps its own brake. If nobody in your team did this, turn it back on (Settings → Policy → Safety brake).`;
+            await this.alert('brake-off', text, { by, policy: key });
+            return { key, value, before, early: tooEarly };
+        }
         const how = key === 'watchScope' ? 'confirmed with the project ID and their own address, and agreed' : key === 'mode' && value === 'enforce' ? 'confirmed with the project ID, and agreed' : 'confirmed with the project ID';
         const listChange = () => {
             const was = asList(before), now = asList(value);
@@ -808,6 +824,7 @@ class Service {
             : key === 'mode'
             ? (value === 'enforce' ? `${by} switched to enforce mode on the dashboard (${how}): from now on, emails the policy flags are moved to Spam.`
                 : `${by} switched to monitor mode on the dashboard (${how}): nothing is moved from now on, and emails already moved stay in Spam.`)
+            : brakeBackOn ? `${by} turned the brake back on on the dashboard (confirmed with the project ID): ${policyWords(key, value)}, then moving stops everywhere until an admin resumes.`
             : `${by} changed ${({ aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads mail from inside the organization', aiMovesInside: 'whether the AI alone moves mail from inside the organization', brakePerHour: 'the brake', timeZone: 'the time zone', retentionDays: 'how long records are kept', answersLogDays: 'how long answers are kept for Proposed weights', strictSpam: 'Skip review' })[key]} from ${policyWords(key, before)} to ${policyWords(key, value)} on the dashboard (${how}).`
               + (key === 'timeZone' ? ' The weekly summary uses it now; the nightly jobs move to it the next time deploy/install.sh runs.' : '')
               + (key === 'retentionDays' ? (value < before ? ` Records older than ${value} days are deleted over the next hours, the oldest first.`
@@ -1892,6 +1909,9 @@ class Service {
         const held = { decision: { action: 'would-move', trigger: decision.trigger, why: `${decision.why} (not moved: ${b.heldWords})`, braked: true }, held: b.held };
         if (on) return held;
         const slot = await this.store.reserveMove(`${b.counter}${hourOf(now)}|${Number(resumedAt) || 0}`, limit, now);
+        // (0.6.222) The domain-wide brake off: the moves are still counted, and passing the automatic limit is an alert (once an
+        // hour), never a stop.
+        if (!slot.ok && !spam && this.brakeIsOff()) { await this.warnBrakeOff(now, slot.count, limit); return { decision, held: null }; }
         if (!slot.ok) { await this.tripBrake(now, slot.count, limit, spam ? 'spam' : 'all'); return held; }
         return { decision, held: null };
     }
@@ -1906,6 +1926,34 @@ class Service {
     async spamBrakeLimit() {
         if (this.cfg.spamBrakePerHour > 0) return this.cfg.spamBrakePerHour;
         return this.brakeLimit();
+    }
+    // (0.6.222) The domain-wide brake turned off (Settings → Policy, or BRAKE_PER_HOUR=off).
+    brakeIsOff() { return Number(this.cfg.brakePerHour) === -1; }
+    // While it is off, moves past the automatic limit in a clock hour: one alert that hour (the first instance to note it).
+    async warnBrakeOff(now, count, limit) {
+        // (one slot of a counter of its own, which expires as the brake's do: the first instance alerts)
+        if (!(await this.store.reserveMove(`brake-off-warned|${hourOf(now)}`, 1, now)).ok) return;
+        await this.alert('brake-off-limit', `More than ${limit.toLocaleString('en-US')} emails were moved to Spam within this hour. The brake is off, so moving goes on. If these moves look wrong (Mail → Moved), turn the brake back on (Settings → Policy → Safety brake) or switch to monitor mode.`);
+    }
+    // (0.6.222) How long the service has run in enforce mode, for the brake's recommendation: { days, since, guessed }, or
+    // { days: null } in monitor mode. The start is noted when the mode is switched to enforce (setPolicy); going back to monitor
+    // mode clears it (the brake does nothing there). An installation already in enforce mode when 0.6.222 came: the latest
+    // switch to enforce still in Activity, else the day this was first asked (guessed).
+    async enforceInfo(now = this.now()) {
+        if (this.cfg.mode !== 'enforce') return { days: null, since: null, guessed: false };
+        let st = await this.store.getState('enforceSince');
+        if (!st || !st.at) {
+            const ev = (await this.store.listEvents(0, { limit: 5000 }).catch(() => [])).find(e => e.policy === 'mode' && /switched to enforce mode/.test(String(e.text || '')));
+            const guess = ev ? { at: ev.at, fromActivity: true } : { at: now, guessed: true };
+            await this.store.setStateIfUnset('enforceSince', guess);
+            st = (await this.store.getState('enforceSince')) || guess;
+        }
+        return { days: Math.max(0, Math.floor((now - st.at) / DAY)), since: st.at, guessed: !!st.guessed };
+    }
+    // (0.6.222) The brake off: who turned it off and when (null while it is on).
+    async brakeOffInfo() {
+        if (!this.brakeIsOff()) return null;
+        return Object.assign({ by: null, at: null, early: false, env: Number(this.cfg.envPolicy.brakePerHour) === -1 && !(this.policyState.brakePerHour) }, await this.store.getState('brakeOff'));
     }
     // The brake comes on: only the instance that sets it first alerts (the others' moves were refused too).
     async tripBrake(now, count, limit, kind = 'all') {
@@ -2370,7 +2418,17 @@ class Service {
         return this._dmarcExc.all;
     }
     // The email's facts, counted as verified when its exact From address has an exception whose proof it carries.
+    // (0.6.223) A sender on Trusted senders whose Reply-To its signature leaves out stays unconfirmed, as before 0.6.223: the
+    // trusted list skips every check, so a replayed genuine email with a Reply-To added must not ride on it (route.js).
+    async withTrustedReplyTo(facts) {
+        const a = facts && facts.auth;
+        if (!a || !a.replyToUnsigned || a.dmarc !== 'pass') return facts;
+        if (!(await this.allowedNow(facts.senderAddress)).allowed) return facts;
+        facts.auth = Object.assign({}, a, { dmarc: 'none', gmailDmarc: 'pass', replyToTrusted: true, tamper: ['dkim-unsigned-header'] });
+        return facts;
+    }
     async withDmarcException(facts) {
+        facts = await this.withTrustedReplyTo(facts);
         const a = facts && facts.auth, addr = String((facts && facts.senderAddress) || '').toLowerCase(), d = addr.split('@')[1] || '';
         if (!a || a.dmarc === 'pass' || !d) return facts;
         if (a.headerFrom && !sameOrgDomain(a.headerFrom, d)) return facts;
@@ -3007,7 +3065,8 @@ class Service {
         return out;
     }
 
-    async brakeOn() { return !!(await this.store.getState('brake')); }
+    // (0.6.222) Off, the brake holds nothing new (a brake that tripped before stays listed in Today, for its held emails).
+    async brakeOn() { return !this.brakeIsOff() && !!(await this.store.getState('brake')); }
     // The admin resumes a brake (spam: spam's own): the hour's count starts again (a new counter), and with moveHeld the copies
     // that brake held since it came on are moved now (those still in the Inbox).
     async resume(by, { moveHeld = false, spam = false } = {}) {
@@ -3280,9 +3339,13 @@ class Service {
         // (0.6.26) Spam (not phishing) the user took back, from a sender Gmail verified: remembered for them.
         if (rec.trigger === 'spam' && rec.auth && rec.auth.dmarc === 'pass') await this.rememberSpamRescue(user, rec.sender.address, now).catch((e) => this.log.error('spam memory:', e));
         const strong = rec.score >= 5 && rec.trigger !== 'ai';
+        // (0.6.222) One the AI alone moved as phishing: an alert too (its reader may be about to click it).
+        const aiPhish = rec.trigger === 'ai';
+        const aiPct = rec.ai && typeof rec.ai.probability === 'number' ? ` (${Math.round(rec.ai.probability * 100)}%)` : '';
         const text = strong ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the checks flagged it (score ${rec.score}). Make sure it's safe, or mark it phishing and warn them.`
+                   : aiPhish ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the AI flagged it as phishing${aiPct}. Make sure it's safe, or mark it phishing and warn them.`
                             : `${user} moved an email from ${rec.sender.address} back to the Inbox (counted as a false alarm).`;
-        if (strong) await this.alert('user-release', text, { user, key });
+        if (strong || aiPhish) await this.alert('user-release', text, { user, key });
         else await this.store.addEvent({ kind: 'user-release', user, key, text });
         return out;
     }
@@ -4874,7 +4937,7 @@ class Service {
             brakeLimit: await this.brakeLimit(), holdAfter: this.cfg.campaignHoldAfter, watched: users.length,
             lastNotification: Math.max(0, ...users.map(u => Number(u.lastNotification) || 0)) || null, quietHours: this.cfg.quietHours, renew: null });
         return buildDigest(records, stats, events, { now, mode: this.cfg.mode, timeZone: this.cfg.timeZone, dashboardUrl: this.cfg.dashboardUrl,
-            watched: users.length, held, brake: !!(await this.store.getState('brake')), readiness });
+            watched: users.length, held, brake: !this.brakeIsOff() && !!(await this.store.getState('brake')), brakeOff: await this.brakeOffInfo(), brakeOffDays: BRAKE_OFF_DAYS, readiness });
     }
     // Puts this week's summary in each admin's Inbox now. { sent, to, failed }.
     async sendDigest({ by = null } = {}) {
@@ -5050,4 +5113,4 @@ class Service {
 
 require('./allowwatch').install(Service, { isAllowed });
 
-module.exports = { Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX, DMARC_EXCEPTIONS_MAX, DOMAIN_RE, sharedSending };
+module.exports = { BRAKE_OFF_DAYS, Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX, DMARC_EXCEPTIONS_MAX, DOMAIN_RE, sharedSending };

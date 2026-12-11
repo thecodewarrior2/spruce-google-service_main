@@ -135,7 +135,11 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   the unsigned Subject or Reply-To is shown but no longer counted: on answered mail it was always genuine. The sender is still
   not counted as confirmed). An
   unsigned Reply-To counts only when it points outside the sender's organization (0.6.147): one at the sender's own domain
-  sends replies to the sender whoever wrote it.
+  sends replies to the sender whoever wrote it. (0.6.223) Nor when it is the only Reply-To and sits in the sender's own
+  block of headers, below its signature (Microsoft 365's signature never covers Reply-To, so genuine senders with a help
+  desk or CRM Reply-To lost "confirmed"): the sender stays confirmed, with a note at weight 0
+  (`dkim-reply-to-sender-block`). Not for a sender on Trusted senders (a replayed email would skip every check) or your
+  own domains (inside status): those stay unconfirmed, as before.
   Measured, not counted yet (weight 0, shown on the email and in Health → Model health, Signs on false alarms): a
   delivering server that isn't the sender's and isn't in its SPF list; a signed email addressed to someone else and
   delivered by a server that isn't the signer's (a genuine signed email re-sent to others, "DKIM replay"; a forward looks
@@ -287,7 +291,8 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
   it isn't kept on the platform's own history: a fake Drive share answered Phishing no longer tells the AI that every
   Classroom or Drive notification's sender "had an email answered phishing".
 - **The brakes:** too many moves in an hour stops all moving until an admin resumes; a large campaign on weak evidence is
-  paused after a few copies for an admin's decision.
+  paused after a few copies for an admin's decision. (0.6.222) An admin can turn the domain-wide brake off (60 days in
+  enforce mode recommended first, not required); then an alert says when moves pile up, and nothing stops.
 - **Re-checks:** when a phishing list adds a site, a look-alike of your domain appears, or an update changes the checks,
   delivered mail still in the Inbox is checked again and moved if it should be.
   (0.6.133) A re-check that raises a suspicious email to "would move" or moved takes its Suspicious label off, so the

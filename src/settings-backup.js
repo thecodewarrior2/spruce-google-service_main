@@ -61,6 +61,8 @@ const GATED = {
     // (0.6.162) Asking crt.sh about your domain's name: turned on on the Policy page, not by a file.
     certWatch: (v, cur) => (v === true && cur !== true ? 'asking the certificate logs (crt.sh) about your domain (Certificate logs) is turned on on the Policy page' : null),
     watchScope: (v, cur) => (v !== cur ? 'who is checked is confirmed with your own address on the Policy page' : null),
+    // (0.6.222) The brake off: turned off on the Policy page (with its recommendation), never by a file.
+    brakePerHour: (v, cur) => (Number(v) === -1 && Number(cur) !== -1 ? 'turning the brake off is done on the Policy page' : null),
     releasesRepo: (v, cur) => (v !== cur ? 'where updates come from is confirmed with your own address on Settings → Update' : null),
     modelRepo: (v, cur) => (v !== cur ? 'where the AI model comes from is confirmed with your own address on Settings → Update' : null)
 };

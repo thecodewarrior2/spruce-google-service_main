@@ -24,7 +24,8 @@ Then follow its section below.
 - Run the tests before every push: `npm test` (all green). A change to the dashboard (`public/`,
   `src/dashboard/`) also gets a look in demo mode: `npm run demo`, then http://localhost:8080.
 - Safety defaults are part of the product and are never weakened to make something work: monitor mode by
-  default, the AI score alone never moves mail from inside the organization, the brake, allowlists never
+  default, the AI score alone never moves mail from inside the organization, the brake (on by default; since 0.6.222 an
+  admin may turn it off, with 60 days in enforce mode recommended first), allowlists never
   moved, no email bodies stored, dashboard only behind Identity-Aware Proxy for ADMIN_EMAILS, Pub/Sub
   and Scheduler calls only with verified OIDC tokens, no service-account key files.
 - Never put real people, addresses, email content or district data in the repository: tests and demo data

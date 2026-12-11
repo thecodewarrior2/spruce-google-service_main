@@ -35,7 +35,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { loadConfig, configProblems } = require('./config');
 const { createStore } = require('./store');
-const { Service, POLICY_KEYS, STAT_FLUSH_MS } = require('./pipeline');
+const { Service, POLICY_KEYS, STAT_FLUSH_MS, BRAKE_OFF_DAYS } = require('./pipeline');
 const { verifyPush, verifyTask, verifyAdmin, adminGroupCheck } = require('./auth/verify');
 const { createDmarcCheck } = require('./dashboard/dmarc');
 const { createReputation } = require('./dashboard/reputation');
@@ -154,9 +154,9 @@ function moderatorMay(route, action) {
     if (!MODERATOR_ROUTES.has(route)) return false;
     return route !== 'POST /api/bulk' || MODERATOR_BULK.includes(action);
 }
-// A user took back an email the rule checks flagged (a score of 5 or more, not moved by the AI alone), and no
-// admin has looked yet.
-const rescueToCheck = (r) => r.state === 'released' && r.releasedByUser && !r.markedBy && r.score >= 5 && r.trigger !== 'ai';
+// A user took back an email the rule checks flagged (a score of 5 or more), or (0.6.222) one the AI alone moved as phishing,
+// and no admin has looked yet (aggregate.js).
+const rescueToCheck = (r) => A.rescueToCheck(r);
 
 // Demo mode reads no GitHub: a made-up newer version, then this version's own changelog.
 function demoReleases({ manual = false } = {}) {
@@ -654,7 +654,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const n = nDays(q), now = Date.now();
             return { summary: A.summary(records, stats, now, n), trend: A.trend(records, stats, now, n), topReasons: A.topReasons(records, now, n).slice(0, 8),
                      campaigns: A.campaigns(records, now, n).slice(0, 5), alerts: await eventsSince(now - 7 * A.DAY, 10),
-                     brake: await brakeInfo(records), spamBrake: await brakeInfo(records, 'spamBrake', 'spam-brake'), heldCampaigns: await heldCampaigns(records), mode: cfg.mode, aiThreshold: cfg.aiThreshold,
+                     brake: await brakeInfo(records), brakeOff: service.brakeOffInfo ? await service.brakeOffInfo() : null, spamBrake: await brakeInfo(records, 'spamBrake', 'spam-brake'), heldCampaigns: await heldCampaigns(records), mode: cfg.mode, aiThreshold: cfg.aiThreshold,
                      // The phishing lists that missed their download (0.5.22): the overview's banner.
                      missedLists: await missedLists(),
                      // Phishing found after delivery, not yet marked seen (0.5.35): the overview's banner.
@@ -886,6 +886,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const listed = q && q.get && q.get('mailboxes') ? await store.listWatched(500) : null;
             return { mode: cfg.mode, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, moveOnRules: cfg.moveOnRules, aiMovesInside: cfg.aiMovesInside, aiScansInside: cfg.aiScansInside, strictSpam: cfg.strictSpam || [], suspiciousLabel: cfg.suspiciousLabel, suspiciousLabelName: cfg.suspiciousLabelName, adultLabelName: cfg.adultLabelName || '', followLinks: cfg.followLinks || 'off', landingPage: !!cfg.landingPage, certWatch: !!cfg.certWatch, lookalikeWatch: !!cfg.lookalikeWatch, ignoreSuspicious: !!cfg.ignoreSuspicious, senderStanding: cfg.senderStanding || 'off', nearCopyAnswers: cfg.nearCopyAnswers || 'all', pictureChecks: cfg.pictureChecks === 'full' ? 'full' : 'quick', adultPictures: cfg.adultPictures === 'on' ? 'on' : 'off', adultPicturesModel: require('./engine/adult-pictures').available(), standingWeek: await standingWeek(), recheck: cfg.recheck, recheckDays: cfg.recheckDays, recheckAfterUpdateHours: cfg.recheck ? cfg.recheckAfterUpdateHours : 0, recheckAfterUpdateHoursSet: cfg.recheckAfterUpdateHours, brakePerHour: cfg.brakePerHour,
                      brakeLimit: await service.brakeLimit(), spamBrakePerHour: cfg.spamBrakePerHour || 0, campaignHoldAfter: cfg.campaignHoldAfter, alertEmail: cfg.alertEmail || '',
+                     // (0.6.222) The brake off (who, when, before the recommended days?), and how long enforce mode has run.
+                     brakeOff: service.brakeOffInfo ? await service.brakeOffInfo() : null, enforce: service.enforceInfo ? await service.enforceInfo() : null, brakeOffDays: BRAKE_OFF_DAYS,
                      orgDomains: cfg.orgDomains, pilotGroups: cfg.pilotGroups, pilotOu: cfg.pilotOu, pilotUsers: cfg.pilotUsers.length, watchScope: cfg.watchScope, allowDomains: cfg.allowDomains, allowLinkDomains: cfg.allowLinkDomains || [], allowAddresses: cfg.allowAddresses.length,
                      retentionDays: cfg.retentionDays, storeSubjects: cfg.storeSubjects, storeAiQuotes: cfg.storeAiQuotes, movedLabel: cfg.movedLabel,
                      model: E.modelInfo, engine: E.vendor, watched: mb.watched, demo: cfg.demo,
@@ -1310,7 +1312,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             // Spamhaus and abuse.ch on (0.5.37) need their key saved first.
             if ((key === 'spamhaus' || key === 'abusech' || key === 'lumu') && /^(true|on|yes|1)$/i.test(String(body.value)) && !(apiKey(key) && await apiKey(key).get().catch(() => null))) return { error: `Save a key first (Settings → ${key === 'spamhaus' ? 'Spamhaus' : 'abuse.ch'}). Nothing was changed.`, status: 400 };
             try {
-                const changed = await service.setPolicy(key, body.value, admin.email);
+                const changed = await service.setPolicy(key, body.value, admin.email, { early: body.early === true });
                 // (0.5.53) A new scope: the directory read again now (the renew-watches job), not at night.
                 if ((key === 'releasesRepo' || key === 'modelRepo') && !changed.unchanged) {
                     await service.alert('repos', `${admin.email} changed ${key === 'releasesRepo' ? 'the release repository (where updates come from)' : 'the model repository (where the AI model is downloaded from)'} on the dashboard: from ${repos.shown(changed.before) || 'not set'} to ${repos.shown(changed.value) || 'not set'}. If nobody in your team did this, set it back (Settings → Update → Repositories) and check who has access to the dashboard.`, { by: admin.email });

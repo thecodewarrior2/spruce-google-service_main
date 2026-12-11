@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.6.223: A Reply-To in the sender's own headers keeps the sender confirmed
+
+- **Fix 1 of the rules scan (variant b, the maintainer's choice).** A Reply-To at another organization that the sender's
+  signature (DKIM) leaves out made the sender "not confirmed". Microsoft 365's signature never covers Reply-To, so genuine
+  senders with a help desk or CRM Reply-To lost "confirmed", and with it Trusted senders and inside status. Now such a
+  Reply-To counts as the sender's when it is the only one and sits in the sender's own block of headers, below its
+  signature (headers added along the way land above it). A note at weight 0 shows it (`dkim-reply-to-sender-block`).
+- **Not for** a sender on Trusted senders (the list skips every check, so a replayed genuine email with a Reply-To added
+  must not ride on it) or your own domains (inside status; replayed staff mail, 0.6.218): both stay unconfirmed, as
+  before. A Reply-To above the signature, two Reply-To lines, or an unsigned Subject also still mean not confirmed.
+- **The risk that remains:** a careful forger who replays a signed email from a sender that is neither trusted nor yours,
+  and places a Reply-To below the signature, keeps "confirmed". Every other check, the lists and the AI still apply.
+
+Checks level 144.
+
+## 0.6.222: The brake can be turned off; taken-back AI moves alert; the weekly summary says both
+
+- **The brake off.** Someone could trip the domain-wide brake on purpose by flooding the district with mail that gets
+  moved, which stops moving everywhere until an admin resumes. Settings → Policy → Safety brake now has **Off** (also
+  `BRAKE_PER_HOUR=off`). The brake stays on by default.
+  - **60 days in enforce mode are recommended first, not required.** The brake guards against the service itself
+    misfiring, and 60 days usually show it doesn't; but someone tripping it on purpose can do so on day 10, and a hard
+    lock would leave the district stuck exactly then. Before 60 days the page explains this and asks for "I understand".
+  - **How the days are counted:** from the switch to enforce mode; going back to monitor mode starts them again, and a
+    brake trip does not. An installation already in enforce mode counts from the latest switch still in Activity, else
+    from when this version first asked.
+  - **While it is off,** nothing stops moving. Moves are still counted, and passing the automatic limit is an alert
+    (`brake-off-limit`), once an hour. Turning it off is an alert (`brake-off`) naming who did it and whether it was
+    before the recommended 60 days. Spam's own brake is unchanged, and a settings file never turns the brake off.
+  - A brake that tripped before it was turned off stays on Today ("The brake was on when it was turned off") with its
+    held emails, to move or leave.
+  - The project's rules (CLAUDE.md) now say the brake is on by default and may be turned off this way.
+- **Taken back from Spam after an AI move.** When a user took back an email the rule checks flagged, admins got an alert;
+  when the AI alone had moved it as phishing, only an Activity line. That is an alert now too ("…though the AI flagged it
+  as phishing (97%)"), it shows on the email's page and counts in Today's "Waiting for you". Spam taken back still isn't.
+- **Weekly summary.** A new line: "Taken back from Spam by users, though the checks or the AI flagged them: N (M not
+  reviewed yet)", with the M under "Waiting for you"; and, when the brake is off, since when, by whom, and whether before
+  the recommended 60 days.
+
 ## 0.6.221: Staff accounts asking for credentials; Mark safe per name; pictures under a short note
 
 - **A staff account asking for credentials or payment.** A district email (Gmail confirmed the sender) asking for a

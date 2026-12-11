@@ -92,7 +92,9 @@ function loadConfig(env = process.env) {
         // many unrelated emails, not one large campaign). The campaign one: copies of one campaign moved
         // on weaker evidence (no outside confirmation) beyond this are held until an admin confirms or
         // releases the campaign; strong evidence is never held.
-        brakePerHour: num(env.BRAKE_PER_HOUR, 0),
+        // (0.6.222) BRAKE_PER_HOUR=off (-1): the domain-wide brake is off, moving never stops on its own (an alert still says when
+        // moves pile up past the automatic limit). On by default; turning it off is recommended only after 60 days in enforce mode.
+        brakePerHour: /^\s*off\s*$/i.test(String(env.BRAKE_PER_HOUR || '')) ? -1 : num(env.BRAKE_PER_HOUR, 0),
         // (0.6.63) Spam's own brake: moves of spam an hour before only spam stops (0: the same number as the brake's, counted apart).
         spamBrakePerHour: num(env.SPAM_BRAKE_PER_HOUR, 0),
         campaignHoldAfter: num(env.CAMPAIGN_HOLD_AFTER, 25),

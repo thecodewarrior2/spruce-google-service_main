@@ -528,8 +528,11 @@
             const held = b.held || 0, what = spam ? 'Moving spam' : 'Moving', mail = spam ? 'spam emails' : 'emails';
             const resume = (moveHeld) => postButton('/api/resume', () => ({ moveHeld, spam }), (o) => (moveHeld && o.held && !o.held.monitor ? `${what} resumed: ${num(o.held.moved)} moved to Spam${o.held.left ? `; ${num(o.held.left)} to go, press again` : ''}.` : `${what} resumed.`),
                 moveHeld ? `Resume ${what.toLowerCase()}, and move the ${num(held)} ${mail} the brake left in the Inbox to Spam now?` : `Resume ${what.toLowerCase()}, and leave those emails in the Inbox?`);
-            item(spam ? 'warning' : 'critical', spam ? 'Moving spam is paused (spam brake).' : 'Moving is paused (brake).',
-                `${num(held)} ${mail} were left in the Inbox since. ${isModerator() ? 'An administrator resumes it.' : 'Resume, and choose what happens to them.'}`,
+            // (0.6.222) A brake that tripped before an admin turned it off: moving goes on, and its held emails can still be moved.
+            const offNow = !spam && !!d.brakeOff;
+            item(spam ? 'warning' : offNow ? 'warning' : 'critical', spam ? 'Moving spam is paused (spam brake).' : offNow ? 'The brake was on when it was turned off.' : 'Moving is paused (brake).',
+                offNow ? `Moving goes on (the brake is off). ${num(held)} ${mail} it left in the Inbox are still there. ${isModerator() ? 'An administrator decides what happens to them.' : 'Choose what happens to them.'}`
+                    : `${num(held)} ${mail} were left in the Inbox since. ${isModerator() ? 'An administrator resumes it.' : 'Resume, and choose what happens to them.'}`,
                 isModerator() ? null : [h('button', { class: 'btn primary', type: 'button', onclick: resume(true) }, `Resume, and move those ${num(held)} to Spam`), h('button', { class: 'btn', type: 'button', onclick: resume(false) }, 'Resume, and leave them in the Inbox')],
                 spam ? `${num(b.moves)} emails were moved as spam within an hour (spam's own limit is ${num(b.limit || b.moves)}). Phishing is still moved as usual.`
                     : `${num(b.moves)} emails were moved within an hour (the limit is ${num(b.limit || b.moves)}). Emails that would have been moved since were left in the Inbox, like any other email.`);
@@ -1456,7 +1459,7 @@
         const pasted = !!m.pasted, quiet = pasted || !!opts.inReview;
         const ai = m.ai && typeof m.ai.probability === 'number' ? m.ai.probability : null;
         // A user took back an email the checks flagged, and no admin has looked yet: worth a look.
-        const rescueToCheck = !pasted && m.state === 'released' && m.releasedByUser && !m.markedBy && m.score >= 5 && m.trigger !== 'ai';
+        const rescueToCheck = !pasted && m.state === 'released' && m.releasedByUser && !m.markedBy && (m.score >= 5 || m.trigger === 'ai');   // (0.6.222) the AI's moves too
         const decisionClass = rescueToCheck ? 'would' : m.state === 'released' ? 'released' : m.action === 'move' ? 'move' : m.action === 'would-move' ? 'would' : m.action === 'none' ? 'released' : 'flag';
         const act = async (path, body, done) => { acting++; const bt = busyStart(); try { const out = await api(path, { method: 'POST', body }); toast(typeof done === 'function' ? done(out) : done); render(); } catch (e) { toast(`Couldn't save that: ${e.message}`, { error: true }); } finally { acting--; busyEnd(bt); } };
         // Suspicious emails weren't moved, so "not phishing" says it better than "false alarm"; in enforce
@@ -1501,7 +1504,7 @@
                 h('div', { class: 'grid' },
                     h('section', { class: 'card' }, h('h2', { text: 'What happened' }),
                         h('div', { class: `decision ${decisionClass}` }, h('b', { text: pasted ? (PASTED[m.action] || m.action) : m.state === 'released' ? (m.releasedByUser ? 'Moved back to the Inbox by the user' : `Moved back to the Inbox by ${m.releasedBy}`) : asKind(m) }), pasted || m.state === 'released' ? null : kindTag(kindOf(m)), h('div', { text: m.state === 'released' ? `${when(m.releasedAt)}. It was moved because ${m.why}.` : m.why ? `Because ${m.why}.` : 'No sign of phishing from the checks or the AI.' }),
-                            rescueToCheck ? h('div', { text: 'The checks flagged it. Make sure it is safe, or confirm phishing and warn the user.' }) : null),
+                            rescueToCheck ? h('div', { text: m.trigger === 'ai' && !(m.score >= 5) ? 'The AI flagged it as phishing. Make sure it is safe, or confirm phishing and warn the user.' : 'The checks flagged it. Make sure it is safe, or confirm phishing and warn the user.' }) : null),
                         h('div', { class: 'small muted', text: `${verdictText} ${m.markedBy ? `(${m.markedBy})` : ''}`.trim() }),
                         // (0.6.32) A pasted email with a training rule's header the rule didn't match: why.
                         pasted && (m.trainingMiss || []).length ? h('div', { class: 'alert warning' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
@@ -2042,8 +2045,9 @@
             links: lineChips(['followLinks', 'landingPage']),
             pictures: lineChips(['pictureChecks', 'adultPictures']),
             senders: lineChips(['senderStanding', 'nearCopyAnswers', 'certWatch']),
-            // No number set is the automatic brake (the safe default), never off: the brake can't be turned off.
-            brake: [chip(pillOf('brakePerHour', brakeN)), brakeN ? ' then moving stops' : ` ${num(d.brakeLimit)} moves an hour now, then moving stops`],
+            // No number set is the automatic brake (the safe default). (0.6.222) Off (-1): who turned it off and when.
+            brake: brakeN === -1 ? [chip(pillOf('brakePerHour', brakeN)), ` ${d.brakeOff && d.brakeOff.at ? `since ${new Date(d.brakeOff.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${d.brakeOff.by ? `, by ${d.brakeOff.by}` : ''} · ` : d.brakeOff && d.brakeOff.env ? 'in settings.env (BRAKE_PER_HOUR=off) · ' : ''}you are alerted at ${num(d.brakeLimit)} moves an hour, nothing stops`]
+                : [chip(pillOf('brakePerHour', brakeN)), brakeN ? ' then moving stops' : ` ${num(d.brakeLimit)} moves an hour now, then moving stops`],
             records: lineChips(['recheck', 'retentionDays', 'timeZone']),
             decides: 'What is moved, what is only marked, and what is never moved',
             other: 'Settings not in a group above'
@@ -4258,7 +4262,7 @@
             case 'nearCopyAnswers': return v === 'off' ? { text: 'Off', state: 'off' } : v === 'not-safe' ? { text: 'Phishing and Spam', state: 'partial' } : { text: 'All answers', state: 'on' };
             case 'recheckAfterUpdateHours': return Number(v) ? { text: hours(Number(v)), state: 'on' } : { text: 'Off', state: 'off' };
             case 'aiThreshold': case 'aiSuspicious': return typeof v === 'number' ? { text: pct(v), state: 'value' } : null;
-            case 'brakePerHour': return { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'on' };   // (0.6.212) always on
+            case 'brakePerHour': return Number(v) === -1 ? { text: 'Off', state: 'partial' } : { text: Number(v) ? `${num(Number(v))} an hour` : 'Automatic', state: 'on' };   // (0.6.222) off only by an admin's choice
             case 'retentionDays': case 'answersLogDays': return Number(v) ? { text: `${num(Number(v))} days`, state: 'value' } : null;
             case 'timeZone': return v ? { text: String(v).replace(/_/g, ' '), state: 'value' } : null;
             // Anything else: a short value only (a chip is a glance, not the setting itself).
@@ -4320,7 +4324,7 @@
             isDefault: (v, P, d) => v === true && updateHours(P, d) === 24, sourceKeys: ['recheck', 'recheckAfterUpdateHours'],
             show: (v, d, P) => { const n = updateHours(P, d); return v ? `On: when a phishing list adds a site or sender that an email of the last ${num(d.recheckDays || 7)} days has, every copy still in an Inbox is checked again in full and ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} if the checks now say so; suspicious mail is also looked at again an hour and a day after it arrived; so is mail from, replying to or linking to a look-alike of your domain once it is found or marked a threat${n ? `; and after an update that changes how email is checked (not one that only changes the dashboard or wording), the mail of the last ${n % 24 ? `${num(n)} hours` : n === 24 ? 'day' : `${num(n / 24)} days`} still in the Inbox (at most 5,000 emails an update; about 500 an hour)` : '; not after updates'}. Mail → Found later lists what was found`
             : 'Off: mail is checked once, when it arrives (also after updates). Nothing is kept to find it again'; } },
-        { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
+        { key: 'brakePerHour', label: 'Brake (whole domain)', show: (v, d) => `${v === -1 ? `Off${d.brakeOff && d.brakeOff.by ? ` (turned off by ${d.brakeOff.by}${d.brakeOff.early ? `, before the recommended ${d.brakeOffDays || 60} days in enforce mode` : ''})` : ''}: moving never stops on its own; an alert says when more than ${num(d.brakeLimit)} emails are moved in an hour` : v ? `${num(v)} moves an hour, then moving stops everywhere until an admin resumes` : `Automatic: ${num(d.brakeLimit)} moves an hour now (half the watched mailboxes, at least 100), then moving stops until an admin resumes`}. (0.6.63) Spam is counted apart, with its own limit (${d.spamBrakePerHour ? `${num(d.spamBrakePerHour)} an hour, SPAM_BRAKE_PER_HOUR` : 'the same number, SPAM_BRAKE_PER_HOUR to change it'}): too much spam stops only spam, never phishing` },
         { key: 'timeZone', label: 'Time zone', show: (v) => `${v || 'UTC'}: the dashboard's days (the charts and daily counts), the weekly summary, and the nightly jobs` },
         { key: 'retentionDays', label: 'Records kept', show: (v) => `${num(v)} days: each email's record is deleted ${num(v)} days after it arrived, the oldest first` },
         // (0.6.164) The answers log behind Health → Proposed weights (src/answers-log.js).
@@ -4348,7 +4352,7 @@
         let openKey = null;
         pageBusy = () => !!openKey;
         const short = (key, v) => (Array.isArray(v) ? (v.length ? `${num(v.length)} entr${v.length === 1 ? 'y' : 'ies'}` : 'none')
-            : key === 'mode' ? v : key === 'pictureChecks' ? (v === 'full' ? 'full' : 'quick') : key === 'adultPictures' ? (v === 'on' ? 'on' : 'off') : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' || key === 'answersLogDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
+            : key === 'mode' ? v : key === 'pictureChecks' ? (v === 'full' ? 'full' : 'quick') : key === 'adultPictures' ? (v === 'on' ? 'on' : 'off') : key === 'nearCopyAnswers' ? (v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam only' : 'all answers') : key === 'followLinks' ? (v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off') : key === 'aiScansInside' || key === 'aiMovesInside' || key === 'suspiciousLabel' || key === 'ignoreSuspicious' || key === 'recheck' || key === 'landingPage' || key === 'certWatch' ? (v ? 'on' : 'off') : key === 'aiThreshold' || key === 'aiSuspicious' ? pct(v) : key === 'brakePerHour' ? (v === -1 ? 'off' : v ? `${num(v)} an hour` : 'automatic') : key === 'retentionDays' || key === 'answersLogDays' ? `${num(v)} days` : key === 'recheckAfterUpdateHours' ? ((v) => (Number(v) ? (Number(v) % 24 ? `${num(Number(v))} hours` : `${num(Number(v) / 24)} day${Number(v) === 24 ? '' : 's'}`) : 'off'))(v) : v);
         const source = (key) => {
             const p = P[key] || {};
             if (p.changed && key === 'allowLinkDomains') return `Changed here by ${p.changed.by}, ${when(p.changed.at)}.`;
@@ -4543,14 +4547,29 @@
             twoKeys = (v) => [['recheck', v.recheck], ...(v.recheck && v.hours !== hoursNow ? [['recheckAfterUpdateHours', v.hours]] : [])];
             extra = [choices, h('div', { class: 'small muted', text: `Each email left in the Inbox keeps short one-way hashes of its link sites, its sender, and its sender's and Reply-To domains (never readable, never shown) for ${num(d.recheckDays || 7)} days of looking (RECHECK_DAYS): a list's new entry or a look-alike found or marked a threat finds the emails that have it. Suspicious mail is also looked at again an hour and a day after it arrived. After an update that changes how email is checked, the mail of the chosen hours still in the Inbox is checked again, newest first (for IT: RECHECK_AFTER_UPDATE_HOURS); an update that only changes the dashboard, wording or documentation checks nothing again. Each email is downloaded from Gmail again (a few seconds each), and the hourly job checks about 500 an hour, so a day of a district's mail can take several days; Today can stop an update's re-check that is under way. A re-check is a full check, with the mode and the brake as on arrival; an email its reader already archived or deleted, or one an admin released or marked, is never moved. Turning it off keeps no more hashes.` })];
         } else if (key === 'brakePerHour') {
+            const isOff = value === -1;
             const auto = h('input', { type: 'radio', name: 'policy-brake', value: 'auto', checked: !value });
-            const fixed = h('input', { type: 'radio', name: 'policy-brake', value: 'fixed', checked: !!value });
-            const n = h('input', { type: 'number', min: 10, max: 100000, step: 1, value: String(value || d.brakeLimit || 100), 'aria-label': 'Moves an hour', class: 'num-input' });
-            n.addEventListener('focus', () => { fixed.checked = true; });
-            read = () => (auto.checked ? 0 : Number(n.value));
+            const fixed = h('input', { type: 'radio', name: 'policy-brake', value: 'fixed', checked: !!value && !isOff });
+            const off = h('input', { type: 'radio', name: 'policy-brake', value: 'off', checked: isOff });
+            const n = h('input', { type: 'number', min: 10, max: 100000, step: 1, value: String(value > 0 ? value : d.brakeLimit || 100), 'aria-label': 'Moves an hour', class: 'num-input' });
+            n.addEventListener('focus', () => { fixed.checked = true; sync(); });
+            read = () => (off.checked ? 'off' : auto.checked ? 0 : Number(n.value));
+            // (0.6.222) Off: recommended only after 60 days in enforce mode. A recommendation the admin can overrule (ticked).
+            const days = d.brakeOffDays || 60, enf = d.enforce || { days: null }, early = enf.days === null || enf.days < days;
+            const fromDay = enf.since ? new Date(enf.since + days * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+            agreeBox = h('div', { class: 'agree', hidden: true },
+                h('div', { class: 'alert warning' }, h('div', {},
+                    h('b', { text: `Recommended: wait until the service has run ${days} days in enforce mode${fromDay ? ` (from ${fromDay})` : ''}. ` }),
+                    enf.days === null ? 'It is in monitor mode now, where the brake does nothing.' : `It has run ${num(enf.days)} day${enf.days === 1 ? '' : 's'} so far${enf.guessed ? ' (counted from when this version was installed: the switch to enforce mode is no longer in Activity)' : ''}.`,
+                    h('br'), `Why it is a recommendation and not a rule: the brake guards against the service itself misfiring, and ${days} days of enforce mode is usually enough to see that it doesn't. But you know your district: if someone is tripping the brake on purpose, waiting would leave moving stopped for them. You can turn it off now; the alert and Activity will say it was before the recommended ${days} days.`)),
+                h('label', { class: 'choice' }, h('input', { type: 'checkbox', onchange: update }), h('span', { text: `I understand: turn the brake off before ${days} days in enforce mode.` })));
+            const sync = () => { agreeBox.hidden = !(off.checked && !isOff && early); const c = agreeBox.querySelector('input'); if (c && agreeBox.hidden) c.checked = false; update(); };
+            [auto, fixed, off].forEach(r => r.addEventListener('change', sync));
             extra = [h('div', { class: 'choices' }, h('label', { class: 'choice' }, auto, h('span', { text: 'Automatic: half the watched mailboxes, at least 100' })),
-                h('label', { class: 'choice inline-choice' }, fixed, h('span', { text: 'A fixed limit:' }), n, h('span', { text: 'moves an hour' }))),
-                h('div', { class: 'small muted', text: 'After this many moves in one hour, moving stops everywhere until an admin resumes (Today). Strong evidence still counts toward it.' })];
+                h('label', { class: 'choice inline-choice' }, fixed, h('span', { text: 'A fixed limit:' }), n, h('span', { text: 'moves an hour' })),
+                h('label', { class: 'choice' }, off, h('span', { text: `Off: moving never stops on its own. You still get an alert when moves pile up past the automatic limit (${num(d.brakeLimit)} an hour now).` }))),
+                agreeBox,
+                h('div', { class: 'small muted', text: `With the brake on, after this many moves in one hour, moving stops everywhere until an admin resumes (Today). Strong evidence still counts toward it. Off: nothing stops moving; Spam keeps its own brake. Off is recommended only after ${days} days in enforce mode.` })];
         } else if (key === 'allowDomains' || key === 'allowAddresses' || key === 'allowLinkDomains') {
             const ta = h('textarea', { rows: 8, spellcheck: 'false', autocapitalize: 'off', 'aria-label': key === 'allowDomains' ? 'Trusted senders: domains, one per line' : key === 'allowLinkDomains' ? 'Allowed link domains, one per line' : 'Trusted senders: addresses, one per line' });
             ta.value = (value || []).join('\n');
@@ -4602,7 +4621,8 @@
                 // (0.6.191) A setting kept as two keys (Re-check delivered mail) is saved one key after the other.
                 let out = null;
                 for (const [k, v] of twoKeys ? twoKeys(read()) : [[key, read()]]) {
-                    const o = await api('/api/policy', { method: 'POST', body: { key: k, value: v, projectId: project.value, agree: !!(agreeBox && agreeBox.querySelector('input').checked) } });
+                    const ticked = !!(agreeBox && agreeBox.querySelector('input').checked);
+                    const o = await api('/api/policy', { method: 'POST', body: { key: k, value: v, projectId: project.value, agree: ticked, early: k === 'brakePerHour' && ticked } });
                     out = !out || (o.changed && !o.changed.unchanged) ? o : out;
                 }
                 toast(out.changed && out.changed.unchanged ? 'That is already the setting: nothing changed.' : 'Changed. It applies everywhere within 30 seconds.');

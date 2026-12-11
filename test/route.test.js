@@ -19,9 +19,9 @@ const ORG = 'maple-schools.example';
 const CTX = { mailbox: `reader@${ORG}`, orgDomains: [ORG] };
 const BODY = 'Hello,\nYour statement is ready.\n';
 function signed({ to = `reader@${ORG}`, spf = 'pass', spfFrom = 'bounce@mail.bank.example', l = '', h = 'from:to:subject:date',
-    relay = 'mail-out.bank.example (mail-out.bank.example. [203.0.113.10])', extra = '', t = 1796262000, replyTo = '', list = '' } = {}) {
+    relay = 'mail-out.bank.example (mail-out.bank.example. [203.0.113.10])', extra = '', t = 1796262000, replyTo = '', list = '', top = '' } = {}) {
     return Buffer.from(`Delivered-To: reader@${ORG}
-Received: from ${relay} by mx.google.com with ESMTPS id x1 for <reader@${ORG}>; Thu, 03 Dec 2026 01:44:10 +0000
+${top}Received: from ${relay} by mx.google.com with ESMTPS id x1 for <reader@${ORG}>; Thu, 03 Dec 2026 01:44:10 +0000
 Authentication-Results: mx.google.com;
  dkim=pass header.i=@bank.example header.s=s1 header.b=AbCdEf12;
  spf=${spf} smtp.mailfrom=${spfFrom};
@@ -85,7 +85,9 @@ test('text added after the signed length: the sender isn\'t confirmed, and it is
 });
 
 test('a Reply-To or Subject the signature doesn\'t cover, with nothing else confirming the sender', async () => {
-    const f = await read(signed({ spf: 'none', spfFrom: 'x@relay.example', replyTo: 'Reply-To: help@other.example\n' }));
+    // (0.6.223) A Reply-To above the sender's signature (added along the way): not confirmed. Below it, in the sender's own
+    // headers, it counts as the sender's (test/reply-to-block-0.6.223.test.js).
+    const f = await read(signed({ spf: 'none', spfFrom: 'x@relay.example', top: 'Reply-To: help@other.example\n' }));
     assert.equal(f.auth.dmarc, 'none');
     const r = await analyze(f, CTX);
     assert.deepEqual(kinds(r), ['dkim-unsigned-header']);

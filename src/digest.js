@@ -26,19 +26,24 @@ const n = (x) => new Intl.NumberFormat('en-US').format(Math.round(x || 0));
 const plural = (k, one, many = `${one}s`) => `${n(k)} ${k === 1 ? one : many}`;
 
 // The summary of the last 7 days: { subject, text }. ctx: { now, mode, timeZone, dashboardUrl, watched,
-// held (campaigns waiting), brake (bool), readiness (A.readiness, monitor mode) }.
+// held (campaigns waiting), brake (bool), brakeOff ({ by, at, early, env } or null, 0.6.222), brakeOffDays, readiness (A.readiness,
+// monitor mode) }.
 function buildDigest(records, stats, events, ctx) {
     const now = ctx.now, from = now - 7 * DAY;
     const s = A.summary(records, stats, now, 7);
     const week = records.filter(r => r.processedAt >= from && r.trigger !== 'admin');
     const unreviewed = week.filter(r => (r.action === 'move' || r.action === 'would-move') && !r.markedBy).length;
     const strong = week.filter(r => (r.action === 'move' || r.action === 'would-move') && r.evidence === 'strong').length;
+    // (0.6.222) Taken back from Spam by users though the checks or the AI flagged them (the week's), and those not reviewed yet.
+    const takenBack = records.filter(r => r.state === 'released' && r.releasedByUser && (r.releasedAt || 0) >= from && (r.trigger === 'ai' || r.score >= 5));
+    const takenBackOpen = takenBack.filter(A.rescueToCheck).length;
+    const bo = ctx.brakeOff, boDays = ctx.brakeOffDays || 60;
     const top = A.campaigns(records, now, 7).slice(0, 5);
     const alerts = events.filter(e => e.alert && !A.isAdminAction(e) && e.at >= from).length;   // (not an admin's own change, 0.5.28)
     const period = `${dateIn(from, ctx.timeZone)} to ${dateIn(now, ctx.timeZone)}`;
     const enforce = ctx.mode === 'enforce';
     const subject = `S.P.R.U.C.E+ weekly summary: ${enforce ? `${n(s.moved)} moved to Spam` : `${n(s.wouldMove)} would be moved`}, ${period}`;
-    const waiting = [ctx.brake ? 'the domain-wide brake is ON (moving is paused)' : '', ctx.held ? 'moving paused for ' + plural(ctx.held, 'campaign') + ', waiting for your decision' : '',
+    const waiting = [ctx.brake ? 'the domain-wide brake is ON (moving is paused)' : '', takenBackOpen ? `${plural(takenBackOpen, 'email')} users took back from Spam to check (Review)` : '', ctx.held ? 'moving paused for ' + plural(ctx.held, 'campaign') + ', waiting for your decision' : '',
         unreviewed ? `${n(unreviewed)} emails not reviewed yet (Review in the dashboard)` : ''].filter(Boolean);
     const lines = [
         `S.P.R.U.C.E Mail Protection Service: ${period} (${enforce ? 'enforce mode' : 'monitor mode: nothing is moved'})`,
@@ -47,8 +52,10 @@ function buildDigest(records, stats, events, ctx) {
         `Moved to Spam: ${n(s.moved)}. Recorded as "would move" (monitor mode, or left in the Inbox by a brake): ${n(s.wouldMove)}. On strong evidence: ${n(strong)} of these ${n(s.moved + s.wouldMove)}.`,
         `Suspicious only (not moved): ${n(s.flagged)}.`,
         enforce ? `Moved back to the Inbox: ${n(s.released)} (${n(s.userReleased || 0)} by users themselves).` : null,
+        enforce ? `Taken back from Spam by users, though the checks or the AI flagged them: ${n(takenBack.length)}${takenBack.length ? ` (${n(takenBackOpen)} not reviewed yet)` : ''}.` : null,
         `Marked as false alarms: ${n(s.falseAlarms)}.`,
         `Alerts: ${n(alerts)} (Health → Activity in the dashboard).`,
+        bo ? `The brake: off${bo.at ? ` since ${dateIn(bo.at, ctx.timeZone)}` : ''}${bo.by ? ` (turned off by ${bo.by}${bo.early ? `, before the recommended ${boDays} days in enforce mode` : ''})` : bo.env ? ' (BRAKE_PER_HOUR=off in settings.env)' : ''}. Moving never stops on its own; an alert says when moves pile up.` : null,
         '',
         waiting.length ? `Waiting for you: ${waiting.join('; ')}.` : 'Nothing is waiting for you.',
         top.length ? ['', 'Largest campaigns:', ...top.map(c => `  - ${c.label} (${plural(c.messages, 'copy', 'copies')}, ${n(c.moved)} moved)`)] : null,

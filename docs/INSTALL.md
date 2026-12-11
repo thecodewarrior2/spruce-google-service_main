@@ -334,6 +334,9 @@ When it finishes, it prints the **dashboard address**.
     makes: something may be wrong. Look at Mail → Messages, then:
     - **Resume, and move those to Spam** moves the emails left in the Inbox while it was on;
     - **Resume, and leave them in the Inbox** doesn't.
+    - (0.6.222) Once the service has run 60 days in enforce mode (recommended, not required), an admin may turn the brake
+      off (Settings → Policy → Safety brake → Off) so nobody can stop moving by tripping it on purpose; an alert then says
+      when moves pile up, and nothing stops.
   - Moving clear phishing (rules plus outside confirmation) never pauses for a campaign.
 - **A phishing list that missed its download** (an alert, and a red banner on Today). The checks keep
   using its previous copy, and it is tried again every 3 hours. **Settings → About** highlights it with

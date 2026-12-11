@@ -201,7 +201,23 @@ function readRoute(facts, ctx = {}) {
         // sender whoever wrote it, so leaving it unsigned changes nothing: only one elsewhere counts.
         const replyDomains = headers.filter(([h]) => h === 'reply-to').flatMap(([, v]) => (String(v).match(/[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/gi) || []).map(a => a.split('@')[1].toLowerCase()));
         const replyElsewhere = replyDomains.length === 0 || replyDomains.some(d => !sameOrg(E, d, fromDomain) && !aligned.some(s => sameOrg(E, d, s.d)));
-        const unsigned = ['subject', 'reply-to'].filter(n => present(n) && aligned.every(s => !s.h.includes(n)) && (n !== 'reply-to' || replyElsewhere));
+        let unsigned = ['subject', 'reply-to'].filter(n => present(n) && aligned.every(s => !s.h.includes(n)) && (n !== 'reply-to' || replyElsewhere));
+        // (0.6.223) A Reply-To in the sender's own block of headers: one Reply-To only, below the sender's signature header (the
+        // headers its server wrote; ones added along the way land above it). Microsoft 365's signature leaves Reply-To out, so
+        // genuine senders with a help desk or CRM Reply-To lost "confirmed". It counts as the sender's, except: a sender on
+        // the Trusted senders list (mime.js/pipeline.js mark auth.replyToTrusted: a replayed email would skip every check) and
+        // the organization's own domains (inside status; a replayed staff email, 0.6.218).
+        // (Only when the Reply-To is all the signature leaves out: an unsigned Subject too keeps the sender unconfirmed.)
+        if (unsigned.includes('reply-to') && !unsigned.includes('subject')) {
+            const rIdx = headers.reduce((a, [h], i) => (h === 'reply-to' ? a.concat(i) : a), []);
+            const sigIdx = headers.findIndex(([h, v]) => h === 'dkim-signature' && aligned.some(s => s.whole === v.replace(/\s+/g, '')));
+            const inBlock = rIdx.length === 1 && sigIdx >= 0 && rIdx[0] > sigIdx;
+            if (inBlock && !auth.replyToTrusted && !inOrg(senderDomain) && !inOrg(fromDomain)) {
+                unsigned = unsigned.filter(n => n !== 'reply-to');
+                out.replyToInBlock = true;
+                signs.push({ weight: 0, kind: 'dkim-reply-to-sender-block', text: `Its Reply-To address (at another organization) isn't covered by ${signer}'s signature, but it sits among the headers ${signer}'s own server wrote, below its signature: counted as the sender's (Microsoft 365's signature leaves Reply-To out). Not for a sender on Trusted senders or your own domains.` });
+            }
+        }
         if (unsigned.length) {
             out.tamper = true;
             const what = unsigned.map(n => (n === 'subject' ? 'subject' : 'Reply-To address')).join(' and ');

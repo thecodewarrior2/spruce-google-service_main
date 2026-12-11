@@ -131,7 +131,9 @@ function routeChecked(auth, facts, ownDomains) {
     if (!auth || auth.dmarc !== 'pass') return auth;
     try {
         const r = require('./route').readRoute(Object.assign({ auth }, facts), { orgDomains: ownDomains, maxRaw: MAX_RAW });
-        if (!r.tamper) return auth;
+        // (0.6.223) A Reply-To left out of the signature but in the sender's own headers: still confirmed, marked so that a
+        // sender on Trusted senders is not (pipeline.js withTrustedReplyTo).
+        if (!r.tamper) return r.replyToInBlock ? Object.assign({}, auth, { replyToUnsigned: true }) : auth;
         return Object.assign({}, auth, { dmarc: 'none', gmailDmarc: 'pass', tamper: r.signs.filter(x => /^dkim-/.test(x.kind)).map(x => x.kind) });
     } catch (e) { return auth; }
 }

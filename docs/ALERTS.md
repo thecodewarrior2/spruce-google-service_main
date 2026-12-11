@@ -191,6 +191,17 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** look at Mail → Messages, then on Today **Resume**, moving the held emails to Spam or
   leaving them (docs/INSTALL.md, "In enforce mode, the brakes").
 
+### The brake was turned off (`brake-off`)
+- **When:** (0.6.222) an admin chose Off for the brake (Settings → Policy → Safety brake). The alert says who, and whether
+  it was before the recommended 60 days in enforce mode.
+- **What it means for mail:** moving never stops on its own; an alert (below) says when moves pile up.
+- **What to do:** if nobody in your team did this, turn it back on and check who has access to the dashboard.
+
+### Many moves while the brake is off (`brake-off-limit`)
+- **When:** (0.6.222) the brake is off and more emails were moved within an hour than the automatic limit. Once an hour.
+- **What it means for mail:** they were all moved; nothing stopped.
+- **What to do:** look at Mail → Moved. If the moves look wrong, turn the brake back on or switch to monitor mode.
+
 ### Moving spam is paused: spam's own brake (`spam-brake`)
 - **When:** (0.6.63) more emails were moved as spam within an hour than spam's own limit (`SPAM_BRAKE_PER_HOUR`, or the
   same number as the brake's). Spam is padded list mail, the AI's spam answer, Spam senders and Spam learning.
@@ -257,7 +268,8 @@ Mail is still checked; one source of evidence is missing until it comes back.
   (Admin console → Apps → Gmail → Spam, phishing and malware → Blocked senders).
 
 ### A user moved a flagged email to the Inbox (`user-inbox`, `user-release`)
-- **When:** a user took an email the checks flag into their Inbox, or back out of Spam.
+- **When:** a user took an email the checks flag into their Inbox, or back out of Spam; (0.6.222) also one the AI alone
+  moved as phishing.
 - **What to do:** make sure it's safe, or confirm it as phishing and warn them.
 
 ## The service and its updates

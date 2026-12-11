@@ -74,11 +74,22 @@ mode).
       Spam senders, Spam learning) is counted apart, against its own limit (`SPAM_BRAKE_PER_HOUR`, by default the same
       number): too much spam stops only spam, with its own Resume on Today, and never stops phishing from being moved.
       A sender an admin put on Spam senders isn't held by the campaign hold either; one Spam learning added is.
+    - **(0.6.222) The brake can be turned off,** in Settings → Policy → Safety brake (Off), or with `BRAKE_PER_HOUR=off`.
+      It is on by default. Someone could flood the district with mail that gets moved to trip it on purpose, so once the
+      service has proven itself an admin may turn it off. **60 days in enforce mode are recommended first, not required:**
+      the brake guards against the service itself misfiring, and 60 days usually show it doesn't, but someone tripping it
+      on purpose can't be made to wait. Before then the page explains the recommendation and asks the admin to tick
+      "I understand". The 60 days count from the switch to enforce mode, and going back to monitor mode starts them again;
+      a brake trip does not. While the brake is off, nothing stops moving: the moves are still counted, and passing the
+      automatic limit raises an alert (`brake-off-limit`, once an hour). Turning it off is an alert (`brake-off`) saying
+      who did it and whether it was before the recommended 60 days; the weekly summary says it is off. Spam's own brake
+      stays. A settings file never turns it off.
     - **Alerts by email** when a brake engages, moving a campaign pauses, a large campaign arrives, Gmail goes
       quiet, or a scheduled job fails (`ALERT_EMAIL`, Cloud Monitoring).
   - **Every move can be undone** from the dashboard, and by the user: an email the user moves back
     out of Spam stays in the Inbox. It is recorded as moved back by the user (a false alarm unless an
-    admin marks it phishing), and an alert asks an admin to check when the checks had flagged it.
+    admin marks it phishing), and an alert asks an admin to check when the checks had flagged it, or (0.6.222) when the
+    AI alone moved it as phishing. Spam taken back is not an alert (Spam people took back, below).
 
 ## How it decides
 
@@ -788,7 +799,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     notifications pile up in Pub/Sub (`PUBSUB_BACKLOG_ALERT`).
 - **Settings:**
   - **Policy:** **Change** the mode, the AI move threshold, the AI suspicious line, the brake (automatic,
-    or a fixed number of moves an hour) or the time zone, and how the rest decides (read-only). The
+    a fixed number of moves an hour, or (0.6.222) off, with 60 days in enforce mode recommended first) or the time zone, and how the rest decides (read-only). The
     suspicious line is never above the move threshold.
     - At the top (0.6.0), **Monitor** and **Enforce** side by side (the one in force marked, Monitor as the safe
       default; choosing the other opens its form), and the AI's two lines on one scale, with a button for each.
@@ -817,7 +828,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     re-reads who is checked at once instead of waiting for the daily run, and says whether that reached the
     service.
   - **Weekly summary** (off by default): every Monday from 7 AM (`TIME_ZONE`), the week's numbers, what
-    waits, and the largest campaigns go into each dashboard admin's Inbox. **Preview** and **Send one
+    waits, and the largest campaigns go into each dashboard admin's Inbox. (0.6.222) It also counts the emails users took
+    back from Spam though the checks or the AI flagged them (with those not reviewed yet under "Waiting for you"), and
+    says when the brake is off, since when and by whom. **Preview** and **Send one
     now** are next to it.
   - **Retraining** (off by default): allows **Download for retraining** on Health → Retraining examples.
   - **Backup** (0.6.72): **Export the settings** saves every setting saved on the dashboard in one file: the policy (with
