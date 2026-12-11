@@ -212,9 +212,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   again with them, and that answer is kept. A QR code alone doesn't do that; its link can. Attached files are always read in full.
   (0.6.227) **The QR code's own sign** counts only when where its link leads can't be determined safe: 1 when the link is
   dangerous or its destination isn't known (a new site, an age the registry didn't give, a short link not followed, a page anyone
-  can make on a big platform: a form, a shared file, a site, cloud storage); 3 when it leads to a Google Form asking for a
+  can make on a big platform: a form, a shared file, a site, cloud storage); 1 when it leads to a Google Form asking for a
   password, a sign-in code, a user name and sign-in, a Social Security number, a bank account or card number, or a license or
-  passport number (read only with Landing page on; unread, a form is "not known": 1); 0 when every link leads to your own domain,
+  passport number (read only with Landing page on; unread, a form is "not known": 1). (0.6.229) **Such a form counts 3 on its
+  own** (`google-form-asks`), whatever leads to it: a link, a web address written in the email, or a QR code; 0 when every link leads to your own domain,
   an allowed link domain, the verified sender's own domain, a well-known site's own page, a Google Form read and asking for none
   of those, or a site clean at Cloudflare and registered a year or more, and 0 for a QR code with no web link (Wi-Fi, text).
   (0.6.191) Settings → Policy → Picture checks, **Full** (`PICTURE_CHECKS=full`): every picture is read in full every time, and

@@ -65,8 +65,11 @@ test('a Google Form: unread, not known (1); read, asking for a password or numbe
     const forms = { [FORM]: ['Your school email', 'Your username', 'Your password'] };
     const landing = { PER_EMAIL: 3, read: async () => null, readForm: async (u) => { const q = forms[formAddress(u)]; return q ? { asks: formAsks(formPage(q)) } : null; } };
     const asks = await run(FORM, { ctx: { follow: { landing } } });
-    assert.equal(qrSign(asks).weight, 3);
+    assert.equal(qrSign(asks).weight, 1, '(0.6.229) the QR code hiding it: 1');
     assert.match(qrSign(asks).text, /leads to a Google Form \(docs\.google\.com\) that asks for a password, a user name and sign-in/);
+    const form = asks.signals.find(s => s.kind === 'google-form-asks');
+    assert.equal(form.weight, 3, 'the form itself: 3');
+    assert.match(form.text, /It leads \(through a QR code in scan\.png\) to a Google Form that asks for a password, a user name and sign-in/);
     forms[FORM] = ['Your name', 'Which day can you help at the book fair?'];
     const fine = await run(FORM, { ctx: { follow: { landing } } });
     assert.equal(qrSign(fine).weight, 0);
@@ -145,4 +148,26 @@ test('a QR code: an address without https:// is a link; a number, an email or wo
     const words = await run('Your account is locked. Verify at unlock-mailbox.example within 24 hours.', { unsafe: ['unlock-mailbox.example'] });
     assert.ok(words.links.some(l => l.url === 'https://unlock-mailbox.example/' && /QR code/.test(l.from)), 'a web address in a QR code\'s words');
     assert.equal(qrSign(words).weight, 1);
+});
+
+test('(0.6.229) a Google Form from any link or written address: read with Landing page on; asking for a password, 3', async () => {
+    const qs = { [FORM]: ['Staff email', 'Network password'] };
+    const reads = [];
+    const landing = { PER_EMAIL: 3, read: async () => null, readForm: async (u) => { reads.push(u); const q = qs[formAddress(u)]; return q ? { asks: formAsks(formPage(q)) } : null; } };
+    const ctx = (o = {}) => Object.assign({ mailbox: USER, orgDomains: [ORG], intel: intelOf(), follow: { landing } }, o);
+    const linked = await analyze(await plain(`Your mailbox is full. <a href="${FORM}?usp=sf_link">Keep my mail</a>`), ctx());
+    const s = linked.signals.find(x => x.kind === 'google-form-asks');
+    assert.equal(s && s.weight, 3, JSON.stringify(linked.signals.map(x => [x.kind, x.weight])));
+    assert.match(s.text, /It leads \(through the link "Keep my mail"\) to a Google Form that asks for a password/);
+    const written = await analyze(await plain(`Copy this into your browser: ${FORM}`), ctx());
+    assert.match(written.signals.find(x => x.kind === 'google-form-asks').text, /through a web address written in the email/);
+    qs[FORM] = ['Your name', 'Which day can you help?'];
+    const fine = await analyze(await plain(`<a href="${FORM}">Sign up to help</a>`), ctx());
+    assert.ok(!fine.signals.some(x => x.kind === 'google-form-asks'), 'a form asking for nothing of the kind: no sign');
+    const off = await analyze(await plain(`<a href="${FORM}">Keep my mail</a>`), ctx({ follow: null }));
+    assert.ok(!off.signals.some(x => x.kind === 'google-form-asks'), 'Landing page off: the form isn\'t read');
+    const n = reads.length;
+    await analyze(await readMessage(Buffer.from(['From: Office <office@maple-schools.example>', `To: ${USER}`, 'Subject: Form',
+        'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=maple-schools.example', 'Content-Type: text/html', '', `<a href="${FORM}">Form</a>`].join('\r\n'))), ctx());
+    assert.equal(reads.length, n, 'mail from inside: never read');
 });

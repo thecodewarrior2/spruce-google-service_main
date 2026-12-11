@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.229: Every Google Form a link leads to is read (with Landing page on)
+
+- **A Google Form is judged by its questions, whatever leads to it**: a link, a web address written in the email, or a QR code
+  (0.6.227 read only a QR code's). With Settings → Policy → Landing page on, a form at docs.google.com/forms or forms.gle is
+  read once as text (its own address, no query, so no prefilled answers; at most 2 an email; kept a day as what it asks for
+  only). One that asks for a password, a sign-in code, a user name and sign-in, a Social Security number, a bank account or
+  card number, or a license or passport number is a sign of 3 (`google-form-asks`), naming how the email leads to it. A form
+  asking for none of those adds nothing.
+- Before, Landing page never read a Google Form from a link: it reads only pages Follow links would visit, and Follow links
+  never visits big brands' own sites.
+- A QR code leading to such a form: the form counts 3, and the QR code hiding it 1 (as with a dangerous link). In 0.6.227 the
+  QR code's sign carried the 3.
+- With Landing page off (the default), nothing changes. Drive files and Google Sites are still judged by their address.
+- How email is judged changes: the checks level is raised, so recent delivered mail is checked again after the update.
+
+
 ## 0.6.228: Web addresses written in an email are checked; a QR code's text is read
 
 - **Every web address in an email is checked, linked or not.** An address written in the text ("type unlock-mailbox.example

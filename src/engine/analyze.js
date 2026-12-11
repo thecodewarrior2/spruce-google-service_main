@@ -300,7 +300,7 @@ function mentionLinks(facts, att, judged) {
 // (0.6.227) The QR code sign. A QR code hides its link from the reader, but the service reads it: the code itself counts only
 // when where its link leads can't be determined safe.
 //   - a link that leads to a Google Form asking for a password, a sign-in code, a user name and sign-in, or numbers a thief
-//     uses (Landing page on: readQrForms): 3;
+//     uses (Landing page on: readForms): 1 (0.6.229: the form itself counts 3 in its own sign, formSigns);
 //   - a dangerous link (a list, Safe Browsing, Cloudflare…; the link counts on its own as well), or one whose destination isn't
 //     known to be safe: 1;
 //   - every link known to be safe, or no link at all (a QR code holding text): 0, shown.
@@ -340,7 +340,8 @@ function qrCodeSign(E, qrs, judged, o = {}) {
     };
     const r = links.map(judge);
     const form = r.find(x => x.state === 'form');
-    if (form) return { weight: QR_FORM_WEIGHT, text: `It has ${codes}, whose link leads to a Google Form (${form.h}) that asks for ${form.asks.join(', ')}. A QR code hides this from the reader until a phone opens it (the form was read as text by the service, never filled in).` };
+    // (0.6.229) The form counts 3 in its own sign (formSigns), as a dangerous link counts on its own: the QR code hiding it adds 1.
+    if (form) return { weight: 1, text: `It has ${codes}, whose link leads to a Google Form (${form.h}) that asks for ${form.asks.join(', ')}: a QR code hides its link from the reader until a phone opens it.` };
     const bad = r.find(x => x.state === 'danger');
     if (bad) return { weight: 1, text: `It has ${codes}, whose link (to ${bad.h}) is dangerous: a QR code hides its link from the reader until a phone opens it.` };
     const unk = r.find(x => x.state === 'unknown');
@@ -348,11 +349,14 @@ function qrCodeSign(E, qrs, judged, o = {}) {
     const hosts = [...new Set(r.map(x => `${x.h} (${x.why})`))].slice(0, 2).join('; ');
     return { weight: 0, text: `It has ${codes}, whose link${r.length === 1 ? ' leads' : 's lead'} to ${hosts}: known to be safe, not counted.` };
 }
-// (0.6.227) The Google Forms the QR codes' links lead to, read at once (at most 2 an email): Map(url → { asks }).
-async function readQrForms(judged, landing) {
+// (0.6.227) The Google Forms the links lead to, read at once (at most 2 an email): Map(url → { asks }). (0.6.229) Every link and
+// written web address, not only a QR code's: a QR code's first, then the email's own links, then the rest.
+async function readForms(judged, landing) {
     const out = new Map(), jobs = [];
-    for (const j of judged) {
-        if (!/\bQR code/.test(String(j.from || '')) || jobs.length >= 2) continue;
+    const rank = (j) => (/\bQR code/.test(String(j.from || '')) ? 0 : ownLink(j) ? 1 : 2);
+    const isForm = (j) => [j.finalUrl, j.url].some(u => u && /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(u));
+    for (const j of judged.filter(isForm).sort((a, b) => rank(a) - rank(b))) {
+        if (jobs.length >= 2) break;
         const url = [j.finalUrl, j.url].find(u => u && /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(u));
         if (!url || out.has(url)) continue;
         out.set(url, null);
@@ -360,6 +364,18 @@ async function readQrForms(judged, landing) {
     }
     await Promise.all(jobs);
     return out;
+}
+// (0.6.229) A Google Form a link leads to that asks for a password, a sign-in code, a user name and sign-in, or numbers a thief
+// uses (read with Landing page on: readForms): 3, naming how the email leads to it. The first such form only.
+function formSigns(judged, forms) {
+    if (!forms || !forms.size) return [];
+    for (const j of judged) {
+        const f = forms.get(j.finalUrl) || forms.get(j.url);
+        if (!f || !f.asks || !f.asks.length) continue;
+        const how = j.from ? j.from.replace(/^a /, 'through a ') : j.mention ? 'through a web address written in the email' : `through the link "${String(j.text || '').replace(/\s+/g, ' ').trim().slice(0, 50) || 'with no text'}"`;
+        return [{ weight: QR_FORM_WEIGHT, kind: 'google-form-asks', text: `It leads (${how}) to a Google Form that asks for ${f.asks.join(', ')}. Real organizations don't collect these in a form (the form was read as text by the service, never filled in).` }];
+    }
+    return [];
 }
 const safeQr = (f, fallback) => { try { return f(); } catch (e) { return { weight: fallback.weight, text: fallback.text }; } };
 
@@ -642,9 +658,10 @@ async function analyzeOnce(facts, ctx = {}) {
     const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho, facts).catch(() => []) : [];
     // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
-    // (0.6.227) A Google Form a QR code leads to: what its questions ask for (Landing page on; src/intel/landing.js readForm).
+    // (0.6.227) A Google Form a link leads to (0.6.229: any link or written address, not only a QR code's): what its questions
+    // ask for (Landing page on; src/intel/landing.js readForm).
     const qrFormsP = ctx.follow && ctx.follow.landing && typeof ctx.follow.landing.readForm === 'function' && !ctx.trusted && !inside
-        ? readQrForms(judged, ctx.follow.landing).catch(() => new Map()) : Promise.resolve(new Map());
+        ? readForms(judged, ctx.follow.landing).catch(() => new Map()) : Promise.resolve(new Map());
     // (0.6.162) The sender's mail records (src/intel/mailrecords.js): can its domain (and the Reply-To's) receive mail, and, when
     // Gmail confirmed it, its BIMI record and DMARC policy. Beside the lookups below, at most MAIL_RECORDS_WAIT_MS (weight 0).
     const mailRecordsP = ctx.mailRecords && !ctx.trusted && !inside ? mailRecordsOf(ctx.mailRecords, facts, verified, ctx.orgDomains || []) : Promise.resolve(null);
@@ -762,6 +779,7 @@ async function analyzeOnce(facts, ctx = {}) {
         ...safe(() => (relay ? (relay.address ? E.senderContextSigns(relay.address, ownOf(relay.address), !!ctx.firstTime) : []) : E.senderContextSigns(facts.senderAddress, org, !!ctx.firstTime))),
         ...linkSignals(judged),
         ...att.signals,
+        ...safe(() => formSigns(judged, qrForms)),
         ...net.signals,
         ...(inside ? [] : route.signs), ...routeLook.signs, ...headerLook.signs,
         // (0.6.217) An attached file whose fingerprint (SHA-256) is on the known-malware list: the file itself is known

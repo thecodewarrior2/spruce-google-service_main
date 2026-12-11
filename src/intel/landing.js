@@ -316,7 +316,8 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
         await remember(key, value, CACHE_MS);
         return Object.assign({}, value, { from: 'network' });
     }
-    // (0.6.227) A Google Form a QR code leads to (analyze.js qrCodeSign): what its questions ask for, read once, never sent or
+    // (0.6.227) A Google Form a link leads to (analyze.js readForms; 0.6.229: any link or written address, not only a QR code's):
+    // what its questions ask for, read once, never sent or
     // run. Only https://docs.google.com/forms/d/… and https://forms.gle/… (one redirect, only to such a form); the form is
     // asked for at its own address with no query (no prefilled answers, no tracking). Kept a day per form, by a one-way hash:
     // { asks: ['a password', …] } only, never the form's words. null when not read.
