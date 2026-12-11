@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.231: Google Forms are really read (Landing page on); a QR code's form is named as one
+## 0.6.231: Google Forms are really read; URLhaus downloaded again (in parts, then its API); a retired SSL Blacklist list dropped
 
 - **Fixed: the Google Forms a link, a written address or a QR code leads to were never read.** 0.6.227 and 0.6.229 read them
   with Landing page on, but the service never handed the form reader to the checks (only the tests did), so every form
@@ -9,8 +9,19 @@
 - **A QR code leading to a Google Form says so**: "leads to a Google Form (forms.gle, then docs.google.com)", with why it
   wasn't read (Landing page off, or the form couldn't be read: one that needs a sign-in, for example). It said
   "docs.google.com (a page anyone can make there)", which read like a Google Doc.
-- How email is judged changes (forms are now read): the checks level is raised, so recent delivered mail is checked again
-  after the update.
+- **Fixed: URLhaus (abuse.ch) was never downloaded.** Its 30-day export is now about 31 MB, and abuse.ch sends it at about
+  90 KB a second and cuts the connection after a few minutes: one request never finished within the service's 60 seconds
+  (nor the worker's 120). Now the export is downloaded once in parts (about 3 MB each, one an hour, about half a day in
+  all; a file abuse.ch replaces meanwhile starts again, never mixed), shown in Threat feed downloads as "Not complete yet",
+  not as a missed download. From then on, URLhaus's API is asked every 4 hours for its 1,000 newest addresses (about a
+  day's worth, one small request), which are added; addresses older than 30 days drop off. If the 1,000 newest don't reach
+  back to the newest address kept (a burst), the export is downloaded in parts again. The 72-hour rate-limit hold (0.6.226)
+  still applies; the once-a-day rule now covers only the export's whole download.
+- **Fixed: "SSL Blacklist botnet control servers (abuse.ch)" missed its download every day.** abuse.ch retired that list on
+  2025-01-03: its files still exist, each saying so, with no entries, and a list with none counts as a failed download. It
+  is no longer downloaded. The SSL Blacklist's certificates (11,000+ entries, current) are still used.
+- How email is judged changes (forms are now read; URLhaus's addresses are matched again): the checks level is raised, so
+  recent delivered mail is checked again after the update.
 
 ## 0.6.230: The AI can't be handed made-up sender facts
 

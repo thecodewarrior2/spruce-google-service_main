@@ -784,7 +784,7 @@ All off by default, each turned on on its own Settings page with a key kept in S
   through Cloud Run's resolver; at most `SPAMHAUS_DAILY_MAX` lookups a day for every instance together, each
   name once an hour; a refused lookup asked again (a new key takes up to an hour to sync across Spamhaus's
   servers).
-- **abuse.ch**: URLhaus's 30-day export, ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses) and, since 0.6.217, MalwareBazaar's recent files (the SHA-256 fingerprints of the past 48 hours' malware, matched against attached files), downloaded daily like the phishing lists.
+- **abuse.ch**: URLhaus's 30-day export (0.6.231: downloaded once in parts, one an hour, as abuse.ch sends its 31 MB slowly; then the API's 1,000 newest every 4 hours, older than 30 days dropped, a gap downloading the export in parts again: `createUrlhausPull` in src/intel/abusech.js), ThreatFox's last 7 days (its domains, links and, since 0.6.145, server addresses) and, since 0.6.217, MalwareBazaar's recent files (the SHA-256 fingerprints of the past 48 hours' malware, matched against attached files), downloaded daily like the phishing lists.
 - **FTC reported numbers** (0.6.199, `src/intel/ftc.js`): with an api.data.gov key saved, the hourly job
   (`pipeline.js ftcStep`, up to 20 seconds a run) downloads the FTC's Do Not Call complaints of each past day
   (`GET https://api.ftc.gov/v0/dnc-complaints?created_date=…&items_per_page=50&offset=…`), the most recent incomplete day

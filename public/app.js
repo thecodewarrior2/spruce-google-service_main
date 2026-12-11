@@ -2875,6 +2875,8 @@
             ['AlienVault OTX', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/otx', rem.otx]];
         // A list's name, with the red alert icon and what happened when it missed its download.
         const listName = (l) => {
+            // (0.6.231) a list downloaded in parts (URLhaus) says how far it has got
+            if (!l.missed && l.progress) return h('div', {}, h('b', { text: l.name }), h('div', { class: 'small muted', text: `Not complete yet: ${l.progress}.` }));
             if (!l.missed) return l.name;
             const what = l.missed === 'failed'
                 ? `Missed its download${l.failures > 1 ? ` ${num(l.failures)} times` : ''} since ${when(l.failedSince)}: ${l.error}. ${l.updated ? `The copy from ${when(l.updated)} is still used.` : 'It has no copy yet, so it isn\'t used.'}`

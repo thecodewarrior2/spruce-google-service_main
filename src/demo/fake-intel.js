@@ -33,7 +33,10 @@ function createFakeIntel({ cfg = null } = {}) {
                         : ok('hagezitif', 'HaGeZi Threat Intelligence Feeds', 'domain', 366027, { updated: Date.now(), lastAttempt: Date.now() }),
                     ok('tweetfeed', 'TweetFeed (researchers\' reports)', 'domain', 2641, { confidence: 'report' }), ok('sefinekemails', 'Sefinek scam-sender list', 'address', 23517),
                     // abuse.ch's (0.5.37; MalwareBazaar's files 0.6.217): off until turned on with a key
-                    ...[['urlhaus', 'URLhaus (abuse.ch)', 'url'], ['malwarebazaar', 'MalwareBazaar recent files (abuse.ch)', 'hash'], ['threatfoxdomains', 'ThreatFox domains (abuse.ch)', 'domain'], ['threatfoxurls', 'ThreatFox links (abuse.ch)', 'url']]
+                    // (0.6.231) turned on in the demo (Settings → abuse.ch, any key): URLhaus's first download, in parts
+                    ...(cfg && cfg.abusech ? [ok('urlhaus', 'URLhaus (abuse.ch)', 'url', 0, { updated: null, lastAttempt: null, optional: true, optionalId: 'abusech',
+                        progress: 'downloading in parts: 12.0 of 29.5 MB (abuse.ch sends this file slowly; a part every hour until it is complete)' })] : []),
+                    ...[...(cfg && cfg.abusech ? [] : [['urlhaus', 'URLhaus (abuse.ch)', 'url']]), ['malwarebazaar', 'MalwareBazaar recent files (abuse.ch)', 'hash'], ['threatfoxdomains', 'ThreatFox domains (abuse.ch)', 'domain'], ['threatfoxurls', 'ThreatFox links (abuse.ch)', 'url']]
                         .map(([id, name, kind]) => ok(id, name, kind, 0, { updated: null, lastAttempt: null, off: true, optional: true, optionalId: 'abusech' })),
                     // Lumu's incidents (0.6.132): off until turned on with a key
                     // (turned on in the demo: two made-up incidents' domains, fetched a few minutes ago)

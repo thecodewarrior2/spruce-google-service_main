@@ -120,20 +120,27 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             // (checkedAt: the last download that found the same entries, 0.6.7)
             // (0.6.132) A list fetched more often than daily says how often (minIntervalMs: Lumu's incidents, every 10 minutes).
             const interval = typeof feed.minIntervalMs === 'number' ? feed.minIntervalMs : SYNC_MIN_INTERVAL_MS;
-            if (!force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < interval) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
+            // (0.6.231) A list downloaded in parts (URLhaus: feed.pending) is continued every hour until it is complete.
+            const continuing = typeof feed.pending === 'function' && !!(await feed.pending().catch(() => false));
+            if (!continuing && !force && !(retryFailed && prev.error) && info && now() - Math.max(info.updated, prev.error ? 0 : prev.checkedAt || 0) < interval) { results.push({ id: feed.id, name: feed.name, skipped: 'recent' }); continue; }
             // (0.6.226) A list whose service rate-limited us (rateHoldMs: URLhaus holds a client for 72 hours) isn't asked
             // again until the hold is over, whatever asks (the daily download, the 3-hour retry, Re-check, force).
             if (prev.holdUntil && now() < prev.holdUntil) { results.push({ id: feed.id, name: feed.name, skipped: 'rate limit hold', holdUntil: prev.holdUntil }); continue; }
             // (0.6.226) A list asked for at most once a day (onceADay: URLhaus): no second attempt within the day, even
             // after a failed download or an admin's Re-check; only force (a test) overrides it.
-            if (!force && feed.onceADay && prev.lastAttempt && now() - prev.lastAttempt < SYNC_MIN_INTERVAL_MS) { results.push({ id: feed.id, name: feed.name, skipped: 'once a day' }); continue; }
+            if (!force && !continuing && feed.onceADay && prev.lastAttempt && now() - prev.lastAttempt < SYNC_MIN_INTERVAL_MS) { results.push({ id: feed.id, name: feed.name, skipped: 'once a day' }); continue; }
             try {
                 // (a keyed list makes its own request: fetchWith, src/intel/abusech.js)
                 // (0.6.170) storedOnly: a list that keeps its own history (Lumu's) answers from it, without asking its service
-                const res = feed.fetchWith ? await feed.fetchWith(storedOnly ? { storedOnly } : undefined) : await http.request(feed.url, {}, 60000);
-                if (res.status === 429) throw Object.assign(new Error('HTTP 429: rate limited'), { rateLimited: true });
-                if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `HTTP ${res.status}: the key was refused` : `HTTP ${res.status}`);
-                const text = feed.unpack ? await feed.unpack(res) : await res.text();
+                // (0.6.231) a list that keeps itself up to date (URLhaus: in parts, then from its API) gives its text: pull()
+                let text;
+                if (feed.pull) text = await feed.pull();
+                else {
+                    const res = feed.fetchWith ? await feed.fetchWith(storedOnly ? { storedOnly } : undefined) : await http.request(feed.url, {}, 60000);
+                    if (res.status === 429) throw Object.assign(new Error('HTTP 429: rate limited'), { rateLimited: true });
+                    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `HTTP ${res.status}: the key was refused` : `HTTP ${res.status}`);
+                    text = feed.unpack ? await feed.unpack(res) : await res.text();
+                }
                 if (text.length > E.PHISH_FEED_MAX_BYTES) throw new Error(`too large (${text.length} bytes)`);
                 const entries = sanitize(feed, text);
                 const min = typeof feed.minEntries === 'number' ? feed.minEntries : E.PHISH_FEED_MIN_ENTRIES;
@@ -173,6 +180,12 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 }
                 health[feed.id] = { lastAttempt: now(), checkedAt: now() };
             } catch (e) {
+                // (0.6.231) A download in parts not complete yet: no failure, its progress shown (the copy kept is still used).
+                if (e && e.inProgress) {
+                    results.push({ id: feed.id, name: feed.name, skipped: 'in progress', note: String(e.note || '').slice(0, 200) });
+                    health[feed.id] = Object.assign({}, prev.error ? {} : { lastAttempt: prev.lastAttempt, checkedAt: prev.checkedAt }, { progress: String(e.note || '').slice(0, 200), progressAt: now() });
+                    continue;
+                }
                 // (never an address: a keyed list's has its key in it)
                 let error = String(e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 160);
                 const holdUntil = e.rateLimited && typeof feed.rateHoldMs === 'number' ? now() + feed.rateHoldMs : null;
@@ -279,11 +292,14 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             const updated = i ? Math.max(i.updated, (!hl.error && hl.checkedAt) || 0) : null;   // (0.6.7: or the last download that found the same entries)
             const missed = !on ? null : hl.error ? 'failed' : updated && now() - updated > STALE_MS ? 'stale' : null;
             out.push({ id: feed.id, name: feed.name, kind: feed.kind, confidence: feed.confidence || 'list', home: feed.home || null, updated, count: i ? i.count : 0, off: !on || undefined, optional: !!feed.enabled || undefined, optionalId: feed.optional || undefined,
-                lastAttempt: hl.lastAttempt || null, error: hl.error || null, failedSince: hl.error ? (hl.failedSince || hl.lastAttempt || null) : null, failures: hl.error ? (hl.failures || 1) : 0, missed });
+                lastAttempt: hl.lastAttempt || null, error: hl.error || null, failedSince: hl.error ? (hl.failedSince || hl.lastAttempt || null) : null, failures: hl.error ? (hl.failures || 1) : 0, missed,
+                progress: on && !hl.error && hl.progress ? hl.progress : null });
         }
         return out;
     }
-    return { sync, ready, urlHit, domainHit, addressHit, ipHit, ipLists, hashHit, certHit, headerHits, status, sanitize, confidenceOf };
+    // (0.6.231) The lists the hourly job asks every hour (hourly: true; URLhaus), not only once a day.
+    const hourlyIds = () => allFeeds().filter(f => f.hourly).map(f => f.id);
+    return { sync, hourlyIds, ready, urlHit, domainHit, addressHit, ipHit, ipLists, hashHit, certHit, headerHits, status, sanitize, confidenceOf };
 }
 
 module.exports = { createFeeds, SYNC_MIN_INTERVAL_MS, STALE_MS };

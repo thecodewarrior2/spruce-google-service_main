@@ -1,5 +1,5 @@
 {
-  "checksLevel": 151,
-  "fingerprint": "0a84ce72faf73b5f4857e87ed414adfa3a5b02512d397d3d077065777b395157",
-  "note": "Recorded by tools/checks-level.js --cosmetic: wording of the QR code sign for an unread Google Form"
+  "checksLevel": 152,
+  "fingerprint": "cd1327465e1cffb6e3b23bd84b9f2da0cf03f74a09079b687f5dabef9d06654a",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

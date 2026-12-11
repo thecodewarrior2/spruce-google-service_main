@@ -150,7 +150,8 @@ turned on on its own Settings page with a key the district gets itself, kept in 
   key yet", which is expected; wait and try again (a refused lookup is asked again a few times). Paste a key only
   into the dashboard, never into email or chat (if one was, make a new one in Spamhaus's portal).
 - **abuse.ch** (Settings → abuse.ch): URLhaus, ThreatFox and MalwareBazaar's recent files (0.6.217), downloaded once
-  a day. Get a free Auth-Key at https://auth.abuse.ch/ (not-for-profit use).
+  a day (0.6.231: URLhaus's first download takes about half a day, in parts; then its newest addresses every 4 hours).
+  Get a free Auth-Key at https://auth.abuse.ch/ (not-for-profit use).
 - **Lumu** (Settings → Lumu, 0.6.132): for a district with Lumu Defender, the domains and server addresses of its own Lumu
   incidents (phishing, malware, C2C, DGA, mining), fetched at most every 10 minutes, kept after an incident closes until an
   admin removes them (0.6.170), and matched against links, senders and every email's headers. Copy the company's Defender API key from the

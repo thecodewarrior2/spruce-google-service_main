@@ -242,6 +242,15 @@ test('the hourly health check: alerts once a day when Gmail has gone quiet, or w
     // (force: past the quiet hours' skip, which the clock decides: now is the real time plus 5 days and 13 hours)
     assert.deepEqual((await svc.syncFeeds({ force: true })).feeds, ['downloaded']);
     assert.equal((await svc.syncFeeds({ force: true })).skipped, 'checked within the day');
+    // (0.6.231) Lists asked every hour (URLhaus in parts, then its API every 4 hours): between the daily downloads, only those.
+    const asked = [];
+    svc.intel = { feeds: { hourlyIds: () => ['urlhaus'], status: async () => [],
+        sync: async (o) => { asked.push(o); return { feeds: [{ id: 'urlhaus', name: 'URLhaus (abuse.ch)', skipped: 'in progress', note: 'downloading in parts' }] }; } } };
+    const r = await svc.syncFeeds({ force: true });
+    assert.deepEqual(asked, [{ only: ['urlhaus'] }]);
+    assert.equal(r.hourly, true);
+    svc.intel.feeds.sync = async (o) => { asked.push(o); return { feeds: [{ id: 'urlhaus', name: 'URLhaus (abuse.ch)', skipped: 'recent' }] }; };
+    assert.equal((await svc.syncFeeds({ force: true })).skipped, 'checked within the day', 'nothing due: as before');
 });
 
 test('0.6.63: spam has its own brake: a spam blast stops only spam, never phishing; an admin\'s Spam senders skip the campaign hold, learned ones don\'t', async () => {

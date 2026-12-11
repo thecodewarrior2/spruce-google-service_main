@@ -15,14 +15,16 @@ const ORG = 'maple-schools.example', USER = `pat.fakewell@${ORG}`;
 const C2_IP = '198.51.100.23', C2_CERT = 'ab'.repeat(20);
 const IPS = 'SSL Blacklist botnet control servers (abuse.ch)', CERTS = 'SSL Blacklist certificates (abuse.ch)';
 
-test('the two lists: the CSVs read by column, the fingerprints and addresses cleaned', async () => {
+test('the list: the CSV read by column, the fingerprints and addresses cleaned', async () => {
     const certCsv = '# comment\n2026-12-01 10:00:00,' + C2_CERT + ',Madeup C&C\n2026-12-01 11:00:00,' + 'CD:'.repeat(19) + 'CD,Other C&C\n';
     assert.equal(column(certCsv, 1).split('\n').length, 2);
     const feeds = createFeeds({ http: {}, store: new MemoryStore(), engine: E });
-    const [certs, ips] = sslblFeeds({ cfg: {}, http: {} });
-    assert.deepEqual([certs.kind, ips.kind, certs.enabled(), sslblFeeds({ cfg: { sslblLists: false }, http: {} })[0].enabled()], ['cert', 'ip', true, false]);
+    // (0.6.231) Only the certificates: abuse.ch retired the servers' address list on 2025-01-03 (no entries, so it "failed" daily).
+    const lists = sslblFeeds({ cfg: {}, http: {} });
+    assert.deepEqual(lists.map(l => l.id), ['sslblcerts']);
+    const [certs] = lists;
+    assert.deepEqual([certs.kind, certs.enabled(), sslblFeeds({ cfg: { sslblLists: false }, http: {} })[0].enabled()], ['cert', true, false]);
     assert.deepEqual([...feeds.sanitize(certs, column(certCsv, 1))], [C2_CERT, 'cd'.repeat(20)], 'lower-case, no colons');
-    assert.deepEqual([...feeds.sanitize(ips, column(`# x\n2026-12-01,${C2_IP},443\n2026-12-01,10.0.0.5,443\n`, 1))], [C2_IP], 'never a private address');
     assert.ok(isSslbl(IPS) && isSslbl(CERTS) && !isSslbl('ThreatFox server addresses (abuse.ch)'));
 });
 

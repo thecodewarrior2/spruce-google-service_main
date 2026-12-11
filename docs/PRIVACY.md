@@ -325,8 +325,8 @@ can be turned off):
 - TweetFeed: CC0 1.0.
 - Sefinek: MIT.
 - The SSL Blacklist (abuse.ch, 0.6.224, on with the phishing lists): CC0 for any use (abuse.ch terms of use, 3.4), no key;
-  two files downloaded once a day (sslblacklist.csv, sslipblacklist.csv), nothing about any email sent. The addresses it is
-  matched against are the ones the site check already gets from Cloudflare, and the certificate a link's server shows when
+  one file downloaded once a day (sslblacklist.csv; 0.6.231: sslipblacklist.csv, the servers' addresses, no longer, as
+  abuse.ch retired it on 2025-01-03), nothing about any email sent. It is matched against the certificate a link's server shows when
   Follow links connects to it (its SHA-1 fingerprint, not kept beyond the link's Follow links answer). Like all abuse.ch
   data, not used for retraining.
 - The YARA scan of attachments (0.6.225, off by default): YARAify's rules (abuse.ch, CC0) are one file downloaded once a

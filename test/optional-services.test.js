@@ -112,7 +112,7 @@ test('in the checks: a link site on the DBL is dangerous; a new sender domain (Z
 
 test('abuse.ch: URLhaus\'s CSV and ThreatFox\'s answer read; off (the default) nothing downloaded; on, matched like the phishing lists; the key never in an error', async () => {
     const csv = ['# URLhaus recent', '# id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter',
-        ...Array.from({ length: 25 }, (_, i) => `"${i}","2026-11-12 10:00:00","http://drop${i}.malware-host.example/inv.zip","online","2026-11-12 10:00:00","malware_download","zip","https://urlhaus.abuse.ch/url/${i}/","reporter"`)].join('\n');
+        ...Array.from({ length: 25 }, (_, i) => `"${i}","${new Date(Date.now() - 86400000).toISOString().slice(0, 19).replace('T', ' ')}","http://drop${i}.malware-host.example/inv.zip","online","2026-11-12 10:00:00","malware_download","zip","https://urlhaus.abuse.ch/url/${i}/","reporter"`)].join('\n');
     assert.equal(urlhausUrls(csv).split('\n')[0], 'http://drop0.malware-host.example/inv.zip');
     const tf = { query_status: 'ok', data: [...Array.from({ length: 25 }, (_, i) => ({ ioc: `c2-${i}.badnet.example`, ioc_type: 'domain' })), { ioc: 'http://pay.badnet.example/a', ioc_type: 'url' }, { ioc: '192.0.2.1:443', ioc_type: 'ip:port' }] };
     assert.equal(threatfoxIocs(tf, 'domain').split('\n').length, 25);
@@ -134,7 +134,7 @@ test('abuse.ch: URLhaus\'s CSV and ThreatFox\'s answer read; off (the default) n
     const key = createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: /^[A-Za-z0-9]{20,80}$/, test: async () => ({ ok: true }), log: silent });
     let on = false;
     const feedCfg = { get abusech() { return on; } };
-    const feeds = createFeeds({ http, store, engine: E, log: silent, extra: () => abusechFeeds({ cfg: feedCfg, key, http }) });
+    const feeds = createFeeds({ http, store, engine: E, log: silent, extra: () => abusechFeeds({ cfg: feedCfg, key, http, store }) });
     await feeds.sync();
     assert.ok(!calls.some(c => /abuse\.ch/.test(c.url)), 'off: nothing asked of abuse.ch');
     assert.deepEqual((await feeds.status()).filter(l => l.optional).map(l => [l.id, l.off]), [['urlhaus', true], ['malwarebazaar', true], ['threatfoxdomains', true], ['threatfoxurls', true], ['threatfoxips', true]]);   // (0.6.217: MalwareBazaar's recent files)
@@ -161,36 +161,7 @@ test('abuse.ch: URLhaus\'s CSV and ThreatFox\'s answer read; off (the default) n
     assert.equal(await feeds.urlHit('http://drop3.malware-host.example/inv.zip'), null);
 });
 
-test('URLhaus is asked at most once a day: a failed download isn\'t tried again (3-hour retry, Re-check) until the next day', async () => {
-    let up = false, asked = 0, t = Date.UTC(2026, 11, 1, 6);
-    const csv = Array.from({ length: 25 }, (_, i) => `"${i}","2026-12-01 05:00:00","http://drop${i}.malware-host.example/a.zip","online"`).join('\n');
-    const fetch = async (url) => {
-        if (new URL(url).host === 'urlhaus-api.abuse.ch') { asked++; return up ? { ok: true, status: 200, text: async () => csv, headers: { get: () => null } } : { ok: false, status: 503, text: async () => '', headers: { get: () => null } }; }
-        return { ok: true, status: 200, text: async () => Array.from({ length: 30 }, (_, i) => `bad${i}.example`).join('\n'), headers: { get: () => null } };
-    };
-    const store = new MemoryStore(), http = createHttp({ fetch });
-    const key = createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: /^[A-Za-z0-9]{20,80}$/, test: async () => ({ ok: true }), log: silent });
-    await key.save(KEY, `it@${ORG}`);
-    const feeds = createFeeds({ http, store, engine: E, log: silent, now: () => t, extra: () => abusechFeeds({ cfg: { abusech: true }, key, http }) });
-    const r1 = await feeds.sync({ only: ['urlhaus'] });
-    assert.match(r1.feeds[0].error, /HTTP 503/);
-    assert.equal(asked, 1);
-    up = true;
-    for (const hours of [3, 6, 19]) {
-        t = Date.UTC(2026, 11, 1, 6 + hours);
-        const r = await feeds.sync({ retryFailed: true, only: ['urlhaus'] });
-        assert.deepEqual(r.feeds, [{ id: 'urlhaus', name: 'URLhaus (abuse.ch)', skipped: 'once a day' }], `${hours} hours later: not asked again`);
-    }
-    assert.equal(asked, 1);
-    assert.equal((await feeds.status()).find(l => l.id === 'urlhaus').missed, 'failed', 'still shown as missed');
-    t = Date.UTC(2026, 11, 2, 2);                         // 20 hours after the first attempt
-    const r2 = await feeds.sync({ retryFailed: true, only: ['urlhaus'] });
-    assert.equal(r2.feeds[0].count, 25);
-    assert.equal(asked, 2);
-    t += 60 * 60 * 1000;
-    assert.equal((await feeds.sync({ retryFailed: true, only: ['urlhaus'] })).feeds[0].skipped, 'recent');
-    assert.equal(asked, 2, 'downloaded: the next one is the next day\'s');
-});
+// (0.6.231) URLhaus is no longer asked once a day for its whole export: test/urlhaus-parts.test.js (in parts, then the API).
 
 test('URLhaus rate-limits us (HTTP 429, or an answer saying so): not asked again for 73 hours, whatever asks', async () => {
     for (const limited of [{ ok: false, status: 429, text: async () => '', headers: { get: () => null } }, { ok: true, status: 200, text: async () => 'Rate limit exceeded. Try again later.', headers: { get: () => null } }]) {
@@ -203,7 +174,7 @@ test('URLhaus rate-limits us (HTTP 429, or an answer saying so): not asked again
         const store = new MemoryStore(), http = createHttp({ fetch, now: () => t });
         const key = createApiKey({ id: 'abusech', label: 'abuse.ch', store, secrets: memorySecrets(), keyRe: /^[A-Za-z0-9]{20,80}$/, test: async () => ({ ok: true }), log: silent });
         await key.save(KEY, `it@${ORG}`);
-        const feeds = createFeeds({ http, store, engine: E, log: silent, now: () => t, extra: () => abusechFeeds({ cfg: { abusech: true }, key, http }) });
+        const feeds = createFeeds({ http, store, engine: E, log: silent, now: () => t, extra: () => abusechFeeds({ cfg: { abusech: true }, key, http, store, now: () => t }) });
         const r1 = await feeds.sync({ only: ['urlhaus'] });
         assert.match(r1.feeds[0].error, /rate limited; not asked again until 2026-12-04 07:00 UTC/);
         up = true;

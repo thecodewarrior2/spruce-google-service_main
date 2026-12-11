@@ -3780,6 +3780,12 @@ class Service {
                 await this.store.setState('feedsRetriedAt', this.now());
                 out = Object.assign({ health, retry: true }, await this.intel.feeds.sync({ retryFailed: true }));
             } else out = { health, skipped: 'checked within the day' };
+            // (0.6.231) Lists that are asked more often than daily (URLhaus: its export in parts, one an hour, then its API every
+            // 4 hours): every hour, each list's own interval deciding (feeds.hourlyIds).
+            if (!out.feeds && typeof this.intel.feeds.hourlyIds === 'function' && this.intel.feeds.hourlyIds().length) {
+                const hourly = await this.intel.feeds.sync({ only: this.intel.feeds.hourlyIds() });
+                if (hourly.feeds.some(f => !f.skipped || f.skipped === 'in progress')) out = Object.assign({ health, hourly: true }, hourly);
+            }
             if (out.feeds) { try { await this.listsAlert(out.feeds); } catch (e) { this.log.error('phishing lists, alert:', e); } }
             // What the downloads added: delivered mail that has it is checked again (0.5.35).
             const added = takeAdded(out);
