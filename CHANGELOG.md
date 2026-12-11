@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.232: Health → Combined score can be downloaded; every page's downloads named and placed alike
+
+- **Health → Combined score has Download CSV and Download JSON.** The CSV has one row per email the page counts: every
+  recorded email with a combined score (all of them, not only the 80 the page lists), with when it arrived, the sender's
+  domain (never its address; no subject or text), the kind of sender, today's verdict and the combined score's, the admins'
+  answer and "taken over", the score and its parts, the AI score, what changed from the sender's usual mail, and the proof;
+  then the emails of the sample that the combined score would flag, with their mailbox, as the page shows them.
+  Downloading it is noted in Activity (What admins did), as Messages' CSV is. The JSON is the page's own numbers and lists.
+- **Every page's downloads are named by the file's kind and sit in the same place, at the top right beside the page's
+  title:** Mail → Messages (Download CSV; it was in the filter bar), Health → Statistics (Download CSV, Download JSON;
+  they were beside the period), Health → Activity (Download CSV; it was in the filter bar), Health → Proposed weights
+  (Download JSON; it was at the bottom), Health → Resources ("Export (JSON)" is now Download JSON) and Health → Combined
+  score. Where options come first, the button stays under them with the same kind of name: Health → Retraining examples'
+  "Download for retraining" is Download JSONL, Settings → Backup's "Export the settings" is Download JSON, and an email's
+  original's "Download as text (.txt)" is Download TXT.
+- A page's JSON download leaves out who is signed in (the dashboard's own answer carried it into Statistics' file).
+- Dashboard only: no email is judged differently (the checks level is unchanged).
+
 ## 0.6.231: Google Forms are really read; URLhaus downloaded again (in parts, then its API); a retired SSL Blacklist list dropped
 
 - **Fixed: the Google Forms a link, a written address or a QR code leads to were never read.** 0.6.227 and 0.6.229 read them

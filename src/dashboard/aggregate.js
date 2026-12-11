@@ -675,5 +675,5 @@
             .sort((a, b) => b.count - a.count || (b.lastAt || 0) - (a.lastAt || 0));
     }
 
-    return { DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
+    return { DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, csvCell, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
 });

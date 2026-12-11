@@ -124,3 +124,20 @@ test('0.6.198: the view counts the emails answered as taken-over accounts apart,
     assert.equal(v.takeoverCount, 1); assert.equal(v.takeovers[0].combined, 'move');
     assert.equal(v.changes.links.takeover, 1);
 });
+
+test('0.6.232: Download CSV holds every email counted, one row each, the sender\'s domain only, and no formula', () => {
+    const now = Date.UTC(2026, 11, 9, 12);
+    const shadow = (verdict, extra = {}) => Object.assign({ verdict, L: 3, kind: 'unconfirmed', ai: 0.91234, parts: { prior: 1, clues: 1.5, ai: 0.5, change: 0 }, changes: ['links'], proof: [] }, extra);
+    const recs = Array.from({ length: 90 }, (_, i) => ({ key: `k${i}`, processedAt: now - 1000 * i, action: 'flag', sender: { domain: 'oakvale-schools.example', address: 'pat@oakvale-schools.example' }, subject: 'Your invoice', shadow: shadow('move') }));
+    recs.push({ key: 'old', processedAt: now - 40 * 864e5, action: 'flag', shadow: shadow('move') });
+    recs.push({ key: 't', processedAt: now, action: 'none', markedBy: 'it@maple-schools.example', falseAlarm: false, takeover: true, sender: { domain: '=cmd.example' }, shadow: shadow('move') });
+    const rows = [{ day: '2026-12-09', rows: [{ v: 'none', s: 1 }, { v: 'suspicious', s: 1, u: 'jo@maple-schools.example', d: 'pine.example', m: 'm1', L: 1.2, k: 'company', a: 0.5, ch: ['reply'] }] }];
+    const out = view.csv(recs, rows, { now, days: 14 });
+    const lines = out.trim().split('\r\n');
+    assert.equal(lines[0].split(',')[0], 'source');
+    assert.equal(lines.length, 1 + 91 + 1, 'every recorded one (no 80-row limit), none older than the period, and the flagged sample');
+    assert.ok(!out.includes('pat@') && !out.includes('invoice'), 'no sender address or subject');
+    assert.ok(out.includes(',\'=cmd.example,'), 'a cell never starts a formula');
+    assert.ok(lines.some(l => l.startsWith('recorded,') && l.includes(',phishing,yes,')), 'taken over');
+    assert.ok(lines[lines.length - 1].startsWith('sample,2026-12-09,jo@maple-schools.example,pine.example,company,none,suspicious,'));
+});

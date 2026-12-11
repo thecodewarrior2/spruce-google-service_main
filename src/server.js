@@ -833,6 +833,16 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const rows = typeof store.shadowRows === 'function' ? await store.shadowRows(days, now).catch(() => []) : [];
             return Object.assign(require('./dashboard/combined-view').view(records, rows, { now, days }), { setting: cfg.combinedScore });
         },
+        // (0.6.232) Health → Combined score → Download CSV: every email the page counts, one row each (combined-view.js, csv).
+        // Recorded in Activity, as Messages' CSV is: the sample's rows name a mailbox.
+        'GET /api/combined.csv': async (q, body, admin) => {
+            const days = Math.min(35, Math.max(1, Number(q.get('days')) || 14));
+            const now = Date.now();
+            const records = await cache.list(now - days * A.DAY);
+            const rows = typeof store.shadowRows === 'function' ? await store.shadowRows(days, now).catch(() => []) : [];
+            if (admin && service.adminNotice) await service.adminNotice('export', `${admin.email} downloaded the combined score's emails as CSV (Health → Combined score, last ${days} days).`);
+            return { csv: require('./dashboard/combined-view').csv(records, rows, { now, days }), filename: `spruce-combined-score-${A.dayOf(now)}.csv` };
+        },
         'GET /api/weights': async () => weightsProposal(false),
         'POST /api/weights': async (q, body, admin) => weightsProposal(true, admin.email),
         // (0.6.167) Health → Proposed weights → Download JSON: the proposal and the answered emails it rests on, one row each

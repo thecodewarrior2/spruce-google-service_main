@@ -59,7 +59,7 @@ model, without any person's details reaching a repository or an outside service.
    days).
 3. **Include false alarms** if you want genuine examples. They are worth the most, because they teach
    the model what not to flag, but they are real people's mail: check them with the most care (step 2).
-4. **Download for retraining.** It takes up to a minute. Under the button you see how many examples the
+4. **Download JSONL** ("Download for retraining" before 0.6.232). It takes up to a minute. Under the button you see how many examples the
    file has, how many were no longer in a mailbox, and how many campaigns were left out because they
    were marked both ways.
 

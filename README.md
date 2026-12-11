@@ -547,7 +547,9 @@ shaded with a bar on its left edge).
 (0.6.205) **Mail** ends with **Google quarantine** (Google's Admin console, in a new window; it was in the main menu).
 **Health** is in three groups: **Service** (Service status, Resources, Cloud billing, Activity), **Accuracy** (Ready for
 Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,
-Retraining examples). **Settings** opens on an **Overview**: each area as a tile with one line saying what it holds (the
+Retraining examples). (0.6.232) A page's downloads sit at its top right, beside its title, named by the file's kind:
+**Download CSV**, **Download JSON** (Messages, Statistics, Activity, Proposed weights, Resources, Combined score).
+**Settings** opens on an **Overview**: each area as a tile with one line saying what it holds (the
 mode and the AI's move line on Policy's). Then **Protection** (**Policy**, Sender lists, Look-alikes, **Threat feeds**:
 Spamhaus, abuse.ch, Lumu, AlienVault OTX (0.6.210) and Reported numbers (FTC & FCC) on one page, each a row that opens to its own settings and
 (0.6.208) starts with its state: On, Not working or Off), (0.6.211) **Google Services** (Google Classroom, **Staff
@@ -655,7 +657,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       all its text, the earlier messages quoted below it and any text hidden from the reader (folded away), every
       link with where it really goes (not clickable), the attachments (name, type, size) and how many pictures
       (not loaded). (0.6.209) For an admin, **View original** (every header and part, as Gmail's "Show original":
-      text, with Copy and Download as text) and **Inspect the attachments** (each file and picture checked on the
+      text, with Copy and Download TXT) and **Inspect the attachments** (each file and picture checked on the
       service for what makes it suspicious, and marked Dangerous, Suspicious or Nothing unusual found, with what was
       found and its SHA-256; nothing is opened, shown or downloaded; docs/PRIVACY.md; (0.6.210) with the abuse.ch key
       and an AlienVault OTX key saved, each fingerprint is also looked up in MalwareBazaar and OTX, and a file they know
@@ -713,7 +715,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
 - **Health:**
   - **Resources** (0.6.146): each instance of the worker and the dashboard, its CPU, memory, heap and how late it
     answered, measured inside it while it handles requests, with the last hour drawn minute by minute and a warning
-    when a service is under strain (docs/INSTALL.md, "Resources", says what to do). **Export (JSON)** (0.6.148)
+    when a service is under strain (docs/INSTALL.md, "Resources", says what to do). **Download JSON** (0.6.148; "Export (JSON)" before 0.6.232)
     downloads the page's figures and every instance's own minutes, to look into what it shows. (0.6.149) Also how busy
     the JavaScript thread was, memory outside the heap, and the slowest requests; CPU against the CPU an instance has now.
     (0.6.194) **Firestore reads**: the documents read by each service, request and store method, today and the last 7
@@ -768,7 +770,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     many of your people at once: how a taken-over account of a school you deal with looks), shown beside today's verdicts
     on answered emails, on every recorded email and on a sample of ordinary mail. (0.6.196) Spam evidence leads to its own
     outcome, Spam, instead of phishing points, and one clue alone never moves an email (docs/HOW-IT-DECIDES.md,
-    "The combined score"). `COMBINED_SCORE=off` turns it off.
+    "The combined score"). `COMBINED_SCORE=off` turns it off. (0.6.232) **Download CSV** gives every email it counts, one
+    row each (the sender's domain, both verdicts, the answer, the score and its parts, what changed; the flagged sample's
+    rows with their mailbox), noted in Activity; **Download JSON** the page's numbers.
     (0.6.167) **Download JSON** saves the proposal and the answered emails it rests on, one row each (Phishing or Safe,
     the signs' kinds and points, the rule score, the AI score and the kind of sender; no text, subject, address, domain,
     date or who answered), so the maintainer can review the proposal and try other weights on the same answers.
@@ -797,7 +801,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       the domain or any name under it: a link on a hacked school page, a listed site, a sender address, the first 5 of
       each shown. Mail is still judged as before (your own domains count only as exact listed links and addresses).
   - **Retraining examples** (its own page since 0.6.1; it was on Model health): marking emails doesn't train the AI
-    model. **Download for retraining** (allowed in Settings → Retraining, off by default) gives the emails admins and
+    model. **Download JSONL** ("Download for retraining" before 0.6.232) (allowed in Settings → Retraining, off by default) gives the emails admins and
     moderators marked, read from Gmail at that moment with the people taken out, as training examples in the
     extension's format. Nothing is stored. `docs/RETRAINING.md` says how to check the file and train the model with it.
   - **Readiness:** whether monitor mode has shown enough to switch to enforce mode, as checks:
@@ -844,8 +848,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     back from Spam though the checks or the AI flagged them (with those not reviewed yet under "Waiting for you"), and
     says when the brake is off, since when and by whom. **Preview** and **Send one
     now** are next to it.
-  - **Retraining** (off by default): allows **Download for retraining** on Health → Retraining examples.
-  - **Backup** (0.6.72): **Export the settings** saves every setting saved on the dashboard in one file: the policy (with
+  - **Retraining** (off by default): allows **Download JSONL** ("Download for retraining" before 0.6.232) on Health → Retraining examples.
+  - **Backup** (0.6.72): **Download JSON** (under Export; "Export the settings" before 0.6.232) saves every setting saved on the dashboard in one file: the policy (with
     Trusted senders and the allowed link domains), the Sender lists, the remembered answers, the phishing-training rules,
     the look-alike marks and the switches (weekly summary, Link clicks, User reports, the retraining export). The API keys
     are in it only when you tick **Include the API keys**, and then encrypted with a passphrase you type (AES-256; never

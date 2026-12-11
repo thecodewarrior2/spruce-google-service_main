@@ -942,7 +942,7 @@
             h('span', { class: 'small', 'aria-current': 'page', text: `Page ${num(pg)} of ${num(pages)} · emails ${num((pg - 1) * PER + 1)}–${num((pg - 1) * PER + shown.length)} of ${num(d.messages.length)}` }),
             pg < pages ? h('a', { class: 'btn', href: pageLink(pg + 1) }, 'Next →') : null) : null;
         const bar = filt.campaign ? await campaignCard(filt.campaign, d.messages || []) : null;
-        const csv = MEMORY || isModerator() ? null : h('a', { class: 'btn', href: `/api/export.csv?${q(Object.assign({ days: String(days) }, filt))}`, download: '' }, 'Download CSV');
+        const csv = isModerator() ? null : csvLink(`/api/export.csv?${q(Object.assign({ days: String(days) }, filt))}`, 'The emails listed (these filters, every page) as a spreadsheet');
         // Several at once: a checkbox on each row, and a bar with what to do with the selected ones.
         const selected = new Set(), boxes = [];
         const count = h('b', { text: '' });
@@ -968,11 +968,11 @@
             ...['phishing', 'spam', 'false-alarm', 'unclear'].map(a => h('button', { class: `btn ${ANSWER[a].cls}`, type: 'button', title: ANSWER[a].help, onclick: bulk(a) }, ANSWER[a].label)),
             spamSenderBox('their senders\'') || '',
             h('button', { class: 'linkbtn', type: 'button', onclick: () => { selected.clear(); all.checked = false; for (const [, c] of boxes) c.checked = false; changed(); } }, 'Clear'));
-        return [h('h1', { text: `Emails ${scope}`.trim() }),
+        return [pageHead(`Emails ${scope}`.trim(), downloads(csv)),
             h('p', { class: 'sub' }, `${num(d.total)} recorded in the last ${days} days. `, (filt.user || filt.campaign) ? h('a', { href: '#/messages', text: 'Show all' }) : null),
             recheckBanner(d.rechecked),
             bar,
-            h('div', { class: 'toolbar' }, search, action, state, h('button', { class: 'btn', type: 'button', onclick: apply }, 'Filter'), csv,
+            h('div', { class: 'toolbar' }, search, action, state, h('button', { class: 'btn', type: 'button', onclick: apply }, 'Filter'),
                 MEMORY ? null : h('a', { class: 'btn', href: '#/check' }, 'Check an email'),
                 d.messages.length ? h('label', { class: 'small select-all' }, all, ' Select all on this page') : null),
             bulkBar,
@@ -1039,6 +1039,20 @@
         }
         toast(done);
     }
+    // (0.6.232) Every page's downloads look and sit the same: in the page's head, top right, named by the file's kind
+    // ("Download CSV", "Download JSON"). csvLink: a file the server makes (not in the clickable mockup, which has no
+    // server); saveJson: this page's own numbers, saved by the browser.
+    function downloads(...items) { const xs = items.flat().filter(Boolean); return xs.length ? h('div', { class: 'page-downloads' }, xs) : null; }
+    const csvLink = (href, title) => (MEMORY ? null : h('a', { class: 'btn', href, download: '', title: title || null }, 'Download CSV'));
+    function saveFile(name, text, type) {
+        const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+        document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    // (Every answer also carries who is signed in and their role: left out of the file.)
+    const withoutWho = (x) => { if (!x || typeof x !== 'object' || Array.isArray(x)) return x; const o = Object.assign({}, x); delete o.admin; delete o.role; delete o.demo; return o; };
+    const saveJson = (name, data, title) => h('button', { type: 'button', class: 'btn', title: title || null, onclick: () => saveFile(name, JSON.stringify(withoutWho(typeof data === 'function' ? data() : data), null, 2), 'application/json') }, 'Download JSON');
+    // A page's head: its title on the left, its downloads (and any other controls) on the right.
+    const pageHead = (title, ...right) => h('div', { class: 'page-head' }, typeof title === 'string' ? h('h1', { text: title }) : title, ...right);
     function copyButton(text, what, label = 'Copy') {
         return h('button', { class: 'linkbtn copy', type: 'button', 'aria-label': `Copy the ${what}`, onclick: () => copyText(text, `${what} copied.`) }, label);
     }
@@ -1230,7 +1244,7 @@
         origBtn.addEventListener('click', busy(origBtn, async () => {
             out.replaceChildren(h('p', { class: 'small muted', text: 'Reading the original from Gmail…' }));
             const d = await api('/api/message/original', { method: 'POST', body: { key: m.key } });
-            const dl = h('button', { class: 'linkbtn', type: 'button', text: 'Download as text (.txt)' });
+            const dl = h('button', { class: 'linkbtn', type: 'button', text: 'Download TXT', title: 'The original as a text file (.txt)' });
             dl.addEventListener('click', () => {
                 const a = h('a', { href: URL.createObjectURL(new Blob([d.original], { type: 'text/plain;charset=utf-8' })), download: `email-original-${String(m.key).split('|').pop().replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'email'}.txt` });
                 document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -1611,7 +1625,10 @@
         const CH = { links: 'links to a site it never used', reply: 'a new Reply-To', attach: 'a first attachment', dkim: 'another signing domain', via: 'another mail service', fanout: 'sent to 10+ of your people', fanoutWide: 'sent to 30+ of your people' };
         const KIND = { company: 'company Gmail confirmed', personal: 'personal account', unconfirmed: 'sender Gmail couldn\'t confirm', inside: 'inside' };
         const head = [h('div', { class: 'page-head' }, h('div', { class: 'title-row' }, h('h1', { text: 'Combined score' }), h('span', { class: 'svc-badge info' }, h('b', { text: 'Preview' }))),
-                h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/combined?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === d.days ? '' : null, text: String(n) }))))),
+                h('div', { class: 'head-tools' }, h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/combined?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === d.days ? '' : null, text: String(n) })))),
+                    // (0.6.232) CSV: every email counted, one row each (the server's, no 80-row limit); JSON: this page's numbers.
+                    d.setting === 'off' ? null : downloads(csvLink(`/api/combined.csv?days=${d.days}`, 'Every email counted here, one row each: what today\'s checks and the combined score made of it'),
+                        saveJson(`spruce-combined-score-${d.days}d-${new Date().toISOString().slice(0, 10)}.json`, d, 'This page\'s numbers and lists as a JSON file')))),
             h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', { class: 'grow' }, h('b', { text: 'A preview: it decides nothing. ' }), 'Every email is still judged by today\'s checks. This page shows what one combined judgment would do instead, so you can compare before anyone turns it on.')),
             h('p', { class: 'sub', text: 'Today the rules and the AI each decide on their own, and the stronger one wins. The combined score weighs them together with a third question: does this email act like its sender normally does? A known sender suddenly linking to a site it never used, adding a Reply-To or writing to many of your people at once is how a taken-over account looks, even when every sender check passes. The AI counts fully where it reads well (senders Gmail couldn\'t confirm, and a known sender whose mail changed) and hardly at all for a known sender writing the way it always does.' })];
@@ -1685,16 +1702,16 @@
     async function weightsPage() {
         const { proposal: p } = await api('/api/weights');
         const again = h('button', { class: 'btn', type: 'button', onclick: postButton('/api/weights', () => ({}), () => 'Worked out again from the answers.') }, 'Work it out again');
-        const head = [h('h1', { text: 'Proposed weights' }),
+        // (0.6.167) The proposal and the answered emails it rests on, as a file (no text, address, domain, date or who answered).
+        const download = MEMORY ? null : h('a', { class: 'btn', href: '/api/weights.json', download: '', title: 'The proposal and the answered emails it rests on (each one\'s answer, signs and points, AI score and kind of sender; no text, address, domain, date or who answered), to review it or try other weights.' }, 'Download JSON');
+        const head = [pageHead('Proposed weights', downloads(download)),
             h('div', { class: 'alert warning', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', { class: 'grow' }, h('b', { text: 'A proposal: nothing changes until the maintainer applies new weights in a later version. ' }),
                     'Every email is still judged with today\'s points; this page only shows what your admins\' answers say the points should be.')),
             h('p', { class: 'sub', text: `Each rule sign adds points (suspicious from 3, moved from 5). Here they are learned from the emails your admins answered (the last ${num(p.days || 0)} days): Phishing against Safe, with the AI score and the kind of sender taken into account, so a sign that is mostly on false alarms gets fewer points and one that is only on phishing gets more. Worked out again every day when the page is opened, or now with the button.` })];
         // (0.6.164) What it rests on: the answers of the last ANSWERS_LOG_DAYS (the records kept, and the answers log for older ones).
         const restsOn = `It rests on ${num((p.answers !== undefined ? p.answers : p.phishing + p.safe) || 0)} answered email${(p.answers !== undefined ? p.answers : p.phishing + p.safe) === 1 ? '' : 's'} (Phishing or Safe, each once) of the last ${num(p.days || 0)} days${p.fromLog ? `: ${num(p.fromLog)} of them from the answers log only (their records, kept ${num(p.recordDays || 0)} days, are gone${p.oldestFromLog ? `; the oldest answered ${when(p.oldestFromLog)}` : ''})` : ''}.`;
-        // (0.6.167) The proposal and the answered emails it rests on, as a file (no text, address, domain, date or who answered).
-        const download = MEMORY ? null : h('a', { class: 'btn', href: '/api/weights.json', download: '', title: 'The proposal and the answered emails it rests on (each one\'s answer, signs and points, AI score and kind of sender; no text, address, domain, date or who answered), to review it or try other weights.' }, 'Download JSON');
-        const foot = h('p', { class: 'small muted' }, `Worked out ${when(p.at)}${p.by ? ` by ${p.by}` : ''}. ${restsOn} How many days: `, h('a', { href: '#/settings', text: 'Settings → Policy → Answers kept for Proposed weights' }), '. ', again, ' ', download);
+        const foot = h('p', { class: 'small muted' }, `Worked out ${when(p.at)}${p.by ? ` by ${p.by}` : ''}. ${restsOn} How many days: `, h('a', { href: '#/settings', text: 'Settings → Policy → Answers kept for Proposed weights' }), '. ', again);
         const left = p.left || {};
         const leftText = `Left out: ${num(left.spam)} Spam answer${left.spam === 1 ? '' : 's'} (spam isn't phishing), ${num(left.auto)} answered by themselves (remembered answers, near copies, a dismissed campaign), ${num(left.notSure)} Not sure, ${num(left.readerOnly)} moved back by their readers with no admin answer, and ${num(left.copies)} other copies of an email already counted.`;
         if (!p.enough) {
@@ -1800,19 +1817,11 @@
                 d.metrics.filter(m => m.section === sec).map(m => h('tr', {}, h('th', { scope: 'row', class: 'stat-label', text: m.label }),
                     groups.map(g => h('td', { class: 'num', text: statValue(g.metrics[m.id], m.kind) })),
                     compare ? statChange(groups[groups.length - 2].metrics[m.id], groups[groups.length - 1].metrics[m.id], m) : null))))));
-        const downloadJson = () => {
-            const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
-            const a = h('a', { href: URL.createObjectURL(blob), download: `spruce-statistics-${group}-${new Date().toISOString().slice(0, 10)}.json` });
-            document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-        };
-        return [h('h1', { text: 'Statistics' }),
+        return [pageHead('Statistics', downloads(csvLink(`/api/statistics.csv?group=${group}&days=${n}`), saveJson(`spruce-statistics-${group}-${new Date().toISOString().slice(0, 10)}.json`, d))),
             h('p', { class: 'sub', text: 'Every number the service records, side by side, to compare a change of the AI model or the checks with the one before it on your own mail. An email counts with the version that judged it when it arrived, even when it was answered or caught later.' }),
             h('div', { class: 'stat-controls' },
                 h('nav', { class: 'segmented', 'aria-label': 'Compare by' }, STAT_GROUPS.map(([k, label]) => h('a', { href: link(k, n), 'aria-current': k === group ? 'page' : null, text: label }))),
-                h('nav', { class: 'segmented', 'aria-label': 'Period' }, STAT_RANGES.map(k => h('a', { href: link(group, k), 'aria-current': k === n ? 'page' : null, text: `${k} days` }))),
-                h('span', { class: 'stat-downloads' },
-                    MEMORY ? null : h('a', { class: 'btn', href: `/api/statistics.csv?group=${group}&days=${n}`, download: '' }, 'Download CSV'),
-                    h('button', { type: 'button', class: 'btn', onclick: downloadJson }, 'Download JSON'))),
+                h('nav', { class: 'segmented', 'aria-label': 'Period' }, STAT_RANGES.map(k => h('a', { href: link(group, k), 'aria-current': k === n ? 'page' : null, text: `${k} days` })))),
             groups.length ? table : h('div', { class: 'empty', text: 'Nothing recorded in this period yet.' }),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Reading it' }),
                 h('ul', { class: 'small' },
@@ -1922,7 +1931,7 @@
         const warn = h('div', { class: 'alert warning', hidden: true }, h('div', { text: 'False alarms are real people\'s mail: parents, staff, companies. Check each one with care, and leave out any you can\'t make anonymous (anything about a student, health, grades or discipline).' }));
         fa.addEventListener('change', () => { warn.hidden = !fa.checked; });
         const result = h('p', { class: 'small muted', role: 'status' });
-        const btn = h('button', { class: 'btn', type: 'button' }, 'Download for retraining');
+        const btn = h('button', { class: 'btn', type: 'button', title: 'The examples as a JSONL file (one per line), for training' }, 'Download JSONL');
         btn.addEventListener('click', async () => {
             btn.disabled = true; btn.textContent = 'Reading the emails (up to a minute)…'; acting++; const bt = busyStart('Reading the emails for the retraining file (up to a minute)…');
             try {
@@ -1941,7 +1950,7 @@
                     ? `Couldn't make the file: the dashboard's server stopped while reading the emails (${e.message}): it may have run out of memory or time. Try again; if it happens again, choose a shorter period or leave out the false alarms, and tell whoever maintains the service.`
                     : `Couldn't make the file: ${e.message}`;
             }
-            finally { btn.disabled = false; btn.textContent = 'Download for retraining'; acting--; busyEnd(bt); }
+            finally { btn.disabled = false; btn.textContent = 'Download JSONL'; acting--; busyEnd(bt); }
         });
         return h('section', { class: 'card spaced' }, title, intro,
             h('label', { class: 'switch' }, fa, h('span', { text: 'Include false alarms' })), warn,
@@ -3017,9 +3026,9 @@
         per.addEventListener('change', () => nav({ days: per.value }));
         const find = h('input', { type: 'search', value: words, placeholder: 'Look for an admin, a mailbox, a word…', 'aria-label': 'Look for', autocomplete: 'off', spellcheck: 'false' });
         find.addEventListener('keydown', (e) => { if (e.key === 'Enter') nav({ q: find.value.trim() }); });
-        const csv = MEMORY ? null : h('a', { class: 'btn', href: `/api/activity.csv?${q({ days: String(d.days), kind, q: words })}`, download: '' }, 'Download CSV');
-        return [h('h1', { text: 'Activity' }), h('p', { class: 'sub', text: `Alerts, what admins did, errors and the watching of mailboxes, newest first. Kept ${d.maxDays} days (AUDIT_DAYS); the email records themselves are kept as long as Settings → Policy says.` }),
-            h('div', { class: 'toolbar' }, sel, per, find, csv),
+        const csv = csvLink(`/api/activity.csv?${q({ days: String(d.days), kind, q: words })}`, 'Every entry of this period, kind and search (not only the newest shown)');
+        return [pageHead('Activity', downloads(csv)), h('p', { class: 'sub', text: `Alerts, what admins did, errors and the watching of mailboxes, newest first. Kept ${d.maxDays} days (AUDIT_DAYS); the email records themselves are kept as long as Settings → Policy says.` }),
+            h('div', { class: 'toolbar' }, sel, per, find),
             d.total > d.events.length ? h('div', { class: 'small muted', text: `The newest ${num(d.events.length)} of ${num(d.total)} shown; Download CSV has them all (downloading it is noted under What admins did).` }) : null,
             // An alert (a problem the admins were emailed about) in red; an admin's own change is never one (0.5.28).
             h('section', { class: 'card' }, d.events.length ? h('ul', { class: 'events' }, d.events.map(e => {
@@ -3814,8 +3823,8 @@
                 document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
             } catch (e) { toast(`Couldn't export: ${e.message}`, { error: true }); } finally { busyEnd(bt); }
         };
-        return [h('div', { class: 'page-head' }, h('h1', { text: 'Resources' }),
-                h('button', { class: 'btn', type: 'button', onclick: exportJson, title: 'Every instance\'s figures for the last hour, minute by minute, as a JSON file: numbers only, nothing about any email.' }, 'Export (JSON)')),
+        return [pageHead('Resources', downloads(
+                h('button', { class: 'btn', type: 'button', onclick: exportJson, title: 'Every instance\'s figures for the last hour, minute by minute, as a JSON file: numbers only, nothing about any email.' }, 'Download JSON'))),
             h('p', { class: 'sub', text: 'How hard each instance of the service works: its CPU and memory against what Cloud Run gives it, and how late it answers (a blocked or hanging instance answers late). Measured inside each instance while it handles requests (Cloud Run gives CPU only then), kept for the last hour, nothing about any email.' }),
             any ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', {}, h('b', { text: 'A service is under strain.' }), h('div', { class: 'small', text: 'What to do: more memory or CPU for it (Cloud Run → the service → Edit and deploy new revision → Container: Memory, CPU), or more instances (Maximum number of instances). docs/INSTALL.md, "Resources", says which and how.' }))) : null,
@@ -5280,7 +5289,7 @@
             h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project));
         withKeys.addEventListener('change', () => { keyBox.hidden = !withKeys.checked; });
         const exportErr = h('div', { class: 'policy-error', role: 'alert' });
-        const exportBtn = h('button', { class: 'btn primary', type: 'button' }, 'Export the settings');
+        const exportBtn = h('button', { class: 'btn primary', type: 'button', title: 'Every setting saved on this dashboard as a JSON file' }, 'Download JSON');
         exportBtn.addEventListener('click', async () => {
             exportErr.textContent = '';
             if (withKeys.checked && pass1.value.length < 12) { exportErr.textContent = 'The passphrase needs at least 12 characters.'; return; }

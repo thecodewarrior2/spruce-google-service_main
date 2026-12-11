@@ -54,4 +54,33 @@ function view(records, shadowDays, { now = Date.now(), days = 14 } = {}) {
     };
 }
 
-module.exports = { view, answerOf };
+// (0.6.232) Health → Combined score → Download CSV: one row per email the page counts, with what each judgment made of
+// it. "recorded": every recorded email with a combined score (no 80-row limit as on the page); "sample": the emails of
+// the sample that the combined score would flag (the page's "mail today's checks leave alone"). The sender's domain,
+// never its address; no subject or text. The sample's rows name a mailbox, as on the page.
+function csv(records, shadowDays, { now = Date.now(), days = 14 } = {}) {
+    // (A number is written as one: -0.5 is no formula, and a quote before it would make it text.)
+    const cell = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : require('./aggregate').csvCell(v));
+    const since = now - days * DAY;
+    const cols = ['source', 'received_utc', 'mailbox', 'sender_domain', 'kind', 'today', 'combined', 'answer', 'taken_over', 'score',
+        'sender_part', 'rules_part', 'ai_part', 'change_part', 'ai', 'changes', 'proof', 'key', 'gmail_id'];
+    const out = [];
+    const recs = (records || []).filter(r => r && r.processedAt >= since && r.action !== 'promo' && r.shadow && r.shadow.verdict)
+        .sort((a, b) => (b.receivedAt || b.processedAt) - (a.receivedAt || a.processedAt));
+    for (const r of recs) {
+        const sh = r.shadow, p = sh.parts || {}, a = answerOf(r), at = r.receivedAt || r.processedAt;
+        out.push(['recorded', at ? new Date(at).toISOString() : '', '', (r.sender && r.sender.domain) || '', sh.kind || '', C.todayOf(r.action, r.trigger),
+            V.includes(sh.verdict) ? sh.verdict : 'none', a || '', a === 'phishing' && r.takeover === true ? 'yes' : '', sh.L,
+            p.prior, p.clues, p.ai, p.change, typeof sh.ai === 'number' ? Math.round(sh.ai * 1000) / 1000 : '', (sh.changes || []).join(' '), (sh.proof || []).join(' '), r.key || '', '']);
+    }
+    const day = new Date(since).toISOString().slice(0, 10);
+    const rows = (shadowDays || []).flatMap(d => (d.rows || []).map(x => Object.assign({ day: d.day }, x))).filter(x => x.day >= day && x.v !== 'none')
+        .sort((a, b) => (b.day < a.day ? -1 : b.day > a.day ? 1 : b.L - a.L));
+    for (const x of rows) {
+        out.push(['sample', x.day, x.u || '', x.d || '', x.k || '', 'none', x.v, '', '', x.L, '', '', '', '', typeof x.a === 'number' ? Math.round(x.a * 1000) / 1000 : '',
+            (x.ch || []).join(' '), '', '', x.m || '']);
+    }
+    return [cols.join(','), ...out.map(r => r.map(v => cell(v === undefined ? '' : v)).join(','))].join('\r\n') + '\r\n';
+}
+
+module.exports = { view, answerOf, csv };

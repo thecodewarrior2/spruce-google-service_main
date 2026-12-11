@@ -43,7 +43,7 @@ protect.
     included), its links with where they really go, and its attachments' names, types and sizes. Its HTML is
     never rendered, its pictures never loaded, its links not clickable.
   - (0.6.209) For an admin only, two buttons there. **View original**: every header and part of the email, as Gmail has
-    it (Gmail's "Show original"), shown as text, with Copy and Download as text (.txt; never an .eml, which a mail program
+    it (Gmail's "Show original"), shown as text, with Copy and Download TXT (.txt; never an .eml, which a mail program
     would open with its attachments). **Inspect the attachments**: each attached file and each picture in the email is
     read on the service, in memory, and checked for what makes a file suspicious (a name that hides what it is, content
     that isn't what it says, a program, script or archive hidden inside, macros, a PDF that acts when opened, data after a
@@ -263,11 +263,15 @@ on it (such as `qr-code: 1`), never their text, for Health → Proposed weights.
   email into their Inbox, their address and the sender's.
 - **The CSV export** (Mail → Messages → Download CSV) holds what the Messages page shows: keep the file as you
   would the dashboard.
+- (0.6.232) **The combined score's CSV** (Health → Combined score → Download CSV, admins only) holds, for each recorded
+  email with a combined score, the sender's domain, both verdicts, the admins' answer and the score's numbers, and for the
+  sample's flagged emails their mailbox and Gmail's message id, as the page shows them: no subject, text or sender
+  address. Downloading it is noted in Activity. Keep the file as you would the dashboard.
 - **The settings file** (Settings → Backup, 0.6.72) holds the district's settings and Sender lists (sender addresses
   and domains, the remembered answers' subjects): keep it as you would the dashboard. It holds the API keys only when
   the admin ticks it, and then only encrypted with a passphrase they type, which the service never keeps; that export
   is an alert to every admin. No email body, record or Activity is in it.
-- **The retraining export** (Health → Retraining examples → Download for retraining) is off until an admin allows it in
+- **The retraining export** (Health → Retraining examples → Download JSONL) is off until an admin allows it in
   Settings, and Activity notes who allowed it and every download.
   - It reads the emails admins marked from Gmail at the moment of the download: confirmed phishing, and
     false alarms only when asked.
