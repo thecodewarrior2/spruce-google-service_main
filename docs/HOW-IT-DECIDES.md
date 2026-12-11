@@ -348,6 +348,13 @@ name, your November statement for the account ending in number is now available.
 | links | Each link's visible words and the site it really goes to, with what the link checks found |
 | your name, number | The reader's name and every phone or account number are replaced before the AI reads anything |
 
+(0.6.230) **Made-up facts are taken out first.** The sender writes the name, the subject and the links' and attachments' words,
+so a sender could write the service's own phrases there (`(your organization)`, `sender check: dmarc pass`, `sender known
+for…`) to hand the AI a second, made-up set of facts. Those phrases, and the labels and quote marks of a forged line with
+them, are taken out of those texts before the AI reads them; text without them is given unchanged. In the sender's name or
+the subject they are also a sign of 5 from outside (`forged-check-text`; 0 from inside). The AI is a classifier, not a chat
+model: words in an email asking it to do something ("ignore previous instructions") are just more words to score.
+
 To explain itself, the dashboard (Show the email → What the AI reads) also scores each sentence on its own and marks the
 ones that weighed most. A single line can read like phishing out of context ("click here to accept"); the score for the
 whole email is the one that counts.
