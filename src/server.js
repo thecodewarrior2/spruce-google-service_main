@@ -628,6 +628,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         out.ftc = Object.assign(f ? await f.status() : { available: false, saved: null, health: null }, { on: true });
         if (service.intel && service.intel.ftc) out.ftc.data = await service.intel.ftc.status().catch(() => null);
         if (service.intel && service.intel.fcc) out.ftc.fcc = await service.intel.fcc.status().catch(() => null);
+        // (0.6.238) the Tranco list of the most visited sites (no key): how its daily download went, for Settings → About
+        out.tranco = service.intel && service.intel.tranco ? await service.intel.tranco.status().catch(() => null) : null;
         // (0.6.210) AlienVault OTX: used while a key is saved (Inspect the attachments' known-malware lookups)
         const o = apiKey('otx');
         out.otx = Object.assign(o ? await o.status() : { available: false, saved: null, health: null }, { on: true });

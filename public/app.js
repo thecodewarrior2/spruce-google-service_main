@@ -2876,7 +2876,10 @@
             ftc.saved && ftc.data ? { name: 'FTC reported numbers', kindWords: 'scam phone numbers', count: ftc.data.numbers, updated: ftc.data.at || null, lastAttempt: ftc.data.at || null, daysWords: `${num(ftc.data.complete)} of ${num(ftc.data.days)} days` }
                 : { name: 'FTC reported numbers', kindWords: 'scam phone numbers', off: true, offLink: ['#/ftc', 'No key (Settings → Reported numbers)'] },
             ftc.fcc && (ftc.fcc.at || ftc.fcc.triedAt) ? { name: 'FCC complaints', kindWords: 'scam phone numbers', count: ftc.fcc.numbers, updated: ftc.fcc.at, lastAttempt: ftc.fcc.triedAt, error: ftc.fcc.error }
-                : { name: 'FCC complaints', kindWords: 'scam phone numbers', updated: null }];
+                : { name: 'FCC complaints', kindWords: 'scam phone numbers', updated: null },
+            // (0.6.238) The Tranco list: the most visited sites, so a popular shop never counts as a new storefront.
+            opt.tranco && (opt.tranco.at || opt.tranco.triedAt) ? { name: 'Tranco top sites', kindWords: 'most visited sites (never a new shop)', count: opt.tranco.domains, updated: opt.tranco.at, lastAttempt: opt.tranco.triedAt, error: opt.tranco.error }
+                : { name: 'Tranco top sites', kindWords: 'most visited sites (never a new shop)', updated: null }];
         // Looked up as needed, never downloaded: what is sent, how long answers are remembered, and how many are
         // remembered right now (the shared cache every copy of the service reads).
         const rem = opt.remembered || {};
@@ -5530,6 +5533,7 @@
                     item('Spamhaus', 'https://www.spamhaus.com', 'Data Query Service (optional, your key; no AI training on its data).'),
                     item('abuse.ch', 'https://abuse.ch', 'URLhaus, ThreatFox and MalwareBazaar (optional, your key; not-for-profit use; no AI training on its data).'),
                     item('Lumu', 'https://lumu.io', 'Defender API: your district\'s own incidents (optional, your key; no AI training on its data).'),
+                    item('Tranco', 'https://tranco-list.eu', 'research ranking of the most visited sites (Le Pochat et al., NDSS 2019; free with credit): a popular shop never counts as a new storefront.'),
                     item('IANA', 'https://www.iana.org/domains/root/db', 'registry directory (RDAP): when domains were registered.'),
                     item('TinyPhishLLM', 'https://github.com/thecodewarrior2/TinyPhishLLM', 'holds the phish-tiny AI model (its own public repository; each version of the service pins one commit).')),
                 h('p', { class: 'small muted', text: 'Phishing-technique research from public reports by security researchers (SANS ISC, Barracuda, Trustwave, Hoxhunt, KnowBe4, Malware on Tap and others).' })),

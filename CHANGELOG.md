@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.238: The Tranco list shown in Settings → About and the credits
+
+- **Settings → About → Threat feed downloads** now has a row for the Tranco list (the most visited sites, added in
+  0.6.237): how many domains, when it was last downloaded, and the last error if a download failed. Before, it was used
+  but shown nowhere. **About & credits** names it with its citation.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.237: Shopping and delivery scams; the Tranco list
 
 Three new signs at half a point each (`src/engine/commerce.js`), from outside only: small on purpose, so each adds to
