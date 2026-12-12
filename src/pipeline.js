@@ -5050,7 +5050,8 @@ class Service {
             } catch (e) { counts.failed++; this.log.error(`retraining export ${copies[0].key}:`, e); }
         }, () => rows.length >= max || Date.now() - started > budgetMs);
         counts.notReached = groups.length - reached;
-        const out = rows.sort((a, b) => b.at - a.at).slice(0, max).map(x => x.row);
+        // (0.6.234) The first max in the order picked (the kinds taking turns), then newest first.
+        const out = rows.slice(0, max).sort((a, b) => b.at - a.at).map(x => x.row);
         counts.phishing = out.filter(r => r.label === 1).length; counts.genuine = out.length - counts.phishing;
         counts.spam = out.filter(r => r.class === 'spam').length;
         await this.store.addEvent({ kind: 'training', text: `${by} downloaded the retraining export: ${out.length} example${out.length === 1 ? '' : 's'} (${counts.phishing} phishing or spam${counts.spam ? `, ${counts.spam} of them marked as spam` : ''}${falseAlarms ? `, ${counts.genuine} false alarm${counts.genuine === 1 ? '' : 's'}` : ''}) from the last ${days} days${counts.gone ? `; ${counts.gone} no longer in a mailbox` : ''}. Nothing of them was stored.` });

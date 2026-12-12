@@ -269,6 +269,9 @@ It adds evidence from three questions:
 3. **Does it act like its sender?** For a sender with clean mail before (its standing profile), what is new this time:
    links to a site it never used, a new Reply-To, a first attachment, another signing domain or mail service, many of
    your people at once. A neighboring district's account taken over passes every sender check; this is where it shows.
+   (0.6.234) A new mail setup is one fact: when the sender's signing domain or mail service changed, that change and the
+   new links and Reply-To that come with the new service count once, as the largest of them (1.2 points, not 2.5). A
+   taken-over account sends from its own setup, so its new links and Reply-To still count in full.
 
 The AI's score counts as far as it can be trusted there: fully for senders Gmail couldn't confirm (it reads those well)
 and for a known sender whose mail changed, hardly for a known sender writing the way it always does, and a low score

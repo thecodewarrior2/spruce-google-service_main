@@ -346,7 +346,21 @@ function pickRecords(records, { falseAlarms = false } = {}) {
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(r);
     }
-    return { groups: [...groups.values()].filter(Boolean).sort((a, b) => b[0].processedAt - a[0].processedAt), conflicting };
+    const newest = [...groups.values()].filter(Boolean).sort((a, b) => b[0].processedAt - a[0].processedAt);
+    return { groups: balanced(newest), conflicting };
+}
+// (0.6.234) The kinds take turns: phishing, a false alarm, spam, and again, each newest first, so the export's 100 aren't
+// all of one kind (a district's admins answer far more spam than anything else: one export held 80 spam, 18 false alarms
+// and 2 phishing). When one kind runs out, the others go on.
+function balanced(groups) {
+    const kinds = { phishing: [], genuine: [], spam: [] };
+    for (const g of groups) {
+        const r = g[0];
+        kinds[r.falseAlarm === true ? 'genuine' : r.spam ? 'spam' : 'phishing'].push(g);
+    }
+    const out = [], lists = [kinds.phishing, kinds.genuine, kinds.spam];
+    for (let i = 0; out.length < groups.length; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+    return out;
 }
 
 // A short note for the person checking the file; nothing personal.
@@ -415,4 +429,4 @@ function problems(x, { final = false } = {}) {
     return out;
 }
 
-module.exports = { deidentify, pickRecords, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };
+module.exports = { deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };

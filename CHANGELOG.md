@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.234: Combined score: a new mail setup counts once; a balanced retraining export; the weights file says each answer's checks level
+
+- **Combined score: a sender's new mail setup is one fact, not four.** When a sender moved to another mail service or
+  signing domain, the new service's Reply-To and links came with it, and each counted as a change from its usual mail
+  (2.5 points together): neighboring districts' newsletters sent from a new service would have been moved on that alone.
+  Now those four count once, as the largest of them (1.2). A taken-over account sends from its own setup, so its new links
+  and Reply-To still count in full. The combined score is a preview: no email is judged differently today. Its version is
+  3; records keep the score worked out on arrival.
+- **The retraining export takes turns between the kinds:** a phishing email, a false alarm, a spam email, and again, each
+  newest first, up to 100. Before, the 100 newest campaigns were taken whatever their kind, and admins answer far more spam
+  than anything else (one export held 80 spam, 18 false alarms and 2 phishing). When a kind runs out, the others go on.
+- **Health → Proposed weights → Download JSON gives each answer's checks level** (`checks`; the file's format is 2). A
+  sign whose points changed since keeps the points it had then, and without the level an answer from before a change
+  couldn't be told from one after it.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.233: Combined score: an accurate comparison and a sample with no gaps
 
 - **Fixed: mail your own lists decided was shown as the combined score missing spam.** The combined score is worked out from

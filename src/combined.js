@@ -32,7 +32,7 @@
 // measured on the page, not a finding: they change only in a later version, on the comparison's evidence.
 const crypto = require('crypto');
 
-const VERSION = 2;
+const VERSION = 3;   // (0.6.234: a new mail setup counts once)
 const MOVE_AT = 3, SUSPICIOUS_AT = 1;
 const PRIOR = { inside: -3, company: -0.5, personal: -0.25, unconfirmed: 0 };
 const FIRST_EMAIL = 0.5;
@@ -108,8 +108,16 @@ function changesOf(ctx) {
     const bulk = (ctx.unsubscribe && ctx.unsubscribe !== null) || ['promotions', 'social', 'forums'].includes(ctx.category);
     const n = typeof ctx.recipients === 'number' ? ctx.recipients : 0;
     if (!bulk && n >= FANOUT_WIDE) out.push('fanoutWide'); else if (!bulk && n >= FANOUT) out.push('fanout');
-    const evidence = Math.min(CHANGE_MAX, out.reduce((a, c) => a + CHANGE[c], 0));
-    return { codes: out, evidence, established: h.emails >= ESTABLISHED_EMAILS && !h.phish, known: true };
+    // (0.6.234) A new mail setup is one fact, not four: a sender that moves to another mail service or signing domain
+    // (dkim, via) usually brings that service's Reply-To and links too. Those four count once, as the largest of them;
+    // a taken-over account sends from its own setup, so its new links and Reply-To still count in full. (Neighboring
+    // districts' newsletters from a new service were moved on these four alone.)
+    const SETUP = ['dkim', 'via', 'reply', 'links'];
+    const setup = out.includes('dkim') || out.includes('via');
+    const sum = setup ? Math.max(...out.filter(c => SETUP.includes(c)).map(c => CHANGE[c])) + out.filter(c => !SETUP.includes(c)).reduce((a, c) => a + CHANGE[c], 0)
+        : out.reduce((a, c) => a + CHANGE[c], 0);
+    const evidence = Math.min(CHANGE_MAX, sum);
+    return { codes: out, evidence, newSetup: setup, established: h.emails >= ESTABLISHED_EMAILS && !h.phish, known: true };
 }
 
 // The combined judgment of one email: { v, L, p, verdict, parts, proof, changes, clues }. signals: the rules' signs (kind,

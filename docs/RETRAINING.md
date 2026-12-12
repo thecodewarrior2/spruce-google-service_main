@@ -66,7 +66,9 @@ model, without any person's details reaching a repository or an outside service.
 What is in the file:
 - One example per campaign: the newest copy still in a mailbox. Copies of one email would count it many
   times.
-- At most 100, newest first. For older ones, choose a shorter period and download again.
+- At most 100. (0.6.234) The kinds take turns: a phishing email, a false alarm, a spam email, and again, each newest
+  first, so one kind doesn't fill the file (spam, which admins answer most, once filled 80 of 100). When a kind runs out,
+  the others go on. For older ones, choose a shorter period and download again.
 - Each email is read from Gmail at the moment you download and judged again as on arrival, to get what
   the model read. Nothing of it is stored by the service: the file is the only copy.
 

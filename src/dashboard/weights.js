@@ -476,9 +476,11 @@ function aiLines(rows, cfg, opts = {}) {
 // and try other weights on the same answers. Each row: y (1 Phishing, 0 Safe), the signs' kinds and points, the AI's
 // phishing score (or null), the kind of sender and the rule score. Nothing else: no text, subject, address, domain, date,
 // campaign code or who answered; the proposal's "by" (who worked it out) is left out too. Rows are sorted, not in answer order.
-const EXPORT_FORMAT = 1;
+const EXPORT_FORMAT = 2;   // (0.6.234: checks, each answer's checks level)
 function exportRows(rows) {
-    const out = (rows || []).map(r => ({ y: r.y, signs: Object.fromEntries([...r.signs].sort((a, b) => a[0].localeCompare(b[0]))), ai: typeof r.ai === 'number' ? Math.round(r.ai * 10000) / 10000 : null, kind: r.kind, score: typeof r.score === 'number' ? Math.round(r.score * 100) / 100 : null }));
+    const out = (rows || []).map(r => ({ y: r.y, signs: Object.fromEntries([...r.signs].sort((a, b) => a[0].localeCompare(b[0]))), ai: typeof r.ai === 'number' ? Math.round(r.ai * 10000) / 10000 : null, kind: r.kind, score: typeof r.score === 'number' ? Math.round(r.score * 100) / 100 : null,
+        // (0.6.234) The checks level that judged it (0: before levels were kept): a sign whose points changed since keeps its old points.
+        checks: Number(r.checks) || 0 }));
     return out.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 function exportFile(proposal, rows, about = {}) {
@@ -486,7 +488,7 @@ function exportFile(proposal, rows, about = {}) {
     delete p.by;
     return { format: EXPORT_FORMAT, kind: 'spruce-proposed-weights', exported: new Date(about.at || Date.now()).toISOString(), app: about.app || null, checksLevel: about.checksLevel || null,
              model: about.model || null, mode: about.mode || null, lines: { aiSuspicious: p.aiSuspicious, aiThreshold: p.aiThreshold, rulesSuspicious: SUSPICIOUS, rulesMove: MOVE },
-             about: 'The proposal (Health → Proposed weights) and the answered emails it rests on: y 1 = answered Phishing, 0 = Safe; signs: each sign kind and its points today; ai: the AI phishing score; kind: the sender kind. No text, subject, address, domain, date or who answered.',
+             about: 'The proposal (Health → Proposed weights) and the answered emails it rests on: y 1 = answered Phishing, 0 = Safe; signs: each sign kind and its points today; ai: the AI phishing score; kind: the sender kind; checks: the checks level that judged it (0: before levels were kept; a sign whose points changed since keeps the points it had). No text, subject, address, domain, date or who answered.',
              proposal: p, answers: exportRows(rows) };
 }
 

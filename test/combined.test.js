@@ -200,3 +200,26 @@ test('0.6.233: mail your lists or answers decided is counted apart; promotional 
     assert.ok(csv.split('\r\n')[0].includes(',decided_by,'));
     assert.equal(csv.trim().split('\r\n').length, 8, 'every one in the file, with what decided it');
 });
+
+test('0.6.234: a new mail setup counts once; a taken-over account\'s new links and Reply-To still count in full', () => {
+    const ctx = (breaks) => ({ history: { emails: 40, days: 60, breaks } });
+    const setup = C.changesOf(ctx(['dkim', 'via', 'reply', 'links']));
+    assert.equal(setup.evidence, 1.2, 'the largest of the four, once');
+    assert.equal(setup.newSetup, true);
+    const takeover = C.changesOf(ctx(['reply', 'links']));
+    assert.equal(takeover.evidence, 2.2, 'no new setup: as before');
+    assert.equal(C.changesOf(ctx(['dkim', 'attach'])).evidence, 0.8 + 0.6, 'what isn\'t the setup adds as before');
+    // The neighboring district's newsletter: suspicious at most, no longer moved on the four changes.
+    const j = C.judge({ signals: [{ kind: 'dangerous-links', weight: 2 }], ai: 0.2, kind: 'unconfirmed', ctx: ctx(['dkim', 'via', 'reply', 'links']) });
+    assert.notEqual(j.verdict, 'move');
+});
+
+test('0.6.234: the retraining export\'s kinds take turns (phishing, a false alarm, spam), each newest first', () => {
+    const training = require('../src/training');
+    const rec = (i, kind) => ({ key: `k${i}`, campaign: `c${i}`, messageId: `m${i}`, user: 'pat@maple-schools.example', markedBy: 'it@maple-schools.example', processedAt: 1000 - i,
+        falseAlarm: kind === 'genuine', spam: kind === 'spam' });
+    const recs = [...Array.from({ length: 8 }, (_, i) => rec(i, 'spam')), rec(20, 'phishing'), rec(21, 'genuine'), rec(22, 'genuine')];
+    const order = training.pickRecords(recs, { falseAlarms: true }).groups.map(g => g[0].key);
+    assert.deepEqual(order.slice(0, 6), ['k20', 'k21', 'k0', 'k22', 'k1', 'k2']);
+    assert.equal(order.length, 11, 'none left out');
+});

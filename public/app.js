@@ -1927,7 +1927,7 @@
     }
     function trainingCard(d) {
         const title = h('h2', { text: 'Examples for retraining the model' });
-        const intro = h('div', { class: 'sub', text: `The emails an admin or moderator confirmed as phishing in the last ${days} days (and, if you tick it, the false alarms), one per campaign, newest first, up to 100, as training examples for the AI model. Each is read from Gmail when you download, with the people in it taken out. The file is the only copy: nothing is stored, and Activity notes who downloaded it.` });
+        const intro = h('div', { class: 'sub', text: `The emails an admin or moderator confirmed as phishing in the last ${days} days (and, if you tick it, the false alarms), one per campaign, up to 100, the kinds taking turns (phishing, a false alarm, spam; each newest first, 0.6.234), as training examples for the AI model. Each is read from Gmail when you download, with the people in it taken out. The file is the only copy: nothing is stored, and Activity notes who downloaded it.` });
         const guide = h('p', { class: 'small muted', text: 'Before the file goes anywhere, follow docs/RETRAINING.md: check every example (words marked ⟦like this⟧ may be names), run tools/check-training-file.js, then train.' });
         if (!d.trainingExport) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'Off. A dashboard admin can allow it in Settings → Backup & retraining → Retraining export.' }));
         if (MEMORY) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'The clickable mockup has no emails to read: in the real dashboard, the download is here.' }), guide);
