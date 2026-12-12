@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.237: Shopping and delivery scams; the Tranco list
+
+Three new signs at half a point each (`src/engine/commerce.js`), from outside only: small on purpose, so each adds to
+the other signs and none moves an email alone.
+
+- **A new storefront** (`new-storefront`): a link to a shop registered in the last 90 days (the site-age check's date), on
+  a shop-like ending (.shop, .store, .top, .online…) or a shop page (/products/, /collections/, /cart), with sale or
+  urgency wording (80% off, store closing, today only). Drop-shipping and fake shops usually live a few weeks.
+- **A delivery that isn't the carrier's** (`delivery-mismatch`): a package held, undeliverable or to be redelivered in
+  UPS's, USPS's, FedEx's, DHL's, Amazon's or Walmart's name, asking for a fee or a card, or a package you didn't order
+  (brushing), when the sender isn't that company and none of the links go to its site.
+- **A made-up tracking number** (`tracking-number-invalid`): a UPS (1Z…) or USPS number whose check digit is wrong, in an
+  email that names that carrier. Real numbers always pass their carrier's published check.
+- **The Tranco list** (tranco-list.eu, no key; `src/intel/tranco.js`): the 100,000 most visited sites, downloaded once a
+  day by the hourly job (two requests, nothing about any email). A shop among them never counts as a new storefront.
+  docs/PRIVACY.md lists it. No installation change.
+- The checks level is raised (154): delivered mail of the last days is checked again after the update.
+
 ## 0.6.236: The retraining export puts first what teaches the AI most
 
 - **Health → Retraining examples → Download JSONL** still takes turns between the kinds (phishing, a false alarm, spam),

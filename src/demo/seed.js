@@ -410,6 +410,7 @@ async function buildDemo({ now = Date.now(), cfg }) {
     // start with no key, as in a fresh installation), so About → Looked up shows a real count.
     for (let i = 0; i < 63; i++) await store.setCached('cf', `demo-cf-${i}`, { verdict: 'clean', until: now + 3600 * 1000 }, 3600 * 1000);
     // (0.6.199) The FCC's complaints in the demo: made-up status only; nothing is downloaded, no number is named.
+    intel.tranco = { status: async () => ({ top: 100000, at: now - 3 * 60 * 60 * 1000, id: 'DEMO1', domains: 100000, error: null, triedAt: now - 3 * 60 * 60 * 1000 }), lookupFn: async () => () => null, lookup: () => null, step: async () => null };
     intel.fcc = { status: async () => ({ days: 30, at: now - 3 * 60 * 60 * 1000, numbers: 5476, error: null, triedAt: now - 3 * 60 * 60 * 1000 }), lookupFn: async () => () => null, step: async () => null };
     intel.spamhaus = { checkDomains: async () => new Map(), quota: async () => ({ today: 0, max: cfg.spamhausDailyMax, stopped: false }), setKey() {} };
     // (0.6.170) Settings → Lumu → History in the demo: made-up incidents' domains and server addresses (documentation ranges),

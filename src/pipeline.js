@@ -3850,6 +3850,8 @@ class Service {
         } catch (e) { this.log.error('FTC numbers:', e); }
         // (0.6.199) The FCC's unwanted-call complaints: once a day, one request.
         try { const f = this.intel && this.intel.fcc ? await this.intel.fcc.step() : null; if (f) out.fcc = f; } catch (e) { this.log.error('FCC numbers:', e); }
+        // (0.6.237) The Tranco list of the most visited sites: once a day, two requests.
+        try { const f = this.intel && this.intel.tranco ? await this.intel.tranco.step() : null; if (f) out.tranco = f; } catch (e) { this.log.error('Tranco list:', e); }
         // (0.6.132) Lumu's incidents, if due (a quiet hour with no mail notifications still fetches them).
         try { const l = await this.lumuStep(); if (l) out.lumu = { feeds: l.feeds, recheck: l.recheck }; } catch (e) { this.log.error('Lumu:', e); }
         // Re-checks (0.5.35): suspicious mail an hour and a day old is queued; the queue is checked within the

@@ -90,6 +90,21 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   - From one of your own accounts, all three are shown at 0 (an IT colleague's instructions can read alike), and the
     admins get the **taken-over account alert** (`account-takeover`, docs/ALERTS.md): at once for these, and for the
     request with an unknown link below once it reached 3 of your mailboxes in a day. Nothing is moved for it.
+- (0.6.237) **Shopping and delivery scams** (`src/engine/commerce.js`), 0.5 each, from outside only (never from your own
+  accounts or a forwarded copy). Small on purpose: each adds to the other signs and decides nothing alone.
+  - **A new storefront** (`new-storefront`): a link (not hidden or quoted) to a domain registered in the last 90 days, as
+    the site-age check found it, that is on a shop-like ending (.shop, .store, .top, .online, .site, .xyz…) or is a shop
+    page (/products/, /collections/, /cart, /checkout), in an email with sale or urgency wording (50–99% off, clearance,
+    store closing, today only, only N left). Not when the age isn't known, and never a domain among the 100,000 most
+    visited sites of the Tranco list (tranco-list.eu: a research ranking averaged over 30 days from several sources,
+    downloaded once a day by the hourly job, no key; `src/intel/tranco.js`).
+  - **A delivery that isn't the carrier's** (`delivery-mismatch`): delivery wording (a package held or undeliverable, a
+    failed delivery, a redelivery, an address to update) or a package you didn't order (brushing), naming UPS, USPS, FedEx,
+    DHL, Amazon or Walmart, asking for a fee or a card (or, brushing, offering the package), when the sender isn't that
+    company and none of the links go to its site. A store's shipping note with the carrier's tracking link doesn't count.
+  - **A tracking number that can't be real** (`tracking-number-invalid`): a UPS number (1Z…) or a USPS one (22 digits, or
+    the international two letters, nine digits, US) whose check digit is wrong, in an email that names that carrier. Every
+    real number passes its carrier's published check. FedEx's numbers are not checked (too many formats).
 - (0.6.221) **A taken-over staff account** is quiet to most checks (Gmail confirms it; the AI reads staff mail only when
   "AI reads staff email" is on). Staff mail asking for a password, a code, bank details, gift cards, a wire or remote
   access with a link to an unknown outside site counts 1 (`inside-request-outside-link`), suspicious with one more sign.

@@ -702,6 +702,8 @@ async function analyzeOnce(facts, ctx = {}) {
     const yaraHits = await yaraP;
     for (const a of att.sha256s || []) delete a.buf;
     const landing = await landingP;
+    // (0.6.237) The Tranco list of the most visited sites (src/intel/tranco.js), for the new-storefront sign; null without it.
+    const tranco = ctx.trusted || !ctx.intel || !ctx.intel.tranco ? null : await ctx.intel.tranco.lookupFn().catch(() => null);
     const qrForms = await qrFormsP;
     // (0.6.227) The QR code sign, now that its links are judged: counted only when where a link leads isn't known to be safe.
     for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms, formsOn }), s));
@@ -766,6 +768,14 @@ async function analyzeOnce(facts, ctx = {}) {
             const o = { subject: kwSubject, bodyText: kwBody, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
                 urls: (judged || []).flatMap(j => [j.url, j.finalUrl]).filter(Boolean), senderAddress: (relay && relay.address) || facts.senderAddress, verified, inside, relay: !!relay };
             return [...Lu.pasteCommandSigns(o), ...Lu.deviceCodeSigns(o), ...Lu.appConsentSigns(o)];
+        }),
+        // (0.6.237) Shopping and delivery scams (commerce.js), 0.5 each, from outside only: a new shop with sale wording, a
+        // delivery in a carrier's name from elsewhere asking for a fee (or a package you didn't order), a made-up tracking number.
+        ...safe(() => {
+            const C = require('./commerce');
+            const o = { subject: kwSubject, bodyText: kwBody, judged: judged || [], tranco, orgDomains: ctx.orgDomains || [],
+                urls: (judged || []).filter(j => !j.hidden && !j.quoted).flatMap(j => [j.url, j.finalUrl]).filter(Boolean), senderAddress: facts.senderAddress, inside, relay: !!relay };
+            return [...C.storefrontSigns(E, o), ...C.deliveryScamSigns(E, o), ...C.trackingNumberSigns(o)];
         }),
         ...safe(() => E.selfVouchingSigns(kwAll)),
         ...safe(() => E.layoutSigns(facts.layout)),

@@ -351,6 +351,14 @@ docs/ALERTS.md): at once for these, and for the request with an unknown link abo
 day. Nothing is moved for the alert. With Landing page on, a "paste this command" page and a CAPTCHA in front of a page are
 measured too (weight 0: `landing-paste-command`, `landing-captcha`).
 
+**Shopping and delivery scams** (0.6.237, `src/engine/commerce.js`), half a point each, from outside only, so they add to
+other signs rather than decide: a link to a shop registered in the last 90 days (a .shop, .store, .top, .online… address
+or a shop page) with sale wording such as "80% off" or "store closing" (`new-storefront`; never a domain among the 100,000
+most visited sites of the **Tranco list**, downloaded once a day, no key); a delivery in UPS's, USPS's, FedEx's, DHL's,
+Amazon's or Walmart's name from a sender that isn't that company, whose links don't go to it, asking for a fee or a card,
+or offering a package you didn't order (brushing) (`delivery-mismatch`); a UPS or USPS tracking number whose check digit
+is wrong, in an email that names that carrier (`tracking-number-invalid`).
+
 **Another school district's look-alike** (0.6.184, `src/school-lookalike.js`): a sender or reply domain written like a
 school district's with a digit for a letter (`0akvaleschools.example`, `cedarva1eschools.example`) counts 5 when it is new
 or Gmail couldn't confirm it, 3 when Gmail confirmed it (1 when over two years old), plus 2 (at most 5) when the email asks
