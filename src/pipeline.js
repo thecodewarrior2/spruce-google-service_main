@@ -40,6 +40,9 @@ const timing = require('./timing');
 const RQ = require('./review-queues');
 
 const DAY = 24 * 60 * 60 * 1000;
+// (0.6.235) The taken-over account alert (watchInsideAccount): the mailboxes an inside email asking for a password or bank
+// details with an unknown link must reach in a day, and how many mailboxes and senders a day are counted.
+const TAKEOVER_SPREAD = 3, TAKEOVER_BOXES = 50, TAKEOVER_SENDERS = 500;
 // (0.6.44) The longest one email of a bulk answer may take (its Gmail calls each give up after 20 s and are tried 3 times).
 const BULK_ITEM_MS = 75 * 1000;
 // (0.6.26) Spam a person took back out of Spam: that sender's mail isn't moved as spam for them again for SPAM_KEEP_MS;
@@ -1642,6 +1645,8 @@ class Service {
             colleagues, isTrusted: (a) => isAllowed(this.cfg, a), classroom: await this.classroomContext(), follow: this.linkFollower(), mailRecords: this.mailRecordsReader(), selfNameHash: this.selfNameHash(user), shareReach, aiInside: this.aiReadsInside(), lookalikes, threadSize, readerWrote: threadInfo ? threadInfo.readerWrote : null, brandSenders: await this.brandSenderSet(), correspondents: await this.correspondentKeys(), correspondentCache: this.correspondentCache,
             extraFacts: this.arrivalFacts(msg, facts, threadInfo, recipients), standingDoc, firstSeenAt: who ? first : undefined, gmailHistory, now });
         result.allowlistedUnverified = allowlisted && !verified;
+        // (0.6.235) A staff account that may be taken over: the admins are alerted (nothing is moved for it).
+        await this.watchInsideAccount(user, facts, result, { relay: !!relay, now }).catch((e) => this.log.error('inside account watch:', e));
         // (0.6.55) In Gmail's Promotions tab: never moved on the AI's spam answer alone (policy.js aiSpamOf).
         result.gmailPromotions = (msg.labelIds || []).includes('CATEGORY_PROMOTIONS') || undefined;
         await this.applySpamMemory(user, facts, result);
@@ -2995,6 +3000,41 @@ class Service {
         this._brandSenders = null;
         await this.store.addEvent({ kind: 'settings', text: `${by} removed ${e.domain} as a confirmed sender for ${e.brand}: its mail under ${e.brand}'s name is judged as before.` });
         return { ok: true, list: await this.brandSenderList() };
+    }
+    // (0.6.235) A staff account that may be taken over. Mail from inside is never moved on these signs (lures.js weighs them 0
+    // from inside, and the request with an unknown link 1), so the admins are told instead: an alert (emailed, Activity),
+    // once a day per sender, when an inside email carries a "paste this command" lure, a device-code sign-in or an
+    // app-consent link (at its first mailbox), or asks for a password, a code or bank details with a link to an unknown
+    // outside site and has reached TAKEOVER_SPREAD of your mailboxes that day. Counted in state 'insideWatch' (the day, and
+    // per sender a one-way hash and up to TAKEOVER_BOXES mailbox hashes): no address or text is kept there.
+    async watchInsideAccount(user, facts, result, { relay = false, now = this.now() } = {}) {
+        if (!result || !result.inside || relay) return null;
+        const Lu = require('./engine/lures');
+        const hits = (result.signals || []).filter(x => x && Lu.TAKEOVER_KINDS.has(x.kind));
+        if (!hits.length) return null;
+        const sender = String((facts && facts.senderAddress) || '').toLowerCase();
+        if (!sender || sender === String(user || '').toLowerCase()) return null;
+        const day = dayOf(now);
+        const st = await this.store.getState('insideWatch').catch(() => null);
+        const cur = st && st.day === day && st.senders ? st : { day, senders: {} };
+        const key = senderHash(sender), box = senderHash(`spruce-box|${user}`);
+        const e = cur.senders[key] || { boxes: [], kinds: [] };
+        if (!e.boxes.includes(box) && e.boxes.length < TAKEOVER_BOXES) e.boxes.push(box);
+        for (const h of hits) if (!e.kinds.includes(h.kind)) e.kinds.push(h.kind);
+        const strong = e.kinds.some(k => k !== 'inside-request-outside-link');
+        const due = !e.alerted && (strong || e.boxes.length >= TAKEOVER_SPREAD);
+        if (due) e.alerted = true;
+        cur.senders[key] = e;
+        const keys = Object.keys(cur.senders);
+        if (keys.length > TAKEOVER_SENDERS) for (const k of keys.slice(0, keys.length - TAKEOVER_SENDERS)) delete cur.senders[k];
+        await this.store.setState('insideWatch', cur);
+        if (!due) return null;
+        const what = { 'paste-command': 'tells colleagues to paste a command into the Run box or a command line (the "paste this command" lure)', 'device-code': 'sends colleagues to a device sign-in page with a code to enter (the device-code sign-in lure)',
+            'app-consent': 'links colleagues to a page approving an app\'s access to their mail or files', 'inside-request-outside-link': 'asks colleagues for a password, a code or bank details with a link to an unknown outside site' };
+        const n = e.boxes.length;
+        const text = `${sender}, one of your own accounts, sent mail that ${e.kinds.map(k => what[k] || k).slice(0, 2).join(', and ')}; it has reached ${n} of your mailbox${n === 1 ? '' : 'es'} today. A taken-over staff account phishes colleagues this way. Nothing was moved (mail from inside isn't moved for this). Ask the person by phone or in person, not by email. If it wasn't them: in Google Admin reset the password, sign the account out of all sessions, remove app access they didn't grant, check its mail forwarding and filters, then delete the email from the mailboxes that got it (docs/ALERTS.md, "A staff account may be taken over").`;
+        await this.alert('account-takeover', text, { user: sender });
+        return text;
     }
     async alert(kind, text, extra = {}) {
         await this.store.addEvent(Object.assign({ kind, text, alert: true }, extra));
@@ -5135,4 +5175,4 @@ class Service {
 
 require('./allowwatch').install(Service, { isAllowed });
 
-module.exports = { BRAKE_OFF_DAYS, Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX, DMARC_EXCEPTIONS_MAX, DOMAIN_RE, sharedSending };
+module.exports = { BRAKE_OFF_DAYS, TAKEOVER_SPREAD, Service, ownSentCopy, campaignOf, senderHash, recordKey, dayOf, POLICY_KEYS, policyValue, STAT_FLUSH_MS, Slots, EMAIL_SLOTS, LARGE_SLOTS, recheckErrorKind, PROMO_KEPT_MAX, BRAND_SENDERS_MAX, SPAM_RESCUED_MAX, DMARC_EXCEPTIONS_MAX, DOMAIN_RE, sharedSending };

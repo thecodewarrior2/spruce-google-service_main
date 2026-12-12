@@ -341,6 +341,16 @@ a site outside your organization that isn't a well-known company's and that none
 counts 1 (`inside-request-outside-link`). With the request's own 1 that is 2: not suspicious alone, suspicious with one more
 sign. A taken-over staff account phishes colleagues this way, where most other checks are quiet.
 
+**Lures the reader carries out** (0.6.235, `src/engine/lures.js`): their links pass every link check, because the reader
+does the harm. "Paste this command" (ClickFix: open the Run box or a command line, paste, press Enter, with a command or "to
+verify you are human") counts 5 (`paste-command`); a code to enter on Microsoft's or Google's device sign-in page
+(microsoft.com/devicelogin, google.com/device) 5, the page with only the word "code" 3 (`device-code`); a Microsoft or
+Google link asking you to let an app read your mail or files 3, 5 when Gmail couldn't confirm the sender (`app-consent`).
+From one of your own accounts they are shown at 0, and the admins get the **taken-over account alert** (`account-takeover`,
+docs/ALERTS.md): at once for these, and for the request with an unknown link above once it reached 3 of your mailboxes in a
+day. Nothing is moved for the alert. With Landing page on, a "paste this command" page and a CAPTCHA in front of a page are
+measured too (weight 0: `landing-paste-command`, `landing-captcha`).
+
 **Another school district's look-alike** (0.6.184, `src/school-lookalike.js`): a sender or reply domain written like a
 school district's with a digit for a letter (`0akvaleschools.example`, `cedarva1eschools.example`) counts 5 when it is new
 or Gmail couldn't confirm it, 3 when Gmail confirmed it (1 when over two years old), plus 2 (at most 5) when the email asks

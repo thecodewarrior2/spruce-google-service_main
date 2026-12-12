@@ -393,6 +393,11 @@ function landingSigns(pages) {
     if (pw) out.push({ weight: 0, kind: 'landing-password-not-brand', text: `A link leads to a page (${pw.host}) that asks for a password under ${pw.brand}'s name, but ${pw.host} isn't ${pw.brand}'s site (the page was read as text by the service, never run). Not counted yet: being measured.` });
     const fe = (pages || []).find(p => p.signIn && p.formElsewhere);
     if (fe) out.push({ weight: 0, kind: 'landing-signin-form-elsewhere', text: `A link leads to a sign-in page (${fe.host}) whose form sends what is typed to another site (the page was read as text by the service, never run). Not counted yet: being measured.` });
+    // (0.6.235) A "paste this command" page (ClickFix), and a CAPTCHA in front of a page that isn't a well-known brand's own.
+    const pc = (pages || []).find(p => p.pasteCommand);
+    if (pc) out.push({ weight: 0, kind: 'landing-paste-command', text: `A link leads to a page (${pc.host}) that has the reader paste a command into the Run box or a command line, or copies one to the clipboard: the "paste this command" lure (ClickFix). The page was read as text by the service, never run. Not counted yet: being measured.` });
+    const cp = (pages || []).find(p => p.captcha && p.brandOwner !== 'yes');
+    if (cp) out.push({ weight: 0, kind: 'landing-captcha', text: `A link leads to a page (${cp.host}) behind a CAPTCHA ("verify you are human"), as phishing kits use to hide the real page from automatic checks (the page was read as text by the service, never run). Not counted yet: being measured.` });
     return out;
 }
 
@@ -754,6 +759,14 @@ async function analyzeOnce(facts, ctx = {}) {
         // (0.6.111) The callback scam under other companies' names, through a payment service's note, or in a file (callback.js).
         ...safe(() => require('./callback').callbackSigns(E, { subject: kwSubject, bodyText: kwBody, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
             senderAddress: facts.senderAddress, verified, inside, relay: !!relay })),
+        // (0.6.235) Lures whose links pass every link check because the reader does the harm (lures.js): "paste this command"
+        // (ClickFix), a device-code sign-in, an app-consent link. 5 (3) from outside; shown at 0 from inside.
+        ...safe(() => {
+            const Lu = require('./lures');
+            const o = { subject: kwSubject, bodyText: kwBody, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
+                urls: (judged || []).flatMap(j => [j.url, j.finalUrl]).filter(Boolean), senderAddress: (relay && relay.address) || facts.senderAddress, verified, inside, relay: !!relay };
+            return [...Lu.pasteCommandSigns(o), ...Lu.deviceCodeSigns(o), ...Lu.appConsentSigns(o)];
+        }),
         ...safe(() => E.selfVouchingSigns(kwAll)),
         ...safe(() => E.layoutSigns(facts.layout)),
         // (0.6.115) A message cut into picture pieces with no text, and a file named after the reader (attachments.js reads the
@@ -1484,4 +1497,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { shortNoteWithPicture, openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { landingSigns, shortNoteWithPicture, openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

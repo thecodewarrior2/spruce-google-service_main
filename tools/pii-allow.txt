@@ -19,6 +19,7 @@ noreply@anthropic.com
 @paypal.cm             # a look-alike of PayPal in a test of brand impersonation
 @paypa1.com            # a look-alike of PayPal in the engine's examples
 no-reply@teams.mail.microsoft # Microsoft's own Teams notification address, no one's mailbox (0.6.165)
+azure-noreply@microsoft.com # Microsoft's own Azure notification address (its admin-consent requests), no one's mailbox (0.6.235)
 @mktg.t-mobile.com     # T-Mobile's own marketing domain (0.6.54: its mail isn't a look-alike of tmobile.com)
 @docusign.net
 adobesign@adobesign.com # Adobe Acrobat Sign's own sending mailbox, a service's address (0.6.21)

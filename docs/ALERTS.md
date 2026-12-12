@@ -276,6 +276,19 @@ Mail is still checked; one source of evidence is missing until it comes back.
   moved as phishing.
 - **What to do:** make sure it's safe, or confirm it as phishing and warn them.
 
+### A staff account may be taken over (`account-takeover`)
+- **When:** (0.6.235) an email from one of your own accounts carries a lure a taken-over account sends colleagues: it tells
+  them to paste a command into the Run box or a command line (the "paste this command" lure), sends them to a device
+  sign-in page with a code to enter, or links to a page approving an app's access to their mail or files; or it asks for a
+  password, a code or bank details with a link to an unknown outside site and has reached 3 or more of your mailboxes that
+  day. Once a day per sender.
+- **What it means for mail:** nothing is moved. Mail from inside is never moved for these signs (an IT colleague's
+  instructions can read alike), so the alert is how you hear of it.
+- **What to do:** ask the person by phone or in person, not by email. If it wasn't them: in Google Admin reset the
+  password, sign the account out of all sessions, remove app access they didn't grant (Security → API controls → App
+  access, or the user's Security page), check its mail forwarding and filters, and delete the email from the mailboxes that
+  got it (Google Admin's investigation tool, or Mail → Messages to find them). If it was them, nothing to do.
+
 ## The service and its updates
 
 ### An update failed, or never finished (`update-failed`)

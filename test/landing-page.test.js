@@ -80,7 +80,7 @@ test('the page read: a fake brand sign-in page, the brand\'s own page, a parked 
     const r = L.createLandingReader({ engine: E, follower: follower(), store: new MemoryStore(), get: srv.get, log: { warn() {} }, onRead: () => { reads++; } });
     try {
         const fake = await r.read('https://docs.office-check-madeup.example/shared/view?utm_source=mail&hint=pat.fakewell%40maple-schools.example', WHO);
-        assert.deepEqual(Object.assign({}, fake, { from: undefined }), { host: 'docs.office-check-madeup.example', status: 200, password: true, formElsewhere: true, brand: 'Microsoft', brandOwner: 'no', signIn: true, redirect: false, parked: false, from: undefined });
+        assert.deepEqual(Object.assign({}, fake, { from: undefined }), { host: 'docs.office-check-madeup.example', status: 200, password: true, formElsewhere: true, brand: 'Microsoft', brandOwner: 'no', signIn: true, redirect: false, parked: false, captcha: false, pasteCommand: false, from: undefined });
         const own = await r.read('https://my.xero.com/app/files', WHO);
         assert.equal(own.brand, 'Xero'); assert.equal(own.brandOwner, 'yes'); assert.equal(own.password, true); assert.equal(own.formElsewhere, false, 'its form posts to its own site');
         const parked = await r.read('https://parked-madeup.example/', WHO);
@@ -302,7 +302,7 @@ test('sign-in addresses: a fake brand sign-in page at /login read and flagged; /
     const r = L.createLandingReader({ engine: E, follower: f, store: new MemoryStore(), get: srv.get, log: { warn() {} } });
     try {
         const page = await r.read('https://docs.office-check-madeup.example/login?client=madeup&session=k2m9q7#step2', WHO);
-        assert.deepEqual(Object.assign({}, page, { from: undefined }), { host: 'docs.office-check-madeup.example', status: 200, password: true, formElsewhere: true, brand: 'Microsoft', brandOwner: 'no', signIn: true, redirect: false, parked: false, signInWordsException: true, from: undefined });
+        assert.deepEqual(Object.assign({}, page, { from: undefined }), { host: 'docs.office-check-madeup.example', status: 200, password: true, formElsewhere: true, brand: 'Microsoft', brandOwner: 'no', signIn: true, redirect: false, parked: false, captcha: false, pasteCommand: false, signInWordsException: true, from: undefined });
         const verify = await r.read('https://plain-madeup.example/verify?token=abc', WHO);
         assert.equal(verify.signInWordsException, true);
         assert.deepEqual(srv.seen.map(s => [s.host, s.path, s.method]), [['docs.office-check-madeup.example', '/login', 'GET'], ['plain-madeup.example', '/verify', 'GET']], 'the server sees no query, no fragment');

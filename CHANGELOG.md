@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.235: Lures the reader carries out; a taken-over staff account alert
+
+- **"Paste this command" (ClickFix) counts 5** (`paste-command`): an email that tells you to open the Run box or a command
+  line (Windows+R, PowerShell, Terminal) and paste something, with a command that downloads or runs a program, or "to
+  verify you are human" or "to fix an error". What is pasted installs malware, and no link check sees it. Read in the
+  text, attachments and pictures.
+- **Device-code sign-in counts 5** (`device-code`): a code to enter on Microsoft's or Google's device sign-in page
+  (microsoft.com/devicelogin, google.com/device, GitHub's). The page is real, so link checks pass, and the code signs the
+  attacker's device in as you. With only the word "code" it counts 3; a TV or streaming app's own help ("the code shown on
+  your TV") doesn't count.
+- **App-consent links count 3** (`app-consent`; 5 when Gmail couldn't confirm the sender): a Microsoft or Google link that
+  asks you to let an app read your mail or files, or to approve an app for the organization. Approving gives the app
+  lasting access without the password. Never Microsoft's or Google's own confirmed mail.
+- **A taken-over staff account alert** (`account-takeover`, docs/ALERTS.md): from one of your own accounts the three
+  lures above are shown at 0 (an IT colleague's instructions can read alike, and mail from inside isn't moved for them),
+  and the admins are alerted instead, once a day per sender: at once for these, and for the 0.6.221 request with an
+  unknown link once it reached 3 of your mailboxes that day. Nothing is moved. The day's count keeps one-way hashes only.
+- **Landing page** (Settings → Policy, off by default): a "paste this command" page (`landing-paste-command`) and a CAPTCHA
+  in front of a page that isn't a brand's own (`landing-captcha`) are read too, measured at 0 like the other landing signs.
+- The checks level is raised (153): after this update, recent delivered mail is checked again. On about 30,000 local
+  examples (generated, check sets, and real genuine and phishing held-out mail) none of the three counted: no false alarms.
+
 ## 0.6.234: Combined score: a new mail setup counts once; a balanced retraining export; the weights file says each answer's checks level
 
 - **Combined score: a sender's new mail setup is one fact, not four.** When a sender moved to another mail service or

@@ -76,6 +76,20 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   text see nothing) counts 2, 3 from a personal account, and the pieces are put back together and read as one picture,
   so its words (a bill, a phone number to call) reach the other checks; a file named after the reader counts 3 from a
   personal account or a sender Gmail couldn't confirm, 1 from a company it confirmed.
+- (0.6.235) **Lures whose links pass every link check**, because the reader does the harm themselves (`src/engine/lures.js`):
+  - **"Paste this command" (ClickFix):** the email tells you to open the Run box or a command line (Windows+R, PowerShell,
+    Terminal) and paste something, with a command that downloads or runs a program, or "to verify you are human" or "to fix
+    an error". Counts 5 (`paste-command`). Words in attachments and pictures count too.
+  - **Device-code sign-in:** a link or address to Microsoft's or Google's device sign-in page (microsoft.com/devicelogin,
+    google.com/device, GitHub's) with a code written next to it counts 5, with only the word "code" 3 (`device-code`). The
+    page is real; the code signs the attacker's device in as you. Not a TV or streaming app's own help ("the code shown on
+    your TV").
+  - **App-consent links:** a Microsoft or Google sign-in link asking you to let an app read your mail or files (mail,
+    file or offline scopes, or an admin-consent link) counts 3, 5 when Gmail couldn't confirm the sender (`app-consent`).
+    Never Microsoft's or Google's own confirmed mail.
+  - From one of your own accounts, all three are shown at 0 (an IT colleague's instructions can read alike), and the
+    admins get the **taken-over account alert** (`account-takeover`, docs/ALERTS.md): at once for these, and for the
+    request with an unknown link below once it reached 3 of your mailboxes in a day. Nothing is moved for it.
 - (0.6.221) **A taken-over staff account** is quiet to most checks (Gmail confirms it; the AI reads staff mail only when
   "AI reads staff email" is on). Staff mail asking for a password, a code, bank details, gift cards, a wire or remote
   access with a link to an unknown outside site counts 1 (`inside-request-outside-link`), suspicious with one more sign.
@@ -157,6 +171,10 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   another site, and the brand it names. Measured, not counted yet (weight 0, shown on the email and in Health → Model
   health, Signs on false alarms): a password field under a brand's name on a site that isn't the brand's
   (`landing-password-not-brand`), and a sign-in page whose form sends to another site (`landing-signin-form-elsewhere`).
+  (0.6.235) Also measured at 0: a "paste this command" page, which copies a command to the clipboard or tells the reader to
+  paste one into the Run box (`landing-paste-command`), and a CAPTCHA in front of a page that isn't a brand's own
+  (Cloudflare Turnstile, reCAPTCHA, hCaptcha, "verify you are human": `landing-captcha`), as phishing kits use to hide the
+  real page from automatic checks.
   (0.6.163) Most phishing sign-in pages have an address with login, sign-in, verify or auth in it, which Follow links never
   follows (a one-time link could be used up). The landing reader may read such an address anyway, read-only: only when
   those words are the one reason it was refused, with its query string and `#` part removed (where a one-time code

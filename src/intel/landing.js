@@ -9,7 +9,10 @@
 //                  site is that brand's ('yes'), carries its name under another ending ('unsure') or isn't ('no'); '' for none;
 //   signIn         a sign-in look (an email or user field with a password field, "sign in", "verify your account");
 //   redirect       a meta refresh or a script that sends the reader on (a hint: nothing is run or followed from here);
-//   parked         a parked or for-sale domain, or an error page (an HTTP error, "not found", "account suspended").
+//   parked         a parked or for-sale domain, or an error page (an HTTP error, "not found", "account suspended");
+//   captcha        (0.6.235) a CAPTCHA in front of the page (Turnstile, reCAPTCHA, hCaptcha, "verify you are human");
+//   pasteCommand   (0.6.235) a "paste this command" page (ClickFix): a script copying a command to the clipboard, or steps to
+//                  paste into the Run box or a command line.
 // Only these yes/no answers, the brand's name, the host and the HTTP status are kept (a day, per host and path): nothing of
 // the page's text, its title or its address beyond the host. The signs made from them weigh 0 (measured, not counted:
 // analyze.js), so no email is judged differently for them.
@@ -100,6 +103,9 @@ function fetchPage(url, { lookup = checkedLookup(dns.lookup), timeoutMs = PAGE_M
 const SIGN_IN_RE = /\b(sign[\s-]?in|log[\s-]?in|log[\s-]?on|verify your (account|identity|email|mailbox)|confirm your (account|identity|password|email)|enter your password|re-?enter (your )?password|account (verification|suspended|locked|will be (closed|suspended)))\b/i;
 const VERIFY_RE = /\b(verify|confirm|validate|unlock|restore) (your )?(account|identity|email|mailbox|password)\b/i;
 const PARKED_RE = /\b(this domain (name )?(is|may be) for sale|buy this domain|domain (name )?(is )?parked|parked (free|domain|by)|domain parking|parkingcrew|sedoparking|bodis\.com|hugedomains|afternic|this domain is available|domain for sale|account (has been )?suspended|this account has been suspended|website (is )?(currently )?unavailable|site not found|page not found|404 not found|403 forbidden|500 internal server error|bad gateway|service unavailable|welcome to nginx|apache2? (ubuntu |debian )?default page|it works!|index of \/|coming soon)\b/i;
+const CAPTCHA_RE = /challenges\.cloudflare\.com\/turnstile|\bcf-turnstile\b|\bg-recaptcha\b|google\.com\/recaptcha\/|recaptcha\/api\.js|hcaptcha\.com\/1\/api\.js|\bh-captcha\b/i;
+const HUMAN_RE = /\b(verify (that )?you are (a )?human|verify you'?re (a )?human|i'?m not a robot|human verification|checking if the site connection is secure|checking your browser)\b/i;
+const CLIPBOARD_RE = /navigator\s*\.\s*clipboard\s*\.\s*writeText|execCommand\s*\(\s*["']copy["']/i;
 const USER_FIELD_RE = /e-?mail|user(name|id)?\b|login|log-in|account|identifier|\bid\b/i;
 
 // What a page's HTML shows (nothing is run): see the file's head. pageUrl: the address it was fetched from.
@@ -181,7 +187,16 @@ function parsePage(html, pageUrl, E) {
     if (!redirect) { try { redirect = !!pageRedirect(text, pageUrl); } catch (e) { redirect = false; } }
     if (!redirect) redirect = /\b(?:window|document|top|self)\s*\.\s*location\b|\blocation\s*\.\s*(?:href\s*=|replace\s*\(|assign\s*\()|\blocation\s*=\s*[^=]/.test(st.script);
     const parked = PARKED_RE.test(`${title} ${words.slice(0, 4000)}`);
-    return { password: st.password, formElsewhere, brand: brand ? String(brand.name).slice(0, 40) : '', brandOwner, signIn: !!signIn, redirect: !!redirect, parked };
+    // (0.6.235) A CAPTCHA in front of the page (Cloudflare Turnstile, reCAPTCHA, hCaptcha, or "verify you are human"): phishing
+    // kits put one there so automatic checks see only the CAPTCHA. And the "paste this command" page (ClickFix): a script
+    // that copies a command to the clipboard, or steps telling the reader to paste into the Run box or a command line.
+    const captcha = CAPTCHA_RE.test(text) || HUMAN_RE.test(look);
+    let pasteCommand = false;
+    try {
+        const Lu = require('../engine/lures');
+        pasteCommand = (CLIPBOARD_RE.test(text) && Lu.COMMAND_RE.test(text)) || (Lu.RUN_STEP_RE.test(look) && Lu.PASTE_STEP_RE.test(look) && (Lu.COMMAND_RE.test(text) || Lu.LURE_RE.test(look)));
+    } catch (e) { pasteCommand = false; }
+    return { password: st.password, formElsewhere, brand: brand ? String(brand.name).slice(0, 40) : '', brandOwner, signIn: !!signIn, redirect: !!redirect, parked, captcha, pasteCommand: !!pasteCommand };
 }
 
 // The address as it is requested: no #part, no tracking codes, and no query value holding an email address (a phishing page's
@@ -307,7 +322,7 @@ function createLandingReader({ engine, follower, store = null, log = console, ge
         if (onRead) { try { await onRead(); } catch (e) { /* only a count */ } }
         const status = Number(r && r.status) || 0;
         const facts = r && typeof r.html === 'string' ? parsePage(r.html, target, E)
-            : { password: false, formElsewhere: false, brand: '', brandOwner: '', signIn: false, redirect: status >= 300 && status < 400, parked: false };
+            : { password: false, formElsewhere: false, brand: '', brandOwner: '', signIn: false, redirect: status >= 300 && status < 400, parked: false, captcha: false, pasteCommand: false };
         if (status >= 400) facts.parked = true;
         if (status >= 300 && status < 400) facts.redirect = true;
         const value = Object.assign({ host: host.slice(0, 253), status }, facts,

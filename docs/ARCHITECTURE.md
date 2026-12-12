@@ -713,7 +713,9 @@ followed): its own address, read as a sign-in address.
   one request. Nothing of the page's text, title or address beyond its host. At most 600 pages an hour per instance, 60 to
   one site. Each page read from the network adds to the day's counter `landingRead` (Health → Model health, Settings → About).
 - **Signs, measured:** `landing-password-not-brand` (a password field under a brand's name on a site that isn't the brand's)
-  and `landing-signin-form-elsewhere` (a sign-in page whose form sends to another site), weight 0, added after the verdict
+  and `landing-signin-form-elsewhere` (a sign-in page whose form sends to another site), and (0.6.235) `landing-paste-command` (a
+  "paste this command" page: a script copying a command to the clipboard, or steps to paste into the Run box) and
+  `landing-captcha` (a CAPTCHA in front of a page that isn't a brand's own; the page's `captcha` and `pasteCommand` facts), weight 0, added after the verdict
   (`landingSigns`): shown on the email, counted in Health → Model health, Signs on false alarms and Proposed weights (as the
   route signs of 0.6.145: `/^(route|landing)-/`), never in a near copy's carried Safe (false alarm) (`near-copy.js signKindsOf`).
   No email is judged differently: the checks level stays.
