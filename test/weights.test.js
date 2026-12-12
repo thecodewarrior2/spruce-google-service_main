@@ -250,7 +250,7 @@ test('the API: the demo shows a proposal, kept in state for a day, worked out ag
 });
 
 // 0.6.167: Health → Proposed weights → Download JSON.
-test('the export: the proposal without who worked it out, and one row per answered email with nothing but signs, score, AI and kind', () => {
+test('the export: the proposal without who worked it out, and one row per answered email with nothing but signs, score, AI, kind and checks level', () => {
     const records = synthetic(300, 11);
     const p = Object.assign(W.proposal(records, { boot: 20, days: 90 }), { by: ADMIN, version: '0.6.167' });
     const { rows } = W.answeredRows(records);
@@ -263,7 +263,8 @@ test('the export: the proposal without who worked it out, and one row per answer
     assert.equal(file.answers.length, rows.length);
     assert.equal(file.answers.filter(a => a.y === 1).length, p.phishing);
     for (const a of file.answers) {
-        assert.deepEqual(Object.keys(a).sort(), ['ai', 'kind', 'score', 'signs', 'y']);
+        assert.deepEqual(Object.keys(a).sort(), ['ai', 'checks', 'kind', 'score', 'signs', 'y'], '(0.6.234) and the checks level');
+        assert.equal(typeof a.checks, 'number');
         assert.ok(a.y === 0 || a.y === 1);
         for (const [k, w] of Object.entries(a.signs)) { assert.match(k, /^[a-z0-9:-]+( [A-Za-z ]+)?$/); assert.equal(typeof w, 'number'); }
     }
