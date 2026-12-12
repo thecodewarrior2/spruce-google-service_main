@@ -69,6 +69,11 @@ What is in the file:
 - At most 100. (0.6.234) The kinds take turns: a phishing email, a false alarm, a spam email, and again, each newest
   first, so one kind doesn't fill the file (spam, which admins answer most, once filled 80 of 100). When a kind runs out,
   the others go on. For older ones, choose a shorter period and download again.
+- (0.6.236) Within each kind, the emails that teach the model most come first, then the newest: first those the AI got
+  wrong on arrival (unwanted mail it scored under 50%, genuine mail it scored at 65% or more, its phishing and spam answers
+  added up), then those it was unsure of (35% to 80%), then those where the rules and the AI disagreed (one flagged it,
+  the other didn't). An answer the AI already gave confidently teaches it little. Each example's `note` says which it is,
+  and Activity counts them.
 - Each email is read from Gmail at the moment you download and judged again as on arrival, to get what
   the model read. Nothing of it is stored by the service: the file is the only copy.
 

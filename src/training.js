@@ -352,23 +352,47 @@ function pickRecords(records, { falseAlarms = false } = {}) {
 // (0.6.234) The kinds take turns: phishing, a false alarm, spam, and again, each newest first, so the export's 100 aren't
 // all of one kind (a district's admins answer far more spam than anything else: one export held 80 spam, 18 false alarms
 // and 2 phishing). When one kind runs out, the others go on.
+// (0.6.236) Within each kind, the emails that teach the model most come first (lessonOf), then the newest: the ones its
+// answer contradicts, then the ones it was unsure of or the rules disagreed with. Answers the model already gave confidently
+// teach it little.
 function balanced(groups) {
     const kinds = { phishing: [], genuine: [], spam: [] };
     for (const g of groups) {
         const r = g[0];
         kinds[r.falseAlarm === true ? 'genuine' : r.spam ? 'spam' : 'phishing'].push(g);
     }
+    for (const l of Object.values(kinds)) l.sort((a, b) => lessonOf(b[0]).rank - lessonOf(a[0]).rank || b[0].processedAt - a[0].processedAt);
     const out = [], lists = [kinds.phishing, kinds.genuine, kinds.spam];
     for (let i = 0; out.length < groups.length; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
     return out;
 }
+
+// (0.6.236) What an answered email can teach the model, from its scores on arrival: { rank, why }.
+//   3 'ai-wrong'     the answer contradicts the AI: unwanted mail it scored under AI_MISSED, genuine mail at or over the
+//                    AI suspicious line (AI_FLAGGED; for both, its phishing and spam answers added up);
+//   2 'ai-unsure'    the AI scored it between AI_UNSURE_LOW and AI_UNSURE_HIGH;
+//   1 'rules-differ' the rules and the AI's phishing answer disagreed (one flagged it, at a rules score of 3 or the AI's line,
+//                    the other not; the rules look for phishing, so not the spam answer);
+//   0 ''             the AI was already sure and right, or it had no AI score.
+const AI_MISSED = 0.5, AI_FLAGGED = 0.65, AI_UNSURE_LOW = 0.35, AI_UNSURE_HIGH = 0.8, RULES_FLAG = 3;
+function lessonOf(rec) {
+    const ai = rec && rec.ai;
+    if (!ai || typeof ai.probability !== 'number') return { rank: 0, why: '' };
+    const unwanted = Math.min(1, ai.probability + (typeof ai.spam === 'number' ? ai.spam : 0));
+    const label = rec.falseAlarm === true ? 0 : 1;
+    if ((label === 1 && unwanted < AI_MISSED) || (label === 0 && unwanted >= AI_FLAGGED)) return { rank: 3, why: 'ai-wrong' };
+    if (unwanted >= AI_UNSURE_LOW && unwanted <= AI_UNSURE_HIGH) return { rank: 2, why: 'ai-unsure' };
+    if (typeof rec.score === 'number' && (rec.score >= RULES_FLAG) !== (ai.probability >= AI_FLAGGED)) return { rank: 1, why: 'rules-differ' };
+    return { rank: 0, why: '' };
+}
+const LESSON_WORDS = { 'ai-wrong': ' The AI got this one wrong on arrival: it teaches the most.', 'ai-unsure': ' The AI was unsure of this one on arrival.', 'rules-differ': ' The rules and the AI disagreed on this one on arrival.' };
 
 // A short note for the person checking the file; nothing personal.
 function noteFor(rec, label) {
     const ai = rec.ai && typeof rec.ai.probability === 'number' ? `, AI ${Math.round(rec.ai.probability * 100)}%` : '';
     const act = { move: 'moved to Spam', 'would-move': 'would have been moved (monitor mode)', flag: 'flagged, not moved' }[rec.action] || rec.action || 'recorded';
     const score = typeof rec.score === 'number' ? `, rules score ${rec.score}` : '';
-    return `${label ? (rec.spam ? 'Confirmed as spam by an admin' : 'Confirmed as phishing or spam by an admin') : 'A false alarm (genuine mail), marked by an admin'}. On arrival: ${act}; trigger ${rec.trigger || 'none'}${score}${ai}.`;
+    return `${label ? (rec.spam ? 'Confirmed as spam by an admin' : 'Confirmed as phishing or spam by an admin') : 'A false alarm (genuine mail), marked by an admin'}. On arrival: ${act}; trigger ${rec.trigger || 'none'}${score}${ai}.${LESSON_WORDS[lessonOf(rec).why] || ''}`;
 }
 
 // (0.6.26) class: 'genuine', 'spam' (an admin's "Spam") or 'phishing' (before 0.6.26 an admin's "Phishing" covered spam
@@ -429,4 +453,4 @@ function problems(x, { final = false } = {}) {
     return out;
 }
 
-module.exports = { deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };
+module.exports = { lessonOf, AI_MISSED, AI_FLAGGED, AI_UNSURE_LOW, AI_UNSURE_HIGH, deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };

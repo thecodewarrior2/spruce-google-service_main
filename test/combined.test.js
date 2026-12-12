@@ -223,3 +223,23 @@ test('0.6.234: the retraining export\'s kinds take turns (phishing, a false alar
     assert.deepEqual(order.slice(0, 6), ['k20', 'k21', 'k0', 'k22', 'k1', 'k2']);
     assert.equal(order.length, 11, 'none left out');
 });
+
+test('0.6.236: within each kind, the retraining export puts first what the AI got wrong, then what it was unsure of or the rules disagreed with', () => {
+    const training = require('../src/training');
+    const rec = (i, kind, ai, score = 0, spamAi) => ({ key: `k${i}`, campaign: `c${i}`, messageId: `m${i}`, user: 'pat@maple-schools.example', markedBy: 'it@maple-schools.example', processedAt: 1000 - i,
+        falseAlarm: kind === 'genuine', spam: kind === 'spam', score, ai: ai === null ? null : Object.assign({ probability: ai }, spamAi === undefined ? {} : { spam: spamAi }) });
+    assert.deepEqual(training.lessonOf(rec(1, 'phishing', 0.1)), { rank: 3, why: 'ai-wrong' }, 'missed phishing');
+    assert.equal(training.lessonOf(rec(1, 'genuine', 0.7)).why, 'ai-wrong', 'a false alarm by the AI');
+    assert.equal(training.lessonOf(rec(1, 'spam', 0.05, 0, 0.1)).why, 'ai-wrong', 'spam the AI let through (phishing and spam added up)');
+    assert.equal(training.lessonOf(rec(1, 'spam', 0.05, 0, 0.9)).why, '', 'spam the AI was sure of');
+    assert.equal(training.lessonOf(rec(1, 'phishing', 0.6)).why, 'ai-unsure');
+    assert.equal(training.lessonOf(rec(1, 'phishing', 0.95, 0)).why, 'rules-differ', 'the AI flagged it, the rules didn\'t');
+    assert.equal(training.lessonOf(rec(1, 'genuine', 0.1, 5)).why, 'rules-differ', 'the rules flagged it, the AI didn\'t');
+    assert.equal(training.lessonOf(rec(1, 'phishing', 0.95, 5)).why, '', 'both sure and right');
+    assert.equal(training.lessonOf(rec(1, 'phishing', null)).why, '', 'no AI score');
+    // Order: the kinds still take turns; within phishing the AI's miss first, then the unsure one, then the newest.
+    const recs = [rec(0, 'phishing', 0.99, 5), rec(1, 'phishing', 0.6, 5), rec(2, 'phishing', 0.1, 5), rec(3, 'genuine', 0.05, 0), rec(4, 'genuine', 0.9, 0)];
+    const order = training.pickRecords(recs, { falseAlarms: true }).groups.map(g => g[0].key);
+    assert.deepEqual(order, ['k2', 'k4', 'k1', 'k3', 'k0']);
+    assert.match(training.noteFor(recs[2], 1), /The AI got this one wrong on arrival/);
+});

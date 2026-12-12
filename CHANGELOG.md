@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.236: The retraining export puts first what teaches the AI most
+
+- **Health → Retraining examples → Download JSONL** still takes turns between the kinds (phishing, a false alarm, spam),
+  but within each kind it now puts first the emails the AI got wrong on arrival (unwanted mail it scored under 50%,
+  genuine mail at 65% or more), then those it was unsure of (35% to 80%), then those where the rules and the AI
+  disagreed; the newest after that. An answer the AI already gave confidently teaches it almost nothing, and the export
+  holds at most 100. Each example's note says which it is, and Activity counts them.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.235: Lures the reader carries out; a taken-over staff account alert
 
 - **"Paste this command" (ClickFix) counts 5** (`paste-command`): an email that tells you to open the Run box or a command

@@ -5086,15 +5086,20 @@ class Service {
                 // (0.5.56) The whole body (aiFacts holds only what the model is given, at most 8,000 characters).
                 // (0.6.161) And the facts recorded for a future input format, as they were on arrival (rec.aiFacts5; none for an email
                 // recorded before 0.6.161): no page is read for the export.
-                rows.push({ at: rec.processedAt, row: training.example(rec, label, Object.assign({}, result.aiFacts, { bodyText: String(facts.visibleText || ''), routeListed: (rec.route && rec.route.listed) || (result.route && result.route.listed) || [] }, rec.aiFacts5 ? { aiFacts5: rec.aiFacts5 } : {}), facts.people, this.cfg.orgDomains) });
+                rows.push({ at: rec.processedAt, lesson: training.lessonOf(rec).why, row: training.example(rec, label, Object.assign({}, result.aiFacts, { bodyText: String(facts.visibleText || ''), routeListed: (rec.route && rec.route.listed) || (result.route && result.route.listed) || [] }, rec.aiFacts5 ? { aiFacts5: rec.aiFacts5 } : {}), facts.people, this.cfg.orgDomains) });
             } catch (e) { counts.failed++; this.log.error(`retraining export ${copies[0].key}:`, e); }
         }, () => rows.length >= max || Date.now() - started > budgetMs);
         counts.notReached = groups.length - reached;
-        // (0.6.234) The first max in the order picked (the kinds taking turns), then newest first.
-        const out = rows.slice(0, max).sort((a, b) => b.at - a.at).map(x => x.row);
+        // (0.6.234) The first max in the order picked (the kinds taking turns; 0.6.236: within each, what teaches the model most
+        // first), then newest first.
+        const kept = rows.slice(0, max);
+        // (0.6.236) How many teach the model most: the AI wrong on arrival, unsure, or the rules and the AI disagreeing.
+        counts.aiWrong = kept.filter(x => x.lesson === 'ai-wrong').length; counts.aiUnsure = kept.filter(x => x.lesson === 'ai-unsure').length;
+        counts.rulesDiffer = kept.filter(x => x.lesson === 'rules-differ').length;
+        const out = kept.sort((a, b) => b.at - a.at).map(x => x.row);
         counts.phishing = out.filter(r => r.label === 1).length; counts.genuine = out.length - counts.phishing;
         counts.spam = out.filter(r => r.class === 'spam').length;
-        await this.store.addEvent({ kind: 'training', text: `${by} downloaded the retraining export: ${out.length} example${out.length === 1 ? '' : 's'} (${counts.phishing} phishing or spam${counts.spam ? `, ${counts.spam} of them marked as spam` : ''}${falseAlarms ? `, ${counts.genuine} false alarm${counts.genuine === 1 ? '' : 's'}` : ''}) from the last ${days} days${counts.gone ? `; ${counts.gone} no longer in a mailbox` : ''}. Nothing of them was stored.` });
+        await this.store.addEvent({ kind: 'training', text: `${by} downloaded the retraining export: ${out.length} example${out.length === 1 ? '' : 's'} (${counts.phishing} phishing or spam${counts.spam ? `, ${counts.spam} of them marked as spam` : ''}${falseAlarms ? `, ${counts.genuine} false alarm${counts.genuine === 1 ? '' : 's'}` : ''}) from the last ${days} days${counts.gone ? `; ${counts.gone} no longer in a mailbox` : ''}; ${counts.aiWrong} the AI got wrong on arrival, ${counts.aiUnsure} it was unsure of, ${counts.rulesDiffer} the rules and the AI disagreed on. Nothing of them was stored.` });
         return { rows: out, counts, days, falseAlarms };
     }
     async setTrainingExport(enabled, by) {

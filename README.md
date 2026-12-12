@@ -818,7 +818,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **Retraining examples** (its own page since 0.6.1; it was on Model health): marking emails doesn't train the AI
     model. **Download JSONL** ("Download for retraining" before 0.6.232) (allowed in Settings → Retraining, off by default) gives the emails admins and
     moderators marked, read from Gmail at that moment with the people taken out, as training examples in the
-    extension's format. Nothing is stored. `docs/RETRAINING.md` says how to check the file and train the model with it.
+    extension's format. Nothing is stored. (0.6.236) Within each kind, the emails the AI got wrong on arrival come first,
+    then those it was unsure of or the rules disagreed with: they teach it most. `docs/RETRAINING.md` says how to check the
+    file and train the model with it.
   - **Readiness:** whether monitor mode has shown enough to switch to enforce mode, as checks:
     - time in monitor mode, emails reviewed, false alarms;
     - staff mail failing DMARC, and the busiest hour against the brake;
