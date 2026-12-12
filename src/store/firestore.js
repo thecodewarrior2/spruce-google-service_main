@@ -392,19 +392,34 @@ class FirestoreStore {
     // (0.6.195) Health → Combined score (src/combined.js): the sample of mail nothing was recorded about, as rows of numbers,
     // one document a day (state/shadow-<day>), added to (no read). A day older than SHADOW_KEEP_DAYS is deleted by the first
     // instance to write the next day.
-    async addShadowRows(day, rows) {
-        if (!rows.length) return;
-        await this.col('state').doc(`shadow-${day}`).set({ day, rows: FieldValue.arrayUnion(...rows) }, { merge: true });
+    async addShadowRows(day, rows, { doc = null, dropped = 0 } = {}) {
+        if (!rows.length && !dropped) return;
+        // (0.6.233) Each instance writes its own documents (shadow/<day>-<instance>-<part>, src/combined.js); before, every
+        // instance added to state/shadow-<day> (still read until it is 35 days old).
+        const data = { day };
+        if (rows.length) data.rows = FieldValue.arrayUnion(...rows);
+        if (dropped) data.dropped = FieldValue.increment(dropped);
+        await this.col('shadow').doc(doc || `${day}-x-0`).set(data, { merge: true });
         if (this._shadowPruned !== day) {
             this._shadowPruned = day;
             const old = new Date(Date.parse(`${day}T00:00:00Z`) - (SHADOW_KEEP_DAYS + 1) * DAY).toISOString().slice(0, 10);
             await this.col('state').doc(`shadow-${old}`).delete().catch(() => {});
+            const stale = await this.col('shadow').where('day', '<=', old).limit(200).get().catch(() => null);
+            if (stale) await Promise.all(stale.docs.map(d => d.ref.delete().catch(() => {})));
         }
     }
     async shadowRows(days = 14, nowMs = Date.now()) {
-        const ids = Array.from({ length: days }, (_, i) => `shadow-${new Date(nowMs - i * DAY).toISOString().slice(0, 10)}`);
-        const docs = await this.db.getAll(...ids.map(id => this.col('state').doc(id)));
-        return docs.filter(d => d.exists).map(d => ({ day: d.data().day, rows: d.data().rows || [] }));
+        const dayIds = Array.from({ length: days }, (_, i) => new Date(nowMs - i * DAY).toISOString().slice(0, 10));
+        const since = dayIds[dayIds.length - 1];
+        const [legacy, parts] = await Promise.all([this.db.getAll(...dayIds.map(d => this.col('state').doc(`shadow-${d}`))), this.col('shadow').where('day', '>=', since).get()]);
+        const by = new Map();
+        for (const x of [...legacy.filter(d => d.exists).map(d => d.data()), ...parts.docs.map(d => d.data())]) {
+            if (!x || !x.day || x.day < since) continue;
+            const o = by.get(x.day) || { day: x.day, rows: [], dropped: 0 };
+            o.rows.push(...(x.rows || [])); o.dropped += Number(x.dropped) || 0;
+            by.set(x.day, o);
+        }
+        return [...by.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
     }
     async readCounts(days = 7, nowMs = Date.now()) {
         const ids = Array.from({ length: days }, (_, i) => `reads-${new Date(nowMs - i * DAY).toISOString().slice(0, 10)}`);

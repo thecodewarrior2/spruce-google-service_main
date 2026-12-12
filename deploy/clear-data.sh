@@ -8,8 +8,8 @@
 #     bash deploy/clear-data.sh --yes              # no question (scripts)
 #
 # Deleted (Firestore): records (every email the dashboard lists), stats (the daily counts), campaigns
-# (campaign pauses and admins' campaign decisions), moveCounts (the brake's hourly counters), and events (the
-# Activity page) unless --keep-activity.
+# (campaign pauses and admins' campaign decisions), moveCounts (the brake's hourly counters), shadow (0.6.233: the
+# combined score's sample of ordinary mail), and events (the Activity page) unless --keep-activity.
 # Kept: the watched mailboxes, which emails were already checked, your Settings switches, the brake's
 # state, sender history and the phishing lists. Nothing in Gmail changes.
 # Then Activity gets one entry saying who cleared it, and the dashboard restarts (each instance keeps
@@ -34,7 +34,7 @@ for a in "$@"; do
     esac
 done
 # The collections to delete: always named (bulk-delete without them would delete every collection).
-COLLECTIONS=records,stats,campaigns,moveCounts
+COLLECTIONS=records,stats,campaigns,moveCounts,shadow
 [ -n "$KEEP_ACTIVITY" ] || COLLECTIONS="$COLLECTIONS,events"
 
 gcloud config set project "$PROJECT" --quiet >/dev/null

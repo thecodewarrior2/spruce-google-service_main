@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.233: Combined score: an accurate comparison and a sample with no gaps
+
+- **Fixed: mail your own lists decided was shown as the combined score missing spam.** The combined score is worked out from
+  the checks' signs. Settings → Sender lists → Spam senders, promotional senders an admin answered Spam, spam learning and
+  an admin's earlier answer (remembered, or a near copy) decide later, so they never reached it. Thousands of emails a
+  fortnight showed as "today: Spam, combined: left alone". Each record now keeps what decided it, and Health → Combined
+  score counts those apart ("Not compared: … on your Spam senders, … by spam learning …"): the combined score would apply
+  your lists and answers just as today's checks do. Records from before this version are told apart by their reason.
+  Download CSV has a `decided_by` column.
+- **Promotional mail is compared too**, as left alone (today it gets the promotional label and stays in the Inbox). It
+  was left out.
+- **Fixed: the sample of ordinary mail could lose rows.** Each instance stopped at 1,500 rows a day (a district's ordinary
+  day is more), all instances added to one document a day (which can't pass 1 MB), and rows waited for a 10-minute timer
+  that runs late when Cloud Run gives the instance no CPU between requests (at most 400 waiting; the rest were dropped
+  without a word). Now the rows are written as mail is handled (every 10 minutes or 300 rows), each instance to its own
+  documents (a new one every 2,500 rows, up to 20,000 a day). A row that still can't be kept is counted: the page says how
+  many, and Activity notes it once a day. The rows are in the Firestore collection `shadow` (they were in `state`;
+  the old ones are still read until they are 35 days old), and `deploy/clear-data.sh` deletes them with the records.
+- The combined score is a preview that decides nothing: no email is judged differently (the checks level is unchanged).
+  The comparison is accurate for mail that arrives from this version on; older records are told apart by their reason.
+
 ## 0.6.232: Health → Combined score can be downloaded; every page's downloads named and placed alike
 
 - **Health → Combined score has Download CSV and Download JSON.** The CSV has one row per email the page counts: every

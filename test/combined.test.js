@@ -52,7 +52,7 @@ test('the sample: one in SAMPLE_EVERY of the unrecorded, every one it would flag
     assert.equal(C.noteUnrecorded(flag, { action: 'none', user: 'pat@maple-schools.example', messageId: 'm1', senderDomain: 'oakvale-schools.example', random: () => 0.9 }), true);
     const store = new MemoryStore();
     const now = Date.UTC(2026, 11, 9, 12);
-    assert.equal(await C.flush(store, now), 2);
+    assert.equal((await C.flush(store, now)).written, 2);
     const days = await store.shadowRows(1, now);
     const rows = days[0].rows;
     assert.equal(rows.find(r => r.v === 'none').u, undefined, 'a sampled ordinary email keeps no mailbox or sender');
@@ -140,4 +140,63 @@ test('0.6.232: Download CSV holds every email counted, one row each, the sender\
     assert.ok(out.includes(',\'=cmd.example,'), 'a cell never starts a formula');
     assert.ok(lines.some(l => l.startsWith('recorded,') && l.includes(',phishing,yes,')), 'taken over');
     assert.ok(lines[lines.length - 1].startsWith('sample,2026-12-09,jo@maple-schools.example,pine.example,company,none,suspicious,'));
+});
+
+test('0.6.233: the sample is written as mail is handled, per instance and part; rows that can\'t be kept are counted and said', async () => {
+    const now = Date.UTC(2026, 11, 9, 12);
+    C._reset(now);
+    const store = new MemoryStore();
+    const docs = [];
+    const add = store.addShadowRows.bind(store);
+    store.addShadowRows = async (day, rows, o) => { docs.push(o.doc); return add(day, rows, o); };
+    const none = C.judge({ kind: 'company' });
+    for (let i = 0; i < 10; i++) C.noteUnrecorded(none, { action: 'none', random: () => 0 });
+    assert.equal(await C.maybeFlush(store, now), null, 'too soon and too few: waits');
+    assert.equal((await C.maybeFlush(store, now + C.FLUSH_MS)).written, 10, 'written once FLUSH_MS has passed, from the pipeline');
+    assert.match(docs[0], /^2026-12-09-[0-9a-f]{6}-0$/, 'this instance\'s own document');
+    // The buffer full (the store down): counted as dropped, written beside the rows, said once a day.
+    for (let i = 0; i < C.MAX_BUFFER + 5; i++) C.noteUnrecorded(none, { action: 'none', random: () => 0, now });
+    const out = await C.flush(store, now + C.FLUSH_MS * 2);
+    assert.equal(out.dropped, 5);
+    const day = (await store.shadowRows(1, now))[0];
+    assert.equal(day.dropped, 5);
+    assert.match(C.dropNote(now), /5 rows of its sample of ordinary mail couldn't be kept today/);
+    assert.equal(C.dropNote(now), null, 'once a day');
+    assert.ok(new Set(docs).size >= 2, 'a new part every PER_DOC rows');
+    assert.equal(view.view([], await store.shadowRows(1, now), { now, days: 1 }).unrecorded.dropped, 5, 'shown on the page');
+    // A write refused as too large: a new part, those rows counted as dropped.
+    C._reset();
+    const big = new MemoryStore();
+    let refused = 0;
+    const add2 = big.addShadowRows.bind(big);
+    big.addShadowRows = async (d, rows, o) => { if (!refused++) throw new Error('Document exceeds the maximum allowed size'); return add2(d, rows, o); };
+    C.noteUnrecorded(none, { action: 'none', random: () => 0 });
+    await C.flush(big, now);
+    C.noteUnrecorded(none, { action: 'none', random: () => 0 });
+    assert.equal((await C.flush(big, now)).written, 1);
+    assert.equal((await big.shadowRows(1, now))[0].dropped, 1);
+    C._reset();
+});
+
+test('0.6.233: mail your lists or answers decided is counted apart; promotional mail is compared as left alone', () => {
+    const now = Date.UTC(2026, 11, 9, 12);
+    const sh = (verdict, by) => Object.assign({ verdict, L: 0, parts: {}, changes: [] }, by ? { by } : {});
+    const base = { processedAt: now - 1000, sender: { domain: 'oakvale-schools.example' } };
+    const recs = [
+        Object.assign({ key: 'a', action: 'would-move', trigger: 'spam', shadow: sh('none', 'spam-senders') }, base),
+        Object.assign({ key: 'b', action: 'would-move', trigger: 'spam', why: 'spam learning (Settings → Sender lists → Spam learning, until 2026-12-20): promotional', shadow: sh('none') }, base),
+        Object.assign({ key: 'c', action: 'would-move', trigger: 'spam', why: 'spam: deals.madeup-store.example is on Settings → Sender lists → Spam senders (added by it@maple-schools.example)', shadow: sh('none') }, base),
+        Object.assign({ key: 'd', action: 'would-move', trigger: 'spam', why: 'spam: promotional mail (a sale) from Madeup Store, which an admin answered Spam', shadow: sh('none') }, base),
+        Object.assign({ key: 'e', action: 'flag', autoAnswered: { kind: 'near' }, shadow: sh('none') }, base),
+        Object.assign({ key: 'f', action: 'would-move', trigger: 'spam', shadow: sh('spam') }, base),
+        Object.assign({ key: 'g', action: 'promo', shadow: sh('suspicious') }, base)];
+    const v = view.view(recs, [], { now, days: 7 });
+    assert.deepEqual(v.decided, { 'spam-senders': 2, learned: 1, promotional: 1, answer: 1 });
+    assert.equal(v.withShadow, 2, 'the policy\'s own spam and the promotional email are compared');
+    assert.equal(v.matrix.spam.spam, 1);
+    assert.equal(v.matrix.none.suspicious, 1, 'promotional: today left alone');
+    assert.equal(v.differCount, 1);
+    const csv = view.csv(recs, [], { now, days: 7 });
+    assert.ok(csv.split('\r\n')[0].includes(',decided_by,'));
+    assert.equal(csv.trim().split('\r\n').length, 8, 'every one in the file, with what decided it');
 });

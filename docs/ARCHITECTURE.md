@@ -536,6 +536,14 @@ sender's usual mail (the context facts' history breaks, how many of your people 
 in) and the AI's log-odds times a trust that depends on those, into one score. `pipeline.recordOf` keeps it on every
 record (`rec.shadow`); `noteShadow` puts one unrecorded email in 20, and every one it would flag, in a buffer written every
 10 minutes to `state/shadow-<day>` (`store.addShadowRows`, array union, no read; a day older than 35 days is deleted).
+(0.6.233) Written as mail is handled (`Combined.maybeFlush`, every 10 minutes or 300 rows; the timer alone ran late, as
+Cloud Run gives CPU only during requests), each instance to its own documents `shadow/<day>-<instance>-<part>` (a new
+part every 2,500 rows; 20,000 a day per instance), read with a query on `day` (and the old `state/shadow-<day>` until
+it is 35 days old). A row that can't be kept (the buffer of 3,000 full, the day's limit, a write refused as too large)
+is counted in the document's `dropped`, shown on the page and noted in Activity (kind `combined`) once a day per instance.
+A record decided outside the checks' signs keeps what decided it (`rec.shadow.by`: `spam-senders`, `promotional`,
+`learned`, `answer`; read from an older record's `why` and `autoAnswered`): the page counts those apart (`decided`),
+since the combined score would apply your lists and answers as today's checks do. Promotional mail is compared too.
 `GET /api/combined` (`src/dashboard/combined-view.js`) compares it with today's verdicts. (0.6.196) Verdicts: move, spam
 (spam evidence, `SPAM`, only when nothing points at phishing; today's spam moves by `rec.trigger`), suspicious, none; a move
 on one clue group alone is suspicious (`single`). Sample rows also keep `sg`, the signs' kinds and points (no text), which

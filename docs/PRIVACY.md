@@ -241,7 +241,9 @@ only.
 row of numbers only (the sender's kind, the AI score, the score, short change codes), and every one the combined score
 would flag also keeps its mailbox, Gmail's message id and the sender's domain, as a record would, so an admin can look it
 up; no subject, text or address of the sender. (0.6.196) Each row also keeps the kinds and points of the checks' signs
-on it (such as `qr-code: 1`), never their text, for Health → Proposed weights. Kept 35 days.
+on it (such as `qr-code: 1`), never their text, for Health → Proposed weights. Kept 35 days. (0.6.233) Stored in the
+Firestore collection `shadow` (before, in `state`), which `deploy/clear-data.sh` now deletes with the records; a record
+also keeps what decided it when your lists or an earlier answer did (`spam-senders`, `promotional`, `learned`, `answer`).
 ## Who sees it
 
 - **The dashboard:** only through Identity-Aware Proxy, and only for the addresses in `ADMIN_EMAILS` or

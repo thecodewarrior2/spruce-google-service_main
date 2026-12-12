@@ -1645,12 +1645,16 @@
                 h('tbody', {}, row('Phishing', a.phishing), a.takeover && a.takeover.n ? row('… taken over', a.takeover) : null, row('Safe (false alarms)', a.safe), row('Spam', a.spam)))) : h('p', { class: 'muted', text: 'No email with a combined score has been answered yet.' }));
         const m = d.matrix;
         const matrixCard = h('section', { class: 'card' }, h('h2', { text: `Every email recorded (${num(d.withShadow)})` }),
-            h('p', { class: 'sub', text: 'Rows: today\'s verdict. Columns: the combined score\'s. The diagonal is where they agree.' }),
+            h('p', { class: 'sub', text: 'Rows: today\'s verdict. Columns: the combined score\'s. The diagonal is where they agree. Promotional mail counts as left alone (from 0.6.233).' }),
+            // (0.6.233) What your lists and answers decided: the combined score would apply them as today's checks do.
+            Object.keys(d.decided || {}).length ? h('p', { class: 'small muted', text: `Not compared: ${Object.entries(d.decided).map(([k, n]) => `${num(n)} ${({ 'spam-senders': 'on your Spam senders', promotional: 'from promotional senders answered Spam', learned: 'by spam learning', answer: 'answered the same way as an earlier answer' })[k] || k}`).join(', ')}. Your lists and answers decide these, and the combined score would apply them just as today\'s checks do.` }) : null,
             h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Today \\ combined' }), ['move', 'spam', 'suspicious', 'none'].map(v => h('th', { text: WORDS[v] })))),
                 h('tbody', {}, ['move', 'spam', 'suspicious', 'none'].map(t => h('tr', {}, h('th', { text: WORDS[t] }), ['move', 'spam', 'suspicious', 'none'].map(v => h('td', { class: t === v ? 'muted' : null, text: num(m[t][v]) }))))))));
         const u = d.unrecorded;
         const unrecCard = h('section', { class: 'card' }, h('h2', { text: 'On the mail today\'s checks leave alone' }),
             h('p', { class: 'sub', text: `Nothing is recorded about an ordinary email, so a sample is kept as numbers only: one in ${u.sampleEvery}, and every one the combined score would flag (with its mailbox, Gmail's message id and the sender's domain, to look it up). This is what it would add that today\'s checks don\'t catch, and what new false alarms would cost.` }),
+            // (0.6.233) Rows of the sample that couldn't be kept (Activity says when).
+            u.dropped ? h('div', { class: 'alert warning small', role: 'note' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }), h('div', { class: 'grow', text: `${num(u.dropped)} row${u.dropped === 1 ? '' : 's'} of the sample couldn't be kept in these ${d.days} days (more mail than the service keeps, or the database refused them): the numbers per 1,000 rest on fewer emails.` })) : null,
             u.sampled ? h('p', { text: `${num(u.sampled)} sampled: per 1,000 such emails it would flag ${u.flagsPer1000} as suspicious, move ${u.movesPer1000} and call ${u.spamPer1000 === undefined ? 0 : u.spamPer1000} spam.` }) : h('p', { class: 'muted', text: 'No sample yet (written every 10 minutes).' }),
             u.extra.length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Day', 'Mailbox', 'Sender', 'Combined', 'Why'].map(t => h('th', { text: t })))),
                 h('tbody', {}, u.extra.map(x => h('tr', {}, h('td', { 'data-label': 'Day', text: x.day }), h('td', { 'data-label': 'Mailbox', text: x.user }), h('td', { 'data-label': 'Sender', text: x.sender }),

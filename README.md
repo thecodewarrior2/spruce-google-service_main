@@ -772,7 +772,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     outcome, Spam, instead of phishing points, and one clue alone never moves an email (docs/HOW-IT-DECIDES.md,
     "The combined score"). `COMBINED_SCORE=off` turns it off. (0.6.232) **Download CSV** gives every email it counts, one
     row each (the sender's domain, both verdicts, the answer, the score and its parts, what changed; the flagged sample's
-    rows with their mailbox), noted in Activity; **Download JSON** the page's numbers.
+    rows with their mailbox), noted in Activity; **Download JSON** the page's numbers. (0.6.233) Mail your Spam senders,
+    promotional senders answered Spam, spam learning or an earlier answer decided is counted apart ("Not compared"): the
+    combined score would apply your lists and answers just as today's checks do. Promotional mail is compared as left
+    alone. The sample of ordinary mail is written as mail is handled, with no daily limit a district reaches; rows that
+    couldn't be kept are counted on the page and noted in Activity.
     (0.6.167) **Download JSON** saves the proposal and the answered emails it rests on, one row each (Phishing or Safe,
     the signs' kinds and points, the rule score, the AI score and the kind of sender; no text, subject, address, domain,
     date or who answered), so the maintainer can review the proposal and try other weights on the same answers.

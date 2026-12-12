@@ -187,10 +187,23 @@ function todayOf(action, trigger) {
 //     sign is on mail today's checks leave alone) }
 // and, only for a row it would flag or move, where to find the email: { u: the mailbox, m: Gmail's message id, d: the
 // sender's domain }, as an email's record keeps them. Added up in memory and written every FLUSH_MS (one write, no read).
+// (0.6.233) Written as mail is handled (maybeFlush, from the pipeline), not only on the timer: Cloud Run gives an instance CPU
+// only while it handles a request, so the timer alone ran late. Each instance writes its own documents
+// (shadow/<day>-<instance>-<part>, a new part every PER_DOC rows, far under Firestore's 1 MB): before 0.6.233 every
+// instance added to one document a day and stopped at 1,500 rows a day, and a district's ordinary day is more. A row that
+// can't be kept (the buffer full while the store is down, a day's MAX_PER_DAY reached, a write refused) is counted as
+// dropped: written beside the rows, shown on Health -> Combined score, and noted in Activity once a day.
 const SAMPLE_EVERY = 20;
 const FLUSH_MS = 10 * 60 * 1000;
-const MAX_PER_FLUSH = 400, MAX_PER_DAY = 1500;   // (per instance: a day's document stays far under Firestore's 1 MB)
-let buffer = [], written = { day: '', n: 0 };
+const FLUSH_ROWS = 300;   // written at once when this many wait
+const MAX_BUFFER = 3000, MAX_PER_DAY = 20000, PER_DOC = 2500;
+const INSTANCE = crypto.randomBytes(3).toString('hex');
+let buffer = [], written = { day: '', n: 0, part: 0 }, dropped = { day: '', n: 0, pending: 0, noted: '' }, lastFlush = Date.now();
+function drop(n, now = Date.now()) {
+    const day = dayOf(now);
+    if (dropped.day !== day) dropped = { day, n: 0, pending: 0, noted: dropped.noted };
+    dropped.n += n; dropped.pending += n;
+}
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 function signsRow(signals) {
     const out = {};
@@ -201,11 +214,11 @@ function signsRow(signals) {
     }
     return out;
 }
-function noteUnrecorded(shadow, { action, user, messageId, senderDomain, signals = null, random = Math.random } = {}) {
+function noteUnrecorded(shadow, { action, user, messageId, senderDomain, signals = null, random = Math.random, now = Date.now() } = {}) {
     if (!shadow) return false;
     const flags = shadow.verdict !== 'none', sampled = random() < 1 / SAMPLE_EVERY;
     if (!flags && !sampled) return false;
-    if (buffer.length >= MAX_PER_FLUSH) return false;
+    if (buffer.length >= MAX_BUFFER) { drop(1, now); return false; }
     // s: 1 when drawn at random (the page's "per 1,000 emails" counts only these), 0 when kept only because it flags.
     const row = { id: crypto.randomBytes(5).toString('hex'), k: shadow.kind, a: typeof shadow.ai === 'number' ? Math.round(shadow.ai * 100) / 100 : null, L: shadow.L, v: shadow.verdict,
         t: action === 'promo' ? 'promo' : 'none', ch: shadow.changes, g: shadow.groups, sg: signsRow(signals), s: sampled ? 1 : 0 };
@@ -214,23 +227,59 @@ function noteUnrecorded(shadow, { action, user, messageId, senderDomain, signals
     return true;
 }
 function take() { const out = buffer; buffer = []; return out; }
+// Writes what waits: { written, dropped }. A refused write is tried again with the next one (kept in the buffer), unless
+// Firestore says the document is too large: then a new part is started and those rows are counted as dropped.
 async function flush(store, now = Date.now()) {
-    if (!store || typeof store.addShadowRows !== 'function' || !buffer.length) return 0;
+    if (!store || typeof store.addShadowRows !== 'function') return { written: 0, dropped: 0 };
+    lastFlush = now;
     const day = dayOf(now);
-    if (written.day !== day) written = { day, n: 0 };
-    const rows = take().slice(0, Math.max(0, MAX_PER_DAY - written.n));
-    if (!rows.length) return 0;
-    written.n += rows.length;
-    try { await store.addShadowRows(day, rows); }
-    catch (e) { written.n -= rows.length; buffer = rows.concat(buffer).slice(0, MAX_PER_FLUSH); throw e; }
-    return rows.length;
+    if (written.day !== day) written = { day, n: 0, part: 0 };
+    let rows = take();
+    const room = Math.max(0, MAX_PER_DAY - written.n);
+    if (rows.length > room) { drop(rows.length - room, now); rows = rows.slice(0, room); }
+    const lost = dropped.day === day ? dropped.pending : 0;
+    if (!rows.length && !lost) return { written: 0, dropped: 0 };
+    let done = 0;
+    while (rows.length || (lost && !done)) {
+        const part = Math.floor(written.n / PER_DOC);
+        const chunk = rows.splice(0, Math.max(0, (part + 1) * PER_DOC - written.n));
+        const note = done ? 0 : lost;
+        try {
+            await store.addShadowRows(day, chunk, { doc: `${day}-${INSTANCE}-${part}`, dropped: note });
+            written.n += chunk.length; done += chunk.length || 0;
+            if (note) dropped.pending -= note;
+            if (!chunk.length) break;
+        } catch (e) {
+            if (/too large|exceeds|maximum.*size/i.test(String(e && e.message))) {
+                drop(chunk.length, now); written.n = (part + 1) * PER_DOC; continue;
+            }
+            buffer = chunk.concat(rows, buffer);
+            if (buffer.length > MAX_BUFFER) { drop(buffer.length - MAX_BUFFER, now); buffer = buffer.slice(0, MAX_BUFFER); }
+            throw e;
+        }
+    }
+    return { written: done, dropped: lost };
+}
+// (0.6.233) From the pipeline, as mail is handled: writes when FLUSH_MS has passed or FLUSH_ROWS wait.
+async function maybeFlush(store, now = Date.now()) {
+    if (!buffer.length && !(dropped.pending > 0)) return null;
+    if (now >= lastFlush && now - lastFlush < FLUSH_MS && buffer.length < FLUSH_ROWS) return null;   // (a clock behind the last write: written)
+    return flush(store, now);
+}
+// (0.6.233) Once a day per instance, the words for Activity when rows of the sample couldn't be kept (null otherwise).
+function dropNote(now = Date.now()) {
+    const day = dayOf(now);
+    if (dropped.day !== day || !dropped.n || dropped.noted === day) return null;
+    dropped.noted = day;
+    return `Health → Combined score: ${dropped.n} row${dropped.n === 1 ? '' : 's'} of its sample of ordinary mail couldn't be kept today on one instance of the service (more mail than it keeps, or the database refused them). Its numbers per 1,000 emails rest on fewer emails; nothing else is affected.`;
 }
 let timer = null;
 function start(store, { log = console } = {}) {
     if (timer) return;
-    timer = setInterval(() => { flush(store).catch(e => log.error('combined score sample:', e)); }, FLUSH_MS);
+    timer = setInterval(() => { if (buffer.length || dropped.pending > 0) flush(store).catch(e => log.error('combined score sample:', e)); }, FLUSH_MS);
     timer.unref();
 }
 
 module.exports = { SPAM, SPAM_AT, AI_SPAM_AT, signsRow, VERSION, MOVE_AT, SUSPICIOUS_AT, PRIOR, AI_TRUST, CHANGE, CLUE_PER_POINT, PROOF, GROUPS, SAMPLE_EVERY, FLUSH_MS,
-    groupOf, kindOf, changesOf, judge, shadowOf, todayOf, noteUnrecorded, take, flush, start, dayOf };
+    groupOf, kindOf, changesOf, judge, shadowOf, todayOf, noteUnrecorded, take, flush, maybeFlush, dropNote, start, dayOf, MAX_BUFFER, MAX_PER_DAY, PER_DOC,
+    _reset: (at = Date.now()) => { buffer = []; written = { day: '', n: 0, part: 0 }; dropped = { day: '', n: 0, pending: 0, noted: '' }; lastFlush = at; } };

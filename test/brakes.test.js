@@ -284,3 +284,13 @@ test('0.6.63: spam has its own brake: a spam blast stops only spam, never phishi
     assert.equal(r2.filter(r => r.state === 'moved').length, 3, 'held after 3 copies: not an admin\'s choice');
     assert.equal(r2.filter(r => r.held === 'campaign').length, 7);
 });
+
+test('0.6.233: an email your Spam senders decided says so beside its combined score (both judgments apply your lists)', async () => {
+    const list = users(2);
+    const { store, gmail, svc } = await setup({}, boxesWith(list, plain('deals@news.madeup-store.example', 'Weekend sale')), list);
+    await svc.addSpamSender('deals@news.madeup-store.example', `it.admin@${ORG}`);
+    await deliver(svc, gmail, list, null);
+    const recs = (await store.listRecords({})).filter(r => r.trigger === 'spam');
+    assert.ok(recs.length >= 1);
+    for (const r of recs) assert.equal(r.shadow && r.shadow.by, 'spam-senders');
+});

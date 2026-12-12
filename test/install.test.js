@@ -298,7 +298,7 @@ test('clear-data.sh: deletes only what the dashboard shows, says who did it in A
         // The usual run.
         r = w.run('clear-data.sh', {}, ['--yes']);
         assert.equal(r.code, 0, r.out);
-        assert.deepEqual(deletes(r), ["gcloud firestore bulk-delete --database=(default) --collection-ids=records,stats,campaigns,moveCounts,events --quiet"]);
+        assert.deepEqual(deletes(r), ["gcloud firestore bulk-delete --database=(default) --collection-ids=records,stats,campaigns,moveCounts,shadow,events --quiet"]);
         assert.ok(!has(r.calls, /DELETE .*installedAt/), 'the clock stays');
         const e = event();
         assert.equal(e.kind.stringValue, 'clear');
@@ -311,7 +311,7 @@ test('clear-data.sh: deletes only what the dashboard shows, says who did it in A
         // --keep-activity, --reset-clock; no account known.
         r = w.run('clear-data.sh', { FAKE_ACCOUNT: '' }, ['--yes', '--keep-activity', '--reset-clock']);
         assert.equal(r.code, 0, r.out);
-        assert.match(deletes(r)[0], /--collection-ids=records,stats,campaigns,moveCounts --quiet$/);
+        assert.match(deletes(r)[0], /--collection-ids=records,stats,campaigns,moveCounts,shadow --quiet$/);
         assert.ok(has(r.calls, /curl .*-X DELETE .*\/documents\/state\/installedAt$/));
         assert.match(event().text.stringValue, /^Someone in Cloud Shell cleared .*campaign decisions; the monitor-mode clock restarts\./);
         // Paused: the brake, or campaigns waiting for a decision. Refused unless --even-if-paused (or its old name).

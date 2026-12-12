@@ -989,7 +989,7 @@ class Service {
         const trainingMiss = training ? [] : await this.trainingMissOf(facts);
         // (0.6.35) A sender on Spam senders: straight to Spam, as on arrival.
         const spamSender = training ? null : await this.spamSenderFor(mailbox, facts, result, allowlisted).catch(() => null);
-        if (spamSender) decision = { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move', trigger: 'spam', why: `spam: ${spamSender.key} is on Settings → Sender lists → Spam senders (added by ${spamSender.by})` };   // (0.6.32) why a rule's header didn't make it training
+        if (spamSender) decision = { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move', trigger: 'spam', decidedBy: 'spam-senders', why: `spam: ${spamSender.key} is on Settings → Sender lists → Spam senders (added by ${spamSender.by})` };   // (0.6.32) why a rule's header didn't make it training
         const domain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
         return {
             pasted: true, training: training ? training.name : null, trainingMiss, spamSender: spamSender ? spamSender.key : null, key: null, messageId: null, rfc822MessageId: messageIdOf(facts.messageIdHeader), user: mailbox,
@@ -1666,7 +1666,7 @@ class Service {
         if (spamSender) {
             result.spamSender = spamSender.key;
             result.spamSenderFrom = spamSender.from || 'page';   // (0.6.63) an admin's entry, or Spam learning's
-            decision = { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move', trigger: 'spam', why: `spam: ${spamSender.key} is on Settings → Sender lists → Spam senders (added by ${spamSender.by})${this.cfg.mode === 'enforce' ? '' : ' (monitor mode: nothing is moved)'}` };
+            decision = { action: this.cfg.mode === 'enforce' ? 'move' : 'would-move', trigger: 'spam', decidedBy: 'spam-senders', why: `spam: ${spamSender.key} is on Settings → Sender lists → Spam senders (added by ${spamSender.by})${this.cfg.mode === 'enforce' ? '' : ' (monitor mode: nothing is moved)'}` };
         }
         if (!alreadyMoved && decision.action === 'move' && await this.brakeOn(now)) decision = spamSender ? Object.assign({}, decision, { action: 'would-move', why: `${decision.why}; the brake is on, so it was left in the Inbox` }) : decide(result, this.cfg, { brake: true });
         if (alreadyMoved) decision = { action: 'move', trigger: decision.trigger, why: `${decision.why || 'moved'} (moved by an earlier try)` };
@@ -1686,7 +1686,7 @@ class Service {
             if (ps) {
                 result.promoSpam = promo.company;
                 const monitor = this.cfg.mode !== 'enforce';
-                decision = { action: monitor ? 'would-move' : 'move', trigger: 'spam', promotional: promo,
+                decision = { action: monitor ? 'would-move' : 'move', trigger: 'spam', decidedBy: 'promotional', promotional: promo,
                     why: `spam: promotional mail (${promo.signs.slice(0, 2).join('; ')}) from ${promo.company}, which ${ps.by} answered Spam in Review → Promotional (Settings → Sender lists → Promotional senders sent to Spam)${monitor ? ' (monitor mode: not moved)' : ''}` };
                 if (!monitor && await this.brakeOn(now)) decision = Object.assign({}, decision, { action: 'would-move', why: `${decision.why}; the brake is on, so it was left in the Inbox` });
             }
@@ -1699,7 +1699,7 @@ class Service {
         }
         if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.learnStanding(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('sender standing:', e));
         if (decision.action === 'none') {
-            this.noteShadow(user, msg, facts, result, 'none');
+            await this.noteShadow(user, msg, facts, result, 'none');
             return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability }, msg, facts, result);
         }
         const senderDomain = (facts.senderAddress.split('@')[1] || '').toLowerCase();
@@ -1713,17 +1713,17 @@ class Service {
         if (auto && auto.answer && auto.answer !== 'safe' && userPlaced) auto = null;
         if (auto && auto.answer && auto.answer !== 'safe') {
             const monitor = this.cfg.mode !== 'enforce';
-            decision = { action: monitor ? 'would-move' : 'move', trigger: auto.answer === 'spam' ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger,
+            decision = { action: monitor ? 'would-move' : 'move', decidedBy: 'answer', trigger: auto.answer === 'spam' ? 'spam' : decision.trigger === 'spam' ? 'rules' : decision.trigger,
                 why: `${decision.why}; ${nearWhy(auto)}, so it is answered the same way${monitor ? ' (monitor mode: not moved)' : ''}`, autoAnswer: auto };
             if (!monitor && await this.brakeOn(now)) decision = Object.assign({}, decision, { action: 'would-move', braked: true, why: `${decision.why}; the brake is on, so it was left in the Inbox` });
-        } else if (auto) decision = { action: 'flag', trigger: decision.trigger, why: `${decision.why}; ${auto.kind === 'near' ? nearWhy(auto) : auto.kind === 'remembered' ? `${auto.by} marked an identical email safe` : `${auto.by} dismissed this campaign as a false alarm`}, so it is answered the same way and left alone`, autoAnswer: auto };
+        } else if (auto) decision = { action: 'flag', trigger: decision.trigger, decidedBy: 'answer', why: `${decision.why}; ${auto.kind === 'near' ? nearWhy(auto) : auto.kind === 'remembered' ? `${auto.by} marked an identical email safe` : `${auto.by} dismissed this campaign as a false alarm`}, so it is answered the same way and left alone`, autoAnswer: auto };
         // (0.6.76) Sender standing: only where the AI alone objects (src/standing.js).
         let standingNote = null;
         if (!alreadyMoved && !userPlaced && !auto) {
             const st = await this.applyStanding(facts, result, decision, { relay: !!relay, now }).catch((e) => { this.log.error('sender standing:', e); return { decision, note: null }; });
             decision = st.decision; standingNote = st.note;
             if (decision.action === 'none') {
-                this.noteShadow(user, msg, facts, result, 'none');
+                await this.noteShadow(user, msg, facts, result, 'none');
                 await this.count(day, 'standingCleared');
                 return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability, standing: 'clear' }, msg, facts, result);
             }
@@ -1799,11 +1799,16 @@ class Service {
 
     // (0.6.195) The combined score in preview (src/combined.js), for an email nothing is recorded about: one in
     // Combined.SAMPLE_EVERY kept as numbers, and every one it would flag or move (written every 10 minutes). Never in the way.
-    noteShadow(user, msg, facts, result, action) {
+    // (0.6.233) And written while the email is handled (Combined.maybeFlush), with a note in Activity once a day when rows
+    // of the sample couldn't be kept.
+    async noteShadow(user, msg, facts, result, action) {
         if (this.cfg.combinedScore === 'off') return;
         try {
             const sh = Combined.shadowOf(result, facts, spruce.load());
-            Combined.noteUnrecorded(sh, { action, user, messageId: msg.id, signals: result && result.signals, senderDomain: (String(facts.senderAddress || '').split('@')[1] || '').toLowerCase() });
+            Combined.noteUnrecorded(sh, { action, user, messageId: msg.id, signals: result && result.signals, senderDomain: (String(facts.senderAddress || '').split('@')[1] || '').toLowerCase(), now: this.now() });
+            await Combined.maybeFlush(this.store, this.now());
+            const note = Combined.dropNote(this.now());
+            if (note && typeof this.store.addEvent === 'function') await this.store.addEvent({ kind: 'combined', text: note });
         } catch (e) { this.log.error('combined score:', e); }
     }
 
@@ -1858,7 +1863,9 @@ class Service {
             ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}),
             ...(result.nearPrint ? { nearPrint: result.nearPrint } : {}),
             // (0.6.195) The combined score in preview (src/combined.js): what it would decide, beside the verdict. Judges nothing.
-            ...(this.cfg.combinedScore !== 'off' ? (() => { const sh = Combined.shadowOf(result, facts, spruce.load()); return sh ? { shadow: sh } : {}; })() : {}),
+            // (0.6.233) by: what decided it outside the checks' signs (your Spam senders, a promotional sender answered Spam, spam
+            // learning, an admin's earlier answer), which the combined score would apply as today's checks do.
+            ...(this.cfg.combinedScore !== 'off' ? (() => { const sh = Combined.shadowOf(result, facts, spruce.load()); return sh ? { shadow: decision.decidedBy ? Object.assign(sh, { by: decision.decidedBy }) : sh } : {}; })() : {}),
             ...(decision.autoAnswer ? autoAnswerFields(decision.autoAnswer, now) : {})
         };
     }
@@ -2123,7 +2130,7 @@ class Service {
         }
         const what = promo ? `promotional (${(decision.promotional && decision.promotional.signs || []).slice(0, 2).join('; ')})` : `the AI was ${Math.min(99, Math.round(q * 100))}% sure it is spam`;
         const why = `spam learning (Settings → Sender lists → Spam learning, until ${dayOf(st.endsAt)}): ${what}; ${monitor ? `monitor mode: nothing is moved, and ${key} would be added to Spam senders` : `${key} is on Spam senders now`}`;
-        return { action: monitor ? 'would-move' : 'move', trigger: 'spam', why, promotional: decision.promotional };
+        return { action: monitor ? 'would-move' : 'move', trigger: 'spam', decidedBy: 'learned', why, promotional: decision.promotional };
     }
     // (0.6.66) The senders an admin took off Spam senders (Spam learning never adds them back), read at most once a minute.
     async spamSendersRemovedMap() {
