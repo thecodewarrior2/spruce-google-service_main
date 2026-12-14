@@ -10,6 +10,10 @@ protect.
   Mailboxes set to the whole domain, every active mailbox of `ORG_DOMAINS`: 0.5.53), through the Gmail API,
   within seconds of delivery.
   - The whole raw message is read **in memory only** while it is judged, then discarded.
+  - (0.6.241) One exception, still in memory only: the body of a large email from inside the organization, signed by its own
+    domain, is kept up to 20 minutes in the memory of the instance that read it, so the other mailboxes' copies of the same
+    email don't download it again (each copy is still judged on its own). Never written to the database, a log or anywhere
+    else; gone when the instance stops. `COPY_BODIES=off` turns it off.
   - Attachments and pictures are read in memory too (0.5.34): QR codes, links, forms and scripts in pictures,
     PDFs, Office files and archives. Then they are dropped; they are never stored.
 - **Also read, the same way:**

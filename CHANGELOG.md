@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.241: Copies of one district-wide email download their body once
+
+- A large email sent from inside the district to many people (a district-wide newsletter, a schedule with pictures)
+  arrives in hundreds of mailboxes at once, and each copy was downloaded whole from Gmail: the large downloads that timed
+  out on 11 December.
+- Now an instance that has just downloaded one copy reads **only the headers** of the next copies, a small read, and
+  reuses the body it already holds, when Gmail's own check shows the body is the same: the copy's single DKIM signature
+  is by one of the district's domains, Gmail verified it (its topmost Authentication-Results says pass), it signs the
+  whole body (no `l=`), the sender is inside, and its body hash (`bh=`), Message-ID, Content-Type and
+  Content-Transfer-Encoding are those of the body kept. Anything else is downloaded whole, as before.
+- **No verdict is shared.** Each copy is still judged on its own, with its own headers and everything about its reader,
+  exactly as if downloaded whole; only the download is saved. Outside bulk mail (marketing senders make a separate copy
+  for each reader, with its own tracking links) never matches, by design.
+- The body is kept **in memory only**, in the instance that read it, for 20 minutes (at most 16 bodies, 48 MB, each at
+  least 32 KB), never in the database or a log (docs/PRIVACY.md). Headers are read first only while a body is kept, so
+  other mail costs nothing extra. `COPY_BODIES=off` on the worker turns it off (docs/DEPLOY.md). A day's count of saved
+  downloads is kept as the statistic `copyBodyReused` (not shown on a page yet).
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.240: URLhaus is updated again
 
 - **What went wrong:** URLhaus (abuse.ch) stopped being updated after 9 December. When its API's 1,000 newest addresses

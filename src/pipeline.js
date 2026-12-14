@@ -38,6 +38,7 @@ const CF = require('./context-facts');
 const Combined = require('./combined');
 const timing = require('./timing');
 const RQ = require('./review-queues');
+const { CopyBodies } = require('./gmail/copy-bodies');
 
 const DAY = 24 * 60 * 60 * 1000;
 // (0.6.235) The taken-over account alert (watchInsideAccount): the mailboxes an inside email asking for a password or bank
@@ -1562,11 +1563,33 @@ class Service {
         return { more: false, checked };
     }
 
+    // (0.6.241) The bodies of emails from inside kept for their copies (null: off, COPY_BODIES=off, or a Gmail without metadata).
+    copyBodiesNow() {
+        if (this.cfg.copyBodies === false || !this.gmail || typeof this.gmail.metadata !== 'function') return null;
+        if (!this._copyBodies) this._copyBodies = new CopyBodies({ now: () => this.now() });
+        return this._copyBodies;
+    }
     checkMessage(user, id, tries) { return this.emailSlots.run(() => this.checkMessageNow(user, id, tries)); }
     async checkMessageNow(user, id, tries) {
-        let msg;
-        try { msg = await this.gmail.raw(user, id); }
-        catch (e) { if (e instanceof GoogleApiError && e.status === 404) return null; throw e; } // deleted before it was read
+        let msg = null;
+        // (0.6.241) A copy of an email from inside whose body this instance has just downloaded: its headers alone, and the
+        // body kept (src/gmail/copy-bodies.js). It is judged exactly as if downloaded whole; anything else downloads it whole.
+        const copies = this.copyBodiesNow();
+        if (copies && copies.active()) {
+            try {
+                const head = await this.gmail.metadata(user, id);
+                const raw = copies.find(head.headers, this.cfg.orgDomains);
+                if (raw) {
+                    msg = { id: head.id || id, threadId: head.threadId, labelIds: head.labelIds, historyId: head.historyId, internalDate: head.internalDate, raw };
+                    await this.count(this.dayOf(this.now()), 'copyBodyReused').catch(() => {});   // (a day's count: how many downloads were saved)
+                }
+            } catch (e) { if (e instanceof GoogleApiError && e.status === 404) return null; }
+        }
+        if (!msg) {
+            try { msg = await this.gmail.raw(user, id); }
+            catch (e) { if (e instanceof GoogleApiError && e.status === 404) return null; throw e; } // deleted before it was read
+            if (copies) copies.remember(msg.raw, this.cfg.orgDomains);
+        }
         // The service's own weekly summary (put in an admin's Inbox): never judged.
         if (isSummary(msg.raw)) return null;
         // An earlier try that moved it and failed before its record was written: write the record now,

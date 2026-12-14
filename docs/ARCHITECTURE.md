@@ -889,6 +889,15 @@ Their data is never exported for retraining: their terms don't allow it to train
   - **A Gmail call is tried again inside the check first** (`src/gmail/client.js`): busy answers after 1 s and 2 s, a
     read that hasn't started answering after 8 s (later tries 20 s), a write after 20 s. Since 0.6.239 the email's
     download has 20 s of its own once Gmail has started answering, and a stalled download is tried again like a hang.
+  - **(0.6.241) Copies of one email from inside download their body once per instance** (`src/gmail/copy-bodies.js`): a
+    district-wide email reaches hundreds of mailboxes at once. After an instance downloads one copy whole, another copy's
+    headers are read alone (Gmail's `format=metadata`), and when they show the same signed body (Gmail's own topmost
+    Authentication-Results with one DKIM pass for the copy's single DKIM-Signature, by one of the organization's domains,
+    no `l=`; From inside; the same `bh=`, Message-ID, Content-Type and Content-Transfer-Encoding), the body kept in memory
+    is put after them. The body was hashed when kept, so it is the one `bh=` names. Each copy is then judged on its own,
+    exactly as if downloaded whole: no verdict is shared. Bodies of at least 32 KB, kept 20 minutes, at most 16 and 48 MB,
+    in memory only; headers are read first only while one is kept. Outside bulk mail (a copy made for each reader) never
+    matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`.
   - **A move whose record failed isn't lost.** The next try sees the service's own `SPRUCE/Moved`
     label and writes the record without moving the email again.
   - **The sync position only moves forward,** whichever notification finishes last. History is read

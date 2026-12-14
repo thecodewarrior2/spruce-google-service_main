@@ -93,6 +93,15 @@ class GmailClient {
         timing.note('Gmail: the download itself (with any tries again)', Date.now() - t0);
         return { id: r.id, threadId: r.threadId, labelIds: r.labelIds || [], historyId: r.historyId ? String(r.historyId) : null, internalDate: Number(r.internalDate) || null, raw: Buffer.from(String(r.raw || ''), 'base64url') };
     }
+    // (0.6.241) A message's headers, all of them in order, without its body (format metadata): for a copy of an email whose
+    // body is already in memory (src/gmail/copy-bodies.js).
+    async metadata(user, id) {
+        const t0 = Date.now();
+        const r = await this.call(user, 'GET', `/messages/${encodeURIComponent(id)}`, { query: { format: 'metadata' } });
+        timing.note('Gmail: the headers alone (a copy whose body is in memory)', Date.now() - t0);
+        return { id: r.id, threadId: r.threadId, labelIds: r.labelIds || [], historyId: r.historyId ? String(r.historyId) : null, internalDate: Number(r.internalDate) || null,
+            headers: ((r.payload && r.payload.headers) || []).map(h => ({ name: String(h.name || ''), value: String(h.value == null ? '' : h.value) })) };
+    }
     // A message's labels now (to check a held email is still in the Inbox before moving it).
     async labels(user, id) {
         const r = await this.call(user, 'GET', `/messages/${encodeURIComponent(id)}`, { query: { format: 'minimal' } });

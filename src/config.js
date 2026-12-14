@@ -49,6 +49,10 @@ function loadConfig(env = process.env) {
         // but Cloud Run's own --concurrency). Over it, a notification is answered "later" at once and Pub/Sub delivers it again
         // (a new instance took 40 to 60 s per email when Cloud Run sent it 32 at once).
         pushRamp: pushRamp(env.PUSH_RAMP),
+        // (0.6.241) Copies of one email from inside the organization: a copy whose body this instance has just downloaded reads
+        // only its headers and reuses the body (src/gmail/copy-bodies.js; each copy is still judged on its own). On unless
+        // COPY_BODIES=off.
+        copyBodies: !/^(off|0|false|no)$/i.test(String(env.COPY_BODIES || '').trim()),
         // 'monitor': record what would be moved, move nothing. 'enforce': move to Spam.
         mode: env.MODE === 'enforce' ? 'enforce' : 'monitor',
         orgDomains: list(env.ORG_DOMAINS),
