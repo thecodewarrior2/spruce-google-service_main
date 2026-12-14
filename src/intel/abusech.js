@@ -24,17 +24,26 @@ const RATE_LIMIT_RE = /rate[\s_-]*limit|too many requests/i;
 
 // (0.6.231) URLhaus's export is now about 31 MB, and abuse.ch sends it at about 90 KB/s and resets the connection after a few
 // minutes: one request never finished within the worker's limit (Cloud Run, 120 s), so URLhaus was never downloaded. Now:
-//   1. the export is downloaded in parts (HTTP Range, URLHAUS_PART_BYTES each, under a minute each), one or two an hourly run,
-//      until the whole file is in (If-Range: a file abuse.ch replaced meanwhile starts again, never mixed);
-//   2. from then on, URLhaus's API is asked every URLHAUS_API_EVERY_MS for its 1,000 newest addresses (about a day's worth),
-//      which are added; addresses older than URLHAUS_DAYS drop off, as they do from the export;
-//   3. a gap (the 1,000 newest don't reach back to the newest address kept) downloads the export in parts again.
+//   1. the export is downloaded in parts (HTTP Range, URLHAUS_PART_BYTES each, under a minute each), one an hourly run,
+//      until the whole file is in;
+//   2. from then on, URLhaus's API is asked every URLHAUS_API_EVERY_MS for its 1,000 newest addresses, which are added;
+//      addresses older than URLHAUS_DAYS drop off, as they do from the export;
+//   3. a gap (the 1,000 newest don't reach back to the newest address kept) is filled from the export, in parts.
+// (0.6.240) URLhaus stopped being updated: after a gap, the list went back to downloading the export in parts (about 11
+// hourly parts), and abuse.ch rebuilds that file more often than that: each new version (If-Range) started the download
+// again from its first part, so it never finished, and the API wasn't asked meanwhile. Now:
+//   - once anything is kept, the API is asked every hour and the list stays current whatever the export does; a gap is
+//     filled from the export in the background (state refill), a part an hour, and added when complete;
+//   - a part from a newer version of the export is used, never a reason to start again: the file is newest first, so new
+//     addresses on top only move what is left down (a few rows read twice, kept once); the line cut at the joint is dropped,
+//     never joined to another (no address made of two halves);
+//   - an export download that an earlier version left unfinished, with addresses kept, becomes such a refill.
 // The list's addresses are kept with the date URLhaus added them (blob URLHAUS_DATES); the progress in state URLHAUS_PULL.
 const URLHAUS_API_RECENT = 'https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/';
 const URLHAUS_PART_BYTES = 3 * 1024 * 1024;
 const URLHAUS_PART_MS = 55 * 1000;
 const URLHAUS_RUN_MS = 70 * 1000;
-const URLHAUS_API_EVERY_MS = 4 * 60 * 60 * 1000;
+const URLHAUS_API_EVERY_MS = 60 * 60 * 1000;
 const URLHAUS_DAYS = 30;
 const URLHAUS_PART_FAILURES = 12;
 const URLHAUS_PULL = 'urlhausPull', URLHAUS_DATES = 'urlhaus_dates', URLHAUS_PARTIAL = 'urlhaus_partial';
@@ -62,8 +71,8 @@ function urlhausRows(text) {
 const urlhausTime = (d) => { const t = Date.parse(`${String(d).trim().replace(' UTC', '').replace(' ', 'T')}Z`); return Number.isFinite(t) ? t : null; };
 
 // (0.6.231) The URLhaus list, kept up to date in parts and then from the API (above). pull(): the list's text (one address a
-// line) when it is complete, else it throws { inProgress, note } (nothing to report yet). pending(): whether a download in
-// parts is under way or due (feeds.js then continues it every hour, not once a day). due(): whether the API is due.
+// line) when there is one, else it throws { inProgress, note } (nothing to report yet). pending(): whether an export download
+// in parts is under way (feeds.js then continues it every hour). due(): whether the API is due.
 function createUrlhausPull({ http, key, store, now = () => Date.now(), log = console }) {
     const gz = (lines) => require('zlib').gzipSync(lines.join('\n'));
     const ungz = (b) => (b && b.bytes ? require('zlib').gunzipSync(b.bytes).toString('utf8').split('\n').filter(Boolean) : []);
@@ -71,6 +80,9 @@ function createUrlhausPull({ http, key, store, now = () => Date.now(), log = con
     const save = (st) => store.setState(URLHAUS_PULL, st);
     const inProgress = (note) => Object.assign(new Error(note), { inProgress: true, note });
     const mb = (n) => (n / 1048576).toFixed(1);
+    const why = (e, n) => String(e && e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, n);
+    const add = (map, d, u) => { if (!map.has(u) || map.get(u) < d) map.set(u, d); };
+    const kept = async () => new Map(ungz(await store.getBlob(URLHAUS_DATES)).map(l => { const i = l.indexOf('\t'); return [l.slice(i + 1), l.slice(0, i)]; }));
     // The addresses kept, with their dates, without those older than URLHAUS_DAYS.
     const fresh = (map) => { const cut = now() - URLHAUS_DAYS * 86400000; for (const [u, d] of map) { const t = urlhausTime(d); if (t != null && t < cut) map.delete(u); } return map; };
     async function keep(map, st) {
@@ -81,9 +93,9 @@ function createUrlhausPull({ http, key, store, now = () => Date.now(), log = con
         await save(Object.assign({}, st, { phase: 'api', newest, apiAt: now(), file: null, partFailures: 0 }));
         return [...map.keys()].join('\n');
     }
-    async function pending() { const st = await state(); return st.phase === 'full'; }
-    async function due() { const st = await state(); return st.phase === 'full' || !st.apiAt || now() - st.apiAt >= URLHAUS_API_EVERY_MS; }
-    // The API's 1,000 newest: added to what is kept; a gap starts a download in parts.
+    async function pending() { const st = await state(); return st.phase === 'full' || !!st.refill; }
+    async function due() { const st = await state(); return st.phase === 'full' || !!st.refill || !st.apiAt || now() - st.apiAt >= URLHAUS_API_EVERY_MS; }
+    // The API's 1,000 newest: { got: [[date, url]], gap } (gap: they don't reach back to the newest kept).
     async function fromApi(st) {
         const res = await http.request(URLHAUS_API_RECENT, { headers: { 'Auth-Key': await key.get() } }, 30000);
         if (res.status === 429) throw Object.assign(new Error('HTTP 429: rate limited'), { rateLimited: true });
@@ -94,76 +106,106 @@ function createUrlhausPull({ http, key, store, now = () => Date.now(), log = con
         const got = j.urls.filter(x => x && typeof x.url === 'string' && x.date_added).map(x => [String(x.date_added).replace(' UTC', ''), x.url]);
         let oldest = null;
         for (const [d] of got) if (oldest == null || d < oldest) oldest = d;
-        if (got.length >= 1000 && st.newest && oldest > st.newest) return null;   // a gap
-        const map = new Map(ungz(await store.getBlob(URLHAUS_DATES)).map(l => { const i = l.indexOf('\t'); return [l.slice(i + 1), l.slice(0, i)]; }));
-        for (const [d, u] of got) if (!map.has(u) || map.get(u) < d) map.set(u, d);
-        return keep(map, st);
+        return { got, gap: !!(got.length >= 1000 && st.newest && oldest > st.newest) };
     }
-    // The export, a part at a time, within URLHAUS_RUN_MS.
-    async function inParts(st) {
-        const t0 = Date.now();
-        let file = st.file || { got: 0, total: null, tag: null, rest: '' };
+    // The export, a part at a time, until deadline: { done, lines } when the whole file is in ("date\taddress" lines),
+    // { file } when it isn't yet, { file, failed } when a part failed. A rate limit or a refused key throws.
+    async function exportParts(file0, deadline) {
+        let file = file0 && typeof file0 === 'object' ? Object.assign({}, file0) : { got: 0, total: null, tag: null, rest: '' };
         const k = await key.get();
-        while (Date.now() - t0 + URLHAUS_PART_MS <= URLHAUS_RUN_MS) {
-            const headers = { Range: `bytes=${file.got}-${file.got + URLHAUS_PART_BYTES - 1}` };
-            if (file.got > 0 && file.tag) headers['If-Range'] = file.tag;
+        while (Date.now() + URLHAUS_PART_MS <= deadline) {
             let res;
-            try { res = await http.request(URLHAUS(k), { headers, maxBytes: URLHAUS_PART_BYTES + 65536 }, URLHAUS_PART_MS); }
-            catch (e) { return partFailed(st, file, e); }
+            try { res = await http.request(URLHAUS(k), { headers: { Range: `bytes=${file.got}-${file.got + URLHAUS_PART_BYTES - 1}` }, maxBytes: URLHAUS_PART_BYTES + 65536 }, URLHAUS_PART_MS); }
+            catch (e) { return { file, failed: e }; }
             if (res.status === 429) throw Object.assign(new Error('HTTP 429: rate limited'), { rateLimited: true });
             if (res.status === 401 || res.status === 403) throw new Error(`HTTP ${res.status}: the key was refused`);
             if (res.status === 416 && file.total && file.got >= file.total) break;
             if (res.status === 200 && file.got > 0) {
-                // abuse.ch replaced the file since the first part: start again (the whole new file isn't read now)
+                // the whole file instead of a part (the server didn't take the range): start again from the start
                 try { if (res.body && typeof res.body.cancel === 'function') await res.body.cancel(); } catch (e) { /* dropped */ }
                 await store.putBlob(URLHAUS_PARTIAL, gz([]), { updated: now(), count: 0 });
                 file = { got: 0, total: null, tag: null, rest: '' };
                 continue;
             }
-            if (res.status !== 206 && res.status !== 200) return partFailed(st, file, new Error(`HTTP ${res.status}`));
+            if (res.status !== 206 && res.status !== 200) return { file, failed: new Error(`HTTP ${res.status}`) };
             let text;
-            try { text = await res.text(); } catch (e) { return partFailed(st, file, e); }
+            try { text = await res.text(); } catch (e) { return { file, failed: e }; }
             const range = /bytes\s+(\d+)-(\d+)\/(\d+)/.exec((res.headers && res.headers.get && res.headers.get('content-range')) || '');
             const tag = (res.headers && res.headers.get && (res.headers.get('etag') || res.headers.get('last-modified'))) || null;
-            if (file.got === 0) { file.tag = tag; await store.putBlob(URLHAUS_PARTIAL, gz([]), { updated: now(), count: 0 }); }
-            const { rows, rest } = urlhausRows(file.rest + text);
+            let body = text;
+            if (file.got === 0) await store.putBlob(URLHAUS_PARTIAL, gz([]), { updated: now(), count: 0 });
+            else if (tag && file.tag && tag !== file.tag) {
+                // (0.6.240) a newer version of the file: used from here on; the line cut at the joint is dropped, never joined
+                const nl = body.indexOf('\n');
+                body = nl >= 0 ? body.slice(nl + 1) : '';
+                file.rest = '';
+                file.versions = (file.versions || 1) + 1;
+            }
+            file.tag = tag || file.tag;
+            const { rows, rest } = urlhausRows(file.rest + body);
             if (!rows.length && text.length < 4096 && RATE_LIMIT_RE.test(text)) throw Object.assign(new Error('rate limited'), { rateLimited: true });
             const had = ungz(await store.getBlob(URLHAUS_PARTIAL));
             await store.putBlob(URLHAUS_PARTIAL, gz(had.concat(rows.map(([d, u]) => `${d}\t${u}`))), { updated: now(), count: had.length + rows.length });
             file.rest = rest;
             file.got = range ? Number(range[2]) + 1 : file.got + Buffer.byteLength(text);
             file.total = range ? Number(range[3]) : (res.status === 200 ? file.got : file.total);
-            st.partFailures = 0;
             if (file.total != null && file.got >= file.total) break;
         }
         if (file.total != null && file.got >= file.total) {
             const { rows } = urlhausRows(`${file.rest}\n`);
             const lines = ungz(await store.getBlob(URLHAUS_PARTIAL)).concat(rows.map(([d, u]) => `${d}\t${u}`));
-            const map = new Map();
-            for (const l of lines) { const i = l.indexOf('\t'), d = l.slice(0, i), u = l.slice(i + 1); if (!map.has(u) || map.get(u) < d) map.set(u, d); }
-            const text = await keep(map, st);
             await store.putBlob(URLHAUS_PARTIAL, gz([]), { updated: now(), count: 0 });
-            return text;
+            return { done: true, lines };
         }
-        await save(Object.assign({}, st, { phase: 'full', file }));
-        throw inProgress(`downloading in parts: ${mb(file.got)} of ${file.total ? mb(file.total) : '?'} MB (abuse.ch sends this file slowly; a part every hour until it is complete)`);
+        return { file };
     }
-    async function partFailed(st, file, e) {
-        const n = (st.partFailures || 0) + 1;
-        await save(Object.assign({}, st, { phase: 'full', file, partFailures: n }));
-        if (n >= URLHAUS_PART_FAILURES) throw new Error(`${n} parts in a row failed (${String(e && e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 80)})`);
-        throw inProgress(`downloading in parts: ${mb(file.got)} of ${file.total ? mb(file.total) : '?'} MB; a part failed (${String(e && e.message || e).replace(/https?:\/\/\S+/g, '(its address)').slice(0, 60)}), tried again next hour`);
-    }
+    const progressOf = (file) => `${mb(file.got)} of ${file.total ? mb(file.total) : '?'} MB`;
     async function pull() {
+        const deadline = Date.now() + URLHAUS_RUN_MS;
         const st = await state();
-        if (st.phase === 'api') {
-            const text = await fromApi(st);
-            if (text != null) return text;
-            log.warn && log.warn('URLhaus: the API\'s 1,000 newest don\'t reach back to the last address kept; downloading the export in parts again');
-            await save(Object.assign({}, st, { phase: 'full', file: null, partFailures: 0, gapAt: now() }));
-            return inParts(Object.assign({}, st, { phase: 'full', file: null, partFailures: 0 }));
+        const map = await kept();
+        if (!map.size) {
+            // Nothing kept yet: the export first, whole.
+            const step = await exportParts(st.file, deadline);
+            if (step.done) {
+                for (const l of step.lines) { const i = l.indexOf('\t'); add(map, l.slice(0, i), l.slice(i + 1)); }
+                return keep(map, Object.assign({}, st, { refill: null, refillFailures: 0 }));
+            }
+            if (step.failed) {
+                const n = (st.partFailures || 0) + 1;
+                await save(Object.assign({}, st, { phase: 'full', file: step.file, partFailures: n }));
+                if (n >= URLHAUS_PART_FAILURES) throw new Error(`${n} parts in a row failed (${why(step.failed, 80)})`);
+                throw inProgress(`downloading in parts: ${progressOf(step.file)}; a part failed (${why(step.failed, 60)}), tried again next hour`);
+            }
+            await save(Object.assign({}, st, { phase: 'full', file: step.file, partFailures: 0 }));
+            throw inProgress(`downloading in parts: ${progressOf(step.file)} (abuse.ch sends this file slowly; a part every hour until it is complete)`);
         }
-        return inParts(st);
+        // Something kept: the API's newest, every time; a gap (or an export download an earlier version left unfinished)
+        // filled from the export in the background.
+        const { got, gap } = await fromApi(st);
+        for (const [d, u] of got) add(map, d, u);
+        let refill = st.refill || (st.phase === 'full' ? (st.file || true) : null);
+        let refillFailures = st.refillFailures || 0;
+        if (gap) {
+            log.warn && log.warn('URLhaus: the API\'s 1,000 newest don\'t reach back to the last address kept; the export fills the gap, a part an hour');
+            refill = refill || true;
+        }
+        if (refill) {
+            try {
+                const step = await exportParts(refill, deadline);
+                if (step.done) { for (const l of step.lines) { const i = l.indexOf('\t'); add(map, l.slice(0, i), l.slice(i + 1)); } refill = null; refillFailures = 0; }
+                else if (step.failed) {
+                    refillFailures++;
+                    refill = step.file;
+                    if (refillFailures >= URLHAUS_PART_FAILURES) { log.warn && log.warn(`URLhaus: filling a gap from the export: ${refillFailures} parts in a row failed (${why(step.failed, 80)}); left for the next gap`); refill = null; refillFailures = 0; }
+                } else { refill = step.file; refillFailures = 0; }
+            } catch (e) {
+                // (the API answered: its addresses are kept; the export is left for the next gap)
+                log.warn && log.warn(`URLhaus: filling a gap from the export: ${why(e, 80)}; left for the next gap`);
+                refill = null; refillFailures = 0;
+            }
+        }
+        return keep(map, Object.assign({}, st, { refill, refillFailures }));
     }
     return { pull, pending, due, state };
 }
@@ -203,7 +245,7 @@ function abusechFeeds({ cfg, key, http, store, now, log }) {
         // (0.6.226) Downloaded at most once a day, even after a failed download (no retry every 3 hours, no extra
         // download from an admin's Re-check): the next attempt is the next day's. Rate-limited (HTTP 429, or an answer
         // that says so), URLhaus holds the client for 72 hours: not asked again for 73 (rateHoldMs).
-        // (0.6.231) In parts, then from the API every 4 hours (createUrlhausPull): pull, pending (continued hourly) and due (the
+        // (0.6.231) In parts, then from the API every 4 hours (createUrlhausPull; 0.6.240: every hour, a gap filled from the export meanwhile): pull, pending (continued hourly) and due (the
         // API's interval). Rate-limited (HTTP 429), not asked again for 73 hours (rateHoldMs, 0.6.226).
         Object.assign({ id: 'urlhaus', name: 'URLhaus (abuse.ch)', kind: 'url', home: 'https://urlhaus.abuse.ch/', rateHoldMs: URLHAUS_HOLD_MS, hourly: true,
             minIntervalMs: URLHAUS_API_EVERY_MS - 10 * 60 * 1000 }, base, store ? (() => { const p = createUrlhausPull({ http, key, store, now, log }); return { pull: p.pull, pending: p.pending }; })() : {}),

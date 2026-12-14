@@ -2896,6 +2896,8 @@
             if (!l.missed) return l.name;
             const what = l.missed === 'failed'
                 ? `Missed its download${l.failures > 1 ? ` ${num(l.failures)} times` : ''} since ${when(l.failedSince)}: ${l.error}. ${l.updated ? `The copy from ${when(l.updated)} is still used.` : 'It has no copy yet, so it isn\'t used.'}`
+                // (0.6.240) a list still downloading in parts says so, rather than that its download isn't happening
+                : l.progress ? `Not updated since ${when(l.updated)}: its download isn't complete yet (${l.progress}). Its copy is still used.`
                 : `Not updated since ${when(l.updated)}: the daily download isn't happening (Health → Service status shows the hourly job). Its copy is still used.`;
             return h('div', {}, h('div', { class: 'list-name' }, alertIcon(`Alert: ${l.name} missed its download`), h('b', { text: l.name })), h('div', { class: 'small list-problem', text: what }));
         };
@@ -2912,7 +2914,7 @@
             lists.length ? dataTable([{ name: 'Feed', get: listName }, { name: 'Kind', get: l => l.kindWords || ((({ url: 'phishing links', domain: 'phishing sites', address: 'scam senders', ip: 'server addresses', hash: 'malware files (fingerprints)' })[l.kind] || l.kind) + (l.confidence === 'report' ? ' (reports: a caution)' : '')) },
                 { name: 'Entries', num: true, get: l => (l.off ? '–' : l.count == null ? '—' : num(l.count)) }, { name: 'Updated', get: l => (l.off ? 'not used' : l.updated ? when(l.updated) : 'not yet') },
                 // (abuse.ch's lists, 0.5.37: used only when turned on with a key)
-                { name: 'Last download', get: l => (l.off ? (l.offLink ? h('a', { href: l.offLink[0], text: l.offLink[1] }) : l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists.concat(others), l => (l.missed ? 'row-alert' : ''))
+                { name: 'Last download', get: l => (l.off ? (l.offLink ? h('a', { href: l.offLink[0], text: l.offLink[1] }) : l.optionalId === 'lumu' ? h('a', { href: '#/lumu', text: 'Off (Settings → Lumu)' }) : h('a', { href: '#/abusech', text: 'Off (Settings → abuse.ch)' })) : l.progressAt && (!l.lastAttempt || l.progressAt > l.lastAttempt) ? `${when(l.progressAt)}: in progress` : l.lastAttempt ? `${when(l.lastAttempt)}: ${l.error ? 'failed' : 'OK'}` : '—') }], lists.concat(others), l => (l.missed ? 'row-alert' : ''))
                 : h('div', { class: 'empty', text: d.checks && d.checks.phishingLists ? 'Not downloaded yet: the hourly job downloads them within the hour.' : 'The phishing lists are off (PHISHING_LISTS=off).' }),
             h('h3', { class: 'spaced', text: 'Looked up, not downloaded' }),
             h('div', { class: 'sub', text: 'Asked one item at a time, only what is listed here. Each answer is remembered in the service\'s own database for the time given, so a campaign\'s copies cost one lookup.' }),

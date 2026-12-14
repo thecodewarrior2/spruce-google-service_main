@@ -293,7 +293,7 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
             const missed = !on ? null : hl.error ? 'failed' : updated && now() - updated > STALE_MS ? 'stale' : null;
             out.push({ id: feed.id, name: feed.name, kind: feed.kind, confidence: feed.confidence || 'list', home: feed.home || null, updated, count: i ? i.count : 0, off: !on || undefined, optional: !!feed.enabled || undefined, optionalId: feed.optional || undefined,
                 lastAttempt: hl.lastAttempt || null, error: hl.error || null, failedSince: hl.error ? (hl.failedSince || hl.lastAttempt || null) : null, failures: hl.error ? (hl.failures || 1) : 0, missed,
-                progress: on && !hl.error && hl.progress ? hl.progress : null });
+                progress: on && !hl.error && hl.progress ? hl.progress : null, progressAt: on && !hl.error && hl.progress ? (hl.progressAt || null) : null });
         }
         return out;
     }

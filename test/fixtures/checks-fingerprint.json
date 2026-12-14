@@ -1,5 +1,5 @@
 {
   "checksLevel": 154,
-  "fingerprint": "52afff57dc0103be80464092cbcf2fb4e5f3e375fa19dd83aff5ec953c938013",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "22bce843b692bc795d66773b0575750ade2d202c3c9155b201f0c44a826371cb",
+  "note": "Recorded by tools/checks-level.js --cosmetic: URLhaus's list downloaded every hour and its gap filled in the background (0.6.240); nothing matched differently"
 }

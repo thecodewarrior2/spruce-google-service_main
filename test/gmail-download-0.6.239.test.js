@@ -22,9 +22,9 @@ function slowBody(delays) {
 const client = (base, o) => new GmailClient({ tokenFor: async () => 'tok' }, Object.assign({ fetch: (url, init) => fetch(url.replace(/^https:\/\/gmail\.googleapis\.com\/gmail\/v1\/users/, base), init) }, o));
 
 test('a download that takes longer than the first-try limit finishes on the first try', async () => {
-    const s = await slowBody([250]);
+    const s = await slowBody([1200]);   // (0.6.240) roomier: under a busy test run the headers alone once took more than 80 ms
     try {
-        const r = await client(s.base, { firstTryMs: 80, timeoutMs: 2000 }).raw('pat.madeup@maple-schools.example', 'm1');
+        const r = await client(s.base, { firstTryMs: 500, timeoutMs: 5000 }).raw('pat.madeup@maple-schools.example', 'm1');
         assert.equal(r.raw.toString(), 'hello');
         assert.equal(s.count(), 1, 'one request: the body was not cut off at the first-try limit');
     } finally { s.srv.close(); }

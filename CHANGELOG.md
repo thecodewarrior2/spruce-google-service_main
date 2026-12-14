@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.240: URLhaus is updated again
+
+- **What went wrong:** URLhaus (abuse.ch) stopped being updated after 9 December. When its API's 1,000 newest addresses
+  didn't reach back to the last address kept (a gap), the list went back to downloading the whole export in parts, about 11
+  parts at one an hour. abuse.ch publishes a newer version of that file more often than that, and each newer version
+  started the download again from its first part, so it never finished, and the API wasn't asked in the meantime. Settings
+  → About showed it as "Not updated since …: the daily download isn't happening", with no last download.
+- **Now:** once any addresses are kept, the API is asked **every hour** (every 4 hours before), so the list stays current
+  whatever the export does. A gap adds the API's addresses at once and fills the rest from the export **in the
+  background**, a part an hour. A part from a newer version of the export is **used, not a reason to start again**: the
+  file lists the newest first, so new addresses on top only move the rest down (a few rows read twice, kept once), and the
+  line cut where two versions meet is dropped, never joined into an address made of two halves.
+- **The update fixes the stuck list by itself:** the download that 0.6.231 left unfinished becomes such a background fill,
+  and the first hourly run after the update adds the newest addresses.
+- **Settings → About:** a list still downloading in parts says so ("its download isn't complete yet: … of … MB") even
+  when its copy is old, and its last download shows "in progress" instead of "—".
+- Nothing about how a link is matched changed; only when URLhaus's list is downloaded (the checks level is unchanged,
+  recorded as cosmetic).
+
 ## 0.6.239: Large emails no longer fail with "The operation was aborted due to timeout"
 
 - A Gmail read's first try waits at most 8 seconds (since 0.6.78, so a hung connection is tried again quickly). That limit

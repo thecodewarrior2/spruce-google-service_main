@@ -131,8 +131,11 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** Settings → About shows what went wrong, and has **Re-check the lists now**. It is tried
   again every 3 hours. A day's outage at the list's host is common; days of it usually mean the list moved.
   (0.6.231) **URLhaus** is the exception: its export (about 31 MB, sent slowly by abuse.ch) is downloaded in parts, one an
-  hour, shown as "Not complete yet" (not a missed download) until it is whole; then its API is asked every 4 hours. A part
-  that fails is tried the next hour; 12 in a row count as a missed download. When it rate-limits the service (it then holds
+  hour, shown as "Not complete yet" (not a missed download) until it is whole; then its API is asked every hour (0.6.240;
+  every 4 hours before). A part that fails is tried the next hour; 12 in a row count as a missed download. (0.6.240) A gap
+  (more new addresses than the API's 1,000 newest) no longer stops the list: the API's are added at once and the export
+  fills the gap in the background, a part an hour, continuing when abuse.ch publishes a newer version of the file instead
+  of starting again (before, it started again each time, so it could never finish and URLhaus stopped being updated). When it rate-limits the service (it then holds
   a client for 72 hours), it isn't asked again for 73 hours; Settings → About says until when.
 
 ### A lookup service is down (`cloudflare-down`, `safeBrowsing-down`)
