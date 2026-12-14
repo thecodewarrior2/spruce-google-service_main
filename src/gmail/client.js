@@ -36,16 +36,27 @@ class GmailClient {
             const t0 = Date.now();
             // (0.6.44) A call Google leaves hanging is given up after this.timeoutMs (CALL_TIMEOUT_MS) and tried again, like a busy one:
             // before, one stuck connection held an admin's answer (and everything waiting on it) until the request's limit.
-            let res;
+            // (0.6.239) `limit` is how long Gmail may take to START answering. Once it has, the answer's body (a large email:
+            // attachments, pictures) gets this.timeoutMs of its own to arrive. Before, one timer covered both, and the body
+            // was read outside this try: a large email that took more than the first try's 8 s to download failed with
+            // "The operation was aborted due to timeout", not tried again here, and the whole message waited a minute or
+            // more for Pub/Sub to deliver it again (Health → Errors and gaps showed it as "couldn't be checked").
+            const ctl = new AbortController();
+            const hang = (ms) => setTimeout(() => ctl.abort(new DOMException(`no answer within ${ms} ms`, 'TimeoutError')), ms);
+            let timer = hang(limit), started = false, res, text, json;
             try {
-                res = await this.fetch(`${base}${path}?${q}`, { method, headers: Object.assign({ authorization: `Bearer ${token}` }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(limit) });
+                res = await this.fetch(`${base}${path}?${q}`, { method, headers: Object.assign({ authorization: `Bearer ${token}` }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
+                started = true;
+                clearTimeout(timer); timer = hang(this.timeoutMs);
+                if (res.ok) json = res.status === 204 ? null : await res.json();
+                else text = await res.text();
             } catch (e) {
-                if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) timing.note(`Gmail: no answer within ${Math.round(limit / 1000)} s, tried again`, Date.now() - t0);
-                if (e && (e.name === 'TimeoutError' || e.name === 'AbortError') && i < tries - 1) continue;
-                throw e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? new GoogleApiError(504, `no answer from Gmail within ${this.timeoutMs / 1000} s`, `${method} ${path}`) : e;
-            }
-            if (res.ok) return res.status === 204 ? null : res.json();
-            const text = await res.text();
+                const hung = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+                if (hung) timing.note(started ? `Gmail: the answer took more than ${Math.round(this.timeoutMs / 1000)} s to download, tried again` : `Gmail: no answer within ${Math.round(limit / 1000)} s, tried again`, Date.now() - t0);
+                if (hung && i < tries - 1) continue;
+                throw hung ? new GoogleApiError(504, started ? `Gmail's answer took more than ${this.timeoutMs / 1000} s to download` : `no answer from Gmail within ${this.timeoutMs / 1000} s`, `${method} ${path}`) : e;
+            } finally { clearTimeout(timer); }
+            if (res.ok) return json;
             // Busy or rate-limited (Gmail answers 403 rateLimitExceeded / userRateLimitExceeded too): wait, try again.
             const busy = res.status === 429 || res.status >= 500 || (res.status === 403 && /rateLimitExceeded/i.test(text));
             if (busy) timing.note(`Gmail: busy (${res.status}), waited and tried again`, Date.now() - t0);

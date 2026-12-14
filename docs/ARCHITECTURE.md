@@ -886,6 +886,9 @@ Their data is never exported for retraining: their terms don't allow it to train
     done, the mailbox's sync position stays where it was. The worker answers Pub/Sub with 503, and Pub/Sub
     delivers the notification again 30 s to 10 min later. After the third failed try the message is
     left where it is, with an alert, and the mailbox moves on.
+  - **A Gmail call is tried again inside the check first** (`src/gmail/client.js`): busy answers after 1 s and 2 s, a
+    read that hasn't started answering after 8 s (later tries 20 s), a write after 20 s. Since 0.6.239 the email's
+    download has 20 s of its own once Gmail has started answering, and a stalled download is tried again like a hang.
   - **A move whose record failed isn't lost.** The next try sees the service's own `SPRUCE/Moved`
     label and writes the record without moving the email again.
   - **The sync position only moves forward,** whichever notification finishes last. History is read

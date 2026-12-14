@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.239: Large emails no longer fail with "The operation was aborted due to timeout"
+
+- A Gmail read's first try waits at most 8 seconds (since 0.6.78, so a hung connection is tried again quickly). That limit
+  also covered **downloading** the email, and a download cut off by it wasn't tried again at once: a large email (attachments,
+  pictures, a long newsletter) that took more than 8 seconds to arrive failed with "The operation was aborted due to
+  timeout", was listed in Health → Activity → Errors and gaps as "A message couldn't be checked (try 1 of 3 …)", and waited a
+  minute or more for Gmail's notification to come again. Bursts of them came when large emails reached many mailboxes at once.
+- Now the 8 seconds cover only the wait for Gmail to **start** answering; once it has, the email has 20 seconds of its own to
+  download. A download that stalls past that is tried again at once (up to 3 tries), like a hang, and if every try stalls the
+  error says so in plain words ("Gmail's answer took more than 20 s to download") instead of the bare timeout.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.238: The Tranco list shown in Settings → About and the credits
 
 - **Settings → About → Threat feed downloads** now has a row for the Tranco list (the most visited sites, added in

@@ -760,7 +760,9 @@ arrive within about a day. Exact net figures are in the Cloud console (Billing �
   external senders, or put a person's address in `ALERT_EMAIL`.
 - **Recent activity: "A message couldn't be checked (try 1 of 3 …)".** A Gmail or Firestore error. It is
   tried again within a few minutes, up to 3 times; nothing needs doing unless the same message ends in
-  "after 3 tries", which is then left where it is (the reason follows the colon).
+  "after 3 tries", which is then left where it is (the reason follows the colon). Before 0.6.239, many of these
+  ending in "The operation was aborted due to timeout" were large emails whose download outlasted the first try's 8
+  seconds; since then a download has 20 seconds of its own and is tried again at once if it stalls.
 - **Recent activity: "Couldn't watch …'s mailbox".**
   - That account may have no Gmail (no license, or Gmail turned off for it).
   - Or the delegation entry lacks `gmail.modify`.
