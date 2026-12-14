@@ -230,6 +230,10 @@ To delete what the dashboard shows sooner, all at once: `bash deploy/clear-data.
 "Clearing the dashboard's data"). It keeps the answers log, as it keeps sender history.
 
 
+(0.6.243) For Health → Performance, the day's counters add: how many emails were checked within each time band of
+their arrival, Gmail's slow or busy answers, the checks that failed, the headers read for nothing, and how many answers
+each lookup gave from memory, the store or fresh. Counts only, by day: no address, domain or anything about any email.
+
 (0.6.185) For Health → Cloud billing, the project's costs are kept as totals per day, per product and per resource (the
 service's own Cloud Run services, its database, buckets), with each Cloud Run service's CPU and memory use: numbers about
 the project, nothing about any email or person. Asked of Google's App Optimize API, whose reports are deleted once read.

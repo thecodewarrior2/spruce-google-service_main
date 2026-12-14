@@ -235,6 +235,23 @@ async function buildDemo({ now = Date.now(), cfg }) {
         // (0.6.242) Health → Resources: a district-wide newsletter every third school day, its copies after the first read
         // from the body already downloaded (no r(): the rest of the demo stays as it was)
         if (wd !== 0 && wd !== 6 && d % 3 === 0) await store.incStat(day, 'copyBodyReused', Math.max(0, staff.length - 2));
+        // (0.6.243) Health → Performance: made-up delays, Gmail trouble, headers read for nothing and answers reused, the last
+        // 14 days, from the day number alone (no r(), so the rest of the demo stays as it was)
+        if (d < 14) {
+            const n = wd === 0 || wd === 6 ? 6 : 38, k = (d * 7) % 5;
+            const bands = [n * 4, n * 9, n * 8, n * 5, n * 2, 3 + k, 1 + (k % 2), d === 4 ? 6 : 0, 0, 0];
+            for (let i = 0; i < bands.length; i++) if (bands[i]) await store.incStat(day, `lat_${i}`, bands[i]);
+            const add = async (f, v) => { if (v) await store.incStat(day, f, v); };
+            await add('gmailTrouble_hang', k % 3); await add('gmailTrouble_busy', d === 4 ? 9 : k === 4 ? 1 : 0); await add('gmailTrouble_download', d === 9 ? 1 : 0);
+            await add('checkFailed', d === 4 ? 3 : 0); await add('checkGaveUp', 0);
+            await add('copyHeadersWasted', wd !== 0 && wd !== 6 && d % 3 === 0 ? 2 : 0);
+            const m = staff.length * n;
+            await add('reuse_ai_memory', Math.round(m * 0.18)); await add('reuse_ai_fresh', Math.round(m * 0.82));
+            await add('reuse_follow_memory', Math.round(m * 0.9)); await add('reuse_follow_store', Math.round(m * 0.35)); await add('reuse_follow_fresh', Math.round(m * 0.4));
+            await add('reuse_safeBrowsing_memory', Math.round(m * 1.4)); await add('reuse_safeBrowsing_store', Math.round(m * 0.2)); await add('reuse_safeBrowsing_fresh', Math.round(m * 0.5));
+            await add('reuse_rdap_memory', Math.round(m * 0.5)); await add('reuse_rdap_store', Math.round(m * 0.3)); await add('reuse_rdap_fresh', Math.round(m * 0.05));
+            await add('reuse_gmailToken_memory', m); await add('reuse_gmailToken_fresh', 24 * 4);
+        }
     }
     // (0.6.137) Health → Statistics: the demo's mail judged by two versions, an update 6 days ago (a new checks level and AI model).
     {

@@ -14,6 +14,7 @@
 // fast at full length. One thread, no spinning: a Cloud Run instance has one vCPU, and the event loop
 // gets it back between passes (each takes tens of milliseconds).
 const crypto = require('crypto');
+const timing = require('../timing');   // (0.6.243) answers reused, counted (Health → Performance)
 const path = require('path');
 
 // Two made-up emails for the self-check when the engine starts (Health → Service status): it must score the
@@ -66,6 +67,7 @@ class Model {
             const spamHit = this.hasSpam ? this.spamMargins.get(k) : null;
             if (hit !== undefined && (!this.hasSpam || spamHit !== undefined)) {
                 this.margins.delete(k); this.margins.set(k, hit); out[i] = hit;
+                timing.note('AI model', 0, 'memory');
                 if (spamMarginsOut) spamMarginsOut[i] = this.hasSpam ? spamHit : null;
             }
             else todo.push({ i, k, ids: this.tok.encode(String(t), this.cfg.maxLen, this.cfg.headTokens || 0) });
@@ -81,6 +83,7 @@ class Model {
             part.forEach((x, b) => {
                 const m = l[b * 2 + 1] - l[b * 2];
                 out[x.i] = m;
+                timing.note('AI model', 0, 'network');
                 if (this.margins.size >= MARGINS_KEPT) this.margins.delete(this.margins.keys().next().value);
                 this.margins.set(x.k, m);
                 if (this.hasSpam) {

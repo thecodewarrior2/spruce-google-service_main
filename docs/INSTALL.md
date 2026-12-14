@@ -686,6 +686,18 @@ request), the instance's revision and Node version, and where its CPU and memory
 cgroup, or the machine's when none was found: then the percentages are of the machine, not of what Cloud Run gives it).
 Numbers only, nothing about any email.
 
+## Performance (Health → Performance, 0.6.243)
+
+Read from the day's counters (kept with the other statistics) and the emails' records, over the last 14 days; nothing to
+set up. **From arrival to verdict**: the time from Gmail receiving a new email (its `internalDate`) to the end of its
+check, counted in bands (under 5 s, 15 s, 30 s, 1, 2, 5, 10, 30 min, 1 h, over 1 h). Over 5 minutes is usually a
+backlog, a slow lookup or mail caught up after a gap. **Gmail trouble**: answers that didn't start in time, downloads that
+stalled and busy answers (429/5xx), each tried again at once; checks that failed (tried again later) and emails given up
+on (Activity → Errors and gaps). **Copies of district-wide email**: bodies reused (0.6.241) against headers read for
+nothing (a small extra request each). **Threat lists**: emails a list or lookup matched, by its name in the signs, and
+the reviewers' answers: a list with many false alarms is worth a look. **Answers reused**: each lookup's answers from the
+instance's memory or the shared store against those asked or computed fresh, counted only while email is checked.
+
 ## Cloud billing (Health → Cloud billing, 0.6.185)
 
 The page shows what this project costs, from Google's App Optimize API (in Preview: Google charges nothing for it while it

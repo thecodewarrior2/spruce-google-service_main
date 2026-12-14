@@ -22,7 +22,7 @@ class GoogleApiError extends Error {
 }
 
 class GmailClient {
-    constructor(auth, opts = {}) { this.auth = auth; this.fetch = opts.fetch || fetch; this.labelIds = new Map(); this.timeoutMs = opts.timeoutMs || CALL_TIMEOUT_MS; this.firstTryMs = opts.firstTryMs || FIRST_TRY_MS; }
+    constructor(auth, opts = {}) { this.auth = auth; this.fetch = opts.fetch || fetch; this.labelIds = new Map(); this.timeoutMs = opts.timeoutMs || CALL_TIMEOUT_MS; this.firstTryMs = opts.firstTryMs || FIRST_TRY_MS; this.onTrouble = opts.onTrouble || null; }
 
     // One API call as user (or as an admin, with another scope and base), tried up to `tries` times while Google
     // is busy, waiting about 1 s, then 2 s between tries.
@@ -52,6 +52,8 @@ class GmailClient {
                 else text = await res.text();
             } catch (e) {
                 const hung = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+                // (0.6.243) Counted for Health → Performance: 'download' (a body that stalled) or 'hang' (no answer started)
+                if (hung && this.onTrouble) { try { this.onTrouble(started ? 'download' : 'hang'); } catch (e2) { /* counted only */ } }
                 if (hung) timing.note(started ? `Gmail: the answer took more than ${Math.round(this.timeoutMs / 1000)} s to download, tried again` : `Gmail: no answer within ${Math.round(limit / 1000)} s, tried again`, Date.now() - t0);
                 if (hung && i < tries - 1) continue;
                 throw hung ? new GoogleApiError(504, started ? `Gmail's answer took more than ${this.timeoutMs / 1000} s to download` : `no answer from Gmail within ${this.timeoutMs / 1000} s`, `${method} ${path}`) : e;
@@ -59,6 +61,7 @@ class GmailClient {
             if (res.ok) return json;
             // Busy or rate-limited (Gmail answers 403 rateLimitExceeded / userRateLimitExceeded too): wait, try again.
             const busy = res.status === 429 || res.status >= 500 || (res.status === 403 && /rateLimitExceeded/i.test(text));
+            if (busy && this.onTrouble) { try { this.onTrouble('busy'); } catch (e2) { /* counted only */ } }
             if (busy) timing.note(`Gmail: busy (${res.status}), waited and tried again`, Date.now() - t0);
             if (busy && i < tries - 1) { await new Promise(r => setTimeout(r, 1000 * 2 ** i + Math.random() * 500)); continue; }
             throw new GoogleApiError(res.status, text, `${method} ${path}`);

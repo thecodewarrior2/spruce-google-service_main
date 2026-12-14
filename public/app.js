@@ -3898,6 +3898,57 @@
         });
         return h('div', { class: 'chart' }, svg);
     }
+    // (0.6.243) Health → Performance (src/dashboard/performance.js): what is working and how well, over the last 14 days.
+    async function performancePage() {
+        const d = await api('/api/performance?days=14');
+        const tbl = (cols, rows) => h('div', { class: 'table-wrap' }, sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, rows.map(x => h('tr', {}, cols.map(c => cell(c, x, c.cls))))))));
+        const daysNewest = (rows) => rows.slice().reverse();
+        const L = d.latency, T = d.trouble, C = d.copies;
+        const troubleN = T.kinds.reduce((a, k) => a + k.n, 0);
+        const short = (w) => (w ? w.replace(/^under /, '< ').replace(/^over /, '> ') : '–');
+        const reusedAll = d.reuse.reduce((a, r) => a + r.memory + r.store, 0), totalAll = d.reuse.reduce((a, r) => a + r.total, 0);
+        const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Performance' })),
+            h('p', { class: 'sub', text: 'What is working and how well, over the last 14 days, from the service\'s daily counters and the emails\' records. Counted from 0.6.243 on: days before the update show nothing. Only numbers: nothing about any email.' })];
+        // 1. Delays
+        const latCard = h('section', { class: 'card' }, h('h2', { text: 'From arrival to verdict' }),
+            h('p', { class: 'sub', text: 'How long after Gmail received a new email its check finished (moved, labelled or left). Most of it is the wait for Gmail\'s notification and the lookups; over 5 minutes usually means a backlog, a slow lookup or a gap caught up later.' }),
+            L.emails ? [h('dl', { class: 'kv' }, kvRow('Emails timed', num(L.emails)), kvRow('Half of them', L.median || '–'), kvRow('95 in 100', L.p95 || '–')),
+                tbl([{ name: 'Time', get: (x) => x.band }, { name: 'Emails', get: (x) => num(x.n), sort: (x) => x.n, cls: 'num' }, { name: 'Share', get: (x) => pct(x.n / L.emails, 1), sort: (x) => x.n, cls: 'num' }], L.bands.filter(x => x.n)),
+                h('h3', { text: 'Per day' }),
+                tbl([{ name: 'Day', get: (x) => dayLabel(x.day), sort: (x) => x.day }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Half under', get: (x) => x.median || '–' }, { name: '95 in 100 under', get: (x) => x.p95 || '–' }, { name: 'Over 5 min', get: (x) => num(x.slow), sort: (x) => x.slow, cls: 'num' }], daysNewest(L.days).filter(x => x.emails))]
+                : h('p', { class: 'small muted', text: 'Nothing timed yet: each new email checked from now on is counted.' }));
+        // 2. Trouble
+        const trCard = h('section', { class: 'card' }, h('h2', { text: 'Gmail trouble and failed checks' }),
+            h('p', { class: 'sub', text: 'Gmail\'s slow or busy answers (each was tried again at once) and checks that failed. A failed check is tried again later; one given up on after its last try is left in the mailbox unchecked (Activity → Errors and gaps).' }),
+            h('dl', { class: 'kv' }, T.kinds.map(k => kvRow(k.words, num(k.n))), kvRow('Checks that failed (tried again)', num(T.failed)), kvRow('Emails given up on', num(T.gaveUp))),
+            troubleN + T.failed + T.gaveUp ? [h('h3', { text: 'Per day' }),
+                tbl([{ name: 'Day', get: (x) => dayLabel(x.day), sort: (x) => x.day }, { name: 'No answer in time', get: (x) => num(x.hang), sort: (x) => x.hang, cls: 'num' }, { name: 'Stalled', get: (x) => num(x.download), sort: (x) => x.download, cls: 'num' }, { name: 'Busy', get: (x) => num(x.busy), sort: (x) => x.busy, cls: 'num' }, { name: 'Failed', get: (x) => num(x.failed), sort: (x) => x.failed, cls: 'num' }, { name: 'Given up', get: (x) => num(x.gaveUp), sort: (x) => x.gaveUp, cls: 'num' }],
+                    daysNewest(T.days).filter(x => x.hang + x.download + x.busy + x.failed + x.gaveUp))] : h('p', { class: 'small muted', text: 'None in these days.' }));
+        // 3. Copies
+        const tried = C.reused + C.wasted;
+        const cpCard = h('section', { class: 'card' }, h('h2', { text: 'Copies of district-wide email' }),
+            h('p', { class: 'sub', text: 'While an instance holds the body of an email from inside, it reads only the headers of the next emails first. Reused: a copy whose body wasn\'t downloaded again. Read for nothing: headers read for an email that then had to be downloaded whole anyway (one small extra request each).' }),
+            C.on ? h('dl', { class: 'kv' }, kvRow('Bodies reused', num(C.reused)), kvRow('Headers read for nothing', num(C.wasted)), kvRow('Reused when tried', tried ? pct(C.reused / tried, 0) : '–'))
+                : h('p', { class: 'small muted', text: 'Turned off (COPY_BODIES=off on the worker).' }));
+        // 4. Threat lists
+        const ls = d.lists.filter(l => l.emails);
+        const lsCard = h('section', { class: 'card' }, h('h2', { text: 'Threat lists: matches and answers' }),
+            h('p', { class: 'sub', text: `Emails of these days that a list or lookup matched (by its name in the email's signs or links; ${num(d.recordsRead)} records read), and how a reviewer answered them: confirmed phishing, a false alarm, or not answered yet. A list with many false alarms is worth a look in Settings.` }),
+            ls.length ? tbl([{ name: 'List', get: (x) => x.name }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Phishing', get: (x) => num(x.phishing), sort: (x) => x.phishing, cls: 'num' }, { name: 'False alarms', get: (x) => num(x.falseAlarms), sort: (x) => x.falseAlarms, cls: 'num' }, { name: 'Not answered', get: (x) => num(x.unanswered), sort: (x) => x.unanswered, cls: 'num' }], ls)
+                : h('p', { class: 'small muted', text: 'No list matched an email in these days.' }));
+        // 5. Reuse
+        const ruCard = h('section', { class: 'card' }, h('h2', { text: 'Answers reused' }),
+            h('p', { class: 'sub', text: 'Each lookup\'s answers kept in the instance\'s memory or in the shared store, used again instead of asking (or computing) once more. More reuse means fewer outside calls, less waiting and a lower bill.' }),
+            totalAll ? [h('dl', { class: 'kv' }, kvRow('Answers in all', num(totalAll)), kvRow('Reused', pct(reusedAll / totalAll, 0))),
+                tbl([{ name: 'Lookup', get: (x) => x.words }, { name: 'From memory', get: (x) => num(x.memory), sort: (x) => x.memory, cls: 'num' }, { name: 'From the store', get: (x) => num(x.store), sort: (x) => x.store, cls: 'num' }, { name: 'Fresh', get: (x) => num(x.fresh), sort: (x) => x.fresh, cls: 'num' }, { name: 'Reused', get: (x) => (x.reused == null ? '–' : pct(x.reused, 0)), sort: (x) => x.reused || 0, cls: 'num' }], d.reuse.filter(x => x.total))]
+                : h('p', { class: 'small muted', text: 'Nothing counted yet.' }));
+        return [head, h('div', { class: 'grid kpis' },
+            kpi('Half of new mail checked within', short(L.median), L.emails ? `${num(L.emails)} emails` : 'nothing timed yet'),
+            kpi('95 in 100 within', short(L.p95), 'from Gmail\'s arrival'),
+            kpi('Gmail trouble', num(troubleN), `${num(T.gaveUp)} given up`),
+            kpi('Answers reused', totalAll ? pct(reusedAll / totalAll, 0) : '–', `${num(totalAll)} lookups`)),
+            latCard, trCard, cpCard, lsCard, ruCard];
+    }
     async function billingPage() {
         const d = await api('/api/billing');
         const cur = d.currency && d.currency !== 'mixed' ? d.currency : 'USD';
@@ -5636,7 +5687,7 @@
                 tile('#/about', 'About', 'The version, the lists, and the model.')])];
     }
     const PERIOD_PAGES = new Set(['review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES0 = { resources: resourcesPage, billing: billingPage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES0 = { resources: resourcesPage, billing: billingPage, performance: performancePage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -5657,7 +5708,7 @@
         // (0.6.205) Google quarantine (Google's own Admin console page) is with the mail, not a section of its own.
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People'], ['https://admin.google.com/ac/moderation', 'Google quarantine']]]] },
         // (0.6.205) In three groups: is it working, is it right, and the tuning few need.
-        health: { label: 'Health', groups: [['Service', [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['activity', 'Activity']]],
+        health: { label: 'Health', groups: [['Service', [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['performance', 'Performance'], ['activity', 'Activity']]],
             ['Accuracy', [['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation']]],
             ['Advanced tuning', [['weights', 'Proposed weights'], ['combined', 'Combined score'], ['trainingexport', 'Retraining examples']]]] },
         // (0.6.205) An overview first; the five threat feeds on one page; small pages that belong together, together.

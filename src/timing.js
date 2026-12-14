@@ -4,6 +4,13 @@
 // its time went. Step names are plain words; nothing about any email is kept (no address, no domain), only counts and
 // milliseconds. The counts are the instance's, so mail arriving while re-checks run is counted too.
 const steps = new Map();   // name → { n, ms, maxMs, memory, store, network }
+// (0.6.243) Where each lookup's answer came from, also told to the day's counters (Health → Performance: answers reused).
+// Only answers given while an email is checked (counted(fn)): an export or a dashboard page that runs the model counts nothing.
+let sink = null;
+const setSink = (fn) => { sink = typeof fn === 'function' ? fn : null; };
+const { AsyncLocalStorage } = require('async_hooks');
+const checking = new AsyncLocalStorage();
+const counted = (fn) => checking.run(true, fn);
 
 // One step done: how long it took, and (for a lookup) where its answer came from: 'memory', 'store' or 'network'.
 function note(name, ms, from = null) {
@@ -11,6 +18,7 @@ function note(name, ms, from = null) {
     s.n++; s.ms += ms; s.maxMs = Math.max(s.maxMs, ms);
     if (from && from in s) s[from]++;
     steps.set(name, s);
+    if (from && sink && checking.getStore()) { try { sink(name, from); } catch (e) { /* a counter never stops a check */ } }
 }
 // fn timed as one step (its answer returned; an error is still timed, then thrown).
 async function timed(name, fn) {
@@ -32,4 +40,4 @@ function since(snap, max = 8) {
 }
 const reset = () => steps.clear();
 
-module.exports = { note, timed, snapshot, since, reset };
+module.exports = { note, timed, snapshot, since, reset, setSink, counted };

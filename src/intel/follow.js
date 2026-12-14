@@ -41,6 +41,7 @@ const http = require('http');
 const https = require('https');
 const net = require('net');
 const crypto = require('crypto');
+const timing = require('../timing');   // (0.6.243) answers reused, counted (Health → Performance)
 
 // (0.6.135) 'all' mode: a page's own redirect (a meta refresh, or a plain script line setting the location) is read from at most
 // PAGE_MAX bytes of a web page's text (never run), at most PAGE_STEPS times a link.
@@ -278,12 +279,12 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const start = withoutTracking(url);
         const key = keyOf(start, o.mode);
         const mem = memory.get(key);
-        if (mem && mem.failed && now() - mem.at < FAIL_MS) { stats.cached++; return null; }
-        if (mem && !mem.failed && !o.fresh && now() - mem.at < MEMORY_MS) { stats.cached++; return mem.value && Object.assign({}, mem.value, { from: 'cache' }); }
+        if (mem && mem.failed && now() - mem.at < FAIL_MS) { stats.cached++; timing.note('Link following', 0, 'memory'); return null; }
+        if (mem && !mem.failed && !o.fresh && now() - mem.at < MEMORY_MS) { stats.cached++; timing.note('Link following', 0, 'memory'); return mem.value && Object.assign({}, mem.value, { from: 'cache' }); }
         if (store && store.getCached) {
             const c = await store.getCached('follow', key).catch(() => null);
-            if (c && c.failed) { stats.cached++; memory.set(key, { at: now(), value: null, failed: true }); return null; }
-            if (c && !o.fresh) { stats.cached++; memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
+            if (c && c.failed) { stats.cached++; timing.note('Link following', 0, 'store'); memory.set(key, { at: now(), value: null, failed: true }); return null; }
+            if (c && !o.fresh) { stats.cached++; timing.note('Link following', 0, 'store'); memory.set(key, { at: now(), value: c.final ? c : null }); return c.final ? Object.assign({}, c, { from: 'cache' }) : null; }
         }
         let cur = start, pageSteps = 0;
         const hops = [], certs = [], until = Math.min(Date.now() + LINK_MS, Number.isFinite(o.until) ? o.until : Infinity);
@@ -338,6 +339,7 @@ function createFollower({ engine, store = null, log = console, request = null, r
         const value = cur !== start ? Object.assign({ final: cur.slice(0, 2000), hops }, pageSteps ? { pageSteps } : {}, certs.length ? { certs } : {})
             : certs.length ? { final: null, hops, certs } : null;
         memory.set(key, { at: now(), value });
+        timing.note('Link following', 0, 'network');
         if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
         if (store && store.setCached) await store.setCached('follow', key, value || { final: null }, CACHE_MS).catch(() => {});
         return value && Object.assign({}, value, { from: 'network' });

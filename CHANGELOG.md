@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.243: Health → Performance: what is working and how well
+
+- A new page, **Health → Performance**, over the last 14 days, with five figures:
+  - **From arrival to verdict**: how long after Gmail received a new email its check finished: half and 95 in 100
+    within, by time band and per day, and how many took over 5 minutes.
+  - **Gmail trouble and failed checks**: answers that didn't start in time, downloads that stalled, busy answers, checks
+    that failed and were tried again, and emails given up on.
+  - **Copies of district-wide email**: bodies reused (0.6.241) against headers read for nothing.
+  - **Threat lists**: the emails each list or lookup matched, and how reviewers answered them (phishing, false alarm,
+    not answered).
+  - **Answers reused**: each lookup's answers (AI model, link following, Cloudflare, Safe Browsing, Spamhaus, domain age,
+    Gmail access tokens) from memory or the shared store against those asked fresh.
+- New day counters behind it (numbers only, docs/PRIVACY.md); counted from this version on. The AI model and link
+  following now tell where their answer came from, as the other lookups did; answers are counted only while email is
+  checked, so an export or a dashboard page counts nothing.
+- **Demo:** made-up figures for the page.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.242: Health → Resources shows the downloads saved on district-wide email
 
 - A new card, **Copies of district-wide email**, on Health → Resources: how many copies of a district-wide email were

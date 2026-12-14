@@ -1,5 +1,5 @@
 {
   "checksLevel": 154,
-  "fingerprint": "22bce843b692bc795d66773b0575750ade2d202c3c9155b201f0c44a826371cb",
-  "note": "Recorded by tools/checks-level.js --cosmetic: URLhaus's list downloaded every hour and its gap filled in the background (0.6.240); nothing matched differently"
+  "fingerprint": "9a3f0f1aec6970ddfa00971b9f6fb76503f18371deb38f91be7c3512f667f9eb",
+  "note": "Recorded by tools/checks-level.js --cosmetic: the AI model and link following note where their answer came from (Health → Performance), 0.6.243; nothing judged differently"
 }

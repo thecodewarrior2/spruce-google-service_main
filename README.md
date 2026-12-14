@@ -563,7 +563,7 @@ happened and what to do in plain words. (The mode is in the bar on a phone only;
 (0.6.207: each group of it a panel, its name the panel's title bar, its pages rows with a › arrow, the page you are on
 shaded with a bar on its left edge).
 (0.6.205) **Mail** ends with **Google quarantine** (Google's Admin console, in a new window; it was in the main menu).
-**Health** is in three groups: **Service** (Service status, Resources, Cloud billing, Activity), **Accuracy** (Ready for
+**Health** is in three groups: **Service** (Service status, Resources, Cloud billing, Performance, Activity), **Accuracy** (Ready for
 Enforce?, Model health, Statistics, DMARC & reputation) and **Advanced tuning** (Proposed weights, Combined score,
 Retraining examples). (0.6.232) A page's downloads sit at its top right, beside its title, named by the file's kind:
 **Download CSV**, **Download JSON** (Messages, Statistics, Activity, Proposed weights, Resources, Combined score).
@@ -744,6 +744,12 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (average and 95th percentile). **Refresh now** asks again (at most every 10 minutes). Gross cost, before discounts and
     credits, about a day behind; Pub/Sub, Cloud Scheduler and a few others are counted in the total as "Other". Needs
     `install.sh` from 0.6.185 (the API and the service account's roles: docs/INSTALL.md, "Cloud billing").
+  - **Performance** (0.6.243): what is working and how well, over the last 14 days, from the day's counters and the
+    emails' records: how long after Gmail received a new email its verdict came (half and 95 in 100 within, by time band
+    and per day); Gmail's slow or busy answers and the checks that failed or were given up on; the copies of district-wide
+    email whose body was reused against the headers read for nothing; each threat list's matches with how reviewers
+    answered them (phishing, false alarm, not answered); and each lookup's answers reused from memory or the shared
+    store against those asked fresh. Counted from 0.6.243 on; numbers only.
   - **Service status** (a status page since 0.6.0): one line on how it is, then whether the service works end to
     end, with what to do for each problem, and beside them the Readiness checks and the AI model in use, its
     reviews and false alarms:

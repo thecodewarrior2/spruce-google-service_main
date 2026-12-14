@@ -39,6 +39,7 @@ const Combined = require('./combined');
 const timing = require('./timing');
 const RQ = require('./review-queues');
 const { CopyBodies } = require('./gmail/copy-bodies');
+const Perf = require('./dashboard/performance');
 
 const DAY = 24 * 60 * 60 * 1000;
 // (0.6.235) The taken-over account alert (watchInsideAccount): the mailboxes an inside email asking for a password or bank
@@ -498,6 +499,11 @@ class Service {
         this.checksLevel = checksLevel;   // (0.5.51) package.json's checksLevel; the tests give another
         this.waitForOthersMs = waitForOthersMs;
         this.statFlushMs = statFlushMs; this.statBuf = new Map(); this.statFlushedAt = Date.now();
+        // (0.6.243) Health → Performance: Gmail's slow or busy answers, and where each lookup's answer came from, as the
+        // day's counters (numbers only).
+        const tally = (field) => { this.count(this.dayOf(this.now()), field).catch(() => {}); };
+        if (gmail && typeof gmail === 'object') gmail.onTrouble = (kind) => tally(`gmailTrouble_${kind}`);
+        timing.setSink((step, from) => { const f = Perf.reuseField(step, from); if (f) tally(f); });
         // What deploy/settings.env says (the environment), before any change made on the dashboard
         // (loadConfig keeps it; a configuration made by hand, as in the tests, gets it here).
         // A plain copy (Object.assign({}, cfg, { mode })) takes its own values, not the original's.
@@ -946,6 +952,8 @@ class Service {
             const err = e instanceof Error ? e : new Error(String(e));
             err.tries = claim.tries;
             err.gaveUp = claim.tries >= MAX_TRIES;
+            // (0.6.243) Health → Performance: a try that failed (tried again later), or an email given up on after its last try
+            await this.count(this.dayOf(this.now()), err.gaveUp ? 'checkGaveUp' : 'checkFailed').catch(() => {});
             try {
                 if (err.gaveUp) await this.store.markSeen(user, id, { failed: true });
                 else await this.store.unclaim(user, id);
@@ -1541,7 +1549,7 @@ class Service {
             const recent = msg.internalDate && this.now() - msg.internalDate < 7 * DAY;
             let out = null;
             if (recent && msg.labelIds.includes('INBOX') && !msg.labelIds.some(l => l === 'SENT' || l === 'DRAFT' || l === 'SPAM')) {
-                out = await this.emailSlots.run(() => this.readAndJudge(user, msg, { userPlaced: true }));
+                out = await this.emailSlots.run(() => timing.counted(() => this.readAndJudge(user, msg, { userPlaced: true })));
             }
             await this.store.markSeen(user, id, (out && out.recheckIndex) || {});
             return out;
@@ -1569,7 +1577,7 @@ class Service {
         if (!this._copyBodies) this._copyBodies = new CopyBodies({ now: () => this.now() });
         return this._copyBodies;
     }
-    checkMessage(user, id, tries) { return this.emailSlots.run(() => this.checkMessageNow(user, id, tries)); }
+    checkMessage(user, id, tries) { return this.emailSlots.run(() => timing.counted(() => this.checkMessageNow(user, id, tries))); }
     async checkMessageNow(user, id, tries) {
         let msg = null;
         // (0.6.241) A copy of an email from inside whose body this instance has just downloaded: its headers alone, and the
@@ -1579,6 +1587,7 @@ class Service {
             try {
                 const head = await this.gmail.metadata(user, id);
                 const raw = copies.find(head.headers, this.cfg.orgDomains);
+                if (!raw) await this.count(this.dayOf(this.now()), 'copyHeadersWasted').catch(() => {});   // (0.6.243) headers read for nothing
                 if (raw) {
                     msg = { id: head.id || id, threadId: head.threadId, labelIds: head.labelIds, historyId: head.historyId, internalDate: head.internalDate, raw };
                     await this.count(this.dayOf(this.now()), 'copyBodyReused').catch(() => {});   // (a day's count: how many downloads were saved)
@@ -1613,7 +1622,10 @@ class Service {
             }
             return { user, messageId: msg.id, action: 'none', imported: true };
         }
-        return this.readAndJudge(user, msg);
+        const out = await this.readAndJudge(user, msg);
+        // (0.6.243) Health → Performance: how long after Gmail received it the verdict came (one count in a delay band)
+        if (out && msg.internalDate) await this.count(this.dayOf(this.now()), `lat_${Perf.latBand(this.now() - Number(msg.internalDate))}`).catch(() => {});
+        return out;
     }
 
     // Analysis, decision, action and record for one message (also used by the tests and the demo).
@@ -4232,7 +4244,7 @@ class Service {
         await pool(queue, RECHECK_PARALLEL, async (it) => {
             taken++;
             const t0 = Date.now();
-            const out = await this.recheckSlots.run(() => { timing.note('Waiting for a free slot', Date.now() - t0); return timing.timed('One email, in all', () => this.recheckMessage(it)); }).catch(e => {
+            const out = await this.recheckSlots.run(() => { timing.note('Waiting for a free slot', Date.now() - t0); return timing.counted(() => timing.timed('One email, in all', () => this.recheckMessage(it))); }).catch(e => {
                 this.log.error(`re-check ${it.user} ${it.id}:`, e);
                 if ((it.tries || 1) < 3) retry.push(Object.assign({}, it, { tries: (it.tries || 1) + 1 }));
                 return { item: it, outcome: 'error', error: String((e && e.message) || e).slice(0, 200) };

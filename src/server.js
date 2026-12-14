@@ -1266,6 +1266,22 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (q.get('export') === '1') return { exported: new Date().toISOString(), version: VERSION, revision: process.env.K_REVISION || '', view, stored: states };
             return view;
         },
+        // (0.6.243) Health → Performance (src/dashboard/performance.js): the delays, Gmail's trouble, the copies, each threat list's
+        // matches with the reviewers' answers, and the answers reused, over the last ?days= days (default 14, at most 35).
+        'GET /api/performance': async (q) => {
+            const n = Math.min(35, Math.max(1, parseInt(q.get('days'), 10) || 14)), now = Date.now();
+            const days = Array.from({ length: n }, (_, i) => A.dayIn(now - (n - 1 - i) * A.DAY, cfg.timeZone));
+            const [stats, records, lists] = await Promise.all([
+                store.getStats(days[0], days[n - 1]).catch(() => []),
+                cache.list(now - n * A.DAY).catch(() => []),
+                service.intel && service.intel.feeds ? service.intel.feeds.status().catch(() => []) : []
+            ]);
+            const inDays = new Set(days);
+            return require('./dashboard/performance').performanceView({
+                stats, days, records: records.filter(r => inDays.has(A.dayIn(Number(r.processedAt || 0), cfg.timeZone))),
+                listNames: lists.map(l => l.name).concat(['Google Safe Browsing', 'Cloudflare Security', 'Spamhaus']), copyBodies: cfg.copyBodies !== false
+            });
+        },
         // (0.6.185) Health → Cloud billing: the project's costs from the App Optimize API, as last read (src/billing.js).
         'GET /api/billing': async () => require('./billing').billingView(await store.getState('billing').catch(() => null), Date.now()),
         // Refresh now: asks for new reports (at most every 10 minutes), and reads them if they are ready within 25 s.
