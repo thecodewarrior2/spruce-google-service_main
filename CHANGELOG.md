@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.242: Health → Resources shows the downloads saved on district-wide email
+
+- A new card, **Copies of district-wide email**, on Health → Resources: how many copies of a district-wide email were
+  judged without downloading their body again (0.6.241) today and in the last 7 days, from the day's counter
+  `copyBodyReused`. It says when it is turned off (`COPY_BODIES=off`), and, while nothing has been counted yet, what it
+  needs (a large email from inside, signed by the district's own domain).
+- **Demo:** a made-up district-wide newsletter every third school day.
+- Nothing that judges email changed (the checks level is unchanged).
+
 ## 0.6.241: Copies of one district-wide email download their body once
 
 - A large email sent from inside the district to many people (a district-wide newsletter, a schedule with pictures)

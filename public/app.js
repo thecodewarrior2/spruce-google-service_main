@@ -3837,7 +3837,17 @@
             h('p', { class: 'sub', text: 'How hard each instance of the service works: its CPU and memory against what Cloud Run gives it, and how late it answers (a blocked or hanging instance answers late). Measured inside each instance while it handles requests (Cloud Run gives CPU only then), kept for the last hour, nothing about any email.' }),
             any ? h('div', { class: 'status-hero warning', role: 'status' }, h('span', { class: 'status-icon', 'aria-hidden': 'true', text: '!' }),
                 h('div', {}, h('b', { text: 'A service is under strain.' }), h('div', { class: 'small', text: 'What to do: more memory or CPU for it (Cloud Run → the service → Edit and deploy new revision → Container: Memory, CPU), or more instances (Maximum number of instances). docs/INSTALL.md, "Resources", says which and how.' }))) : null,
-            d.services.map(card), readsCard(d.reads)];
+            d.services.map(card), copyBodiesCard(d.copyBodies), readsCard(d.reads)];
+    }
+    // (0.6.242) Copies of one district-wide email whose body wasn't downloaded again (0.6.241, src/gmail/copy-bodies.js).
+    function copyBodiesCard(c) {
+        if (!c) return null;
+        const head = h('h2', { text: 'Copies of district-wide email' });
+        const what = 'When a large email from inside the district reaches many mailboxes, an instance that has just downloaded one copy reads only the headers of the others and reuses the body it holds, when Gmail\'s verified signature shows it is the same. Each copy is still judged on its own; only the download is saved.';
+        if (!c.on) return h('section', { class: 'card' }, head, h('div', { class: 'sub', text: `${what} Turned off (COPY_BODIES=off on the worker).` }));
+        return h('section', { class: 'card' }, head, h('div', { class: 'sub', text: what }),
+            h('dl', { class: 'kv' }, kvRow('Saved today', num(c.today)), kvRow('Last 7 days', num(c.week))),
+            c.week ? null : h('p', { class: 'small muted', text: 'None yet: it counts only when a large email from inside, signed by the district\'s own domain (DKIM), reaches more than one mailbox. Show original on an internal email should say DKIM: PASS.' }));
     }
     // (0.6.194) Firestore reads by source (src/read-count.js): the request each read served and the store's method that
     // read, for today and the last 7 days, the largest first.

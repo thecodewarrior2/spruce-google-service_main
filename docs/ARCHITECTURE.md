@@ -897,7 +897,7 @@ Their data is never exported for retraining: their terms don't allow it to train
     is put after them. The body was hashed when kept, so it is the one `bh=` names. Each copy is then judged on its own,
     exactly as if downloaded whole: no verdict is shared. Bodies of at least 32 KB, kept 20 minutes, at most 16 and 48 MB,
     in memory only; headers are read first only while one is kept. Outside bulk mail (a copy made for each reader) never
-    matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`.
+    matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`, shown on Health → Resources (0.6.242).
   - **A move whose record failed isn't lost.** The next try sees the service's own `SPRUCE/Moved`
     label and writes the record without moving the email again.
   - **The sync position only moves forward,** whichever notification finishes last. History is read

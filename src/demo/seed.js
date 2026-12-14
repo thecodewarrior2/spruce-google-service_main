@@ -232,6 +232,9 @@ async function buildDemo({ now = Date.now(), cfg }) {
     for (let d = 30; d >= 0; d--) {
         const t = now - d * DAY, day = dayIn(t), wd = new Date(`${day}T12:00:00Z`).getUTCDay();
         await store.incStat(day, 'scanned', Math.round(staff.length * (wd === 0 || wd === 6 ? 6 : 38) * (0.85 + r() * 0.3)));
+        // (0.6.242) Health → Resources: a district-wide newsletter every third school day, its copies after the first read
+        // from the body already downloaded (no r(): the rest of the demo stays as it was)
+        if (wd !== 0 && wd !== 6 && d % 3 === 0) await store.incStat(day, 'copyBodyReused', Math.max(0, staff.length - 2));
     }
     // (0.6.137) Health → Statistics: the demo's mail judged by two versions, an update 6 days ago (a new checks level and AI model).
     {

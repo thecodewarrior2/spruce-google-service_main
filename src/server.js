@@ -1254,6 +1254,15 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             // about any email), with the version that wrote them, to look into what the page shows.
             // (0.6.194) Firestore reads by source, the last 7 days (src/read-count.js).
             view.reads = typeof store.readCounts === 'function' ? require('./read-count').readsView(await store.readCounts(7).catch(() => [])) : null;
+            // (0.6.242) Copies of one email from inside whose body wasn't downloaded again (src/gmail/copy-bodies.js): today and
+            // each of the last 7 days, from the day's counter copyBodyReused.
+            {
+                const now = Date.now(), days = Array.from({ length: 7 }, (_, i) => A.dayIn(now - (6 - i) * A.DAY, cfg.timeZone));
+                const rows = await store.getStats(days[0], days[6]).catch(() => []);
+                const by = new Map(days.map(d => [d, 0]));
+                for (const r of rows) if (by.has(r.day)) by.set(r.day, by.get(r.day) + (Number(r.copyBodyReused) || 0));
+                view.copyBodies = { on: cfg.copyBodies !== false, today: by.get(days[6]) || 0, week: [...by.values()].reduce((a, b) => a + b, 0), days: [...by].map(([day, n]) => ({ day, n })) };
+            }
             if (q.get('export') === '1') return { exported: new Date().toISOString(), version: VERSION, revision: process.env.K_REVISION || '', view, stored: states };
             return view;
         },
