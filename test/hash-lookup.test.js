@@ -24,7 +24,7 @@ test('0.6.210: MalwareBazaar and OTX answers read: known, not known, unreadable'
     assert.deepEqual(readOtx({}), { state: 'none' });
 });
 
-test('0.6.210: only the fingerprint is sent, with each service\'s key; answers kept (0.6.211: a day if known, an hour if not); no key, refused and failures said', async () => {
+test('0.6.210: only the fingerprint is sent, with each service\'s key; answers kept (0.6.211: a day if known, 0.6.244: 30 days; an hour if not); no key, refused and failures said', async () => {
     const known = sha('made-up known file'), unknown = sha('made-up other file');
     const asked = [];
     let t = 0;
@@ -54,7 +54,10 @@ test('0.6.210: only the fingerprint is sent, with each service\'s key; answers k
     assert.equal(asked.length, 6, 'after an hour: the not-known file asked again, the known one still remembered');
     t += 24 * 60 * 60 * 1000;
     await hl.lookup([known]);
-    assert.equal(asked.length, 8, 'after a day: the known file asked again');
+    assert.equal(asked.length, 6, '(0.6.244) after a day: the known file still remembered');
+    t += 30 * 24 * 60 * 60 * 1000;
+    await hl.lookup([known]);
+    assert.equal(asked.length, 8, 'after 30 days: the known file asked again');
 
     const none = await createHashLookup({ http: { request: async () => { throw new Error('must not be asked'); } }, keys: { abusech: key(null), otx: key(null) } }).lookup([known]);
     assert.deepEqual(none.get(known), { malwarebazaar: { state: 'nokey' }, otx: { state: 'nokey' } });

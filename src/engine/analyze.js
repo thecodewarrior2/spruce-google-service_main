@@ -416,6 +416,33 @@ function mailRecordsOf(reader, facts, verified, orgDomains) {
 // (0.6.225) The YARA scan's finds (src/intel/yara.js) as signs: a rule naming a malware family, or ClamAV naming the file
 // malware in YARAify's earlier scan of it: 5. Any other rule: shown, not counted yet (weight 0, measured).
 const YARA_WAIT_MS = 8000;
+// (0.6.244) Attached files that MalwareBazaar or AlienVault OTX know (hash-lookup.js arrival). files: att.sha256s ([{ name,
+// sha256 }]); known: Map sha → { malwarebazaar, otx }; listed: the files already named by a downloaded list (not twice).
+// MalwareBazaar's database holds files submitted as malware: 5. OTX's community reports (pulses) name a file as an
+// indicator, more loosely: 4 with a malware family named, 3 otherwise.
+function knownFileSigns(files, known, listed) {
+    if (!known || !known.size) return [];
+    const already = new Set((listed || []).map(x => x.sha256));
+    const mb = [], otx = [];
+    for (const f of files) {
+        if (!f || already.has(f.sha256)) continue;
+        const k = known.get(f.sha256);
+        if (!k) continue;
+        if (k.malwarebazaar && k.malwarebazaar.state === 'found') mb.push({ f, a: k.malwarebazaar });
+        else if (k.otx && k.otx.state === 'found') otx.push({ f, a: k.otx });
+    }
+    const out = [];
+    if (mb.length) {
+        const { f, a } = mb[0];
+        out.push({ weight: 5, kind: 'attachment-malwarebazaar', text: `The attachment ${f.name} is a file MalwareBazaar (abuse.ch) knows as malware${a.family ? `: ${a.family}` : ''}${a.firstSeen ? `, first seen ${String(a.firstSeen).slice(0, 10)}` : ''}. Only its fingerprint (the SHA-256 of its bytes) was looked up; the file was sent nowhere.${mb.length > 1 ? ` ${mb.length - 1} more attached file${mb.length > 2 ? 's are' : ' is'} known there too.` : ''}` });
+    } else if (otx.length) {
+        const { f, a } = otx[0];
+        const fam = (a.families || []).filter(Boolean);
+        out.push({ weight: fam.length ? 4 : 3, kind: 'attachment-otx', text: `The attachment ${f.name} is named in ${a.pulses === 1 ? 'a community report' : `${a.pulses} community reports`} on AlienVault OTX${fam.length ? ` as the malware ${fam.slice(0, 2).join(', ')}` : ' as a threat indicator'}. Only its fingerprint (the SHA-256 of its bytes) was looked up; the file was sent nowhere.` });
+    }
+    return out;
+}
+
 function yaraSigns(hits) {
     const out = [];
     const fam = [], clam = [], general = [];
@@ -688,6 +715,12 @@ async function analyzeOnce(facts, ctx = {}) {
     const hashLookP = ctx.trusted || !(att.sha256s || []).length || !ctx.intel || !ctx.intel.feeds || typeof ctx.intel.feeds.hashHit !== 'function'
         ? Promise.resolve([])
         : Promise.all(att.sha256s.map(async (a) => Object.assign({}, a, { list: await ctx.intel.feeds.hashHit(a.sha256).catch(() => null) }))).then(xs => xs.filter(x => x.list)).catch(() => []);
+    // (0.6.244) Each attached file's fingerprint asked of MalwareBazaar (abuse.ch's whole database) and AlienVault OTX, when
+    // their keys are saved (src/intel/hash-lookup.js arrival: answers kept in the store, a budget a minute, a few seconds'
+    // wait). Only the SHA-256 is sent. Inside mail too; never Trusted senders.
+    const knownP = ctx.trusted || !(att.sha256s || []).length || !ctx.intel || !ctx.intel.hashLookup || typeof ctx.intel.hashLookup.arrival !== 'function'
+        ? Promise.resolve(new Map())
+        : ctx.intel.hashLookup.arrival(att.sha256s.map(a => a.sha256)).catch(() => new Map());
     // (0.6.170) The district's own Lumu incidents, matched against every domain and server address in the headers
     // (src/engine/header-intel.js; inside mail too: a staff account's Reply-To sent to one is as dangerous; never Trusted senders).
     const headerLookP = ctx.trusted ? Promise.resolve({ signs: [], hits: [] }) : HeaderIntel.headerLookups(ctx.intel || null, facts, { orgDomains: ctx.orgDomains || [] }).catch(() => ({ signs: [], hits: [] }));
@@ -700,6 +733,7 @@ async function analyzeOnce(facts, ctx = {}) {
     const headerLook = await headerLookP;
     const hashHits = await hashLookP;
     const yaraHits = await yaraP;
+    const knownFiles = await knownP;
     for (const a of att.sha256s || []) delete a.buf;
     const landing = await landingP;
     // (0.6.237) The Tranco list of the most visited sites (src/intel/tranco.js), for the new-storefront sign; null without it.
@@ -820,6 +854,7 @@ async function analyzeOnce(facts, ctx = {}) {
         ...(hashHits.length ? [{ weight: 5, kind: 'attachment-on-list', text: hashHits.length === 1
             ? `The attachment ${hashHits[0].name} is a file ${hashHits[0].list} knows as malware: its fingerprint (the SHA-256 of its bytes) is on the list. The file itself was sent nowhere.`
             : `The attachments ${hashHits.slice(0, 2).map(x => x.name).join(' and ')} are files ${hashHits[0].list} knows as malware: their fingerprints (the SHA-256 of their bytes) are on the list. The files themselves were sent nowhere.` }] : []),
+        ...knownFileSigns(att.sha256s || [], knownFiles, hashHits),
         // A look-alike of the organization's domain that the look-alike watch found registered (0.5.36):
         // ctx.lookalikes, domain → 'strong' (new, or marked a threat) or 'weak' (there before the watch).
         ...safe(() => watchedLookalikeSigns(E, facts, judged, ctx.lookalikes)),
@@ -1507,4 +1542,4 @@ async function aiReading(aiFacts, max = 40) {
     return spruce.load().model.reading(aiFacts, max);
 }
 
-module.exports = { landingSigns, shortNoteWithPicture, openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };
+module.exports = { knownFileSigns, landingSigns, shortNoteWithPicture, openPageKey, analyze, aiReading, followLinks, judgeLinks, linkSignals, appsScriptOf, senderVerified, sameOrgDomain, googleAddedIdSigns, platformNotification: N.platformNotification, shareSource: N.shareSource };

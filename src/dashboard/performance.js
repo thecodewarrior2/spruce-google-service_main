@@ -22,7 +22,8 @@ const LOOKUPS = {
     'Safe Browsing': ['safeBrowsing', 'Google Safe Browsing'],
     'Spamhaus': ['spamhaus', 'Spamhaus'],
     'Domain age (RDAP)': ['rdap', 'Domain age (RDAP)'],
-    'Gmail: access token for the mailbox': ['gmailToken', 'Gmail access tokens']
+    'Gmail: access token for the mailbox': ['gmailToken', 'Gmail access tokens'],
+    'Known-malware lookup (attachments)': ['fileHash', 'Attachments\' fingerprints (MalwareBazaar, OTX)']
 };
 const FROM = { memory: 'memory', store: 'store', network: 'fresh', fresh: 'fresh' };
 // The counter for one lookup answer, or null for a step that isn't counted.

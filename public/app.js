@@ -2866,8 +2866,11 @@
     async function about(q) {
         const d = await settingsData();
         const yes = (b) => (b ? 'Yes' : 'No');
-        const lists = d.lists || [];
-        const missed = lists.filter(l => l.missed);
+        const lists0 = d.lists || [];
+        const missed = lists0.filter(l => l.missed);
+        // (0.6.244) MalwareBazaar's recent files are shown with its lookups (below), unless the download needs attention.
+        const mbList = lists0.find(l => l.id === 'malwarebazaar') || null;
+        const lists = lists0.filter(l => l.id !== 'malwarebazaar' || l.missed);
         // (0.6.211) The other downloaded feeds, beside the lists: Google Safe Browsing's lists, the FTC's and the FCC's numbers.
         const sbl = d.safeBrowsing && d.safeBrowsing.lists, opt = d.optional || {}, ftc = opt.ftc || {};
         const others = [
@@ -2886,9 +2889,12 @@
         const lookups = [
             ['Cloudflare Security', 'per email: each link site\'s and the sender\'s domain', 'as Cloudflare\'s answer allows (up to a day)', null, rem.cloudflare],
             ['Spamhaus', 'per email, when on: the sender\'s domain and up to 5 link sites', 'an hour, by a one-way hash of the domain (a re-check after an update may use it for up to 6 hours)', '#/spamhaus', rem.spamhaus],
-            ['Google Safe Browsing', 'per email, when on: a link whose start matches Google\'s lists', '2 hours for a clean link, a day for a listed one', '#/safebrowsing', rem.safeBrowsing],
-            ['MalwareBazaar (abuse.ch)', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/abusech', rem.malwareBazaar],
-            ['AlienVault OTX', 'only when an admin inspects an email\'s attachments: each file\'s SHA-256', 'a day for a known file, an hour for one not known, by fingerprint', '#/otx', rem.otx]];
+            // (0.6.244) Each service in one place: Google Safe Browsing with the downloads (its lists are kept here; see the note
+            // below the table), MalwareBazaar here (every attachment is asked about; its recent files, downloaded, are matched first).
+            ['MalwareBazaar (abuse.ch)', h('div', {}, 'per email, with abuse.ch\'s key saved: each attached file\'s SHA-256 (at most 30 new ones a minute), and when an admin inspects an email\'s attachments',
+                mbList ? h('div', { class: 'small muted', text: mbList.off ? 'Its list of recent files isn\'t downloaded (abuse.ch is off).' : `First matched against its recent files, downloaded daily (${num(mbList.count || 0)} fingerprints${mbList.updated ? `, ${when(mbList.updated)}` : ''}): nothing is asked for those.` }) : null),
+                '30 days for a known file, an hour for one not known, by fingerprint', '#/abusech', rem.malwareBazaar],
+            ['AlienVault OTX', 'per email, with an OTX key saved: each attached file\'s SHA-256 (at most 30 new ones a minute), and when an admin inspects an email\'s attachments', '30 days for a known file, an hour for one not known, by fingerprint', '#/otx', rem.otx]];
         // A list's name, with the red alert icon and what happened when it missed its download.
         const listName = (l) => {
             // (0.6.231) a list downloaded in parts (URLhaus) says how far it has got
@@ -2919,7 +2925,9 @@
             h('h3', { class: 'spaced', text: 'Looked up, not downloaded' }),
             h('div', { class: 'sub', text: 'Asked one item at a time, only what is listed here. Each answer is remembered in the service\'s own database for the time given, so a campaign\'s copies cost one lookup.' }),
             dataTable([{ name: 'Service', get: r => (r[3] ? h('a', { href: r[3], text: r[0] }) : r[0]) }, { name: 'What is sent, and when', get: r => r[1] }, { name: 'Answers remembered', get: r => r[2] },
-                { name: 'Remembered now', num: true, get: r => (r[4] == null ? '—' : r[4] > 2000 ? '2,000+' : num(r[4])) }], lookups));
+                { name: 'Remembered now', num: true, get: r => (r[4] == null ? '—' : r[4] > 2000 ? '2,000+' : num(r[4])) }], lookups),
+            // (0.6.244) Google Safe Browsing is with the downloads: what it asks Google, and the answers kept.
+            h('p', { class: 'small muted', text: `Google Safe Browsing (with the downloads above) checks every link against Google's lists kept here. Only for a link whose fingerprint starts like a listed one is Google asked, for that start only (never the link); its answer is kept in the database as long as Google says${rem.safeBrowsing ? ` (${rem.safeBrowsing > 2000 ? '2,000+' : num(rem.safeBrowsing)} kept now)` : ''}. Only while the lists can't be used is a link itself asked about (a clean one kept 2 hours, a listed one a day).` }));
         if (q && q.get && q.get('show') === 'lists') setTimeout(() => { if (listsCard.isConnected) listsCard.scrollIntoView({ block: 'start' }); }, 0);
         return [h('h1', { text: 'About' }), h('p', { class: 'sub', text: 'What this service runs, what it keeps, and what it looks up.' }),
             h('section', { class: 'card' }, h('h2', { text: 'Version and records' }), h('dl', { class: 'kv' },

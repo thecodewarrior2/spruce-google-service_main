@@ -245,3 +245,27 @@ test('the worker: the lists downloaded at most every 30 minutes for the whole in
     t.clock.add(60 * 60 * 1000);
     assert.equal(await svc.sbListsStep(), null, 'off: nothing');
 });
+
+test('0.6.244: Google\'s full-hash answers are kept in the shared store: another instance (or one after a restart) doesn\'t ask again', async () => {
+    const t = setup();
+    await t.lists.update();
+    const links = L('https://phish-page.madeup.example/login', 'https://fine.madeup.example/');
+    const before = t.g.calls.length;
+    const first = await t.threats.checkUrls(links);
+    assert.equal(first.get(links[0].url).verdict, 'unsafe');
+    assert.equal(t.g.calls.length, before + 1, 'Google asked once, for the prefix');
+    // A new instance (an update, a restart, another copy of the service) with empty memory, the same store.
+    const other = t.another();
+    const r = await other.check([links[0].url, 'https://phish-page.madeup.example/other']);
+    assert.deepEqual([...r.values()].map(x => x.verdict), ['unsafe', 'unsafe']);
+    assert.match(r.get(links[0].url).reason, /phishing or a deceptive site/);
+    assert.equal(t.g.calls.length, before + 1, 'answered from the store: nothing more sent to Google');
+    // Kept by the prefix only: the store holds no address.
+    const kept = JSON.stringify([...t.store.cached].filter(([k]) => k.startsWith('sbfh|')));
+    assert.ok(kept.length > 20 && !/phish-page|madeup/.test(kept), 'only fingerprints in the store');
+    // Once Google's answer runs out (300 s here), it is asked again.
+    t.clock.add(301 * 1000);
+    const fresh = t.another();
+    await fresh.check([links[0].url]);
+    assert.equal(t.g.calls.length, before + 2);
+});

@@ -386,6 +386,7 @@ function createSbLists({ http, store, key, on = () => true, sbKey = null, versio
         if (!want.size) return out;
         // Google's answers kept: a full hash it listed (until its cacheDuration ends), a prefix it had nothing more for.
         const t = now(), ask = new Map();
+        let fromStore = false;
         const answer = (hits) => {
             for (const h of hits) { const p = positive.get(h.full.toString('hex')); if (p && p.until > t) return { verdict: 'unsafe', type: p.type }; }
             if (hits.every(h => (negative.get(h.prefix.toString('hex')) || 0) > t)) return { verdict: 'clean' };
@@ -394,6 +395,18 @@ function createSbLists({ http, store, key, on = () => true, sbKey = null, versio
         for (const [u, hits] of want) {
             if (answer(hits)) continue;
             for (const h of hits) if (!((negative.get(h.prefix.toString('hex')) || 0) > t)) ask.set(h.prefix.toString('hex'), h.prefix);
+        }
+        // (0.6.244) Google's answers kept in the shared store too (by the prefix: Google's own fingerprint, never the address),
+        // so another instance, or this one after a restart or an update, doesn't ask Google again while the answer stands.
+        if (ask.size && store && typeof store.getCached === 'function') {
+            await Promise.all([...ask.keys()].map(async (p) => {
+                const kept = await store.getCached('sbfh', p).catch(() => null);
+                if (!kept || !(kept.neg > now())) return;
+                negative.set(p, kept.neg);
+                for (const m of kept.pos || []) if (m && m.hash && m.until > now()) positive.set(m.hash, { type: m.type, until: m.until });
+                ask.delete(p);
+            }));
+            if (!ask.size) fromStore = true;
         }
         let failed = null;
         if (ask.size) {
@@ -411,6 +424,14 @@ function createSbLists({ http, store, key, on = () => true, sbKey = null, versio
                 for (const m of res.matches || []) {
                     const hash = Buffer.from((m.threat && m.threat.hash) || '', 'base64').toString('hex');
                     if (hash) positive.set(hash, { type: m.threatType, until: now() + (durationMs(m.cacheDuration) || 5 * 60 * 1000) });
+                }
+                if (store && typeof store.setCached === 'function') {
+                    const until = now() + neg;
+                    await Promise.all([...ask.keys()].map((p) => {
+                        const pos = [...positive].filter(([h, v]) => h.startsWith(p) && v.until > now()).map(([hash, v]) => ({ hash, type: v.type, until: v.until }));
+                        const keep = Math.max(until, ...pos.map(x => x.until)) - now();
+                        return store.setCached('sbfh', p, { neg: until, pos }, keep).catch(() => {});
+                    }));
                 }
                 if (positive.size + negative.size > 50000) { for (const [h, v] of positive) if (v.until <= now()) positive.delete(h); for (const [p, v] of negative) if (v <= now()) negative.delete(p); }
             } catch (e) { failed = e; }

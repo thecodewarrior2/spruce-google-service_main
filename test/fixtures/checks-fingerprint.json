@@ -1,5 +1,5 @@
 {
-  "checksLevel": 154,
-  "fingerprint": "9a3f0f1aec6970ddfa00971b9f6fb76503f18371deb38f91be7c3512f667f9eb",
-  "note": "Recorded by tools/checks-level.js --cosmetic: the AI model and link following note where their answer came from (Health → Performance), 0.6.243; nothing judged differently"
+  "checksLevel": 155,
+  "fingerprint": "7812c73d2b87c8c4d526d68d6f1b79da615218e9ee66fd79343f5b54a98606ef",
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

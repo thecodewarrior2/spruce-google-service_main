@@ -679,7 +679,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       service for what makes it suspicious, and marked Dangerous, Suspicious or Nothing unusual found, with what was
       found and its SHA-256; nothing is opened, shown or downloaded; docs/PRIVACY.md; (0.6.210) with the abuse.ch key
       and an AlienVault OTX key saved, each fingerprint is also looked up in MalwareBazaar and OTX, and a file they know
-      is Dangerous). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
+      is Dangerous; since 0.6.244 every email's attached files are looked up as they arrive too, and a known file is a
+      sign in the verdict: MalwareBazaar 5, OTX 4 with a malware family named, 3 without). Then what the AI reads, sentence by sentence (addresses keep only their domain), with what
       weighed most between the sentence of real text before and after it. When the whole email reads as genuine
       (under 50%), nothing is marked. Every sentence is shown; the first 40 are also scored on their own, and those
       the model's input leaves out (it keeps 60 sentences of a longer text: the first 40 and the last 20) are

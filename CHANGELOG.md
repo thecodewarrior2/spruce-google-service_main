@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.244: Every attachment looked up in MalwareBazaar and OTX; Safe Browsing's answers kept over an update
+
+- **Attachments on arrival.** Each attached file of every email (not inline pictures; up to 10 an email) now has its
+  fingerprint (SHA-256) looked up in **MalwareBazaar** (abuse.ch's whole database, with the abuse.ch key) and
+  **AlienVault OTX** (with an OTX key), as Inspect the attachments already did. Before, attachments were only matched
+  against MalwareBazaar's downloaded list of recent files.
+  - A file MalwareBazaar knows is a sign of 5. A file named in OTX community reports is a sign of 4 when they name a
+    malware family, 3 when they don't. A file a downloaded list already names isn't counted twice.
+  - Only the fingerprint is sent. Answers are kept in the service's database (30 days for a known file, a day before:
+    a fingerprint only matches the same bytes, so a known file stays known; an hour for an unknown one, which may be
+    reported later), so a campaign's copies, other instances and the service after an update don't ask again.
+  - Limits: 30 new fingerprints a minute to each service per instance (beyond that, only answers already kept are used);
+    a service that answers "too many requests" isn't asked on arrival for 15 minutes; an email waits at most 4 seconds
+    for the answers, and a later answer is kept for the next copy. Nothing is asked without a key.
+- **Safe Browsing's answers kept in the database.** When a link's fingerprint starts like a listed one, Google's answer
+  (by the fingerprint's start, never the link) was kept only in the instance's memory, so a restart or an update asked
+  Google again. It is now kept in the database too, for as long as Google says.
+- **Settings → About: each service in one place.** Google Safe Browsing is only with the downloads (its lists are kept
+  here); a note under the lookups says what it asks Google and how many answers are kept. MalwareBazaar is only with
+  the lookups, where its row also says how many recent files were downloaded for it (the download's own row comes back
+  in the downloads, with its alert, if it misses one).
+- **Health → Performance → Answers reused** counts the attachment lookups.
+- **Judging:** the new signs change how emails with known-malware attachments are judged: the checks level is raised
+  (155), so recent delivered mail is checked again after the update.
+
 ## 0.6.243: Health → Performance: what is working and how well
 
 - A new page, **Health → Performance**, over the last 14 days, with five figures:

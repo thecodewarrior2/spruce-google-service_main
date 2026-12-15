@@ -637,7 +637,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         out.abusech.malwareBazaar = !!(out.abusech.saved);
         // (0.6.216) How many looked-up answers each service has remembered right now (the shared cache).
         const countC = async (p) => (store.countCached ? await store.countCached(p).catch(() => null) : null);
-        out.remembered = { spamhaus: await countC('sh|'), safeBrowsing: await countC('sb|'), cloudflare: await countC('cf|'),
+        out.remembered = { spamhaus: await countC('sh|'), safeBrowsing: await Promise.all([countC('sb|'), countC('sbfh|')]).then(([a, b]) => (a == null && b == null ? null : (a || 0) + (b || 0))), cloudflare: await countC('cf|'),
             malwareBazaar: await countC('hash|mb|'), otx: await countC('hash|otx|') };
         return out;
     };
