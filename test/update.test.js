@@ -208,7 +208,11 @@ test('install.sh makes the spruce-update job: a Cloud Build as spruce-updater wi
         assert.deepEqual(build.steps.map(s => s.id), ['where', 'download', 'check', 'pick', 'image', 'deploy', 'finish']);
         assert.match(build.steps[0].args[1], /documents\/state\/updateRequest/);
         assert.match(build.steps[0].args[1], /\$\{u:-https:\/\/github\.com\/district-test\/releases\}/, 'settings.env\'s when the request names none');
-        assert.match(build.steps[1].args[1], /^git clone -q "\$\(cat \/workspace\/releases-url\)" \/workspace\/release$/);
+        // (0.6.247) With the release repository token when one is saved (github.com only), else as before; the token's file deleted.
+        assert.match(build.steps[1].args[1], /^u=\$\(cat \/workspace\/releases-url\); f=\/workspace\/\.releases-token;/);
+        assert.match(build.steps[1].args[1], /rm -f \$f; \[ -n "\$ok" \] \|\| git clone -q "\$u" \/workspace\/release$/);
+        assert.match(calls, /secrets add-iam-policy-binding spruce-releases-token --member=serviceAccount:spruce-updater@test-proj\.iam\.gserviceaccount\.com --role=roles\/secretmanager\.secretAccessor/);
+        assert.doesNotMatch(calls, /secrets add-iam-policy-binding spruce-(?!releases-token)[\w-]+ --member=serviceAccount:spruce-updater/, 'no other secret');
         assert.ok(build.steps[2].env.includes('BUILD=$BUILD_ID'), 'Cloud Build fills in its own id');
         assert.match(fs.readFileSync(path.join(sb.fake, 'env-spruce-admin.yaml'), 'utf8'), /^UPDATE_JOB: "projects\/test-proj\/locations\/us-east1\/jobs\/spruce-update"$/m);
         assert.match(fs.readFileSync(path.join(sb.fake, 'env-spruce-admin.yaml'), 'utf8'), /^RELEASES_REPO: "https:\/\/github\.com\/district-test\/releases"$/m);

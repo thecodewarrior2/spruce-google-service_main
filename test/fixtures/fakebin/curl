@@ -2,14 +2,15 @@
 # A stand-in for curl (test/install.test.js): the Firestore REST calls deploy/clear-data.sh makes.
 # Logs every call, answers what FAKE_BRAKE and FAKE_HELD say, and keeps the Activity entry it is sent.
 echo "curl $*" >> "$FAKE_LOG"
-method=GET url='' body='' out='' fmt=''
+method=GET url='' body='' out='' fmt='' hdr=''
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift ;;
     -d | --data) body="$2"; shift ;;
     -o) out="$2"; shift ;;
     -w) fmt="$2"; shift ;;
-    -H) shift ;;
+    -D) hdr="$2"; shift ;;
+    -H) case "$2" in @*) [ ! -f "${2#@}" ] || { grep -q '^Authorization: Bearer ' "${2#@}" && echo auth-file >> "$FAKE_DIR/github-auth"; } ;; esac; shift ;;
     http*://*) url="$1" ;;
   esac
   shift
@@ -53,6 +54,12 @@ case "$method $url" in
     echo "[$rows]" ;;
   "POST "*/documents/events) printf '%s' "$body" > "$FAKE_DIR/event.json"; echo '{"name":"projects/test-proj/databases/(default)/documents/events/x1"}' ;;
   "DELETE "*/state/installedAt) echo '{}' ;;
+  "GET https://api.github.com/"*)   # (deploy/set-releases-token.sh) FAKE_GITHUB: the HTTP code; FAKE_EXPIRES: the expiry header
+    code="${FAKE_GITHUB:-200}"
+    [ -z "$hdr" ] || { printf 'HTTP/2 %s\r\n' "$code"; [ -z "${FAKE_EXPIRES:-}" ] || printf 'github-authentication-token-expiration: %s\r\n' "$FAKE_EXPIRES"; } > "$hdr"
+    [ -z "$out" ] || echo '{}' > "$out"
+    [ -z "$fmt" ] || printf '%s' "$code" ;;
+  "PATCH "*/state/releasesToken*) printf '%s' "$body" > "$FAKE_DIR/state-${url##*/state/}.json"; echo '{}' ;;
   "DELETE "*/state/policy-*) [ "${FAKE_DELETE:-ok}" = ok ] || { echo '{"error":{"code":403}}'; exit 22; }; echo '{}' ;;
   *) echo "unexpected: curl $method $url" >&2; exit 2 ;;
 esac

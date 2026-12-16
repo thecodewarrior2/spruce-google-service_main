@@ -26,7 +26,25 @@ version() { sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$1/package.json" | hea
 command -v git >/dev/null || fail "git is not installed (use Cloud Shell)."
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 echo "Getting the newest approved version from $RELEASES ..."
-git clone --quiet --depth 1 "$RELEASES" "$TMP/release" 2>"$TMP/err" || fail "couldn't download it: $(tail -1 "$TMP/err")"
+# (0.6.247) A private GitHub release repository: with the token kept in Secret Manager (spruce-releases-token; set on
+# Settings → Update or with bash deploy/set-releases-token.sh), read with your own Cloud Shell sign-in. Given to git
+# in its environment (never on a command line, in the address or on the screen) and sent to github.com only.
+PROJECT_ID="$(sed -n 's/^[[:space:]]*PROJECT[[:space:]]*=[[:space:]]*//p' deploy/settings.env | tr -d '\r"' | tail -1 | sed 's/[[:space:]]*$//')"
+TOKEN=""
+case "$RELEASES" in https://github.com/*)
+    if [ -n "$PROJECT_ID" ] && command -v gcloud >/dev/null; then TOKEN="$(gcloud secrets versions access latest --secret=spruce-releases-token --project="$PROJECT_ID" 2>/dev/null || true)"; fi ;;
+esac
+cloned=""
+if [ -n "$TOKEN" ]; then
+    echo "(with the release repository token from Secret Manager)"
+    # (added after any git settings already in the environment; export is part of bash: nothing on a command line)
+    if ( n="${GIT_CONFIG_COUNT:-0}"; export GIT_CONFIG_COUNT=$((n + 1)) "GIT_CONFIG_KEY_$n=http.https://github.com/.extraheader" \
+            "GIT_CONFIG_VALUE_$n=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+         git clone --quiet --depth 1 "$RELEASES" "$TMP/release" 2>"$TMP/err" ); then cloned=1
+    else echo "GitHub refused the release repository token, or it doesn't cover $RELEASES: trying without it. (Replace it: bash deploy/set-releases-token.sh)"; rm -rf "$TMP/release"; fi
+fi
+TOKEN=""
+[ -n "$cloned" ] || git clone --quiet --depth 1 "$RELEASES" "$TMP/release" 2>"$TMP/err" || fail "couldn't download it: $(tail -1 "$TMP/err")$(case "$RELEASES" in https://github.com/*) echo " (a private repository needs a read-only token: bash deploy/set-releases-token.sh)";; esac)"
 NEW="$(version "$TMP/release")" CUR="$(version .)"
 [ -n "$NEW" ] || fail "the download has no version (no package.json)."
 if [ "$NEW" = "$CUR" ]; then echo "This folder is already $CUR, the newest approved version. To deploy it again: bash deploy/install.sh"; exit 0; fi

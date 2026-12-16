@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.247: The release repository can be private: a read-only GitHub token, emailed before it expires
+
+- **Settings → Update → Release repository token** (new). For a **private** GitHub release repository: a read-only
+  token lets the Update page, the update job and `bash deploy/update.sh` read it. A public repository needs none, and
+  works as before. Make a **fine-grained** token on GitHub for the release repository alone, with **Contents:
+  Read-only** and an expiry date (a classic `ghp_` token works too, but reads every repository its owner can: the page
+  says so).
+- **Write-only and tested first.** The token is tried with GitHub (the repository's newest commit) before it is saved;
+  only one that works is kept, in Secret Manager (`spruce-releases-token`), and the old one is destroyed. The page shows
+  whether one is saved, who saved it and when, its kind, when it expires and whether GitHub accepts it, never the
+  token. It is never kept in the dashboard's records, a settings backup, Activity or the logs, and is sent to GitHub only.
+- **Replace it on the page** (with the project ID), or in Cloud Shell: `bash deploy/set-releases-token.sh` (it asks for
+  the token without showing it; `--remove` destroys every copy). Replacing or removing it is **emailed to the admins**
+  (alert `release-token`).
+- **Emailed before it expires:** 14 days and 3 days before, and once it has expired; also when GitHub refuses it or it
+  doesn't cover the repository. Each once per token. The page shows a red notice too.
+- **The update job** reads the token from Secret Manager into a file only the build can read, gives it to git in its
+  environment (never on a command line, in the address or the log), sends it to `github.com` only and deletes it right
+  after the download. A token GitHub refuses is tried once without, so a public repository still updates.
+- **Install from Cloud Shell** (`bash deploy/update.sh`): it makes the secret, lets the update job's account read it
+  (that secret only), and gives the services its name (`RELEASES_TOKEN_SECRET`). `installLevel` 13. Then save the token,
+  and only then make the release repository private.
+
 ## 0.6.246: An allowed link site no longer hides a phishing listing of its own subdomains
 
 - **Settings → Sender lists → Link sites** is for a site a phishing list flagged by mistake. A big site listed whole (a

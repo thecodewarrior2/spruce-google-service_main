@@ -10,7 +10,7 @@ repo_problem() {
     [ -n "$s" ] || { echo "it is empty"; return; }
     case "$s" in
         *[[:space:]]*) echo "it has a space in it" ;;
-        *@*) echo "it has a name or password in it (use a public repository)" ;;
+        *@*) echo "it has a name or password in it (for a private GitHub repository, set a token instead: bash deploy/set-releases-token.sh)" ;;
         *'?'* | *'#'*) echo "it has a ? or # part" ;;
         https://*/*) ;;
         http://*) echo "only https:// addresses are used" ;;

@@ -172,7 +172,11 @@ LU_SECRET=spruce-lumu-key
 FT_SECRET=spruce-ftc-key
 # 0.6.210: and AlienVault OTX's key (Settings → Threat feeds → OTX: known-malware lookups of a file's fingerprint).
 OT_SECRET=spruce-otx-key
-for sec in "$SB_SECRET" "$SH_SECRET" "$AC_SECRET" "$LU_SECRET" "$FT_SECRET" "$OT_SECRET"; do
+# 0.6.247: and a read-only GitHub token for a private release repository (Settings → Update → Release repository
+# token, or bash deploy/set-releases-token.sh). The update job's account (spruce-updater) may read it, on this
+# secret only: the update build downloads the release with it.
+RT_SECRET=spruce-releases-token
+for sec in "$SB_SECRET" "$SH_SECRET" "$AC_SECRET" "$LU_SECRET" "$FT_SECRET" "$OT_SECRET" "$RT_SECRET"; do
     gcloud secrets describe "$sec" >/dev/null 2>&1 || retry gcloud secrets create "$sec" --replication-policy=automatic --quiet >/dev/null
     for r in roles/secretmanager.secretAccessor roles/secretmanager.secretVersionAdder roles/secretmanager.secretVersionManager; do
         retry gcloud secrets add-iam-policy-binding "$sec" --member="serviceAccount:$SA_RUN" --role="$r" --condition=None --quiet >/dev/null
@@ -203,6 +207,7 @@ retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_UPDATER" --role=roles/logging.logWriter --condition=None --quiet >/dev/null
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_UPDATER" --role=roles/datastore.user --condition=None --quiet >/dev/null
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_UPDATER" --member="serviceAccount:$SA_UPDATER" --role=roles/iam.serviceAccountUser --quiet >/dev/null
+retry gcloud secrets add-iam-policy-binding "$RT_SECRET" --member="serviceAccount:$SA_UPDATER" --role=roles/secretmanager.secretAccessor --condition=None --quiet >/dev/null
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_RUN" --member="serviceAccount:$SA_UPDATER" --role=roles/iam.serviceAccountUser --quiet >/dev/null
 # (Cloud Scheduler signs the job's call to Cloud Build as spruce-updater: needed explicitly in older projects.)
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_UPDATER" --member="serviceAccount:service-$NUMBER@gcp-sa-cloudscheduler.iam.gserviceaccount.com" --role=roles/iam.serviceAccountTokenCreator --quiet >/dev/null
@@ -288,7 +293,7 @@ WORKER_AUD="https://spruce-worker-$NUMBER.$REGION.run.app"
 IAP_AUD="/projects/$NUMBER/locations/$REGION/services/spruce-admin"
 COMMON=(MODE "$MODE" ORG_DOMAINS "$ORG_DOMAINS" DELEGATED_SA "$SA_DELEGATE" AI_MOVE_THRESHOLD "$AI_MOVE_THRESHOLD" AI_SUSPICIOUS_THRESHOLD "$AI_SUSPICIOUS_THRESHOLD" ALLOW_DOMAINS "$ALLOW_DOMAINS" ALLOW_ADDRESSES "$ALLOW_ADDRESSES" BRAKE_PER_HOUR "$BRAKE_PER_HOUR" CAMPAIGN_HOLD_AFTER "$CAMPAIGN_HOLD_AFTER"
     RETENTION_DAYS "$RETENTION_DAYS" TIME_ZONE "$TZ_NAME" GOOGLE_CLOUD_PROJECT "$PROJECT" CLOUD_RUN_REGION "$REGION" DASHBOARD_URL "https://spruce-admin-$NUMBER.$REGION.run.app"
-    SAFE_BROWSING_SECRET "projects/$PROJECT/secrets/$SB_SECRET" SPAMHAUS_SECRET "projects/$PROJECT/secrets/$SH_SECRET" ABUSECH_SECRET "projects/$PROJECT/secrets/$AC_SECRET" LUMU_SECRET "projects/$PROJECT/secrets/$LU_SECRET" FTC_SECRET "projects/$PROJECT/secrets/$FT_SECRET" OTX_SECRET "projects/$PROJECT/secrets/$OT_SECRET" AUDIT_DAYS "$AUDIT_DAYS" GAPS_ALERT_DAY "$GAPS_ALERT_DAY" GAPS_ALERT_MAILBOX "$GAPS_ALERT_MAILBOX" AUDIT_LOG "$([ "$AUDIT_LOG" = on ] && echo true || echo false)")
+    SAFE_BROWSING_SECRET "projects/$PROJECT/secrets/$SB_SECRET" SPAMHAUS_SECRET "projects/$PROJECT/secrets/$SH_SECRET" ABUSECH_SECRET "projects/$PROJECT/secrets/$AC_SECRET" LUMU_SECRET "projects/$PROJECT/secrets/$LU_SECRET" FTC_SECRET "projects/$PROJECT/secrets/$FT_SECRET" OTX_SECRET "projects/$PROJECT/secrets/$OT_SECRET" RELEASES_TOKEN_SECRET "projects/$PROJECT/secrets/$RT_SECRET" AUDIT_DAYS "$AUDIT_DAYS" GAPS_ALERT_DAY "$GAPS_ALERT_DAY" GAPS_ALERT_MAILBOX "$GAPS_ALERT_MAILBOX" AUDIT_LOG "$([ "$AUDIT_LOG" = on ] && echo true || echo false)")
 # Each service is labelled with its version and AI model's (deploy/upgrade.sh shows what changes).
 LABELS="spruce-version=$(echo "$VERSION" | tr '.' '-'),spruce-model=$(echo "${MODEL:-unknown}" | tr '.' '-'),spruce-install-level=$INSTALL_LEVEL"
 
@@ -394,6 +399,10 @@ job spruce-sync-feeds "23 * * * *" /tasks/sync-feeds --attempt-deadline=300s
 # Settings → Update runs this job; it starts a Cloud Build as spruce-updater with these steps, fixed
 # here: find where the update downloads from (0.6.9: the release repository the request names, which the
 # dashboard's setting decides; else RELEASES_REPO from settings.env), download it, then deploy/cloud-update.sh
+# (0.6.247: with the release repository token when one is saved, for a private GitHub repository: read from
+# Secret Manager into a file only this build can read, given to git in its environment (never on a command line,
+# in the address or in the log), sent to github.com only, and deleted right after the download; a token GitHub
+# refuses is tried once without, so a public repository still updates)
 # from it. It also runs by itself once a
 # year, and then does nothing unless an admin asked for an update in the last 30 minutes.
 cat > "$TMP/update-build.json" <<EOF
@@ -403,8 +412,8 @@ cat > "$TMP/update-build.json" <<EOF
   "timeout": "2700s",
   "tags": ["spruce-update"],
   "steps": [
-    { "id": "where", "name": "gcr.io/cloud-builders/gcloud", "entrypoint": "bash", "args": ["-c", "u=\$(curl -sS --max-time 20 -H \"Authorization: Bearer \$(gcloud auth print-access-token)\" \"https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/state/updateRequest\" | python3 -c 'import json,sys,re; v=(json.load(sys.stdin).get(\"fields\",{}).get(\"value\") or {}).get(\"mapValue\",{}).get(\"fields\",{}); u=v.get(\"releases\",{}).get(\"stringValue\",\"\"); print(u if re.fullmatch(r\"https://[A-Za-z0-9.-]+/[A-Za-z0-9._~%/-]+\", u) else \"\")' 2>/dev/null); echo \"\${u:-$RELEASES}\" > /workspace/releases-url; echo \"Downloading from \$(cat /workspace/releases-url)\""] },
-    { "id": "download", "name": "gcr.io/cloud-builders/git", "entrypoint": "bash", "args": ["-c", "git clone -q \"\$(cat /workspace/releases-url)\" /workspace/release"] },
+    { "id": "where", "name": "gcr.io/cloud-builders/gcloud", "entrypoint": "bash", "args": ["-c", "u=\$(curl -sS --max-time 20 -H \"Authorization: Bearer \$(gcloud auth print-access-token)\" \"https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/state/updateRequest\" | python3 -c 'import json,sys,re; v=(json.load(sys.stdin).get(\"fields\",{}).get(\"value\") or {}).get(\"mapValue\",{}).get(\"fields\",{}); u=v.get(\"releases\",{}).get(\"stringValue\",\"\"); print(u if re.fullmatch(r\"https://[A-Za-z0-9.-]+/[A-Za-z0-9._~%/-]+\", u) else \"\")' 2>/dev/null); echo \"\${u:-$RELEASES}\" > /workspace/releases-url; echo \"Downloading from \$(cat /workspace/releases-url)\"; (umask 077; gcloud secrets versions access latest --secret=$RT_SECRET --project=$PROJECT > /workspace/.releases-token 2>/dev/null) || true; [ -s /workspace/.releases-token ] && echo 'With the release repository token (Secret Manager: $RT_SECRET).' || rm -f /workspace/.releases-token"] },
+    { "id": "download", "name": "gcr.io/cloud-builders/git", "entrypoint": "bash", "args": ["-c", "u=\$(cat /workspace/releases-url); f=/workspace/.releases-token; ok=; if [ -s \$f ]; then case \$u in https://github.com/*) GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic \$(printf 'x-access-token:%s' \"\$(cat \$f)\" | base64 -w0)\" git clone -q \"\$u\" /workspace/release && ok=1 || { echo 'GitHub refused the release repository token, or it does not cover this repository: trying without it.'; rm -rf /workspace/release; } ;; esac; fi; rm -f \$f; [ -n \"\$ok\" ] || git clone -q \"\$u\" /workspace/release"] },
     { "id": "check", "name": "gcr.io/cloud-builders/gcloud", "entrypoint": "bash", "args": ["/workspace/release/deploy/cloud-update.sh", "check"], "env": ["PROJECT=$PROJECT", "REGION=$REGION", "BUILD=\$BUILD_ID"] },
     { "id": "pick", "name": "gcr.io/cloud-builders/git", "entrypoint": "bash", "args": ["/workspace/release/deploy/cloud-update.sh", "pick"], "env": ["PROJECT=$PROJECT", "REGION=$REGION"] },
     { "id": "image", "name": "gcr.io/cloud-builders/docker", "entrypoint": "bash", "args": ["/workspace/release/deploy/cloud-update.sh", "image"], "env": ["PROJECT=$PROJECT", "REGION=$REGION"] },

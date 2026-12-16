@@ -260,6 +260,9 @@ function loadConfig(env = process.env) {
         // deploy/update.sh, the update job) and the AI model's files. No default: each installation names its own
         // (deploy/settings.env; also Settings → Update → Repositories).
         releasesRepo: String(env.RELEASES_REPO || '').trim(),
+        // (0.6.247) Secret Manager's secret for a read-only GitHub token, for a private release repository (made by
+        // install.sh: spruce-releases-token; the token is set on Settings → Update or with deploy/set-releases-token.sh).
+        releasesTokenSecret: env.RELEASES_TOKEN_SECRET || '',
         modelRepo: String(env.MODEL_REPO || '').trim()
     });
 }

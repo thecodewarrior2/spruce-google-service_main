@@ -375,6 +375,28 @@ When it finishes, it prints the **dashboard address**.
 
 Your settings, records and the Admin console steps carry over.
 
+### A private release repository (0.6.247)
+
+The release repository can be private, with a read-only GitHub token (a public one needs none):
+
+1. Install 0.6.247 or later from Cloud Shell first, while the repository is still public (`bash deploy/update.sh`): it
+   makes the secret `spruce-releases-token` and lets the update job read it.
+2. On GitHub: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   Repository access: **Only select repositories**, the release repository alone. Permissions: **Contents: Read-only**.
+   Give it an expiry date.
+3. Save it on **Settings → Update → Release repository token** (with the project ID), or in Cloud Shell:
+
+   ```bash
+   bash deploy/set-releases-token.sh
+   ```
+
+   It is tested with GitHub first; only a token that works is saved (in Secret Manager), and the old one is destroyed.
+4. Only then make the release repository private. The admins are emailed 14 and 3 days before the token expires (and
+   when GitHub refuses it): replace it the same way. `bash deploy/set-releases-token.sh --remove` destroys every copy.
+
+`bash deploy/update.sh` uses the token too (read with your own Cloud Shell sign-in). The model repository
+(`MODEL_REPO`) stays public: the image build downloads the model without a password.
+
 ### Upgrading to 0.6.9 (your repositories)
 
 From 0.6.9 each installation names the two repositories it downloads from, in `deploy/settings.env`:

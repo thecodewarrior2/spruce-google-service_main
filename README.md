@@ -1025,6 +1025,9 @@ The last command writes `build/mockup.html`, a single file to share the look and
   changed on the dashboard (Settings → Update → Repositories) without installing again: a change needs the project
   ID, a ticked box and your own address, and is emailed as an alert, because the release repository decides what
   code an update installs.
+- **A private release repository** (0.6.247): save a read-only GitHub token on Settings → Update → Release repository
+  token (or `bash deploy/set-releases-token.sh`). Kept in Secret Manager, never shown again; the admins are emailed
+  14 and 3 days before it expires, when GitHub refuses it, and when it is replaced (`docs/INSTALL.md`).
 - **`deploy/update.sh`** upgrades to the newest approved version (from your release repository), with no
   zip to upload. Each version brings its own AI model; the upgrade says when the model changes. Most
   versions can also be installed from the dashboard (Settings → Update), which runs

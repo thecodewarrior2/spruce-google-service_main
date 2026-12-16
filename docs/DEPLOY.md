@@ -52,7 +52,7 @@ what that needs:
   `spruce-run`: `roles/secretmanager.secretAccessor`, `roles/secretmanager.secretVersionAdder` and
   `roles/secretmanager.secretVersionManager`;
 - `SAFE_BROWSING_SECRET=projects/PROJECT/secrets/spruce-safe-browsing-key`, `SPAMHAUS_SECRET=…/spruce-spamhaus-key` and
-  `ABUSECH_SECRET=…/spruce-abusech-key`, `LUMU_SECRET=…/spruce-lumu-key`, `FTC_SECRET=…/spruce-ftc-key`, `OTX_SECRET=…/spruce-otx-key` on both services.
+  `ABUSECH_SECRET=…/spruce-abusech-key`, `LUMU_SECRET=…/spruce-lumu-key`, `FTC_SECRET=…/spruce-ftc-key`, `OTX_SECRET=…/spruce-otx-key` on both services; (0.6.247) `RELEASES_TOKEN_SECRET=…/spruce-releases-token`, which `spruce-updater` may read too (the update's download from a private release repository).
 
 The key is tried with Google before it is saved, kept only in Secret Manager, and never shown again. To make
 a key from Cloud Shell instead of the console (paste what it prints on Settings → Safe Browsing):
@@ -269,7 +269,8 @@ Creator** on `spruce-invoker`. Check Google's push-authentication docs.)
 `deploy/install.sh` sets this up; doing it by hand is possible but not needed. The pieces:
 
 - **The dashboard** reads the newest commit on `spruce-google-service_main`'s main branch from GitHub,
-  anonymously (`RELEASES_REPO`: GitHub's or GitLab's API), with that commit's `package.json`, `CHANGELOG.md` and
+  anonymously (`RELEASES_REPO`: GitHub's or GitLab's API; 0.6.247: with the release repository token when one is
+  saved, for a private GitHub repository), with that commit's `package.json`, `CHANGELOG.md` and
   `vendor/spruce/VENDOR.json`. When an admin clicks **Update to …** (with I agree, the project ID and
   their own email address), it writes `state/updateRequest` (the version, the exact commit, who, when)
   and runs the `spruce-update` job (`UPDATE_JOB`). It needs no new role: `spruce-run` already has
@@ -400,6 +401,7 @@ Those changes are kept in Firestore (`state/policy-<key>`) and read by both serv
 | `CLOUDFLARE_THREATS` | `true` | Cloudflare Security DNS for link sites and sender domains |
 | `SAFE_BROWSING_SECRET` | set by install.sh | the Secret Manager secret holding the Safe Browsing API key that an admin saves on Settings → Safe Browsing (0.5.23) |
 | `SAFE_BROWSING`, `SAFE_BROWSING_KEY` | `false`, none | Google Safe Browsing for links: off by default. Turned on and off on Settings → Safe Browsing; `SAFE_BROWSING=true` with `SAFE_BROWSING_KEY` is the older way, for an install without the secret |
+| `RELEASES_TOKEN_SECRET` | set by install.sh | (0.6.247) the Secret Manager secret (`spruce-releases-token`) holding the read-only GitHub token for a private release repository (Settings → Update → Release repository token, or `deploy/set-releases-token.sh`) |
 | `SPAMHAUS_SECRET`, `ABUSECH_SECRET`, `LUMU_SECRET`, `FTC_SECRET`, `OTX_SECRET` | set by install.sh | the Secret Manager secrets holding the keys an admin saves on Settings → Spamhaus, Settings → abuse.ch (0.5.37), Settings → Lumu (0.6.132), Settings → FTC reported numbers (0.6.199) and Settings → Threat feeds → AlienVault OTX (0.6.210) |
 | `SPAMHAUS`, `ABUSECH`, `LUMU` | `false` | Spamhaus's DQS lookups, abuse.ch's lists and Lumu's incidents (0.6.132): off by default; turned on and off on their Settings pages (policy settings) once a key is saved |
 | `SPAMHAUS_DAILY_MAX` | `90000` | Spamhaus lookups a day at most, for every instance together, 1,000 to 100,000 (the free service's fair use is 100,000) |

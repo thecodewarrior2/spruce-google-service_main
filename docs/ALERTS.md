@@ -306,6 +306,18 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** in Cloud Shell, from the folder you installed or last upgraded from, `bash deploy/update.sh`.
   Until then, Settings → Update installs nothing.
 
+### The release repository token (`release-token`)
+
+- **When:** (0.6.247) an admin replaced or removed the read-only GitHub token for a private release repository
+  (Settings → Update → Release repository token); the token expires in 14 days, in 3 days, or has expired; or GitHub
+  refused it or it doesn't cover the release repository. Each warning once per token.
+- **What it means:** without a working token, Settings → Update can't read the versions of a private release
+  repository, and updates can't download them. A replacement nobody in your team made is a warning: the token decides
+  nothing about what is installed (the release repository does), but check who has access to the dashboard.
+- **What to do:** make a new fine-grained token on GitHub (the release repository alone, Contents: Read-only, an expiry
+  date) and save it on Settings → Update → Release repository token, or with `bash deploy/set-releases-token.sh` in
+  Cloud Shell.
+
 ### Where updates come from was changed (`repos`)
 
 - **When:** an admin changed the release repository (where Settings → Update and the update job get new versions) or

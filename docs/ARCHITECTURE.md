@@ -854,6 +854,13 @@ Their data is never exported for retraining: their terms don't allow it to train
   admin can change that repository on the dashboard (Settings → Update → Repositories): the job's steps stay fixed and
   read it from the update request; the change needs the project ID, a ticked box and the admin's own address, and is
   an alert, because the release repository decides what code an update installs.
+- **A private release repository** (0.6.247, `src/release-token.js`): a read-only GitHub token in Secret Manager
+  (`spruce-releases-token`). `spruce-run` may read, add and destroy versions of that secret (the page's Replace and
+  Remove); `spruce-updater` may only read it (the build's download). The dashboard sends it to `api.github.com` only;
+  the build gives it to git in its environment for `github.com` only and deletes the file after the download.
+  Firestore holds only `state/releasesTokenKey` (saved, version, by, at) and `state/releasesTokenExpiry`. Replacing it
+  needs the project ID and is an alert; so are its expiry (14 and 3 days before, and after) and GitHub refusing it,
+  each once per token.
 - **The page itself:** a strict Content Security Policy (no inline scripts, nothing from elsewhere), no
   framing, `no-store`; every change is a POST with a custom header, which a page on another site can't send.
 - **Little kept.** No email bodies or attachments; subjects and the AI's quotes can be turned off; senders as

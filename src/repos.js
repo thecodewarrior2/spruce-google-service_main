@@ -22,7 +22,7 @@ function problem(input) {
     let u;
     try { u = new URL(s); } catch (e) { return 'It isn\'t a web address (https://…).'; }
     if (u.protocol !== 'https:') return 'Only https:// addresses are used.';
-    if (u.username || u.password) return 'It has a name or password in it: use a public repository instead (no secret is ever stored here).';
+    if (u.username || u.password) return 'It has a name or password in it: never put one in an address. For a private GitHub repository, save a read-only token in Settings → Update → Release repository token instead.';
     if (u.search || u.hash) return 'It has a ? or # part: give the repository\'s address alone.';
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname)) return 'Its server name isn\'t a public domain.';
     if (!/^\/[\w.~%-]+(\/[\w.~%-]+)*\/?$/.test(u.pathname)) return 'Its path isn\'t a repository\'s (letters, digits, - _ . ~ and /).';

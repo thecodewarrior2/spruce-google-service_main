@@ -3940,6 +3940,11 @@ class Service {
             try { const m = await require('./update').checkManualInstall({ cfg: this.cfg, store: this.store, releases: this.releases, cloudrun: this.cloudrun || null, alert: (t) => this.alert('update-manual', t) }); if (m) out.manualInstall = m.manual.version; }
             catch (e) { /* GitHub not reachable: the page says so */ }
         }
+        // (0.6.247) The release repository token (src/release-token.js): 14 and 3 days before it expires, and when it
+        // has, the admins are emailed, each once per token.
+        if (this.releaseToken) {
+            try { const w = await this.releaseToken.checkExpiry(); if (w) out.releaseToken = w; } catch (e) { this.log.error('the release repository token:', String(e.message || e).slice(0, 200)); }
+        }
         // (0.5.53) Watches the daily renewal didn't get to (a whole domain of 10,000 mailboxes, just switched to, or
         // back): continued here each hour, with what is left of the request's time. While switched off, only the
         // mailboxes Gmail hasn't yet been told to stop for are continued.

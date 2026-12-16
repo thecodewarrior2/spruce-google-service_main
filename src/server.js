@@ -45,6 +45,7 @@ const A = require('./dashboard/aggregate');
 const spruce = require('./engine/spruce');
 const training = require('./training');
 const { createReleases, parseChangelog, modelSourceOf } = require('./releases');
+const { createReleaseToken } = require('./release-token');
 const repos = require('./repos');
 const { updateInfo, startUpdate, checkNow } = require('./update');
 const { suspiciousWhy, rulesOnlyVerified, strictKinds } = require('./policy');
@@ -208,9 +209,17 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // (0.6.9) The approved versions from the release repository set now (settings.env or the dashboard): a new
     // reader when it changes.
     let releasesSource = null;
+    // (0.6.247) The token for a private release repository (src/release-token.js): in Secret Manager when install.sh
+    // made the secret (RELEASES_TOKEN_SECRET); in the demo, kept in this process (GitHub never asked).
+    let releaseToken = service && service.releaseToken ? service.releaseToken : null;
+    if (!releaseToken && store && (cfg.demo || cfg.releasesTokenSecret)) {
+        releaseToken = createReleaseToken({ store, secrets: cfg.demo ? require('./intel/sbkey').memorySecrets() : require('./secrets').createSecrets({ name: cfg.releasesTokenSecret }),
+            repo: () => cfg.releasesRepo, offline: !!cfg.demo, alert: service && typeof service.alert === 'function' ? (t) => service.alert('release-token', t) : null });
+        if (service && typeof service === 'object') service.releaseToken = releaseToken;
+    }
     if (!releases && !cfg.demo) {
         let cur = null;
-        const now = () => { if (!cur || cur.repoSet !== cfg.releasesRepo) { cur = createReleases({ repo: cfg.releasesRepo }); cur.repoSet = cfg.releasesRepo; } return cur; };
+        const now = () => { if (!cur || cur.repoSet !== cfg.releasesRepo) { cur = createReleases({ repo: cfg.releasesRepo, token: releaseToken }); cur.repoSet = cfg.releasesRepo; } return cur; };
         releasesSource = { reset: () => { cur = null; } };
         releases = { newest: (o) => now().newest(o), get CACHE_MS() { return now().CACHE_MS; }, get repo() { return now().repo; } };
     }
@@ -1368,7 +1377,34 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (0.6.9) With the two repositories (Settings → Update → Repositories): each one's value, settings.env's, and who changed it here.
         'GET /api/update': async (q) => Object.assign(await updateInfo({ cfg, store, releases: cfg.demo && q && q.get && q.get('manual') ? demoReleases({ manual: true }) : releases, cloudrun,
             alert: (t) => service.alert('update-manual', t) }), { repos: (() => { const p = service.policyInfo ? service.policyInfo() : {}; return { releasesRepo: p.releasesRepo || { value: cfg.releasesRepo }, modelRepo: p.modelRepo || { value: cfg.modelRepo } }; })(),
-            projectKnown: !!expectedProject(cfg) }),
+            projectKnown: !!expectedProject(cfg), demoProjectId: cfg.demo ? DEMO_PROJECT : null, releaseToken: releaseToken ? await releaseToken.status().catch(() => null) : { available: false, saved: null } }),
+        // (0.6.247) Settings → Update → Release repository token: a read-only GitHub token for a private release repository,
+        // tested with GitHub first, kept in Secret Manager only (never answered back or logged; older versions destroyed),
+        // or removed. The project ID typed in. Each is emailed to the admins.
+        'POST /api/update/token/save': async (q, body, admin) => {
+            if (!releaseToken) return { error: 'The token can\'t be saved from here yet: install this version from Cloud Shell once (bash deploy/update.sh); it sets up Secret Manager for it.', status: 409 };
+            const bad = await projectCheck(admin, body, 'the release repository token');
+            if (bad) return bad;
+            if (!once(`release-token:${admin.email}`)) return { error: 'Saved a moment ago.', status: 429 };
+            let saved;
+            try { saved = await releaseToken.save(String(body.token || ''), admin.email); }
+            catch (e) { lastAction.delete(`release-token:${admin.email}`); if (e.status) return { error: `${e.message} Nothing was changed.`, status: e.status }; throw new Error('saving the release repository token failed: ' + String(e.message || '').slice(0, 200)); }
+            if (releasesSource) releasesSource.reset();
+            const exp = saved.expiresAt ? `; GitHub says it expires on ${new Date(saved.expiresAt).toISOString().slice(0, 10)}` : saved.tested ? '; GitHub gives it no expiry date' : '';
+            await service.alert('release-token', `${admin.email} replaced the release repository token on the dashboard (a ${saved.kind} GitHub token, confirmed with the project ID${saved.tested ? '; GitHub accepted it for the release repository' : ''}${exp}). It is kept in Secret Manager; older copies were destroyed. If nobody in your team did this, check who has access to the dashboard.`, { by: admin.email });
+            return { saved: true, tested: saved.tested, releaseToken: await releaseToken.status() };
+        },
+        'POST /api/update/token/remove': async (q, body, admin) => {
+            if (!releaseToken) return { error: 'There is no token saved on the dashboard.', status: 409 };
+            const bad = await projectCheck(admin, body, 'the release repository token (remove it)');
+            if (bad) return bad;
+            if (!once(`release-token:${admin.email}`)) return { error: 'Changed a moment ago.', status: 429 };
+            try { await releaseToken.remove(admin.email); }
+            catch (e) { if (e.status) return { error: `${e.message} Nothing was changed.`, status: e.status }; throw new Error('removing the release repository token failed: ' + String(e.message || '').slice(0, 200)); }
+            if (releasesSource) releasesSource.reset();
+            await service.alert('release-token', `${admin.email} removed the release repository token on the dashboard (confirmed with the project ID): every copy in Secret Manager was destroyed. A private release repository can't be read until a token is saved again.`, { by: admin.email });
+            return { removed: true, releaseToken: await releaseToken.status() };
+        },
         'POST /api/update': async (q, body, admin) => startUpdate({ cfg, store, releases, scheduler, service, admin, body, expectedProject, wrong, cloudrun }),
         // Check again (0.5.38): GitHub asked now, at most once a minute for the whole dashboard (src/update.js).
         'POST /api/update/check': async (q, body, admin) => checkNow({ cfg, store, releases: cfg.demo && body && body.manual ? demoReleases({ manual: true }) : releases, cloudrun, admin: admin.email,

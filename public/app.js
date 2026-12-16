@@ -151,7 +151,7 @@
         '/api/training-export': 'Reading the emails for the retraining file (up to a minute)…', '/api/training-export/allow': 'Saving the setting…',
         '/api/phish-training/rule': 'Saving the rule…', '/api/phish-training/rule/edit': 'Saving the rule…', '/api/phish-training/rule/remove': 'Removing the rule…',
         '/api/phish-training/domains': 'Saving the domains…', '/api/settings-backup/export': 'Making the settings file…',
-        '/api/settings-backup/preview': 'Reading the settings file…', '/api/settings-backup/import': 'Importing the settings…', '/api/update': 'Starting the update…', '/api/update/check': 'Asking GitHub for the newest version…'
+        '/api/settings-backup/preview': 'Reading the settings file…', '/api/settings-backup/import': 'Importing the settings…', '/api/update': 'Starting the update…', '/api/update/check': 'Asking GitHub for the newest version…', '/api/update/token/save': 'Testing the token with GitHub…', '/api/update/token/remove': 'Removing the token…'
     };
     const busyWordsFor = (path) => BUSY_WORDS[String(path || '').split('?')[0]] || 'Sending it to the service…';
     function busyLabel() {
@@ -4141,6 +4141,7 @@
         else if (d.why) out.push(h('div', { class: `alert ${n && !d.newer.length ? 'good' : 'warning'}` }, h('div', { text: d.why })));
         if (d.demo) out.push(h('div', { class: 'small muted' }, 'Demo mode: ', demoManual ? h('a', { href: '#/update', text: 'show the made-up version that installs from here' }) : h('a', { href: '#/update?manual=1', text: 'show a made-up version that needs a manual install' }), '.'));
         if (d.repos) out.push(reposCard(d));
+        if (d.releaseToken) out.push(releaseTokenCard(d));
         const entry = (c) => h('article', { class: 'release' }, h('h3', { text: `${c.version}: ${c.title}` }), markdown(c.body));
         out.push(h('section', { class: 'card spaced' }, h('h2', { text: d.newer.length ? `What's new since ${d.installed.version}` : 'What\'s new' }),
             d.newer.length ? d.newer.map(entry) : h('div', { class: 'empty', text: n ? 'Nothing newer than the version installed.' : 'The approved versions couldn\'t be read.' }),
@@ -4202,12 +4203,66 @@
                 body.append(h('dt', { text: r.label }), h('dd', {}, h('div', {}, v ? h('code', { class: 'mid', text: v }) : h('b', { text: 'Not set' }), ' ', change),
                     h('div', { class: 'small muted', text: `${r.what}. ${src}` }), open === r.key ? repoForm(d, r, v, () => { open = null; draw(); }) : null));
             }
-            pageBusy = () => !!open;
+            pageBusy = () => !!open || tokenBusy();
         };
         draw();
         return h('section', { class: 'card spaced' }, h('h2', { text: 'Repositories' }),
             h('p', { class: 'sub', text: 'Where this installation downloads from. Neither has a default: use your own copies (a fork of the maintainer\'s, say), public so installations download without a password. A change applies at once, everywhere; deploy/settings.env keeps its own value for the next install from Cloud Shell.' }),
             body);
+    }
+    // (0.6.247) Settings → Update → Release repository token: a read-only GitHub token for a PRIVATE release repository.
+    // Write-only: the page shows whether one is saved, who saved it and when, its kind, when it expires and whether
+    // GitHub accepts it; never the token. Replacing it tests it with GitHub first and destroys the old one; replacing or
+    // removing it is emailed to the admins, and so are its expiry (14 and 3 days before) and GitHub refusing it.
+    let tokenBusy = () => false;   // (the token form being filled in: live updates wait)
+    function releaseTokenCard(d) {
+        const t = d.releaseToken || {}, hl = t.health;
+        const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+        const left = t.expiresAt ? Math.ceil((t.expiresAt - Date.now()) / 86400000) : null;
+        const expires = !t.saved ? null : !t.expiresAt ? 'No expiry date known (GitHub gave none, or it hasn\'t been asked yet).'
+            : left <= 0 ? `Expired on ${day(t.expiresAt)}.` : `${day(t.expiresAt)}, in ${left} day${left === 1 ? '' : 's'}. The admins are emailed 14 and 3 days before.`;
+        const github = !t.saved ? null : t.offline ? 'Demo mode: GitHub isn\'t asked.' : hl && !hl.ok ? `Refused ${when(hl.at)}: ${hl.error}` : hl ? `Accepted: last answer ${when(hl.at)}.` : 'Not asked yet.';
+        const bad = t.saved && ((hl && !hl.ok) || (left !== null && left <= 3));
+        const repo = String((d.repos && d.repos.releasesRepo && d.repos.releasesRepo.value) || '').trim();
+        const github_repo = /^(https:\/\/github\.com\/)?[\w.-]+\/[\w.-]+\/?$/.test(repo) || /^https:\/\/github\.com\//.test(repo);
+        const tokenInput = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'github_pat_…', 'aria-label': 'GitHub token', 'data-lpignore': 'true', 'data-1p-ignore': 'true' });
+        const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
+        const err = h('div', { class: 'policy-error', role: 'alert' });
+        const save = h('button', { class: 'btn primary', type: 'button', disabled: true }, t.saved ? 'Test and replace the token' : 'Test and save the token');
+        const ready = () => { save.disabled = !tokenInput.value.trim() || !project.value.trim(); };
+        tokenInput.addEventListener('input', ready); project.addEventListener('input', ready);
+        save.addEventListener('click', async () => {
+            err.textContent = ''; save.disabled = true; acting++; const bt = busyStart('Testing the token with GitHub…');
+            const token = tokenInput.value;
+            tokenInput.value = '';                                  // (not left in the page)
+            try {
+                const out = await api('/api/update/token/save', { method: 'POST', body: { token, projectId: project.value } });
+                toast(`${out.tested ? 'GitHub accepted the token for the release repository. ' : ''}It is saved in Secret Manager; the old one was destroyed. The admins are emailed about the change.`);
+                render();
+            } catch (e) { err.textContent = e.message; ready(); }
+            finally { acting--; busyEnd(bt); }
+        });
+        tokenBusy = () => !!tokenInput.value || !!project.value;
+        if (!d.repos) pageBusy = tokenBusy;
+        return h('section', { class: 'card spaced release-token' }, h('h2', { text: 'Release repository token' }),
+            h('p', { class: 'sub', text: 'Only for a private GitHub release repository: a read-only token lets this page, the update job and bash deploy/update.sh read it. A public repository needs none. The token is kept in Secret Manager (spruce-releases-token) and sent to GitHub only; it is never shown here again, kept in the dashboard\'s records, put in a settings backup or written to the logs.' }),
+            bad ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: 'The release repository token needs replacing. ' }), hl && !hl.ok ? github : expires)) : null,
+            h('dl', { class: 'kv' },
+                kvRow('Token', t.saved ? `Saved by ${t.saved.by}, ${when(t.saved.at)}${t.kind ? ` (${t.kind})` : ''}.` : !t.available ? 'Can\'t be saved here yet: install this version from Cloud Shell once (bash deploy/update.sh); it sets up Secret Manager for it.' : t.removed ? `None saved (removed by ${t.removed.by}, ${when(t.removed.at)}).` : 'None saved.'),
+                t.saved ? kvRow('Expires', expires) : null,
+                t.saved ? kvRow('GitHub', github) : null,
+                t.saved && t.kind === 'classic' ? kvRow('Kind', 'A classic token reads every repository its owner can: a fine-grained one, for the release repository alone, is safer.') : null),
+            t.available ? h('div', { class: 'spaced-top' }, h('h3', { text: t.saved ? 'Replace the token' : 'Add a token' }),
+                !github_repo && repo ? h('div', { class: 'alert warning', role: 'note' }, h('div', { text: 'The release repository isn\'t on GitHub: a token is only used with a GitHub repository.' })) : null,
+                h('div', { class: 'small muted', text: 'Make it on GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Repository access: Only select repositories, the release repository alone. Permissions: Contents, Read-only. Give it an expiry date. It is tested with GitHub first (the release repository\'s newest commit); only a token that works is saved.' }),
+                h('div', { class: 'policy-form sb-form' },
+                    h('label', { class: 'project' }, h('span', { text: 'Token' }), tokenInput),
+                    h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project),
+                    d.demoProjectId ? h('div', { class: 'small muted', text: `Demo mode: the project ID is ${d.demoProjectId}; any well-formed token (github_pat_ and 20 or more letters, say) is accepted, and nothing is sent anywhere.` }) : null,
+                    h('div', { class: 'actions' }, save), err),
+                t.saved ? h('div', { class: 'spaced-top' }, h('h3', { text: 'Remove the token' }),
+                    h('div', { class: 'small muted', text: 'Destroys every copy in Secret Manager. A private release repository can\'t be read until a token is saved again; a public one needs none.' }),
+                    confirmForm('Remove the token', '/api/update/token/remove', () => ({}), () => 'The token was removed: every copy destroyed. The admins are emailed about the change.')) : null) : null);
     }
     function repoForm(d, r, current, close) {
         const input = h('input', { type: 'url', value: current, placeholder: r.example, spellcheck: 'false', autocapitalize: 'off', 'aria-label': r.label, class: 'wide-input' });

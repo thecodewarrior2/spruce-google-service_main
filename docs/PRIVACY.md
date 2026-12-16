@@ -372,7 +372,11 @@ that commit's `package.json`, `CHANGELOG.md` and `VENDOR.json`. The dashboard do
 opened (kept 10 minutes), and from 0.5.24 the worker once an hour (its hourly job), to alert the admins when an
 approved version needs a manual install. It is read anonymously: no token, a plain User-Agent
 (`spruce-mail-protection`), nothing about your installation, users or mail. An update's build downloads
-the same repository from Cloud Build.
+the same repository from Cloud Build. (0.6.247) For a private GitHub release repository an admin may save a read-only
+token (Settings → Update → Release repository token): then these reads go to `api.github.com` with it (the files
+through its contents API), and the update's download to `github.com`. It is kept in Secret Manager only and sent to
+GitHub only; never shown again, logged, kept in Firestore or put in a settings backup. Firestore keeps that one is
+saved, who saved it and when, its kind and when GitHub says it expires.
 
 **The AI model** is downloaded when the image is built (install, `deploy/update.sh`, `deploy/upgrade.sh`,
 Settings → Update; not while the service runs): its files come from `raw.githubusercontent.com`, the

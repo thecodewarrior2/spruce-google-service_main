@@ -45,6 +45,10 @@ case "$a" in
   "logging sinks describe"*) [ "${FAKE_AUDIT_SINK:-none}" = exists ] || exit 1 ;;
   "monitoring policies list --filter=displayName=\"SPRUCE Mail Protection Service: Gmail's notifications are waiting\""*) [ "${FAKE_BACKLOG:-none}" = exists ] && echo projects/test-proj/alertPolicies/9 ;;
   "secrets describe"*) [ "${FAKE_SECRET:-none}" = exists ] || exit 1 ;;
+  "secrets versions add"*) cat > "$FAKE_DIR/secret-value"; echo "projects/123456789/secrets/spruce-releases-token/versions/7" ;;
+  "secrets versions list"*) printf '%s\n' ${FAKE_VERSIONS:-} ;;
+  "secrets versions destroy"*) ;;
+  "secrets versions access"*) [ -f "$FAKE_DIR/secret-value" ] && cat "$FAKE_DIR/secret-value" ;;
   "builds submit"*) [ "${FAKE_BUILD:-ok}" = ok ] || { echo "ERROR: build failed" >&2; exit 1; } ;;
 esac
 exit 0
