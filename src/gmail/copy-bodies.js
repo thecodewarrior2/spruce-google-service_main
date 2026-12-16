@@ -20,6 +20,11 @@
 // Kept in this instance's memory only (never in the store, never logged), for TTL_MS; at most MAX_ENTRIES bodies and
 // MAX_TOTAL bytes; only bodies of at least MIN_BYTES (a small email downloads quickly anyway). Headers are read first only
 // while a body is kept (active()), so ordinary mail costs nothing extra.
+// (0.6.252) And only while tries are left: a body newly kept allows TRIES header-first reads, and each copy found allows
+// TRIES more. Before, every email this instance read while any body was kept (20 minutes) had its headers read first, and
+// on one district 44,000 such reads found nothing (1,700 found a copy): a large email from inside sent to one reader, or
+// to a few, kept a body that no copy ever came for, and the mail of the next 20 minutes paid an extra Gmail read each.
+// A district-wide email's copies arrive together, so the tries go on while they keep coming, and stop soon after.
 
 const crypto = require('crypto');
 
@@ -28,6 +33,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_TOTAL = 48 * 1024 * 1024;
 const MAX_ENTRIES = 16;
 const TTL_MS = 20 * 60 * 1000;
+const TRIES = 25;
 
 // A raw email's header block and body (the bytes after the first empty line).
 function split(raw) {
@@ -111,7 +117,8 @@ class CopyBodies {
     constructor({ now = () => Date.now() } = {}) {
         this.now = now;
         this.kept = new Map();   // key → { body, at }
-        this.stats = { kept: 0, used: 0 };
+        this.stats = { kept: 0, used: 0, missed: 0 };
+        this.tries = 0;          // (0.6.252) header-first reads left before a copy is found or another body kept
     }
     total() { let n = 0; for (const e of this.kept.values()) n += e.body.length; return n; }
     prune() {
@@ -119,8 +126,8 @@ class CopyBodies {
         for (const [k, e] of this.kept) if (e.at < cut) this.kept.delete(k);
         while (this.kept.size > MAX_ENTRIES || (this.kept.size && this.total() > MAX_TOTAL)) this.kept.delete(this.kept.keys().next().value);
     }
-    // Whether a body is kept (headers are read first only then).
-    active() { this.prune(); return this.kept.size > 0; }
+    // Whether a body is kept and tries are left (headers are read first only then).
+    active() { this.prune(); return this.kept.size > 0 && this.tries > 0; }
     // An email downloaded whole: its body kept when it qualifies. Returns whether it was kept.
     remember(raw, orgDomains) {
         try {
@@ -131,6 +138,7 @@ class CopyBodies {
             this.kept.delete(k.key);
             this.kept.set(k.key, { body: Buffer.from(sp.body), at: this.now() });
             this.stats.kept++;
+            this.tries = Math.max(this.tries, TRIES);
             this.prune();
             return true;
         } catch (e) { return false; }
@@ -142,11 +150,12 @@ class CopyBodies {
             if (!this.kept.size || !Array.isArray(headers) || !headers.length) return null;
             const k = copyKey(pairsOf(headers), orgDomains);
             const e = k && this.kept.get(k.key);
-            if (!e) return null;
+            if (!e) { this.tries = Math.max(0, this.tries - 1); this.stats.missed++; return null; }
             this.stats.used++;
+            this.tries = Math.max(this.tries, TRIES);
             return Buffer.concat([Buffer.from(headers.map(lineOf).join('\r\n'), 'utf8'), Buffer.from('\r\n\r\n'), e.body]);
         } catch (err) { return null; }
     }
 }
 
-module.exports = { CopyBodies, copyKey, bodyHash, headerPairs, split, MIN_BYTES, TTL_MS, MAX_ENTRIES };
+module.exports = { CopyBodies, copyKey, bodyHash, headerPairs, split, MIN_BYTES, TTL_MS, MAX_ENTRIES, TRIES };

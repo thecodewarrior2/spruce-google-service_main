@@ -134,3 +134,27 @@ test('the pipeline: the second reader\'s copy reads its headers only, and is jud
     await outside.svc.checkMessageNow(B, 'x1', 1);
     assert.deepEqual(outside.gmail.rawCalls, ['a1', 'x1']);
 });
+
+test('(0.6.252) headers are read first only while tries are left: 25 after a body is kept, 25 more after each copy found', () => {
+    let t = 1e12;
+    const c = new CopyBodies({ now: () => t });
+    assert.equal(c.remember(email(A), ORG), true);
+    assert.equal(c.active(), true);
+    const other = metadataOf(email(B, { mid: '<something-else@maple-schools.example>' }));
+    for (let i = 0; i < 24; i++) { assert.equal(c.find(other, ORG), null); assert.equal(c.active(), true, `try ${i + 1}`); }
+    assert.equal(c.find(other, ORG), null);
+    assert.equal(c.active(), false, 'after 25 that found nothing: other mail is downloaded straight away');
+    assert.equal(c.stats.missed, 25);
+    // A copy of a newly kept body: tries again, and each copy found gives 25 more.
+    assert.equal(c.remember(email(A, { mid: '<winter-2@maple-schools.example>' }), ORG), true);
+    for (let i = 0; i < 20; i++) c.find(other, ORG);
+    assert.ok(c.find(metadataOf(email(B, { mid: '<winter-2@maple-schools.example>' })), ORG), 'the copy found');
+    for (let i = 0; i < 24; i++) c.find(other, ORG);
+    assert.equal(c.active(), true, 'still: the copy refilled the tries');
+    c.find(other, ORG);
+    assert.equal(c.active(), false);
+    // Past the 20 minutes, nothing is kept whatever the tries.
+    c.remember(email(A, { mid: '<winter-3@maple-schools.example>' }), ORG);
+    t += TTL_MS + 1;
+    assert.equal(c.active(), false);
+});

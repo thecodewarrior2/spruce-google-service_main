@@ -3941,7 +3941,8 @@
         const tried = C.reused + C.wasted;
         const cpCard = h('section', { class: 'card' }, h('h2', { text: 'Copies of district-wide email' }),
             h('p', { class: 'sub', text: 'While an instance holds the body of an email from inside, it reads only the headers of the next emails first. Reused: a copy whose body wasn\'t downloaded again. Read for nothing: headers read for an email that then had to be downloaded whole anyway (one small extra request each).' }),
-            C.on ? h('dl', { class: 'kv' }, kvRow('Bodies reused', num(C.reused)), kvRow('Headers read for nothing', num(C.wasted)), kvRow('Reused when tried', tried ? pct(C.reused / tried, 0) : '–'))
+            C.on ? [h('dl', { class: 'kv' }, kvRow('Bodies kept for copies', C.kept === undefined ? '–' : num(C.kept)), kvRow('Bodies reused', num(C.reused)), kvRow('Headers read for nothing', num(C.wasted)), kvRow('Reused when tried', tried ? pct(C.reused / tried, 0) : '–')),
+                h('p', { class: 'small muted', text: 'Since 0.6.252 the headers are read first only for the next 25 emails after a body is kept or a copy is found, so the headers read for nothing stay few.' })]
                 : h('p', { class: 'small muted', text: 'Turned off (COPY_BODIES=off on the worker).' }));
         // 4. Threat lists
         const ls = d.lists.filter(l => l.emails);

@@ -245,6 +245,7 @@ async function buildDemo({ now = Date.now(), cfg }) {
             await add('gmailTrouble_hang', k % 3); await add('gmailTrouble_busy', d === 4 ? 9 : k === 4 ? 1 : 0); await add('gmailTrouble_download', d === 9 ? 1 : 0);
             await add('checkFailed', d === 4 ? 3 : 0); await add('checkGaveUp', 0);
             await add('copyHeadersWasted', wd !== 0 && wd !== 6 && d % 3 === 0 ? 2 : 0);
+            await add('copyBodyKept', wd !== 0 && wd !== 6 && d % 3 === 0 ? 1 : 0);   // (0.6.252)
             const m = staff.length * n;
             await add('reuse_ai_memory', Math.round(m * 0.18)); await add('reuse_ai_fresh', Math.round(m * 0.82));
             await add('reuse_follow_memory', Math.round(m * 0.9)); await add('reuse_follow_store', Math.round(m * 0.35)); await add('reuse_follow_fresh', Math.round(m * 0.4));

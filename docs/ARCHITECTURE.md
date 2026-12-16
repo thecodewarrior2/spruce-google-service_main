@@ -911,6 +911,8 @@ Their data is never exported for retraining: their terms don't allow it to train
     exactly as if downloaded whole: no verdict is shared. Bodies of at least 32 KB, kept 20 minutes, at most 16 and 48 MB,
     in memory only; headers are read first only while one is kept. Outside bulk mail (a copy made for each reader) never
     matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`, shown on Health → Resources (0.6.242).
+    (0.6.252) Headers are read first only while tries are left: 25 after a body is kept, 25 more after each copy found
+    (`TRIES` in `src/gmail/copy-bodies.js`); bodies kept are counted as `copyBodyKept`.
   - **Health → Performance** (0.6.243, `src/dashboard/performance.js`, `GET /api/performance?days=7|14|35`; 0.6.250: its
     `about` says what the numbers were taken with, for the page's Download JSON): day counters written by the
     pipeline: `lat_0`…`lat_9` (arrival to verdict, `latBand`), `gmailTrouble_<hang|download|busy>` (the Gmail client's

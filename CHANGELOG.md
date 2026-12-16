@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.252: Copies of district-wide email: headers read first only while copies keep coming
+
+- **Fewer Gmail reads for nothing.** Since 0.6.241, while a worker instance held the body of a large email from inside (for
+  its copies in other mailboxes), it read the headers of every email it checked first, for 20 minutes. On one district,
+  44,000 such reads in two days found nothing, against 1,700 copies found: a large email from inside sent to one or a few
+  readers kept a body no copy ever came for, and every email of the next 20 minutes paid an extra Gmail read before it was
+  downloaded. Now a body newly kept allows the headers of the next 25 emails to be read first, and each copy found allows
+  25 more: a district-wide email's copies, which arrive together, are still found, and other mail is downloaded straight
+  away soon after. Copies are judged exactly as before.
+- **Health → Performance → Copies of district-wide email** shows the bodies kept for copies too (a new daily counter,
+  `copyBodyKept`), next to those reused and the headers read for nothing.
+- Nothing about how email is judged changes.
+
 ## 0.6.251: The dashboard is quick again: its saved copy is read and written in small steps, and Review counts as before
 
 - **Fixed: since 0.6.249 the dashboard's pages took up to a minute and timed out**, and its instances were restarted for

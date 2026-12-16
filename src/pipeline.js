@@ -1603,7 +1603,8 @@ class Service {
         if (!msg) {
             try { msg = await this.gmail.raw(user, id); }
             catch (e) { if (e instanceof GoogleApiError && e.status === 404) return null; throw e; } // deleted before it was read
-            if (copies) copies.remember(msg.raw, this.cfg.orgDomains);
+            // (0.6.252) A body kept for its copies: counted (Health → Performance: bodies kept, against copies found).
+            if (copies && copies.remember(msg.raw, this.cfg.orgDomains)) await this.count(this.dayOf(this.now()), 'copyBodyKept').catch(() => {});
         }
         // The service's own weekly summary (put in an admin's Inbox): never judged.
         if (isSummary(msg.raw)) return null;

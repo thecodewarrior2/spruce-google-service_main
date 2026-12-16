@@ -63,7 +63,9 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
     const troubleDays = days.map(d => { const t = by.get(d); return Object.assign({ day: d, failed: t.checkFailed || 0, gaveUp: t.checkGaveUp || 0 }, ...Object.keys(TROUBLE).map(k => ({ [k]: t[`gmailTrouble_${k}`] || 0 }))); });
     const trouble = { kinds: Object.entries(TROUBLE).map(([k, words]) => ({ kind: k, words, n: sum(`gmailTrouble_${k}`) })), failed: sum('checkFailed'), gaveUp: sum('checkGaveUp'), days: troubleDays };
     // 3. Copies
-    const copies = { on: copyBodies, reused: sum('copyBodyReused'), wasted: sum('copyHeadersWasted'), days: days.map(d => ({ day: d, reused: by.get(d).copyBodyReused || 0, wasted: by.get(d).copyHeadersWasted || 0 })) };
+    // (0.6.252) kept: bodies kept for their copies (copyBodyKept).
+    const copies = { on: copyBodies, reused: sum('copyBodyReused'), wasted: sum('copyHeadersWasted'), kept: sum('copyBodyKept'),
+        days: days.map(d => ({ day: d, reused: by.get(d).copyBodyReused || 0, wasted: by.get(d).copyHeadersWasted || 0, kept: by.get(d).copyBodyKept || 0 })) };
     // 4. Threat lists: a record matched a list when its signs or links name it ("listed as phishing by <list>").
     const names = [...new Set(listNames.filter(Boolean))];
     const lists = names.map(name => ({ name, emails: 0, phishing: 0, falseAlarms: 0, unanswered: 0 }));
