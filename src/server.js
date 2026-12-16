@@ -1290,11 +1290,18 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 cache.list(now - n * A.DAY).catch(() => []),
                 service.intel && service.intel.feeds ? service.intel.feeds.status().catch(() => []) : []
             ]);
-            const inDays = new Set(days);
-            return require('./dashboard/performance').performanceView({
-                stats, days, records: records.filter(r => inDays.has(A.dayIn(Number(r.processedAt || 0), cfg.timeZone))),
+            const inDays = new Set(days), inPeriod = records.filter(r => inDays.has(A.dayIn(Number(r.processedAt || 0), cfg.timeZone)));
+            const view = require('./dashboard/performance').performanceView({
+                stats, days, records: inPeriod,
                 listNames: lists.map(l => l.name).concat(['Google Safe Browsing', 'Cloudflare Security', 'Spamhaus']), copyBodies: cfg.copyBodies !== false
             });
+            // (0.6.250) What the numbers were taken with, for the page's Download JSON (comparing one export with another):
+            // this build, its checks level, the mode, the period, and how many of the period's records each AI model judged.
+            const models = {};
+            for (const r of inPeriod) { const m = r.ver && r.ver.model; if (m) models[m] = (models[m] || 0) + 1; }
+            const PKG = require('../package.json');
+            view.about = { version: VERSION, checksLevel: PKG.checksLevel, mode: cfg.mode, days: n, from: days[0], to: days[n - 1], timeZone: cfg.timeZone || null, models };
+            return view;
         },
         // (0.6.185) Health → Cloud billing: the project's costs from the App Optimize API, as last read (src/billing.js).
         'GET /api/billing': async () => require('./billing').billingView(await store.getState('billing').catch(() => null), Date.now()),

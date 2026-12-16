@@ -911,7 +911,8 @@ Their data is never exported for retraining: their terms don't allow it to train
     exactly as if downloaded whole: no verdict is shared. Bodies of at least 32 KB, kept 20 minutes, at most 16 and 48 MB,
     in memory only; headers are read first only while one is kept. Outside bulk mail (a copy made for each reader) never
     matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`, shown on Health → Resources (0.6.242).
-  - **Health → Performance** (0.6.243, `src/dashboard/performance.js`, `GET /api/performance`): day counters written by the
+  - **Health → Performance** (0.6.243, `src/dashboard/performance.js`, `GET /api/performance?days=7|14|35`; 0.6.250: its
+    `about` says what the numbers were taken with, for the page's Download JSON): day counters written by the
     pipeline: `lat_0`…`lat_9` (arrival to verdict, `latBand`), `gmailTrouble_<hang|download|busy>` (the Gmail client's
     `onTrouble`), `checkFailed`/`checkGaveUp` (processMessage), `copyHeadersWasted`, (0.6.245) `hist_given_<service|gmail>` and `hist_missing_<reason>` (readAndJudge, from `aiFacts5.history`), and `reuse_<lookup>_<memory|store|fresh>`
     from `timing.note`'s source through `timing.setSink`, only inside `timing.counted` (an email's check or re-check), so an

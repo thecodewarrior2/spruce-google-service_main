@@ -3908,15 +3908,20 @@
     }
     // (0.6.243) Health → Performance (src/dashboard/performance.js): what is working and how well, over the last 14 days.
     async function performancePage() {
-        const d = await api('/api/performance?days=14');
+        // (0.6.250) The period (7, 14 or 35 days) and the page's numbers as a JSON file (numbers only), to compare or send on.
+        const asked = Number(new URLSearchParams((location.hash.split('?')[1] || '')).get('days')), days = [7, 14, 35].includes(asked) ? asked : 14;
+        const d = await api(`/api/performance?days=${days}`);
         const tbl = (cols, rows) => h('div', { class: 'table-wrap' }, sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, rows.map(x => h('tr', {}, cols.map(c => cell(c, x, c.cls))))))));
         const daysNewest = (rows) => rows.slice().reverse();
         const L = d.latency, T = d.trouble, C = d.copies;
         const troubleN = T.kinds.reduce((a, k) => a + k.n, 0);
         const short = (w) => (w ? w.replace(/^under /, '< ').replace(/^over /, '> ') : '–');
         const reusedAll = d.reuse.reduce((a, r) => a + r.memory + r.store, 0), totalAll = d.reuse.reduce((a, r) => a + r.total, 0);
-        const head = [h('div', { class: 'page-head' }, h('h1', { text: 'Performance' })),
-            h('p', { class: 'sub', text: 'What is working and how well, over the last 14 days, from the service\'s daily counters and the emails\' records. Counted from 0.6.243 on: days before the update show nothing. Only numbers: nothing about any email.' })];
+        const head = [pageHead('Performance', h('div', { class: 'head-tools' },
+                h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/performance?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === days ? '' : null, text: String(n) })))),
+                downloads(saveJson(`spruce-performance-${days}d-${new Date().toISOString().slice(0, 10)}.json`, () => Object.assign({ exportedAt: new Date().toISOString() }, d),
+                    'Every number on this page, with the version, checks level and AI model they were taken with: numbers only, nothing about any email')))),
+            h('p', { class: 'sub', text: `What is working and how well, over the last ${days} days, from the service's daily counters and the emails' records. Counted from 0.6.243 on: days before the update show nothing. Only numbers: nothing about any email.` })];
         // 1. Delays
         const latCard = h('section', { class: 'card' }, h('h2', { text: 'From arrival to verdict' }),
             h('p', { class: 'sub', text: 'How long after Gmail received a new email its check finished (moved, labelled or left). Most of it is the wait for Gmail\'s notification and the lookups; over 5 minutes usually means a backlog, a slow lookup or a gap caught up later.' }),

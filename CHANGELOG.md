@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.250: Health → Performance: a Days choice and Download JSON
+
+- **Health → Performance → Download JSON** (new): every number on the page in one file, to compare one period or version
+  with another, or to send on for a look. It says what the numbers were taken with: this version, its checks level, the
+  mode, the period (first and last day, time zone) and how many of the period's emails each AI model judged. Numbers
+  only: no address, subject or anything else about any email, and not who downloaded it.
+- **Days: 7, 14 or 35** (new; 14 as before), for the page and its download.
+- Nothing about how email is judged changes.
+
 ## 0.6.249: The dashboard starts from a saved copy of its records, today's first, and counts Review from the emails that wait
 
 - **Fewer Firestore reads when the dashboard starts.** A dashboard that starts when opened (below 10,000 watched mailboxes)

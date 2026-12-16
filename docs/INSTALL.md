@@ -711,8 +711,10 @@ Numbers only, nothing about any email.
 
 ## Performance (Health → Performance, 0.6.243)
 
-Read from the day's counters (kept with the other statistics) and the emails' records, over the last 14 days; nothing to
-set up. **From arrival to verdict**: the time from Gmail receiving a new email (its `internalDate`) to the end of its
+Read from the day's counters (kept with the other statistics) and the emails' records, over the last 14 days (0.6.250:
+or 7 or 35, the page's **Days**); nothing to set up. **Download JSON** (0.6.250) saves every number on the page with what
+it was taken with (version, checks level, mode, period, how many emails each AI model judged): numbers only, to compare
+periods or versions. **From arrival to verdict**: the time from Gmail receiving a new email (its `internalDate`) to the end of its
 check, counted in bands (under 5 s, 15 s, 30 s, 1, 2, 5, 10, 30 min, 1 h, over 1 h). Over 5 minutes is usually a
 backlog, a slow lookup or mail caught up after a gap. **Gmail trouble**: answers that didn't start in time, downloads that
 stalled and busy answers (429/5xx), each tried again at once; checks that failed (tried again later) and emails given up
