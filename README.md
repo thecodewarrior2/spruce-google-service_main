@@ -803,7 +803,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     row each (the sender's domain, both verdicts, the answer, the score and its parts, what changed; the flagged sample's
     rows with their mailbox), noted in Activity; **Download JSON** the page's numbers. (0.6.233) Mail your Spam senders,
     promotional senders answered Spam, spam learning or an earlier answer decided is counted apart ("Not compared"): the
-    combined score would apply your lists and answers just as today's checks do. Promotional mail is compared as left
+    combined score would apply your lists and answers just as today's checks do. (0.6.248) A Trusted sender Gmail
+    confirmed is never moved or flagged by it either, as today. Promotional mail is compared as left
     alone. The sample of ordinary mail is written as mail is handled, with no daily limit a district reaches; rows that
     couldn't be kept are counted on the page and noted in Activity. (0.6.234) A sender's new mail setup (another signing
     domain or mail service, with that service's links and Reply-To) counts once, not four times.

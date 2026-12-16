@@ -32,7 +32,7 @@
 // measured on the page, not a finding: they change only in a later version, on the comparison's evidence.
 const crypto = require('crypto');
 
-const VERSION = 3;   // (0.6.234: a new mail setup counts once)
+const VERSION = 4;   // (0.6.234: a new mail setup counts once; 0.6.248: Trusted senders never moved)
 const MOVE_AT = 3, SUSPICIOUS_AT = 1;
 const PRIOR = { inside: -3, company: -0.5, personal: -0.25, unconfirmed: 0 };
 const FIRST_EMAIL = 0.5;
@@ -122,7 +122,11 @@ function changesOf(ctx) {
 
 // The combined judgment of one email: { v, L, p, verdict, parts, proof, changes, clues }. signals: the rules' signs (kind,
 // weight, text); ai: the AI's phishing probability or null; ctx: the context facts (result.extraFacts / rec.aiContext).
-function judge({ signals = [], ai = null, aiSpam = null, spamRule = false, kind = 'unconfirmed', ctx = null, inside = false } = {}) {
+// trusted (0.6.248): the sender is on Trusted senders (Settings → Sender lists) and Gmail confirmed it, as the policy decides
+// (src/policy.js: never moved, whatever the checks say). Its score is still worked out and kept, but its verdict is none:
+// the preview showed a district's own student-information system (staff names as display names, "RE:" subjects) as
+// mail it would move.
+function judge({ signals = [], ai = null, aiSpam = null, spamRule = false, kind = 'unconfirmed', ctx = null, inside = false, trusted = false } = {}) {
     const k = inside ? 'inside' : (PRIOR[kind] !== undefined ? kind : 'unconfirmed');
     const proof = [], groups = new Map(), spamGroups = new Map();
     let firstEmail = false;
@@ -163,10 +167,13 @@ function judge({ signals = [], ai = null, aiSpam = null, spamRule = false, kind 
     const aiSpamSure = typeof aiSpam === 'number' && aiSpam >= AI_SPAM_AT && k === 'unconfirmed';
     const spam = k !== 'inside' && (spamPoints >= SPAM_AT || !!spamRule || aiSpamSure);
     if (verdict === 'none' && spam) verdict = 'spam';
+    const scored = verdict;
+    if (trusted) verdict = 'none';
     return {
         v: VERSION, L: r1(L), p: Math.round(sigmoid(L) * 1000) / 1000, verdict, kind: k, ai: typeof ai === 'number' ? Math.round(ai * 1000) / 1000 : null,
         parts: { prior: r1(prior), clues: r1(clues), ai: r1(aiPart), trust, change: r1(ch.evidence), thread: r1(thread), spam: r1(spamPoints) },
-        proof: proof.slice(0, 3), changes: ch.codes, groups: Object.fromEntries([...groups].slice(0, 8)), single
+        proof: proof.slice(0, 3), changes: ch.codes, groups: Object.fromEntries([...groups].slice(0, 8)), single,
+        ...(trusted ? { trusted: true, scored } : {})
     };
 }
 
@@ -176,7 +183,7 @@ function shadowOf(result, facts, E) {
         const isPersonal = E && typeof E.isPersonalMailDomain === 'function' ? (d) => E.isPersonalMailDomain(d) : null;
         const p = result && result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : null;
         const q = result && result.ai && typeof result.ai.spam === 'number' ? result.ai.spam : null;
-        return judge({ signals: (result && result.signals) || [], ai: p, aiSpam: q, spamRule: !!(result && result.spam), kind: kindOf(result, facts, isPersonal), ctx: (result && result.extraFacts) || null });
+        return judge({ signals: (result && result.signals) || [], ai: p, aiSpam: q, spamRule: !!(result && result.spam), kind: kindOf(result, facts, isPersonal), ctx: (result && result.extraFacts) || null, trusted: !!(result && result.status === 'trusted') });
     } catch (e) { return null; }
 }
 

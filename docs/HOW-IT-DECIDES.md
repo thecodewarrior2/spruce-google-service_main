@@ -284,7 +284,8 @@ so does a single rule sign. On one district's answered emails that made the AI t
 mail from companies Gmail confirmed, where it scores newsletters high and real phishing from genuine accounts low), while
 a single clue such as a hidden decoy link moved more genuine mail than phishing. The **combined score**
 (`src/combined.js`) is one judgment instead, worked out beside every verdict and shown on **Health → Combined score**;
-it decides nothing until a later version turns it on, after the comparison has been looked at.
+it decides nothing until a later version turns it on, after the comparison has been looked at. (0.6.248) Like the policy,
+it never moves or flags a Trusted sender Gmail confirmed: the score is kept, the verdict is none.
 
 It adds evidence from three questions:
 

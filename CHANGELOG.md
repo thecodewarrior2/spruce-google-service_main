@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.248: Combined score: Trusted senders are never moved, as today
+
+- **Health → Combined score** showed mail from Trusted senders (Settings → Sender lists) as mail it would move. On one
+  district's sample of ordinary mail, almost every email the combined score would have added came from its own
+  student-information system, which writes with a staff member's name as its display name and "RE:" subjects: two clue
+  groups, enough to move. Today's checks never move a Trusted sender Gmail confirmed, whatever the signs say, and the
+  combined score now does the same: its score is still worked out and kept (with what it would have decided), but its
+  verdict is none. A Trusted sender Gmail couldn't confirm is checked like any other, as today.
+- Its version is 4. Records keep the score worked out on arrival: the page's numbers settle as new mail comes in. The
+  combined score is a preview: no email is judged differently.
+
 ## 0.6.247: The release repository can be private: a read-only GitHub token, emailed before it expires
 
 - **Settings → Update → Release repository token** (new). For a **private** GitHub release repository: a read-only
