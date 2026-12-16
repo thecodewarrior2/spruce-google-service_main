@@ -3950,12 +3950,19 @@
             totalAll ? [h('dl', { class: 'kv' }, kvRow('Answers in all', num(totalAll)), kvRow('Reused', pct(reusedAll / totalAll, 0))),
                 tbl([{ name: 'Lookup', get: (x) => x.words }, { name: 'From memory', get: (x) => num(x.memory), sort: (x) => x.memory, cls: 'num' }, { name: 'From the store', get: (x) => num(x.store), sort: (x) => x.store, cls: 'num' }, { name: 'Fresh', get: (x) => num(x.fresh), sort: (x) => x.fresh, cls: 'num' }, { name: 'Reused', get: (x) => (x.reused == null ? '–' : pct(x.reused, 0)), sort: (x) => x.reused || 0, cls: 'num' }], d.reuse.filter(x => x.total))]
                 : h('p', { class: 'small muted', text: 'Nothing counted yet.' }));
+        // 6. Sender history (0.6.245)
+        const H = d.history || { emails: 0, given: 0, rows: [], days: [] };
+        const hiCard = h('section', { class: 'card' }, h('h2', { text: 'Sender history given to the AI' }),
+            h('p', { class: 'sub', text: 'For each new email checked, whether the AI was told the sender\'s history with your organization (how long and how often it has written, and what differs this time), and why not. Counted from 0.6.245 on. The history is recorded on each email either way, for training a later model. A history is never a verdict: an account taken over writes from the same clean history.' }),
+            H.emails ? [h('dl', { class: 'kv' }, kvRow('Emails counted', num(H.emails)), kvRow('History given', pct(H.given / H.emails, 0))),
+                tbl([{ name: 'History', get: (x) => x.words }, { name: 'Emails', get: (x) => num(x.n), sort: (x) => x.n, cls: 'num' }, { name: 'Share', get: (x) => pct(x.n / H.emails, 1), sort: (x) => x.n, cls: 'num' }], H.rows.filter(x => x.n))]
+                : h('p', { class: 'small muted', text: 'Nothing counted yet: each new email checked from now on is counted.' }));
         return [head, h('div', { class: 'grid kpis' },
             kpi('Half of new mail checked within', short(L.median), L.emails ? `${num(L.emails)} emails` : 'nothing timed yet'),
             kpi('95 in 100 within', short(L.p95), 'from Gmail\'s arrival'),
             kpi('Gmail trouble', num(troubleN), `${num(T.gaveUp)} given up`),
             kpi('Answers reused', totalAll ? pct(reusedAll / totalAll, 0) : '–', `${num(totalAll)} lookups`)),
-            latCard, trCard, cpCard, lsCard, ruCard];
+            latCard, trCard, cpCard, lsCard, ruCard, hiCard];
     }
     async function billingPage() {
         const d = await api('/api/billing');

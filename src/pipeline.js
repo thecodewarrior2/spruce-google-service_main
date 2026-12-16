@@ -1804,6 +1804,9 @@ class Service {
         if (adultLabeled) rec.adultLabel = true;
         if (standingNote) rec.standing = Object.assign({}, standingNote, decision.standing ? { applied: 'review' } : {});
         await this.store.saveRecord(rec);
+        // (0.6.245) Health → Performance: whether the AI was given the sender's history, and why not (src/context-facts.js
+        // historyRecordOf): how often the next input format's history would be there in real mail.
+        { const h = rec.aiFacts5 && rec.aiFacts5.history; if (h) await this.count(day, h.given ? `hist_given_${h.source || 'service'}` : `hist_missing_${h.missing || 'unknown'}`).catch(() => {}); }
         if (standingNote && standingNote.ok) await this.count(day, decision.standing ? 'standingHeld' : standingNote.effect === 'clear' ? 'standingWouldClear' : 'standingWouldReview');
         const nearHard = !!(decision.autoAnswer && decision.autoAnswer.answer && decision.autoAnswer.answer !== 'safe');
         if (decision.autoAnswer && decision.autoAnswer.kind === 'near') await this.count(day, 'nearCopyAnswered');

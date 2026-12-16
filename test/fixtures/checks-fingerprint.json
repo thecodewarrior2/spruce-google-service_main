@@ -1,5 +1,5 @@
 {
   "checksLevel": 155,
-  "fingerprint": "7812c73d2b87c8c4d526d68d6f1b79da615218e9ee66fd79343f5b54a98606ef",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "fingerprint": "0d85a2139ae9f39439f7186527ae1656b199294913983bc958cbce6a3d3d9f51",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.245: the sender's history and own-name fact recorded in aiFacts5 for training; the AI's input and every verdict unchanged"
 }

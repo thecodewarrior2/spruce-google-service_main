@@ -750,7 +750,9 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     and per day); Gmail's slow or busy answers and the checks that failed or were given up on; the copies of district-wide
     email whose body was reused against the headers read for nothing; each threat list's matches with how reviewers
     answered them (phishing, false alarm, not answered); and each lookup's answers reused from memory or the shared
-    store against those asked fresh. Counted from 0.6.243 on; numbers only.
+    store against those asked fresh. Counted from 0.6.243 on; numbers only. (0.6.245) And how often the AI was given
+    the sender's history with your organization, and why not (from inside, sender not confirmed, no sender tracked, the
+    learning period): each email's history is recorded either way, for training a later model.
   - **Service status** (a status page since 0.6.0): one line on how it is, then whether the service works end to
     end, with what to do for each problem, and beside them the Readiness checks and the AI model in use, its
     reviews and false alarms:

@@ -29,6 +29,11 @@ const FROM = { memory: 'memory', store: 'store', network: 'fresh', fresh: 'fresh
 // The counter for one lookup answer, or null for a step that isn't counted.
 function reuseField(step, from) { const l = LOOKUPS[step], f = FROM[from]; return l && f ? `reuse_${l[0]}_${f}` : null; }
 
+// (0.6.245) Whether the AI was given the sender's history (src/context-facts.js historyRecordOf), and why not.
+const HISTORY = { given_service: 'Given: the service\'s own history', given_gmail: 'Given: from the reader\'s mailbox (Gmail)',
+    missing_inside: 'Not given: mail from your own people', missing_unverified: 'Not given: Gmail didn\'t confirm the sender',
+    'missing_no-sender': 'Not given: no sender tracked (a relay or notification)', missing_learning: 'Not given: first seen in the learning period',
+    missing_unknown: 'Not given: other' };
 const TROUBLE = { hang: 'Gmail didn\'t start answering in time', download: 'A download stalled', busy: 'Gmail was busy (429/5xx)' };
 
 // The band a share p of the emails falls under: its words, or null with no emails.
@@ -77,7 +82,12 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
         const memory = sum(`reuse_${id}_memory`), store = sum(`reuse_${id}_store`), fresh = sum(`reuse_${id}_fresh`), total = memory + store + fresh;
         return { id, words, memory, store, fresh, total, reused: total ? (memory + store) / total : null };
     });
-    return { days, latency, trouble, copies, lists, reuse, recordsRead: records.length };
+    // 6. Sender history (0.6.245)
+    const histRows = Object.entries(HISTORY).map(([k, words]) => ({ kind: k, words, n: sum(`hist_${k}`) }));
+    const histN = histRows.reduce((a, r) => a + r.n, 0), histGiven = histRows.filter(r => r.kind.startsWith('given_')).reduce((a, r) => a + r.n, 0);
+    const history = { emails: histN, given: histGiven, rows: histRows,
+        days: days.map(d => { const t = by.get(d); const n = Object.keys(HISTORY).reduce((a, k) => a + (t[`hist_${k}`] || 0), 0); return { day: d, emails: n, given: (t.hist_given_service || 0) + (t.hist_given_gmail || 0) }; }) };
+    return { days, latency, trouble, copies, lists, reuse, history, recordsRead: records.length };
 }
 
-module.exports = { LAT_EDGES, latBand, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, performanceView };
+module.exports = { LAT_EDGES, latBand, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, HISTORY, performanceView };

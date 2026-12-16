@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.245: Each email keeps the sender's history as known when it was judged; Performance shows how often the AI got one
+
+- **Recorded for training a later model.** Each judged email now keeps, with the facts recorded for a future input format
+  (`aiFacts5`), the sender's history with your organization as the service knew it at that moment: the service's own
+  history (also for a sender first seen in the learning period, which the AI still isn't given), what the reader's mailbox
+  said when it was asked, whether the reader has written to the sender, and why the AI was given no history when it
+  wasn't. Also whether the sender's name is the reader's own (a verified personal account under it). The retraining
+  export gives them as recorded. Counts, days and yes/no answers only: nothing of any email's content.
+- **Why.** The model's training data had almost no real sender histories, so it learned what a history means only from
+  made-up examples. A history is a fact, never a verdict: an account taken over writes from the same long, clean
+  history, and the training pairs such cases on purpose.
+- **Health → Performance** has a new card, **Sender history given to the AI**: how many new emails came with
+  the sender's history, and why the others didn't (mail from your own people, a sender Gmail didn't confirm, no sender
+  tracked, first seen in the learning period). Counted from 0.6.245 on.
+- No email is judged differently: the AI reads exactly what it read before.
+
 ## 0.6.244: Every attachment looked up in MalwareBazaar and OTX; Safe Browsing's answers kept over an update
 
 - **Attachments on arrival.** Each attached file of every email (not inline pictures; up to 10 an email) now has its

@@ -761,6 +761,12 @@ export gives it (`facts.aiFacts5`). It is not part of `aiFacts`, so the model's 
 | `route` | `{ unrelatedServer, resentCopy, oldSignature, serverListed, listedTrainable }`: the route checks of 0.6.145 (the delivering server not the sender's nor in its SPF, a signed email re-sent to others, a signature days old, the server on a list; `listedTrainable`: on a list other than Spamhaus, abuse.ch or Lumu) | Gmail's record of the delivering server wasn't read, or the mail is from inside |
 | `linkSitesNew` | up to 5 `{ site, first }`: each link site (registrable domain; never the organization's own, a big brand's or a free-mail service's) and whether no earlier email to the organization in the re-check window had it (`pipeline.js linkSitesNew`: one query of the re-check index, `seen.ix`, a site; the index holds the sender's and Reply-To domains too, so a site seen only as a sender counts as seen) | re-checking is off, the store can't say, or promotional mail |
 | `senderMx` | (0.6.162) whether the sender's domain can receive mail: MX, or an address (A or AAAA) as the implicit MX; `false` for a null MX, none, or a domain that doesn't exist (the sender's mail records, below) | mail from inside or Trusted senders, or the lookup failed or took too long |
+| `history` | (0.6.245) the sender's history as known when judged (`context-facts.js historyRecordOf`), whether or not the AI was given it: `given` (the history the AI read) and its `source` (`service` or `gmail`); `service`, the service's own history, also for a sender first seen in the learning period (`sinceInstall`: then only as old as the install; the AI isn't given it, as before); `gmail`, what the reader's mailbox said when asked, and `readerWrote`; `missing`, why the AI got none (`inside`, `no-sender`, `unverified`, `learning`, `unknown`). Each history is `{ first }` or `{ days, emails, activeDays, safe, phish, breaks }` | never: recorded for every judged email (its parts `null` when unknown) |
+| `selfName` | (0.6.245) the sender is a verified personal account under the reader's own name (`analyze.js` self-personal) | mail from inside, or a platform's notification |
+
+A history is a fact, never a verdict: an account taken over writes from the same long, clean history, so a model trained
+on it is trained on taken-over twins too (TinyPhishLLM_Private_Training's generator, `--known-pairs`). Health →
+Performance counts how often the AI was given one (`hist_given_<service|gmail>`, `hist_missing_<reason>`).
 
 The export keeps the same, with the organization's domains replaced (`[OUR-DOMAIN]`), without `listedTrainable`, and
 `route.serverListed` only when a list whose terms allow training has the server (`null` when only Spamhaus, abuse.ch or
@@ -900,7 +906,7 @@ Their data is never exported for retraining: their terms don't allow it to train
     matches. `COPY_BODIES=off` turns it off; a day's count of saved downloads is kept as the statistic `copyBodyReused`, shown on Health → Resources (0.6.242).
   - **Health → Performance** (0.6.243, `src/dashboard/performance.js`, `GET /api/performance`): day counters written by the
     pipeline: `lat_0`…`lat_9` (arrival to verdict, `latBand`), `gmailTrouble_<hang|download|busy>` (the Gmail client's
-    `onTrouble`), `checkFailed`/`checkGaveUp` (processMessage), `copyHeadersWasted`, and `reuse_<lookup>_<memory|store|fresh>`
+    `onTrouble`), `checkFailed`/`checkGaveUp` (processMessage), `copyHeadersWasted`, (0.6.245) `hist_given_<service|gmail>` and `hist_missing_<reason>` (readAndJudge, from `aiFacts5.history`), and `reuse_<lookup>_<memory|store|fresh>`
     from `timing.note`'s source through `timing.setSink`, only inside `timing.counted` (an email's check or re-check), so an
     export or a dashboard page counts nothing. The threat lists' matches are read from the records' signs and links by
     each list's name.

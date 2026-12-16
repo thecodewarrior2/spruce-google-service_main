@@ -251,6 +251,12 @@ async function buildDemo({ now = Date.now(), cfg }) {
             await add('reuse_safeBrowsing_memory', Math.round(m * 1.4)); await add('reuse_safeBrowsing_store', Math.round(m * 0.2)); await add('reuse_safeBrowsing_fresh', Math.round(m * 0.5));
             await add('reuse_rdap_memory', Math.round(m * 0.5)); await add('reuse_rdap_store', Math.round(m * 0.3)); await add('reuse_rdap_fresh', Math.round(m * 0.05));
             await add('reuse_gmailToken_memory', m); await add('reuse_gmailToken_fresh', 24 * 4);
+            // (0.6.245) Health → Performance: whether the AI was given the sender's history, the last 5 days (counted from 0.6.245)
+            if (d < 5) {
+                await add('hist_given_service', Math.round(m * 0.31)); await add('hist_given_gmail', Math.round(m * 0.12));
+                await add('hist_missing_inside', Math.round(m * 0.22)); await add('hist_missing_unverified', Math.round(m * 0.09));
+                await add('hist_missing_no-sender', Math.round(m * 0.14)); await add('hist_missing_learning', Math.round(m * 0.1)); await add('hist_missing_unknown', Math.round(m * 0.02));
+            }
         }
     }
     // (0.6.137) Health → Statistics: the demo's mail judged by two versions, an update 6 days ago (a new checks level and AI model).

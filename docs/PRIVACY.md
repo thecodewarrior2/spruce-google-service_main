@@ -85,6 +85,9 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
   elsewhere, a parked page, a redirect) and the brand it names, never its text (0.6.163: and, on the record only, a redirect's
   target host and whether the page was read as a sign-in address); the route checks' yes/no answers; whether
   each of up to 5 link sites (domains) was new to the organization; (0.6.162) whether the sender's domain can receive mail;
+  (0.6.245) the sender's history with the organization as known when the email was judged (days, emails, active days,
+  whether its mail was confirmed safe or phishing before, what differs this time, whether the reader has written to it,
+  and why the AI was given none), and whether the sender's name is the reader's own: counts, days and yes/no answers;
 - (0.6.162) the sender's mail records: the sender's domain and any other Reply-To domain, whether each can receive mail
   (MX, an address, a null MX, none), and for a sender Gmail confirmed, whether its domain publishes a BIMI logo, with a
   Verified Mark Certificate or not, and its DMARC policy word (`mailRecords`);
@@ -235,6 +238,8 @@ To delete what the dashboard shows sooner, all at once: `bash deploy/clear-data.
 (0.6.243) For Health → Performance, the day's counters add: how many emails were checked within each time band of
 their arrival, Gmail's slow or busy answers, the checks that failed, the headers read for nothing, and how many answers
 each lookup gave from memory, the store or fresh. Counts only, by day: no address, domain or anything about any email.
+(0.6.245) And how many new emails the AI was given the sender's history for, and why not (from inside, sender not
+confirmed, no sender tracked, the learning period), again counts by day only.
 
 (0.6.185) For Health → Cloud billing, the project's costs are kept as totals per day, per product and per resource (the
 service's own Cloud Run services, its database, buckets), with each Cloud Run service's CPU and memory use: numbers about

@@ -994,10 +994,12 @@ async function analyzeOnce(facts, ctx = {}) {
     const linkUrls = [...new Set(judged.flatMap(j => [j.url, j.finalUrl]).filter(Boolean))].slice(0, 80);
     // (0.6.134) The sites a followed link passed through on the way (for the re-check index: pipeline.js).
     const followedVia = [...new Set(judged.flatMap(j => (j.followed && j.followed.via) || []))].slice(0, 12);
+    let historyRecord = null;   // (0.6.245) the sender's history as known now, given to the AI or not (aiFacts5.history)
     const extraFacts = safeOne(() => {
         const CF = require('../context-facts');
         // (what the caller already knew wins: the retraining export passes the facts as they were on arrival)
         const out = CF.checkFacts(E, facts, { linkUrls }, { standingDoc: ctx.standingDoc, firstSeenAt: ctx.firstSeenAt, now: ctx.now || Date.now(), senderAge: net.senderAge, historySince: ctx.historySince, gmailHistory: ctx.gmailHistory || null });
+        historyRecord = out.historyRecord || null;
         for (const [k, v] of Object.entries(ctx.extraFacts || {})) if (v !== null && v !== undefined) out[k] = v;
         if (!out.route) out.route = signals.filter(x => x && /^(route-|dkim-)/.test(String(x.kind || ''))).map(x => x.kind);
         return CF.cleanContext(out);
@@ -1070,7 +1072,10 @@ async function analyzeOnce(facts, ctx = {}) {
         // (0.6.145) The server that delivered it to Gmail, and the lists it is on (src/engine/route.js).
         route: route.server ? { server: route.server.name || '', ip: route.server.ip, listed: routeLook.found } : null,
         // (0.6.161) Facts recorded for a future input format (src/context-facts.js facts5Of): read by no model today.
-        aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside, senderMx: mailRecords && mailRecords.sender ? mailRecords.sender.mail : null })),
+        aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside, senderMx: mailRecords && mailRecords.sender ? mailRecords.sender.mail : null,
+            // (0.6.245) The sender's history when judged (given to the AI or not, and why not), and the reader's own name on it
+            history: require('../context-facts').historyRecordOf(historyRecord, { inside, verified: !!(facts.auth && facts.auth.dmarc === 'pass') }),
+            selfName: inside || relay ? null : signals.some(x => x && x.kind === 'self-personal') })),
         // (0.6.162) The sender's mail records as looked up (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
         mailRecords: mailRecords ? safeOne(() => require('../intel/mailrecords').cleanMailRecords(mailRecords)) : null,
         inside,

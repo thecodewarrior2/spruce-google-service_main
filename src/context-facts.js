@@ -109,11 +109,68 @@ function checkFacts(E, facts, result, { standingDoc, firstSeenAt, now, senderAge
     }
     // (0.6.98) Gmail's own history of the sender (mailbox-history.js), where the service's is missing, too new to tell, or
     // says "first": the mailbox goes back further than the service.
+    const own = history;
     if (gmailHistory && (!history || history.first)) history = MH.historyFromGmail(gmailHistory);
+    // (0.6.245) What the service knew of the sender when it judged, whether or not the AI was given it (historyRecordOf).
+    let recorded = own;
+    if (!recorded && tooEarly && standingDoc !== undefined) {
+        const prof = (() => { try { return ST.profileOf(E, facts, result); } catch (e) { return null; } })();
+        recorded = historyOf(standingDoc, prof, now, firstSeenAt);
+    }
     return {
         mailer: mailerOf(E, facts, result.linkUrls),
         history,
-        senderAgeDays: typeof senderAge === 'number' && isFinite(senderAge) ? Math.max(0, Math.round(senderAge)) : null
+        senderAgeDays: typeof senderAge === 'number' && isFinite(senderAge) ? Math.max(0, Math.round(senderAge)) : null,
+        historyRecord: {
+            given: history || null, source: !history ? null : history === own ? 'service' : 'gmail',
+            service: recorded || null, sinceInstall: !!(tooEarly && recorded),
+            gmail: gmailHistory ? MH.historyFromGmail(gmailHistory) : null,
+            readerWrote: gmailHistory && typeof gmailHistory.wrote === 'boolean' ? gmailHistory.wrote : null
+        }
+    };
+}
+
+// (0.6.245) The sender's history as the service knew it when it judged the email, for the record and the retraining export
+// (aiFacts5.history), so that a later model can learn from real histories. Recorded whether or not the AI was given it:
+//   given        the history the AI read (or null), and its source ('service': the service's own records; 'gmail': the
+//                reader's mailbox, mailbox-history.js);
+//   service      the service's own history of the sender, also when the AI wasn't given it because the sender was first
+//                seen in the learning period (sinceInstall: then it is only as old as the install);
+//   gmail        what the reader's mailbox said, when it was asked; readerWrote: the reader has written to the sender;
+//   missing      why the AI was given no history: 'inside' (mail from your own people), 'no-sender' (no sender address
+//                the service tracks: a relay, a notification), 'unverified' (Gmail didn't confirm the sender, so neither
+//                its records nor the mailbox are asked), 'learning' (first seen in the learning period, mailbox not asked),
+//                'unknown' otherwise.
+// A history is a fact like any other, never a verdict: an account taken over writes from the same long, clean history
+// (the training pairs such twins on purpose: TinyPhishLLM_Private_Training's make-dataset.js --known-pairs).
+// Never content: counts, days and yes/no answers.
+const HISTORY_MISSING = ['inside', 'no-sender', 'unverified', 'learning', 'unknown'];
+function historyRecordOf(rec, { inside = false, verified = true } = {}) {
+    const r = rec || {};
+    let missing = null;
+    if (!r.given) missing = inside ? 'inside' : r.gmail ? 'unknown'
+        : !r.service ? (verified ? 'no-sender' : 'unverified')
+        : r.sinceInstall ? (verified ? 'learning' : 'unverified') : 'unknown';
+    return Object.assign({}, r, { missing });
+}
+function cleanHistory(h) {
+    if (!h || typeof h !== 'object') return null;
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? Math.max(0, Math.round(v)) : null);
+    if (h.first) return { first: true };
+    return {
+        days: num(h.days), emails: num(h.emails) || 0,
+        ...(h.activeDays !== undefined ? { activeDays: num(h.activeDays) } : {}),
+        ...(h.safe ? { safe: true } : {}), ...(h.phish ? { phish: true } : {}),
+        ...(Array.isArray(h.breaks) ? { breaks: h.breaks.filter(b => ['dkim', 'via', 'reply', 'links', 'attach'].includes(b)) } : {})
+    };
+}
+function cleanHistoryRecord(x) {
+    if (!x || typeof x !== 'object') return null;
+    return {
+        given: cleanHistory(x.given), source: ['service', 'gmail'].includes(x.source) ? x.source : null,
+        service: cleanHistory(x.service), sinceInstall: x.sinceInstall === true,
+        gmail: cleanHistory(x.gmail), readerWrote: typeof x.readerWrote === 'boolean' ? x.readerWrote : null,
+        missing: HISTORY_MISSING.includes(x.missing) ? x.missing : null
     };
 }
 
@@ -165,7 +222,7 @@ const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-s
 //                 not looked up (mail from inside, Trusted senders) or the lookup failed.
 const LANDING_FACTS = 3, LINK_SITES = 5;
 const NO_TRAINING_LISTS = /URLhaus|ThreatFox|abuse\.ch|Spamhaus|Lumu/i;
-function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false, senderMx = null } = {}) {
+function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false, senderMx = null, history = null, selfName = null } = {}) {
     const kinds = new Set((signals || []).map(s => s && s.kind).filter(Boolean));
     const found = Array.isArray(routeFound) ? routeFound : [];
     return cleanFacts5({
@@ -175,7 +232,8 @@ function facts5Of({ landing = null, signals = [], routeServer = null, routeFound
             serverListed: found.length > 0, listedTrainable: found.some(n => !NO_TRAINING_LISTS.test(String(n || '')))
         },
         linkSitesNew: null,
-        senderMx: inside || typeof senderMx !== 'boolean' ? null : senderMx
+        senderMx: inside || typeof senderMx !== 'boolean' ? null : senderMx,
+        history, selfName
     });
 }
 // Only the known keys, each of its kind. forExport: as the retraining export gives them (sites and hosts with the organization's
@@ -202,7 +260,10 @@ function cleanFacts5(x, { forExport = false, mapHost = (h) => h } = {}) {
         ...(forExport ? {} : { listedTrainable: yes(r.listedTrainable) })
     } : null;
     const linkSitesNew = Array.isArray(x.linkSitesNew) ? x.linkSitesNew.filter(s => s && host(s.site) && typeof s.first === 'boolean').slice(0, LINK_SITES).map(s => ({ site: host(s.site), first: s.first })) : null;
-    return { landing, route, linkSitesNew, senderMx: typeof x.senderMx === 'boolean' ? x.senderMx : null };
+    return { landing, route, linkSitesNew, senderMx: typeof x.senderMx === 'boolean' ? x.senderMx : null,
+        // (0.6.245) The sender's history as known when judged (historyRecordOf), and whether the sender's name is the reader's
+        // own (a verified personal account under the reader's name: analyze.js self-personal; null when not looked at).
+        history: cleanHistoryRecord(x.history), selfName: typeof x.selfName === 'boolean' ? x.selfName : null };
 }
 
-module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext, facts5Of, cleanFacts5, LANDING_FACTS, LINK_SITES };
+module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext, facts5Of, cleanFacts5, historyRecordOf, cleanHistoryRecord, HISTORY_MISSING, LANDING_FACTS, LINK_SITES };
