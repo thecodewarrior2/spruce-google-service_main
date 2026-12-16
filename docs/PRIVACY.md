@@ -220,6 +220,13 @@ And:
 Gmail how many emails its conversation (thread) holds in that mailbox (0.5.33: a fake reply chain). Only the
 number; nothing of the other emails is read.
 
+**The dashboard's saved copy (0.6.249).** The dashboard keeps a copy of these records in memory, and writes it to one
+compressed file in a Cloud Storage bucket of the same project and region (`<project>-spruce-cache`), so that a dashboard
+that starts doesn't read them all from Firestore again. It holds the same fields as the records (no email bodies), only the
+services' account may read or write it, public access is prevented on the bucket, a replaced file isn't kept, and a file
+is deleted 7 days after it was written. Records past the retention period are left out when it is read and the next time it
+is written. `deploy/clear-data.sh` deletes it with the records.
+
 **Retention:** records and message IDs are deleted after `RETENTION_DAYS` (35 by
 default, 14 to 365; also changed on the dashboard, Settings → Policy). Activity entries (alerts, admins'
 actions, errors: mailbox addresses, sender domains and admins' addresses, never email text) are kept

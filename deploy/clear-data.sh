@@ -13,7 +13,8 @@
 # Kept: the watched mailboxes, which emails were already checked, your Settings switches, the brake's
 # state, sender history and the phishing lists. Nothing in Gmail changes.
 # Then Activity gets one entry saying who cleared it, and the dashboard restarts (each instance keeps
-# a copy of the records, and a deletion doesn't reach it otherwise). It can't be undone.
+# a copy of the records, and a deletion doesn't reach it otherwise; 0.6.249: its saved copy in Cloud Storage is deleted
+# too, and marked old so a copy written as an instance stops is never read back). It can't be undone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { printf '\n\033[31mStopped:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -110,6 +111,11 @@ fi
 TEXT="${ACCOUNT:-Someone in Cloud Shell} cleared the dashboard's data (deploy/clear-data.sh): the recorded emails, daily counts and campaign decisions$( [ -n "$KEEP_ACTIVITY" ] || printf ', and Activity before this')$( [ -z "$RESET_CLOCK" ] || printf '; the monitor-mode clock restarts'). Watched mailboxes and settings were kept."
 BODY="$(python3 -c 'import json,sys; print(json.dumps({"fields": {"at": {"integerValue": sys.argv[1]}, "kind": {"stringValue": "clear"}, "text": {"stringValue": sys.argv[2]}}}))' "$(date +%s%3N)" "$TEXT")"
 fs -X POST "$FS/events" -d "$BODY" >/dev/null || echo "  (Couldn't add the entry to Activity; everything else is done.)"
+# (0.6.249) The dashboard's saved copy of the records (install.sh): deleted, and marked old (state dataCleared): a copy
+# that an instance started before now writes as it stops is never read back.
+fs -X PATCH "$FS/state/dataCleared" -d "{\"fields\": {\"value\": {\"integerValue\": \"$(date +%s%3N)\"}}}" >/dev/null \
+    || echo "  (Couldn't mark the dashboard's saved copy old; it is deleted below.)"
+gcloud storage rm "gs://$PROJECT-spruce-cache/dashboard-cache.json.gz" --quiet >/dev/null 2>&1 || true
 echo "== Restarting the dashboard (it keeps a copy of the records)"
 gcloud run services update spruce-admin --region="$REGION" --update-env-vars="SPRUCE_RESTARTED=$(date +%s)" --quiet >/dev/null
 

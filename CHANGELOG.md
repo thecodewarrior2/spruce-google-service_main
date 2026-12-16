@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.249: The dashboard starts from a saved copy of its records, today's first, and counts Review from the emails that wait
+
+- **Fewer Firestore reads when the dashboard starts.** A dashboard that starts when opened (below 10,000 watched mailboxes)
+  read a month of records from Firestore every time it started, and Review's count three months: on one district, about
+  two thirds of all the service's Firestore reads. Three changes:
+  - **A saved copy of the dashboard's records** (new). The dashboard writes its copy of the records to one compressed
+    file in a private Cloud Storage bucket of your project (`<project>-spruce-cache`), at most every 5 minutes and only
+    after a change, and as an instance stops. A dashboard that starts reads that file, then only the records changed
+    since it was written. It costs cents a month (a few MB; one read per start). The file holds what the dashboard's
+    copy holds (the recipient, sender, subject, findings and answers of the recorded emails; no email bodies), in the
+    same project and region as the records, readable only by the services' account. Public access is prevented on the
+    bucket, a replaced file isn't kept (no soft delete), and a file is deleted 7 days after it was written; records past
+    the retention period are left out when it is read. A copy more than 7 days old, or unreadable, isn't used.
+    `deploy/clear-data.sh` deletes it, and marks any copy written before the clearing old, so it is never read back.
+  - **Today's records first.** Without a saved copy, a dashboard that starts reads today's records only; a page that shows
+    30 or 90 days has the older ones read then (and they are kept, as before).
+  - **Review's count reads only the emails that may wait** (moved, would move, suspicious, promotional, reported or
+    released, not yet answered), with their own query, instead of every record of 90 days; it is kept up to date with
+    every change, as before. The same queues and counts as before.
+- **Install from Cloud Shell** (`bash deploy/install.sh`): it makes the bucket and lets the services' account read and
+  write it (that bucket only). Settings → Update can't install this version. Without the bucket the dashboard works as
+  before, reading Firestore when it starts.
+- No email is judged differently.
+
 ## 0.6.248: Combined score: Trusted senders are never moved, as today
 
 - **Health → Combined score** showed mail from Trusted senders (Settings → Sender lists) as mail it would move. On one

@@ -1079,7 +1079,8 @@ training examples, and a better AI model.
 | `src/training.js`, `src/names.js` | The retraining export: an email → a training example, with the people taken out |
 | `src/digest.js` | The weekly summary email (put in admins' Inboxes; never judged by the service) |
 | `src/cloudrun.js` | Cloud Run, read-only, for the Service status page |
-| `src/dashboard/cache.js` | The dashboard's copy of the records: the last 32 days first, older ones when a page shows them, then only what changed |
+| `src/dashboard/cache.js` | The dashboard's copy of the records: the saved copy (or today's records) first, older ones when a page shows them, then only what changed; Review's emails that may wait (0.6.249) |
+| `src/dashboard/saved-cache.js` | (0.6.249) The saved copy of the dashboard's records: one file in the project's private bucket `<project>-spruce-cache` |
 | `src/dashboard/dmarc.js` | Health → DMARC & reputation: the domains' DMARC and SPF records, read and graded (not a judging file) |
 | `src/dashboard/reputation.js` | Health → DMARC & reputation: the domains on Cloudflare Security, Safe Browsing and Spamhaus, and in the downloaded lists (not a judging file) |
 | `src/server.js` | The HTTP service (`ROLE=worker` / `admin`) |

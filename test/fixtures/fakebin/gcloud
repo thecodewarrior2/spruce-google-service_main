@@ -49,6 +49,8 @@ case "$a" in
   "secrets versions list"*) printf '%s\n' ${FAKE_VERSIONS:-} ;;
   "secrets versions destroy"*) ;;
   "secrets versions access"*) [ -f "$FAKE_DIR/secret-value" ] && cat "$FAKE_DIR/secret-value" ;;
+  "storage buckets describe"*) [ "${FAKE_BUCKET:-new}" = exists ] || exit 1 ;;   # (0.6.249) the dashboard's saved copy
+  "storage buckets update"*) f="${a##*--lifecycle-file=}"; f="${f%% *}"; [ ! -f "$f" ] || cp "$f" "$FAKE_DIR/cache-lifecycle.json" ;;
   "builds submit"*) [ "${FAKE_BUILD:-ok}" = ok ] || { echo "ERROR: build failed" >&2; exit 1; } ;;
 esac
 exit 0

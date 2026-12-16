@@ -1020,7 +1020,13 @@ Their data is never exported for retraining: their terms don't allow it to train
     mode.
 - **The dashboard reads little.** It keeps a copy of the records (`src/dashboard/cache.js`). After one full
   read, it asks only for records changed since (each record has `updatedAt`), at most every 15 s, however
-  many dashboards are open.
+  many dashboards are open. (0.6.249) An instance that starts reads the saved copy (`src/dashboard/saved-cache.js`: one
+  gzip file in the private bucket `<project>-spruce-cache`, written at most every 5 minutes after a change and as the
+  instance stops), then the records changed since it was written; without one, today's records, and older ones when a
+  page shows them. A copy is read back only by instances started after the last `deploy/clear-data.sh` (`state/dataCleared`
+  is written into it). Review's count and lists read the emails that may wait (`RecordCache.waiting`:
+  `store.listWaitingRecords`, three single-field-index queries on action, state and `userReported.at`), not every record
+  of 90 days; every change the cache reads keeps them up to date.
 - **Lookups that never block mail.** Every lookup has its own time limit and limits on requests at once,
   and answers are remembered (6 hours to a day; registry dates 30 days, shared). One that fails or is
   slow leaves the email "not checked". The verdict can only get stronger from a lookup, never weaker.

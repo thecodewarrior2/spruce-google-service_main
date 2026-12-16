@@ -620,8 +620,9 @@ What keeps it low:
   mailboxes, about $0.50 a month for 35 days and $6–7 for a year (`docs/COSTS.md`); below 2,000 mailboxes
   35 days fit in Firestore's free GiB. So this is about privacy more than cost.
 - **The dashboard is always on only from 10,000 watched mailboxes** (about $20 a month). Below that it
-  starts when opened and stops after, at no cost; it then reads the last 32 days of records once
-  (about 10,000 reads per 1,000 mailboxes, at about 300 recorded emails a day per 1,000).
+  starts when opened and stops after, at no cost; it then reads its saved copy of the records (0.6.249: one file in the
+  private bucket `<project>-spruce-cache` that install.sh makes) and only the records changed since. Without one it reads
+  today's records, and older ones when a page shows them.
 
 To turn the alert off, set `BUDGET_ALERT=off`.
 

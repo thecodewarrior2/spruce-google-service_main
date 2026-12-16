@@ -55,7 +55,9 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   and it doesn't read the last 32 days of records again (about 96,000 reads) each time it is opened after
   going idle. A dashboard opened 5–10 times a day would spend $4–9 a month on those reads in `us-central1`
   ($9–17 in `us-east1`), so the always-on instance pays for part of itself. Below 10,000 mailboxes, the
-  dashboard starts when opened and stops after, at no cost.
+  dashboard starts when opened and stops after, at no cost. (0.6.249) It then starts from its saved copy of the records
+  in Cloud Storage (a few MB in the bucket `<project>-spruce-cache`, one read per start: cents a month) and reads only the
+  records changed since, instead of 32 days of records.
 - **Everything else**, at 10,000 mailboxes: Pub/Sub about $0.30 (Gmail's notifications, above the free
   10 GiB a month), image storage and network a few cents. Cloud Logging, Cloud Scheduler, Cloud Build and
   the Gmail API stay within their free amounts (the Gmail API has no charge, only quotas).

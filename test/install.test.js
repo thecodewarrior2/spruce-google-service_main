@@ -456,3 +456,32 @@ test('0.5.29: the options Google charges for are off by default; on, install.sh 
         assert.notEqual(bad.code, 0); assert.match(bad.out, /AUDIT_LOG must be on or off/);
     } finally { w.cleanup(); }
 });
+
+test('0.6.249: install.sh makes the private bucket of the dashboard\'s saved copy; clear-data.sh deletes the copy and marks it old', { skip: !hasBash }, () => {
+    const w = workspace();
+    try {
+        const r = w.run('install.sh');
+        assert.equal(r.code, 0, r.out);
+        assert.ok(has(r.calls, /services enable .*storage\.googleapis\.com/));
+        assert.ok(has(r.calls, /^gcloud storage buckets create gs:\/\/test-proj-spruce-cache --location=us-east1 --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0 /), 'made private, no soft delete');
+        assert.ok(has(r.calls, /^gcloud storage buckets update gs:\/\/test-proj-spruce-cache --uniform-bucket-level-access --public-access-prevention --clear-soft-delete --lifecycle-file=/), 'and kept so at every install');
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.fake, 'cache-lifecycle.json'), 'utf8')), { rule: [{ action: { type: 'Delete' }, condition: { age: 7 } }] });
+        assert.ok(has(r.calls, /^gcloud storage buckets add-iam-policy-binding gs:\/\/test-proj-spruce-cache --member=serviceAccount:spruce-run@test-proj\.iam\.gserviceaccount\.com --role=roles\/storage\.objectUser /), 'the services\' account, on this bucket only');
+        assert.ok(!has(r.calls, /storage buckets .*(allUsers|allAuthenticatedUsers)/), 'never public');
+        assert.ok(!has(r.calls, /projects add-iam-policy-binding .*roles\/storage\./), 'no storage role on the whole project');
+        assert.match(fs.readFileSync(path.join(w.fake, 'env-spruce-admin.yaml'), 'utf8'), /^DASHBOARD_CACHE_BUCKET: "test-proj-spruce-cache"$/m);
+        assert.doesNotMatch(fs.readFileSync(path.join(w.fake, 'env-spruce-worker.yaml'), 'utf8'), /DASHBOARD_CACHE_BUCKET/, 'the worker doesn\'t use it');
+        const again = w.run('install.sh', { FAKE_BUCKET: 'exists' });
+        assert.equal(again.code, 0, again.out);
+        assert.ok(!has(again.calls, /storage buckets create/) && has(again.calls, /storage buckets update gs:\/\/test-proj-spruce-cache/));
+    } finally { w.cleanup(); }
+    const c = workspace('spruce-mail-protection-0.6.249');
+    fs.copyFileSync(path.join(FAKEBIN, 'curl'), path.join(c.home, 'bin', 'curl')); fs.chmodSync(path.join(c.home, 'bin', 'curl'), 0o755);
+    try {
+        const r = c.run('clear-data.sh', {}, ['--yes']);
+        assert.equal(r.code, 0, r.out);
+        const mark = r.calls.findIndex(x => /^curl .*-X PATCH .*\/state\/dataCleared/.test(x)), rm = r.calls.findIndex(x => /^gcloud storage rm gs:\/\/test-proj-spruce-cache\/dashboard-cache\.json\.gz/.test(x));
+        const restart = r.calls.findIndex(x => /run services update spruce-admin/.test(x));
+        assert.ok(mark >= 0 && rm > mark && restart > rm, `marked, deleted, then the dashboard restarted: ${mark} ${rm} ${restart}`);
+    } finally { c.cleanup(); }
+});

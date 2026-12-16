@@ -194,7 +194,9 @@ gcloud run deploy spruce-admin --source . --region=REGION --service-account=spru
 
 **From 10,000 watched mailboxes, keep one dashboard instance running** (`--min-instances=1`, about $20 a
 month): its copy of the records stays in memory, so pages open at once instead of first reading the
-last 32 days of records (about 96,000 reads at 3,000 recorded emails a day, each time it starts).
+last 32 days of records (about 96,000 reads at 3,000 recorded emails a day, each time it starts). (0.6.249) Below that, a
+dashboard that starts reads its saved copy of the records (Cloud Storage, `<project>-spruce-cache`, made by
+`deploy/install.sh`) and the records changed since, or without one today's records only.
 `deploy/install.sh` and Settings → Update set it from the count of watched mailboxes (`state/watchedCount`,
 written by each watch renewal): 1 from 10,000, 0 below. When the count can't be read yet (a first
 install), they leave it as it is.
@@ -402,6 +404,7 @@ Those changes are kept in Firestore (`state/policy-<key>`) and read by both serv
 | `SAFE_BROWSING_SECRET` | set by install.sh | the Secret Manager secret holding the Safe Browsing API key that an admin saves on Settings → Safe Browsing (0.5.23) |
 | `SAFE_BROWSING`, `SAFE_BROWSING_KEY` | `false`, none | Google Safe Browsing for links: off by default. Turned on and off on Settings → Safe Browsing; `SAFE_BROWSING=true` with `SAFE_BROWSING_KEY` is the older way, for an install without the secret |
 | `RELEASES_TOKEN_SECRET` | set by install.sh | (0.6.247) the Secret Manager secret (`spruce-releases-token`) holding the read-only GitHub token for a private release repository (Settings → Update → Release repository token, or `deploy/set-releases-token.sh`) |
+| `DASHBOARD_CACHE_BUCKET` | set by install.sh | (0.6.249) the dashboard's private bucket (`<project>-spruce-cache`) for its saved copy of the records; none: the dashboard reads Firestore when it starts |
 | `SPAMHAUS_SECRET`, `ABUSECH_SECRET`, `LUMU_SECRET`, `FTC_SECRET`, `OTX_SECRET` | set by install.sh | the Secret Manager secrets holding the keys an admin saves on Settings → Spamhaus, Settings → abuse.ch (0.5.37), Settings → Lumu (0.6.132), Settings → FTC reported numbers (0.6.199) and Settings → Threat feeds → AlienVault OTX (0.6.210) |
 | `SPAMHAUS`, `ABUSECH`, `LUMU` | `false` | Spamhaus's DQS lookups, abuse.ch's lists and Lumu's incidents (0.6.132): off by default; turned on and off on their Settings pages (policy settings) once a key is saved |
 | `SPAMHAUS_DAILY_MAX` | `90000` | Spamhaus lookups a day at most, for every instance together, 1,000 to 100,000 (the free service's fair use is 100,000) |

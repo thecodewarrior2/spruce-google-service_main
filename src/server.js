@@ -121,8 +121,10 @@ const RQ = require('./review-queues');
 const Backup = require('./settings-backup');
 // What Review lists from: the recent records, with the Sender lists' test (pipeline.js senderListTest) that review-queues.js
 // applies (a reader's report stays listed even from a sender on a list).
+// (0.6.249) Only the emails that may wait (src/dashboard/cache.js waitingCandidate: review-queues.js gives every other one
+// no queue), not every record of the period.
 async function reviewRecords(service, cache, sinceMs) {
-    const records = await cache.list(sinceMs);
+    const records = await cache.waiting(sinceMs);
     const listed = await service.senderListTest().catch(() => () => null);
     return { records, listed };
 }
@@ -201,7 +203,7 @@ function helpDoc(id) {
     return out;
 }
 
-function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null }) {
+function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, savedCache = null }) {
     // (0.6.154) The startup ramp (cfg.pushRamp): how many Gmail notifications this instance takes at once, by its age.
     const startedAt = now();
     let pushesInFlight = 0, pushesRefused = 0;
@@ -234,10 +236,13 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // key is a list that missed its download: the list-download alert.)
         if (service.intel.keys && service.intel.keys.spamhaus) service.intel.keys.spamhaus.setAlert((text) => service.alertDaily('spamhaus-key', text));
     }
-    // The dashboard's copy of the records (src/dashboard/cache.js): the last 32 days at first, older records
-    // when a page shows them (Last 90 days, plus the day before that `load` reads: 92), never past how long
-    // records are kept (RETENTION_DAYS, or Settings → Policy: the copy forgets them too).
-    const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35), log: cfg.demo ? null : (m) => console.log(m) });
+    // The dashboard's copy of the records (src/dashboard/cache.js), never past how long records are kept (RETENTION_DAYS, or
+    // Settings → Policy: the copy forgets them too). (0.6.249) At start: the saved copy in Cloud Storage
+    // (DASHBOARD_CACHE_BUCKET, src/dashboard/saved-cache.js) and the records changed since it was written; without one,
+    // today's records only. Older records when a page shows them (30 or 90 days, plus the day before that `load` reads:
+    // 92), kept 32 days. Review's counts read only the emails that may wait (cache.waiting).
+    const saved = savedCache || (cfg.dashboardCacheBucket && !cfg.demo ? require('./dashboard/saved-cache').createSavedCache({ bucket: cfg.dashboardCacheBucket }) : null);
+    const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35), firstDays: 1, saved, log: cfg.demo ? null : (m) => console.log(m) });
     const events = new EventCache(store);   // (0.6.7) Activity's events, read once and then only the new ones
     // (0.6.160) Health → Proposed weights (src/dashboard/weights.js): the kept proposal while it is less than a day old and
     // was worked out with today's AI lines; otherwise worked out again from every record kept (one at a time: concurrent
@@ -1526,10 +1531,11 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         }
     };
 
-    // (0.6.152) Started with the dashboard: the last 90 days of records read and Review's counts worked out before the first
+    // (0.6.152) Started with the dashboard: the records read (0.6.249: the saved copy, or today's) and Review's counts worked out before the first
     // person asks (a new dashboard instance took 26 s to answer its first look).
     handle.warm = () => { A.setTimeZone(cfg.timeZone); return api['GET /api/pending'](new URLSearchParams()).catch((e) => console.error('reading the records at start:', e && e.message)); };
     handle.pendingRuns = () => pendingRuns;
+    handle.saveCache = () => cache.saveNow();   // (0.6.249) when the instance stops
     handle.pushStats = () => ({ inFlight: pushesInFlight, refused: pushesRefused, limit: pushLimit() });
     return handle;
     async function handle(req, res) {
@@ -1675,7 +1681,7 @@ async function main() {
     process.on('SIGTERM', () => {
         setTimeout(() => process.exit(0), 8000).unref();
         resources.finishMinute();
-        Promise.all([service.flushStats().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {}), readCount.flush(store).catch(() => {}), combined.flush(store).catch(() => {})]).finally(() => process.exit(0));
+        Promise.all([service.flushStats().catch(() => {}), app.saveCache().catch(() => {}), Promise.resolve(resources.flushed()).catch(() => {}), readCount.flush(store).catch(() => {}), combined.flush(store).catch(() => {})]).finally(() => process.exit(0));
     });
 }
 

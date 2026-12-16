@@ -263,6 +263,8 @@ function loadConfig(env = process.env) {
         // (0.6.247) Secret Manager's secret for a read-only GitHub token, for a private release repository (made by
         // install.sh: spruce-releases-token; the token is set on Settings → Update or with deploy/set-releases-token.sh).
         releasesTokenSecret: env.RELEASES_TOKEN_SECRET || '',
+        // (0.6.249) The bucket of the dashboard's saved copy of its records (deploy/install.sh; none: not saved).
+        dashboardCacheBucket: /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/.test(String(env.DASHBOARD_CACHE_BUCKET || '')) ? String(env.DASHBOARD_CACHE_BUCKET) : '',
         modelRepo: String(env.MODEL_REPO || '').trim()
     });
 }

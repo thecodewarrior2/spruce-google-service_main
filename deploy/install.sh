@@ -105,7 +105,7 @@ step "1/9 APIs and the budget alert"
 gcloud services enable gmail.googleapis.com admin.googleapis.com pubsub.googleapis.com run.googleapis.com \
     firestore.googleapis.com iamcredentials.googleapis.com cloudscheduler.googleapis.com iap.googleapis.com \
     cloudbuild.googleapis.com artifactregistry.googleapis.com billingbudgets.googleapis.com monitoring.googleapis.com \
-    secretmanager.googleapis.com safebrowsing.googleapis.com alertcenter.googleapis.com --quiet
+    secretmanager.googleapis.com safebrowsing.googleapis.com alertcenter.googleapis.com storage.googleapis.com --quiet
 # (0.6.185) Health → Cloud billing reads this project's costs from App Optimize (Preview). Not stopping the install if
 # Google doesn't offer it here: the page says so.
 gcloud services enable appoptimize.googleapis.com --quiet \
@@ -211,6 +211,22 @@ retry gcloud secrets add-iam-policy-binding "$RT_SECRET" --member="serviceAccoun
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_RUN" --member="serviceAccount:$SA_UPDATER" --role=roles/iam.serviceAccountUser --quiet >/dev/null
 # (Cloud Scheduler signs the job's call to Cloud Build as spruce-updater: needed explicitly in older projects.)
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_UPDATER" --member="serviceAccount:service-$NUMBER@gcp-sa-cloudscheduler.iam.gserviceaccount.com" --role=roles/iam.serviceAccountTokenCreator --quiet >/dev/null
+# (0.6.249) The dashboard's saved copy of its records (src/dashboard/saved-cache.js): one file in a private bucket of this
+# project, so a dashboard that starts reads it instead of a month of records from Firestore. Public access is prevented
+# (no setting or role can make it public), a replaced or deleted file isn't kept (no soft delete), a file is deleted 7 days
+# after it was written, and only the services' account may read or write it (on this bucket only). Not stopping the
+# install if it can't be made: the dashboard then reads Firestore when it starts, as before.
+CACHE_BUCKET="$PROJECT-spruce-cache"
+printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":7}}]}\n' > "$TMP/cache-lifecycle.json"
+if { gcloud storage buckets describe "gs://$CACHE_BUCKET" >/dev/null 2>&1 \
+        || retry gcloud storage buckets create "gs://$CACHE_BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0 --quiet >/dev/null; } \
+    && retry gcloud storage buckets update "gs://$CACHE_BUCKET" --uniform-bucket-level-access --public-access-prevention --clear-soft-delete --lifecycle-file="$TMP/cache-lifecycle.json" --quiet >/dev/null \
+    && retry gcloud storage buckets add-iam-policy-binding "gs://$CACHE_BUCKET" --member="serviceAccount:$SA_RUN" --role=roles/storage.objectUser --quiet >/dev/null; then
+    echo "  The dashboard's saved copy of its records: gs://$CACHE_BUCKET (private)."
+else
+    CACHE_BUCKET=""
+    echo "  (The bucket for the dashboard's saved copy couldn't be set up; the dashboard reads Firestore when it starts. The rest of the install goes on.)"
+fi
 CLIENT_ID="$(gcloud iam service-accounts describe "$SA_DELEGATE" --format='value(oauth2ClientId)')"
 
 step "4/9 Domain-wide delegation (Admin console; you do this part)"
@@ -322,6 +338,7 @@ step "8/9 Dashboard (behind Identity-Aware Proxy, for ADMIN_GROUP and ADMIN_EMAI
 AF="$(env_file admin ROLE admin "${COMMON[@]}" IAP_AUDIENCE "$IAP_AUD" ADMIN_EMAILS "$ADMIN_EMAILS" ADMIN_GROUP "$ADMIN_GROUP" MODERATOR_GROUP "${MODERATOR_GROUP:-off}" DIRECTORY_ADMIN "$DIRECTORY_ADMIN" \
     RENEW_JOB "projects/$PROJECT/locations/$REGION/jobs/spruce-renew-watches" ALERT_EMAIL "$ALERT_TO" \
     UPDATE_JOB "projects/$PROJECT/locations/$REGION/jobs/spruce-update" RELEASES_REPO "$RELEASES" MODEL_REPO "$MODEL_REPO" \
+    DASHBOARD_CACHE_BUCKET "$CACHE_BUCKET" \
     NODE_OPTIONS "--max-old-space-size=$ADMIN_HEAP_MB")"
 # Always on from 10,000 watched mailboxes (deploy/dashboard-policy.sh); not known yet (a first install,
 # before the first watch renewal): left as it is, and the next install or Settings → Update decides.

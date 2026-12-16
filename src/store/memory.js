@@ -120,6 +120,14 @@ class MemoryStore {
     async listAnswers(sinceMs = 0) { return [...(this.answers || new Map())].filter(([, e]) => (Number(e.at) || 0) >= sinceMs).map(([id, e]) => Object.assign({ id }, JSON.parse(JSON.stringify(e)))); }
     // (no limit here: a demo's and a test's records are few)
     async listCampaignRecords(key, sinceMs = 0) { return (await this.listRecords({ sinceMs, limit: Infinity })).filter(r => r.campaign === key); }
+    // (0.6.249) The records Review may list (src/dashboard/cache.js waitingCandidate), as Firestore's three queries find
+    // them: moved, would move, flagged or promotional; reported by their reader; released. Answered ones too (left out by
+    // the cache).
+    async listWaitingRecords(sinceMs = 0) {
+        const ACTIONS = ['move', 'would-move', 'flag', 'promo'];
+        return [...this.records.values()].filter(r => r.processedAt >= sinceMs && (ACTIONS.includes(r.action) || (r.userReported && r.userReported.at > 0) || r.state === 'released'))
+            .map(r => JSON.parse(JSON.stringify(r)));
+    }
     async listRecords({ sinceMs = 0, untilMs = Infinity, limit = 5000 } = {}) {
         return [...this.records.values()].filter(r => r.processedAt >= sinceMs && r.processedAt < untilMs)
             .sort((a, b) => b.processedAt - a.processedAt).slice(0, limit).map(r => JSON.parse(JSON.stringify(r)));
