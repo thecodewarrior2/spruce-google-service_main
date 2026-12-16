@@ -246,6 +246,14 @@ async function buildDemo({ now = Date.now(), cfg }) {
             await add('checkFailed', d === 4 ? 3 : 0); await add('checkGaveUp', 0);
             await add('copyHeadersWasted', wd !== 0 && wd !== 6 && d % 3 === 0 ? 2 : 0);
             await add('copyBodyKept', wd !== 0 && wd !== 6 && d % 3 === 0 ? 1 : 0);   // (0.6.252)
+            // (0.6.253) By hour, the last 3 days: the school day's emails (7 am to 5 pm), a few slow ones in an hour with a
+            // worker start (an update at 10 am two days ago), from the day number alone.
+            if (d < 3) for (let hr = 6; hr <= 18; hr++) {
+                const hh = String(hr).padStart(2, '0'), busy = hr >= 7 && hr <= 16, e = busy ? Math.round(n * staff.length / 10) : 2;
+                const start = (hr === 7) || (d === 2 && hr === 10), slow = start ? 1 + (d === 2 && hr === 10 ? 3 : 0) : 0;
+                await add(`lh_${hh}`, e); await add(`lh2_${hh}`, slow + (busy && hr % 4 === 0 ? 1 : 0)); await add(`lh5_${hh}`, slow ? slow - 1 : 0);
+                await add(`ws_${hh}`, start ? 1 : 0); await add(`pw_${hh}`, start ? 6 : 0); await add(`pr_${hh}`, d === 2 && hr === 10 ? 1 : 0);
+            }
             const m = staff.length * n;
             await add('reuse_ai_memory', Math.round(m * 0.18)); await add('reuse_ai_fresh', Math.round(m * 0.82));
             await add('reuse_follow_memory', Math.round(m * 0.9)); await add('reuse_follow_store', Math.round(m * 0.35)); await add('reuse_follow_fresh', Math.round(m * 0.4));

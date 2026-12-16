@@ -485,3 +485,19 @@ test('0.6.249: install.sh makes the private bucket of the dashboard\'s saved cop
         assert.ok(mark >= 0 && rm > mark && restart > rm, `marked, deleted, then the dashboard restarted: ${mark} ${rm} ${restart}`);
     } finally { c.cleanup(); }
 });
+
+test('0.6.253: install.sh gives the worker a startup probe on /healthz (the dashboard none); a gcloud that refuses it deploys without', { skip: !hasBash }, () => {
+    const w = workspace();
+    try {
+        const r = w.run('install.sh');
+        assert.equal(r.code, 0, r.out);
+        assert.ok(has(r.calls, /^gcloud run deploy spruce-worker .*--startup-probe=httpGet\.path=\/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45 --quiet/));
+        assert.ok(!has(r.calls, /^gcloud run deploy spruce-admin .*--startup-probe/));
+        const old = w.run('install.sh', { FAKE_PROBE: 'refused' });
+        assert.equal(old.code, 0, old.out);
+        const workerDeploys = old.calls.filter(x => /^gcloud run deploy spruce-worker /.test(x));
+        assert.equal(workerDeploys.length, 2);
+        assert.match(workerDeploys[0], /--startup-probe/);
+        assert.doesNotMatch(workerDeploys[1], /--startup-probe/);
+    } finally { w.cleanup(); }
+});

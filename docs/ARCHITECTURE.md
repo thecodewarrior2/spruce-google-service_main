@@ -919,7 +919,17 @@ Their data is never exported for retraining: their terms don't allow it to train
     `onTrouble`), `checkFailed`/`checkGaveUp` (processMessage), `copyHeadersWasted`, (0.6.245) `hist_given_<service|gmail>` and `hist_missing_<reason>` (readAndJudge, from `aiFacts5.history`), and `reuse_<lookup>_<memory|store|fresh>`
     from `timing.note`'s source through `timing.setSink`, only inside `timing.counted` (an email's check or re-check), so an
     export or a dashboard page counts nothing. The threat lists' matches are read from the records' signs and links by
-    each list's name.
+    each list's name. (0.6.253) By hour of the day (`hourIn`, the organization's time zone): `lh_HH`, `lh2_HH`, `lh5_HH`
+    (emails timed, over 2 and over 5 minutes, `countHour` in processMessage), `ws_HH` (a worker instance ready), `pw_HH`
+    and `pr_HH` (notifications the startup ramp held, or answered "later"): `latency.hours` and `latency.dayHours`.
+  - **A new worker gets ready before it takes email** (0.6.253). `server.js` starts the worker not ready (`warming`):
+    `/healthz` answers 503, and Cloud Run's startup probe (`install.sh` and `cloud-update.sh`: `httpGet.path=/healthz`, every
+    2 s, 45 tries) sends it nothing, until `Service.warm` has read the threat lists, the Safe Browsing and Tranco lists, the
+    AI model and, by judging one made-up email from inside with `checkPasted`, the shared settings the first emails need
+    (`WARM_MAX_MS`, a minute at most; a failure is ignored). Then `setReady`, and the startup ramp counts from there. Over
+    the ramp's limit a notification waits for a place up to `RAMP_WAIT_MS` (20 s, first come first served; the limit rising
+    with age is looked at every half second) before the 503: every 503 makes Pub/Sub pause deliveries to the whole
+    subscription (0.1 to 60 s) and backs the refused one off further (up to the subscription's 600 s).
   - **A move whose record failed isn't lost.** The next try sees the service's own `SPRUCE/Moved`
     label and writes the record without moving the email again.
   - **The sync position only moves forward,** whichever notification finishes last. History is read

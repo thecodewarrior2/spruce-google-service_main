@@ -326,9 +326,16 @@ gcloud run services remove-iam-policy-binding spruce-worker --region="$REGION" -
     --role=roles/run.invoker --quiet >/dev/null 2>&1 || true
 WF="$(env_file worker ROLE worker "${COMMON[@]}" PILOT_GROUP "$PILOT_GROUP" DIRECTORY_ADMIN "$DIRECTORY_ADMIN" \
     PUBSUB_TOPIC "projects/$PROJECT/topics/$TOPIC" PUSH_SERVICE_ACCOUNT "$SA_INVOKER" PUSH_AUDIENCE "$WORKER_AUD" ADMIN_EMAILS "$ADMIN_EMAILS" ADMIN_GROUP "$ADMIN_GROUP")"
-gcloud run deploy spruce-worker --image="$IMAGE" --region="$REGION" --service-account="$SA_RUN" --no-allow-unauthenticated \
-    --concurrency=32 --timeout=120 --memory=1536Mi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
-    --env-vars-file="$WF" --update-labels="$LABELS" --quiet
+# (0.6.253) The startup probe: Cloud Run sends a new worker instance no email until /healthz answers 200, once it has read
+# the threat lists and the rest the first emails would wait for (at most a minute). A gcloud too old for the flag (or a
+# probe refused) deploys without it, as before.
+WORKER_PROBE=(--startup-probe=httpGet.path=/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45)
+worker_deploy() {
+    gcloud run deploy spruce-worker --image="$IMAGE" --region="$REGION" --service-account="$SA_RUN" --no-allow-unauthenticated \
+        --concurrency=32 --timeout=120 --memory=1536Mi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
+        --env-vars-file="$WF" --update-labels="$LABELS" "$@" --quiet
+}
+worker_deploy "${WORKER_PROBE[@]}" || { echo "  (deploying the worker without the startup probe)"; worker_deploy; }
 # All traffic to this build, even after deploy/rollback.sh pinned an older one.
 gcloud run services update-traffic spruce-worker --region="$REGION" --to-latest --quiet >/dev/null
 WORKER_URL="$(gcloud run services describe spruce-worker --region="$REGION" --format='value(status.url)')"

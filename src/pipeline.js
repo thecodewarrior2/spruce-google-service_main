@@ -547,6 +547,35 @@ class Service {
         this.statBuf.set(k, (this.statBuf.get(k) || 0) + 1);
         if (Date.now() - this.statFlushedAt >= this.statFlushMs) await this.flushStats();
     }
+    // (0.6.253) A counter by hour of the day (Health → Performance, By hour): prefix + the hour in the organization's time zone.
+    async countHour(prefix) {
+        const t = this.now();
+        return this.count(this.dayOf(t), `${prefix}${Perf.hourIn(t, this.cfg.timeZone)}`).catch(() => {});
+    }
+    // (0.6.253) A new worker instance readies what the first emails would otherwise wait for, before it takes any (server.js:
+    // Cloud Run's startup probe asks /healthz until then): the threat lists, Google's Safe Browsing lists, the Tranco list,
+    // the AI model, and one made-up email from inside judged as "Check an email" judges (nothing stored or moved; its lookups count in Performance → Answers reused),
+    // which reads the staff names, sender lists and other shared settings this instance keeps. Never fails: what couldn't be
+    // read is read on the first email, as before. → how long it took, in ms.
+    async warm() {
+        const started = Date.now();
+        const i = this.intel || {};
+        const quiet = (p) => Promise.resolve().then(p).catch(() => null);
+        await Promise.all([
+            quiet(() => i.feeds && i.feeds.ready()),
+            quiet(() => i.sbLists && this.cfg.safeBrowsing && i.sbLists.ready({ any: true })),
+            quiet(() => i.tranco && i.tranco.lookupFn()),
+            quiet(() => { const E = spruce.load(); return E && E.model && typeof E.model.ready === 'function' ? E.model.ready() : null; })
+        ]);
+        const own = (this.cfg.orgDomains || [])[0];
+        if (own) {
+            const raw = [`From: Start-up check <warm-up@${own}>`, `To: warm-up@${own}`, 'Subject: Start-up check', `Date: ${new Date(this.now()).toUTCString()}`,
+                `Message-ID: <warm-up-${started}@${own}>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '',
+                'The service checks this made-up email once as it starts, so the first real ones don\'t wait.', ''].join('\r\n');
+            await quiet(() => this.checkPasted(raw));
+        }
+        return Date.now() - started;
+    }
     // (0.6.137) What judges email now (Health → Statistics): this build's version, its checks level and the AI model.
     versionStamp() {
         let model = '';
@@ -1631,7 +1660,14 @@ class Service {
         }
         const out = await this.readAndJudge(user, msg);
         // (0.6.243) Health → Performance: how long after Gmail received it the verdict came (one count in a delay band)
-        if (out && msg.internalDate) await this.count(this.dayOf(this.now()), `lat_${Perf.latBand(this.now() - Number(msg.internalDate))}`).catch(() => {});
+        if (out && msg.internalDate) {
+            const ms = this.now() - Number(msg.internalDate);
+            await this.count(this.dayOf(this.now()), `lat_${Perf.latBand(ms)}`).catch(() => {});
+            // (0.6.253) And by hour of the day: emails, over 2 minutes, over 5 minutes.
+            await this.countHour('lh_');
+            if (ms >= 120000) await this.countHour('lh2_');
+            if (ms >= 300000) await this.countHour('lh5_');
+        }
         return out;
     }
 

@@ -3801,7 +3801,11 @@
                 { name: 'Delay', get: (i) => (i.last ? msF(i.last.lagMaxMs) : '–'), sort: (i) => (i.last ? i.last.lagMaxMs : 0) },
                 { name: 'Requests', get: (i) => (i.last ? h('div', {}, h('span', { text: num(i.last.requests) }), h('div', { class: 'small muted nowrap', text: `up to ${num(i.last.inFlightMax)} at once` }),
                     // (0.6.154) The startup ramp's "later" answers (Pub/Sub delivers them again).
-                    i.last.refused ? h('div', { class: 'small muted', title: 'answered "later" by the startup ramp; Pub/Sub delivers them again', text: `${num(i.last.refused)} answered later` }) : null) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
+                    i.last.refused ? h('div', { class: 'small muted', title: 'answered "later" by the startup ramp; Pub/Sub delivers them again', text: `${num(i.last.refused)} answered later` }) : null,
+                    // (0.6.253) Held a moment for a place instead.
+                    i.last.waited ? h('div', { class: 'small muted', title: 'held a few seconds by the startup ramp for a place, then taken', text: `${num(i.last.waited)} held a moment` }) : null) : '–'), sort: (i) => (i.last ? i.last.requests : 0) },
+                // (0.6.253) A worker instance: how long it took to get ready before taking email.
+                { name: 'Ready in', get: (i) => (typeof i.warmMs === 'number' ? msF(i.warmMs) : '–'), sort: (i) => (typeof i.warmMs === 'number' ? i.warmMs : -1) },
                 { name: 'Heard', get: (i) => `${age(i.at)} ago`, sort: (i) => -i.at }];
             const table = sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, sv.instances.map(i => h('tr', {}, cols.map(c => cell(c, i)))))));
             const lim = sv.instances[0];
@@ -3906,6 +3910,26 @@
         });
         return h('div', { class: 'chart' }, svg);
     }
+    // (0.6.253) Performance → By hour: the delays next to the worker's instance starts and the notifications it held or
+    // answered "later", per hour of the day (the organization's time zone), all the chosen days together or one day.
+    function hoursPart(L) {
+        const rows = (L.hours || []), any = (x) => x.emails || x.starts || x.held || x.refused;
+        if (!rows.some(any)) return h('p', { class: 'small muted', text: 'By hour: counted from 0.6.253 on.' });
+        const dayRows = (L.dayHours || []).slice().reverse();
+        const box = h('div', {});
+        const cols = [{ name: 'Hour', get: (x) => `${x.hour}:00`, sort: (x) => x.hour }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' },
+            { name: 'Over 2 min', get: (x) => (x.emails ? `${num(x.over2min)} (${pct(x.over2min / x.emails, 1)})` : '–'), sort: (x) => (x.emails ? x.over2min / x.emails : -1), cls: 'num' },
+            { name: 'Over 5 min', get: (x) => (x.emails ? `${num(x.over5min)} (${pct(x.over5min / x.emails, 1)})` : '–'), sort: (x) => (x.emails ? x.over5min / x.emails : -1), cls: 'num' },
+            { name: 'Worker starts', get: (x) => num(x.starts), sort: (x) => x.starts, cls: 'num' }, { name: 'Held a moment', get: (x) => num(x.held), sort: (x) => x.held, cls: 'num' },
+            { name: 'Answered "later"', get: (x) => num(x.refused), sort: (x) => x.refused, cls: 'num' }];
+        const tblOf = (list) => h('div', { class: 'table-wrap' }, sortable(h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.name })))), h('tbody', {}, list.map(x => h('tr', {}, cols.map(c => cell(c, x, c.cls))))))));
+        const show = (v) => { box.replaceChildren(tblOf(v === 'all' ? rows.filter(any) : ((dayRows.find(d => d.day === v) || {}).hours || []))); };
+        show('all');
+        return [h('h3', { text: 'By hour' }),
+            h('p', { class: 'small muted', text: 'Hours in the district\'s time zone. Worker starts: a new instance of the worker (more mail, or an update) readied itself and took email. Held a moment: a notification a new instance kept waiting a few seconds for a place. Answered "later": one it couldn\'t take in 20 seconds, which Gmail\'s Pub/Sub sends again later and which slows its deliveries for every mailbox a little. Counted from 0.6.253 on.' }),
+            h('label', { class: 'small' }, 'Show ', h('select', { onchange: (e) => show(e.target.value) }, [h('option', { value: 'all', text: 'All these days together' })].concat(dayRows.map(d => h('option', { value: d.day, text: dayLabel(d.day) }))))),
+            box];
+    }
     // (0.6.243) Health → Performance (src/dashboard/performance.js): what is working and how well, over the last 14 days.
     async function performancePage() {
         // (0.6.250) The period (7, 14 or 35 days) and the page's numbers as a JSON file (numbers only), to compare or send on.
@@ -3928,7 +3952,8 @@
             L.emails ? [h('dl', { class: 'kv' }, kvRow('Emails timed', num(L.emails)), kvRow('Half of them', L.median || '–'), kvRow('95 in 100', L.p95 || '–')),
                 tbl([{ name: 'Time', get: (x) => x.band }, { name: 'Emails', get: (x) => num(x.n), sort: (x) => x.n, cls: 'num' }, { name: 'Share', get: (x) => pct(x.n / L.emails, 1), sort: (x) => x.n, cls: 'num' }], L.bands.filter(x => x.n)),
                 h('h3', { text: 'Per day' }),
-                tbl([{ name: 'Day', get: (x) => dayLabel(x.day), sort: (x) => x.day }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Half under', get: (x) => x.median || '–' }, { name: '95 in 100 under', get: (x) => x.p95 || '–' }, { name: 'Over 5 min', get: (x) => num(x.slow), sort: (x) => x.slow, cls: 'num' }], daysNewest(L.days).filter(x => x.emails))]
+                tbl([{ name: 'Day', get: (x) => dayLabel(x.day), sort: (x) => x.day }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Half under', get: (x) => x.median || '–' }, { name: '95 in 100 under', get: (x) => x.p95 || '–' }, { name: 'Over 5 min', get: (x) => num(x.slow), sort: (x) => x.slow, cls: 'num' }], daysNewest(L.days).filter(x => x.emails)),
+                hoursPart(L)]
                 : h('p', { class: 'small muted', text: 'Nothing timed yet: each new email checked from now on is counted.' }));
         // 2. Trouble
         const trCard = h('section', { class: 'card' }, h('h2', { text: 'Gmail trouble and failed checks' }),

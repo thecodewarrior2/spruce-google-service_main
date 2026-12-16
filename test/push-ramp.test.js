@@ -15,13 +15,13 @@ test('PUSH_RAMP: the default, a list of its own, off', () => {
     assert.deepEqual(loadConfig({ DEMO: '1' }).pushRamp, [4, 8, 16, 16, 32]);
 });
 
-test('a new instance takes 4 notifications at once, then more each minute; over it, "later" at once without reading it', async () => {
+test('a new instance takes 4 notifications at once, then more each minute; over it (no wait: rampWaitMs 0), "later" at once without reading it', async () => {
     let t = Date.now();
     const cfg = loadConfig({ DEMO: '1', MODE: 'monitor', ORG_DOMAINS: 'maple-schools.example', PUSH_RAMP: '4,8,32' });
     const waiting = [];
     let handled = 0, refused = 0;
     const service = { handleNotification: () => new Promise(r => waiting.push(() => { handled++; r({}); })) };
-    const app = createApp({ cfg, store: {}, service, now: () => t, onRampRefused: () => refused++ });
+    const app = createApp({ cfg, store: {}, service, now: () => t, onRampRefused: () => refused++, rampWaitMs: 0 });
     const srv = http.createServer(app);
     await new Promise(r => srv.listen(0, r));
     const note = { message: { data: Buffer.from(JSON.stringify({ emailAddress: 'pat.madeup@maple-schools.example', historyId: '1' })).toString('base64') } };
@@ -43,7 +43,7 @@ test('a new instance takes 4 notifications at once, then more each minute; over 
         await settle(8);
         assert.equal(waiting.length, 8);
         assert.equal((await push()).status, 503);
-        assert.deepEqual(app.pushStats(), { inFlight: 8, refused: 2, limit: 8 });
+        assert.deepEqual(app.pushStats(), { inFlight: 8, refused: 2, waited: 0, waiting: 0, limit: 8 });
         // Done ones free their places.
         for (const go of waiting.splice(0)) go();
         for (const r of await Promise.all([...first, ...more])) assert.equal(r.status, 204);

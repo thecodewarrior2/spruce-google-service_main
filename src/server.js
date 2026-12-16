@@ -50,6 +50,10 @@ const repos = require('./repos');
 const { updateInfo, startUpdate, checkNow } = require('./update');
 const { suspiciousWhy, rulesOnlyVerified, strictKinds } = require('./policy');
 
+// (0.6.253) How long a Gmail notification over the startup ramp's limit waits for a place before it is answered "later".
+const RAMP_WAIT_MS = 20000;
+// (0.6.253) The longest a new worker readies itself (src/pipeline.js warm) before it takes email anyway.
+const WARM_MAX_MS = 60000;
 const PUBLIC = path.resolve(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const SECURITY_HEADERS = {
@@ -201,11 +205,33 @@ function helpDoc(id) {
     return out;
 }
 
-function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, savedCache = null }) {
+function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, onRampWaited = null, savedCache = null, warming = false, rampWaitMs = RAMP_WAIT_MS }) {
     // (0.6.154) The startup ramp (cfg.pushRamp): how many Gmail notifications this instance takes at once, by its age.
-    const startedAt = now();
-    let pushesInFlight = 0, pushesRefused = 0;
+    // (0.6.253) Its age counts from when it is ready (warming: not yet; handle.setReady), not from when it started.
+    let startedAt = now(), ready = !warming;
+    let pushesInFlight = 0, pushesRefused = 0, pushesWaited = 0;
     const pushLimit = () => { const r = cfg.pushRamp; if (!r || !r.length) return Infinity; return r[Math.min(r.length - 1, Math.floor((now() - startedAt) / 60000))]; };
+    // (0.6.253) Over the ramp's limit, a notification waits here for a place (first come, first served) for up to
+    // rampWaitMs, and is answered "later" (503) only then. Every 503 makes Pub/Sub pause its deliveries to the whole
+    // subscription (every mailbox, 0.1 to 60 s) and the refused one comes back later each time (up to 10 minutes).
+    const waiters = [];
+    let wakeTimer = null;
+    function wake() {
+        while (waiters.length && pushesInFlight < pushLimit()) { const w = waiters.shift(); clearTimeout(w.timer); pushesInFlight++; w.resolve(true); }
+        if (!waiters.length && wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+    }
+    function pushSlot() {
+        if (!waiters.length && pushesInFlight < pushLimit()) { pushesInFlight++; return Promise.resolve(true); }
+        if (!(rampWaitMs > 0)) return Promise.resolve(false);
+        pushesWaited++; if (onRampWaited) onRampWaited();
+        return new Promise((resolve) => {
+            const w = { resolve };
+            w.timer = setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); resolve(false); }, rampWaitMs);
+            waiters.push(w);
+            // (the limit also rises with the instance's age, with nothing finishing: looked at again every half second)
+            if (!wakeTimer) { wakeTimer = setInterval(wake, 500); if (wakeTimer.unref) wakeTimer.unref(); }
+        });
+    }
     // (0.6.9) The approved versions from the release repository set now (settings.env or the dashboard): a new
     // reader when it changes.
     let releasesSource = null;
@@ -1542,14 +1568,18 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     handle.warm = () => { A.setTimeZone(cfg.timeZone); return api['GET /api/pending'](new URLSearchParams()).catch((e) => console.error('reading the records at start:', e && e.message)); };
     handle.pendingRuns = () => pendingRuns;
     handle.saveCache = () => cache.saveNow();   // (0.6.249) when the instance stops
-    handle.pushStats = () => ({ inFlight: pushesInFlight, refused: pushesRefused, limit: pushLimit() });
+    handle.pushStats = () => ({ inFlight: pushesInFlight, refused: pushesRefused, waited: pushesWaited, waiting: waiters.length, limit: pushLimit() });
+    // (0.6.253) The worker is ready (src/pipeline.js warm): /healthz answers 200 from now on, and the ramp starts.
+    handle.setReady = () => { if (!ready) { ready = true; startedAt = now(); } };
+    handle.isReady = () => ready;
     return handle;
     async function handle(req, res) {
         const url = new URL(req.url, 'http://local');
         const route = `${req.method} ${url.pathname}`;
         A.setTimeZone(cfg.timeZone);   // (the days the dashboard counts in: the organization's, 0.5.27)
         try {
-            if (route === 'GET /healthz') return send(res, 200, { ok: true, role: cfg.role });
+            // (0.6.253) Cloud Run's startup probe: a worker still warming answers 503, so it is sent no email until it is ready.
+            if (route === 'GET /healthz') return ready ? send(res, 200, { ok: true, role: cfg.role }) : send(res, 503, { ok: false, role: cfg.role, warming: true });
             const workerRoute = url.pathname === '/pubsub/push' || url.pathname.startsWith('/tasks/');
             if ((workerRoute && cfg.role === 'admin') || (!workerRoute && cfg.role === 'worker')) return send(res, 404, { error: 'not found' });
             if (route === 'POST /pubsub/push') {
@@ -1557,9 +1587,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 if (!v.ok) return send(res, 403, { error: v.why });
                 // (0.6.154) Over the startup ramp's limit: "later" at once, before anything is read; Pub/Sub delivers it again
                 // after the subscription's retry delay (10 s or more), most often to an instance already warm.
-                if (pushesInFlight >= pushLimit()) { pushesRefused++; if (onRampRefused) onRampRefused(); req.resume(); return send(res, 503, { retry: 'later', ramp: true }); }
-                pushesInFlight++;
-                try { return await pushOne(); } finally { pushesInFlight--; }
+                // (0.6.253) Over it, it waits a moment for a place first (pushSlot).
+                if (!(await pushSlot())) { pushesRefused++; if (onRampRefused) onRampRefused(); req.resume(); return send(res, 503, { retry: 'later', ramp: true }); }
+                try { return await pushOne(); } finally { pushesInFlight--; wake(); }
             }
             async function pushOne() {
                 const body = await readBody(req);
@@ -1670,7 +1700,27 @@ async function main() {
     // (0.6.146) Health → Resources: this instance's CPU, memory and delays, sampled while it serves requests (src/resources.js).
     const resources = require('./resources').createResources({ role: cfg.role, store });
     resources.start();
-    const app = createApp({ cfg, store, service, scheduler, cloudrun, onRampRefused: () => resources.refused() });
+    // (0.6.253) The ramp's held and refused notifications, by hour of the day too (Health → Performance, By hour).
+    const hourly = (prefix) => { if (service.countHour) service.countHour(prefix).catch(() => {}); };
+    const worker = cfg.role === 'worker' && !cfg.demo;
+    const app = createApp({ cfg, store, service, scheduler, cloudrun, warming: worker,
+        onRampRefused: () => { resources.refused(); hourly('pr_'); }, onRampWaited: () => { resources.waited(); hourly('pw_'); } });
+    // (0.6.253) A new worker readies what the first emails would wait for (src/pipeline.js warm), at most WARM_MAX_MS; until
+    // then /healthz answers 503 and Cloud Run's startup probe (deploy/install.sh) sends it no email. Then it counts its start.
+    if (worker) {
+        const t0 = Date.now();
+        let done = false;
+        const finish = (how) => {
+            if (done) return;
+            done = true; app.setReady();
+            const ms = Date.now() - t0;
+            resources.setWarm(ms);
+            hourly('ws_');
+            console.log(JSON.stringify({ message: `Ready for email after ${ms} ms (${how}).` }));
+        };
+        setTimeout(() => finish('the longest wait'), WARM_MAX_MS).unref();
+        Promise.resolve().then(() => service.warm()).then(() => finish('readied'), (e) => { console.error('readying the worker:', e && e.message); finish('readying failed'); });
+    }
     // (0.6.152) The dashboard reads its records as it starts, not on the first person's look.
     if (cfg.role !== 'worker' && app.warm) setTimeout(() => app.warm(), 1000).unref();
     // (0.6.149) Each request's route for the slowest requests: its method and its path's shape (no query; any part that

@@ -286,8 +286,15 @@ test('cloud-update.sh: nothing asked, nothing done; asked, the exact approved co
         assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--memory/, 'the worker\'s memory unknown: left as it is');
         // (0.6.155) The worker at least 1.5 GiB: 1 GiB raised; more set by hand kept.
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WORKER_MEMORY: '1Gi' });
-        assert.match(r.calls, /run deploy spruce-worker .*--update-labels=[^ ]+ --memory=1536Mi --quiet/);
+        assert.match(r.calls, /run deploy spruce-worker .*--update-labels=[^ ]+ --memory=1536Mi --startup-probe=httpGet\.path=\/healthz,[^ ]+ --quiet/);
         assert.doesNotMatch(r.calls, /run deploy spruce-admin .*--memory=1536Mi/);
+        // (0.6.253) The worker's startup probe; the dashboard none. A gcloud that refuses it: deployed without, as before.
+        assert.match(r.calls, /run deploy spruce-worker .*--startup-probe=httpGet\.path=\/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45 --quiet/);
+        assert.doesNotMatch(r.calls, /run deploy spruce-admin .*--startup-probe/);
+        r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_PROBE: 'refused' });
+        assert.equal(r.codes.finish, 0, r.codes['finish.out']);
+        assert.match(r.calls, /run deploy spruce-worker [^\n]*--startup-probe[^\n]*\n(.*\n)*?gcloud run deploy spruce-worker (?![^\n]*--startup-probe)[^\n]*--quiet/, 'tried with it, then without');
+        assert.deepEqual(r.states.map(s => s.phase), ['building', 'done']);
         for (const kept of ['1536Mi', '2Gi', '4G']) {
             r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WORKER_MEMORY: kept });
             assert.match(r.calls, /run deploy spruce-worker /);

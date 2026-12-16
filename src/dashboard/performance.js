@@ -12,6 +12,21 @@
 const LAT_EDGES = [5, 15, 30, 60, 120, 300, 600, 1800, 3600];
 const latBand = (ms) => { const s = ms / 1000; const i = LAT_EDGES.findIndex(e => s < e); return i < 0 ? LAT_EDGES.length : i; };
 const bandWords = (i) => (i < LAT_EDGES.length ? `under ${secs(LAT_EDGES[i])}` : `over ${secs(LAT_EDGES[LAT_EDGES.length - 1])}`);
+// (0.6.253) The hour of the day (00-23) in the organization's time zone, for the counters by hour (lh_HH …).
+const hourFmts = new Map();
+function hourIn(ms, timeZone) {
+    const z = timeZone || 'UTC';
+    if (z === 'UTC' || z === 'Etc/UTC') return new Date(ms).toISOString().slice(11, 13);
+    if (!hourFmts.has(z)) { let f = null; try { f = new Intl.DateTimeFormat('en-US', { timeZone: z, hour: '2-digit', hourCycle: 'h23' }); } catch (e) { /* unknown: UTC */ } hourFmts.set(z, f); }
+    const f = hourFmts.get(z);
+    if (!f) return new Date(ms).toISOString().slice(11, 13);
+    const h = (f.formatToParts(new Date(ms)).find(x => x.type === 'hour') || {}).value;
+    return String(Number(h) % 24).padStart(2, '0');
+}
+// (0.6.253) The counters by hour of the day: emails timed (lh_), those over 2 minutes (lh2_) and over 5 (lh5_), worker
+// instances that started (ws_), and Gmail notifications a starting instance held a moment (pw_) or answered "later" (pr_).
+const HOUR_FIELDS = { emails: 'lh_', over2min: 'lh2_', over5min: 'lh5_', starts: 'ws_', held: 'pw_', refused: 'pr_' };
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 function secs(s) { return s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`; }
 
 // The lookups whose answers can be reused: the timing step's name → [field id, words].
@@ -59,6 +74,13 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
         bands: all.map((n, i) => ({ band: bandWords(i), n })),
         days: days.map(d => { const b = bandsOf(by.get(d)); return { day: d, emails: b.reduce((x, y) => x + y, 0), median: percentile(b, 0.5), p95: percentile(b, 0.95), slow: b.slice(LAT_EDGES.indexOf(300) + 1).reduce((x, y) => x + y, 0) }; })
     };
+    // (0.6.253) By hour of the day (the organization's time zone): all the days together, and each day's hours with anything.
+    const hourRow = (t, hh) => Object.assign({ hour: hh }, ...Object.entries(HOUR_FIELDS).map(([k, f]) => ({ [k]: t[`${f}${hh}`] || 0 })));
+    const any = (x) => Object.keys(HOUR_FIELDS).some(k => x[k]);
+    const allDays = {};
+    for (const t of by.values()) for (const [k, v] of Object.entries(t)) if (/^(lh|lh2|lh5|ws|pw|pr)_\d\d$/.test(k)) allDays[k] = (allDays[k] || 0) + v;
+    latency.hours = HOURS.map(hh => hourRow(allDays, hh));
+    latency.dayHours = days.map(d => ({ day: d, hours: HOURS.map(hh => hourRow(by.get(d), hh)).filter(any) })).filter(x => x.hours.length);
     // 2. Trouble
     const troubleDays = days.map(d => { const t = by.get(d); return Object.assign({ day: d, failed: t.checkFailed || 0, gaveUp: t.checkGaveUp || 0 }, ...Object.keys(TROUBLE).map(k => ({ [k]: t[`gmailTrouble_${k}`] || 0 }))); });
     const trouble = { kinds: Object.entries(TROUBLE).map(([k, words]) => ({ kind: k, words, n: sum(`gmailTrouble_${k}`) })), failed: sum('checkFailed'), gaveUp: sum('checkGaveUp'), days: troubleDays };
@@ -92,4 +114,4 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
     return { days, latency, trouble, copies, lists, reuse, history, recordsRead: records.length };
 }
 
-module.exports = { LAT_EDGES, latBand, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, HISTORY, performanceView };
+module.exports = { LAT_EDGES, latBand, hourIn, HOUR_FIELDS, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, HISTORY, performanceView };

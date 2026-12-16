@@ -142,7 +142,17 @@ if n is not None: print(int(float(n)))' 2>/dev/null || true)"
             mi="$(worker_mi "$mem")"
             if [[ "$mi" =~ ^[0-9]+$ ]] && [ "$mi" -lt 1536 ]; then extra=(--memory=1536Mi); fi
         fi
-        gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null || failed "$s couldn't be deployed"
+        # (0.6.253) The worker's startup probe (as install.sh): no email to a new instance until /healthz answers 200 (it has
+        # read the threat lists and the rest, at most a minute). Set here too, so Settings → Update gives it without
+        # install.sh; a gcloud that refuses it deploys without it, as before.
+        if [ "$s" = spruce-worker ]; then
+            gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" \
+                --startup-probe=httpGet.path=/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45 --quiet >/dev/null \
+                || { echo "Deploying the worker without the startup probe."; gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null; } \
+                || failed "$s couldn't be deployed"
+        else
+            gcloud run deploy "$s" --image="$IMAGE" --region="$REGION" --update-labels="$labels" "${extra[@]}" --quiet >/dev/null || failed "$s couldn't be deployed"
+        fi
         gcloud run services update-traffic "$s" --region="$REGION" --to-latest --quiet >/dev/null || failed "$s's traffic couldn't be moved to the new build"
     done
     touch "$W/deployed"

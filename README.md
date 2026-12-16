@@ -750,7 +750,8 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
   - **Performance** (0.6.243): what is working and how well, over the last 14 days (0.6.250: or 7 or 35, and Download JSON
     of every number on it, with the version, checks level and AI models it was taken with, numbers only), from the day's counters and the
     emails' records: how long after Gmail received a new email its verdict came (half and 95 in 100 within, by time band
-    and per day); Gmail's slow or busy answers and the checks that failed or were given up on; the copies of district-wide
+    and per day; 0.6.253: and by hour of the day, with the worker instances that started and the notifications held a
+    moment or answered "later" that hour); Gmail's slow or busy answers and the checks that failed or were given up on; the copies of district-wide
     email whose body was reused against the headers read for nothing; each threat list's matches with how reviewers
     answered them (phishing, false alarm, not answered); and each lookup's answers reused from memory or the shared
     store against those asked fresh. Counted from 0.6.243 on; numbers only. (0.6.245) And how often the AI was given

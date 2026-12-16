@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.253: New worker instances get ready before they take email; fewer refused notifications; delays by hour
+
+- **A new worker instance gets ready before it takes email.** It used to read the threat lists (tens of MB) and the other
+  shared settings on its first email, and every email it held then waited with it: on one district the slowest
+  notifications, 32 to 40 seconds, were nearly all on instances in their first minutes. Now each new instance reads them
+  as it starts, and checks one made-up email from inside the way Check an email does (nothing stored or moved), at most a
+  minute. Until then `/healthz` answers 503, and Cloud Run's startup probe (new on the worker: `install.sh`, and Settings →
+  Update too) sends it no email. A gcloud that refuses the probe deploys without it, as before. The startup ramp
+  (`PUSH_RAMP`) counts its minutes from then.
+- **Fewer notifications answered "later".** Over the startup ramp's limit, a Gmail notification used to be answered "later"
+  (503) at once. Pub/Sub then pauses its deliveries to every mailbox for a moment (0.1 to 60 s) and sends the refused one
+  again later each time (up to 10 minutes): the 5 to 30 minute delays. Now it waits up to 20 seconds for a place on the
+  instance first, and is answered "later" only then.
+- **Health → Performance → From arrival to verdict → By hour:** for each hour of the day (the district's time zone), the
+  emails timed, those over 2 and over 5 minutes, the worker instances that started, and the notifications held a moment
+  or answered "later"; all the chosen days together or one day. In the JSON export too (`latency.hours`,
+  `latency.dayHours`). Health → Resources keeps how long each worker instance took to get ready (`warmMs`) and the
+  notifications it held (`waited`).
+- No `install.sh` needed: Settings → Update sets the probe. Nothing about how email is judged changes.
+
 ## 0.6.252: Copies of district-wide email: headers read first only while copies keep coming
 
 - **Fewer Gmail reads for nothing.** Since 0.6.241, while a worker instance held the body of a large email from inside (for

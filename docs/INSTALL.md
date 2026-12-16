@@ -691,6 +691,11 @@ be used again by the others instead of the process holding more and more of it.
 What 0.6.154 added: a new worker instance takes Gmail notifications gradually (4 at once in its first minute, 8 in its
 second, 16 in its third and fourth, then 32: `PUSH_RAMP`, docs/DEPLOY.md); the others are answered "later" and Pub/Sub
 delivers them again, usually to an instance already running. The Requests column counts them ("answered later").
+What 0.6.253 changed: a new worker instance first reads the threat lists and the other shared settings, and checks one
+made-up email from inside (at most a minute; the instance list shows how long, "ready in"); Cloud Run's startup probe
+sends it no email until then, so the first emails no longer wait 30 to 40 seconds with it. A notification over the
+ramp's limit waits up to 20 seconds for a place before it is answered "later" (every "later" makes Pub/Sub slow its
+deliveries to every mailbox a little). Health → Performance → By hour shows the delays next to the worker's starts.
 The picture reader (OCR) is stopped after each picture while an instance is over 75% of its memory, so its memory goes
 back; the Memory column says when it was running.
 
