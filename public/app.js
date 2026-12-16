@@ -2597,7 +2597,7 @@
         if (staffSenders) staffSenders.insertBefore(listHead('staffNames'), staffSenders.children[1]);
         const trusted = policyCard(d, TRUSTED_ROWS, 'Trusted senders', 'A change needs the Google Cloud project ID, applies within 30 seconds and is noted in Health → Activity. When deploy/settings.env (ALLOW_DOMAINS, ALLOW_ADDRESSES) says something else, deploy/install.sh asks which to keep, and writes the answer into settings.env.');
         const linkPrev = pageBusy;
-        const links = policyCard(d, LINK_ROWS, 'Link sites', 'For a link site a phishing list flagged by mistake (a newsletter\'s click tracker). A list naming the exact page still flags it. Emails already checked keep their verdict: Use Check again on one to judge it again. ALLOW_LINK_DOMAINS only in the services\' environment.');
+        const links = policyCard(d, LINK_ROWS, 'Link sites', 'For a link site a phishing list flagged by mistake (a newsletter\'s click tracker, a big site listed whole). A list naming the exact page, or another of its subdomains, still flags it. Emails already checked keep their verdict: Use Check again on one to judge it again. ALLOW_LINK_DOMAINS only in the services\' environment.');
         const linkBusy = pageBusy; pageBusy = () => linkPrev() || linkBusy();
         for (const [card, k] of [[trusted, 'trusted'], [links, 'link']]) { const h2 = card.querySelector('h2'); if (h2) h2.after(listHead(k)); }
         const spam = await spamSendersCard();
@@ -4449,7 +4449,8 @@
         { key: 'allowDomains', label: 'Domains', show: (v) => entries(v, 'None. Mail from any domain is checked.') },
         { key: 'allowAddresses', label: 'Addresses', show: (v) => entries(v, 'None.') },
         // (0.5.73) Not a sender: link sites a phishing list's listing of the whole domain doesn't flag.
-        { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries(v, 'None. Every phishing list counts for every link.') }
+        // (0.6.246) *.site.example: its subdomains' listings are passed over too.
+        { key: 'allowLinkDomains', label: 'Link domains', show: (v) => entries((v || []).map(x => String(x).startsWith('*.') ? `${String(x).slice(2)} (and listings of its subdomains)` : x), 'None. Every phishing list counts for every link.') }
     ];
     const ENV_NAME = { mode: 'MODE', aiThreshold: 'AI_MOVE_THRESHOLD', aiSuspicious: 'AI_SUSPICIOUS_THRESHOLD', aiScansInside: 'AI_SCANS_INSIDE', aiMovesInside: 'AI_MOVES_INSIDE', safeBrowsing: 'SAFE_BROWSING', suspiciousLabel: 'SUSPICIOUS_LABEL', followLinks: 'FOLLOW_LINKS', landingPage: 'LANDING_PAGE', certWatch: 'CERT_WATCH', yaraScan: 'YARA_SCAN', ignoreSuspicious: 'IGNORE_SUSPICIOUS', senderStanding: 'SENDER_STANDING', nearCopyAnswers: 'NEAR_COPY_ANSWERS', pictureChecks: 'PICTURE_CHECKS', adultPictures: 'ADULT_PICTURES', recheck: 'RECHECK', brakePerHour: 'BRAKE_PER_HOUR', timeZone: 'TIME_ZONE', allowDomains: 'ALLOW_DOMAINS', allowAddresses: 'ALLOW_ADDRESSES', allowLinkDomains: 'ALLOW_LINK_DOMAINS', retentionDays: 'RETENTION_DAYS', recheckAfterUpdateHours: 'RECHECK_AFTER_UPDATE_HOURS', answersLogDays: 'ANSWERS_LOG_DAYS' };
     function policyCard(d, ROWS, title, sub) {
@@ -4681,12 +4682,32 @@
                 h('label', { class: 'choice' }, off, h('span', { text: `Off: moving never stops on its own. You still get an alert when moves pile up past the automatic limit (${num(d.brakeLimit)} an hour now).` }))),
                 agreeBox,
                 h('div', { class: 'small muted', text: `With the brake on, after this many moves in one hour, moving stops everywhere until an admin resumes (Today). Strong evidence still counts toward it. Off: nothing stops moving; Spam keeps its own brake. Off is recommended only after ${days} days in enforce mode.` })];
-        } else if (key === 'allowDomains' || key === 'allowAddresses' || key === 'allowLinkDomains') {
+        } else if (key === 'allowLinkDomains') {
+            // (0.6.246) One row a site, each with "Also pass over listings of its subdomains" (stored as *.site.example).
+            const box = h('div', { class: 'link-sites' });
+            const addRow = (entry = '') => {
+                const sub = String(entry).startsWith('*.');
+                const input = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'off', value: sub ? String(entry).slice(2) : String(entry), placeholder: 'l.vendor.example', 'aria-label': 'Link site' });
+                const check = h('input', { type: 'checkbox', 'aria-label': 'Also pass over listings of its subdomains' });
+                check.checked = sub;
+                const row = h('div', { class: 'link-site-row' }, input,
+                    h('label', { class: 'choice inline-choice' }, check, h('span', { text: 'Also pass over listings of its subdomains' })),
+                    h('button', { type: 'button', class: 'btn sm', text: 'Remove', onclick: () => row.remove() }));
+                row._entry = () => { const d = input.value.trim().toLowerCase().replace(/^\*\./, ''); return d ? (check.checked ? `*.${d}` : d) : ''; };
+                box.append(row);
+                return input;
+            };
+            for (const x of value || []) addRow(x);
+            if (!(value || []).length) addRow();
+            read = () => [...box.querySelectorAll('.link-site-row')].map(r => r._entry()).filter(Boolean);
+            extra = [box, h('button', { type: 'button', class: 'btn sm', text: 'Add a site', onclick: () => addRow().focus() }),
+                h('div', { class: 'small muted', text: 'One link site a row, as narrow as you can (l.vendor.example rather than vendor.example). A phishing list\'s listing of the site itself, its www. or the domain above it then doesn\'t flag its links, in anyone\'s mail. A listing of an exact page on it always still does, and so does a listing of another of its subdomains (login.site.example) unless "Also pass over listings of its subdomains" is ticked: tick it only for a site whose subdomains are all its own (a mail service\'s click trackers), never for a big site where a lure can live on a subdomain. Not sites where anyone can put up a page, link shorteners or your own domains.' })];
+        } else if (key === 'allowDomains' || key === 'allowAddresses') {
             const ta = h('textarea', { rows: 8, spellcheck: 'false', autocapitalize: 'off', 'aria-label': key === 'allowDomains' ? 'Trusted senders: domains, one per line' : key === 'allowLinkDomains' ? 'Allowed link domains, one per line' : 'Trusted senders: addresses, one per line' });
             ta.value = (value || []).join('\n');
             read = () => ta.value;
             extra = [ta, h('div', { class: 'small muted', text: key === 'allowDomains' ? 'One domain per line, for example vendor.example; its subdomains count too. Not your own domains.'
-                : key === 'allowLinkDomains' ? 'One link site per line, as narrow as you can (l.vendor.example rather than vendor.example); its subdomains count too. A phishing list\'s listing of its whole domain then doesn\'t flag its links, in anyone\'s mail; a listing of the exact page still does. Not sites where anyone can put up a page, link shorteners or your own domains.'
+                : key === 'allowLinkDomains' ? 'One link site per line, as narrow as you can (l.vendor.example rather than vendor.example); its subdomains count too. A phishing list\'s listing of its whole domain (or its www.) then doesn\'t flag its links, in anyone\'s mail; a listing of the exact page, or of another of its subdomains (login.site.example), still does. Not sites where anyone can put up a page, link shorteners or your own domains.'
                 : 'One address per line, for example billing@vendor.example. Addresses in your own domains can be added.' })];
         } else if (key === 'retentionDays') {
             const input = h('input', { type: 'number', min: 14, max: 365, step: 1, value: String(value), 'aria-label': 'Days records are kept', class: 'num-input' });

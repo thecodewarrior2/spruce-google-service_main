@@ -243,20 +243,27 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     // The list that has this link (its exact address, or its site), or null. Never a whole site that is
     // shared hosting (a cloud-storage page is matched by its exact address only), nor one of the
     // organization's own (exactOnly: a hacked school site listed whole must not flag every staff email).
-    async function urlHit(url, { exactOnly = false } = {}) {
+    // (0.6.246) skipName(name): true for a name whose listing as a whole host or domain doesn't count (an allowed link
+    // domain, its www. and the domains above it: network.js); a listing of another subdomain, or of the exact page, still does.
+    async function urlHit(url, { exactOnly = false, skipName = null } = {}) {
         const s = await ready();
         if (!s) return null;
         const n = E.normalizeFeedUrl(url);
         if (n && s.url.get(n)) return s.url.get(n);
         const host = hostOf(url);
         if (!host || exactOnly) return null;
+        const skip = typeof skipName === 'function' ? skipName : null;
         // (0.6.215) A bare-host entry is canonically the host alone (before, the scheme was part of the entry).
-        if (!E.cloudStoragePage(url)) { const hit = s.url.get(host); if (hit) return hit; }
-        return domainHitIn(s, host);
+        if (!E.cloudStoragePage(url) && !(skip && skip(host))) { const hit = s.url.get(host); if (hit) return hit; }
+        return domainHitIn(s, host, skip);
     }
-    function domainHitIn(s, host) {
+    function domainHitIn(s, host, skip = null) {
         const parts = String(host || '').replace(/\.+$/, '').split('.');
-        for (let i = 0; i < parts.length - 1; i++) { const hit = s.domain.get(parts.slice(i).join('.')); if (hit) return hit; }
+        for (let i = 0; i < parts.length - 1; i++) {
+            const name = parts.slice(i).join('.');
+            if (skip && skip(name)) continue;
+            const hit = s.domain.get(name); if (hit) return hit;
+        }
         return null;
     }
     async function domainHit(host) { const s = await ready(); return s ? domainHitIn(s, String(host || '').toLowerCase()) : null; }

@@ -386,7 +386,13 @@ function policyValue(key, v, now = {}) {
     if (LIST_KEYS.includes(key)) {
         const items = asList(v);
         if (items.length > MAX_ALLOWED) bad(`At most ${MAX_ALLOWED} entries.`);
-        for (const x of items) {
+        // (0.6.246) A link site may be *.site.example: its subdomains' listings passed over too (src/link-sites.js).
+        if (key === 'allowLinkDomains') {
+            const subs = new Set(items.filter(x => x.startsWith('*.')).map(x => x.slice(2)));
+            for (let i = items.length - 1; i >= 0; i--) if (subs.has(items[i])) items.splice(i, 1);
+        }
+        for (const x0 of items) {
+            const x = key === 'allowLinkDomains' ? x0.replace(/^\*\./, '') : x0;
             const domain = key === 'allowAddresses' ? x.split('@')[1] || '' : x;
             if (key === 'allowAddresses' && !/^[^\s@]+@[^\s@]+$/.test(x)) bad(`"${x.slice(0, 80)}" isn't an email address.`);
             if (!DOMAIN_RE.test(domain)) bad(`"${x.slice(0, 80)}" isn't a domain${key === 'allowAddresses' ? ' at the end of an address' : ''}.`);
@@ -785,7 +791,7 @@ class Service {
             const added = now.filter(x => !was.includes(x)), removed = was.filter(x => !now.includes(x));
             const part = (verb, l) => (l.length ? `${verb} ${l.length > 10 ? `${l.length} entries` : l.join(', ')}` : '');
             const changes = [part('added', added), part('removed', removed)].filter(Boolean).join('; ');
-            if (key === 'allowLinkDomains') return `${by} changed the allowed link domains on the dashboard (${how}): ${changes}. A phishing list's listing of their whole domain no longer flags links to them, in anyone's mail (a listing of the exact page still does; the other link checks still apply).`;
+            if (key === 'allowLinkDomains') return `${by} changed the allowed link domains on the dashboard (${how}): ${changes}. A phishing list's listing of their whole domain no longer flags links to them, in anyone's mail (a listing of the exact page or of another of their subdomains still does; the other link checks still apply).`;
             return `${by} changed Trusted senders (${key === 'allowDomains' ? 'domains' : 'addresses'}) on the dashboard (${how}): ${changes}. Mail from them is never moved when Gmail's DMARC check passes for it.`;
         };
         const text = LIST_KEYS.includes(key) ? listChange()

@@ -90,6 +90,7 @@ function loadConfig(env = process.env) {
         // (0.5.73) Link sites a phishing list's listing of the whole domain doesn't flag (a newsletter's click
         // tracker listed by mistake): only a listing of the exact page does, as for your own domains. Every
         // sender's mail; the other checks (Cloudflare, Safe Browsing, where a link leads) still apply.
+        // (0.6.246) An entry *.site.example passes over its subdomains' listings too (src/link-sites.js).
         allowLinkDomains: list(env.ALLOW_LINK_DOMAINS),
         // The brakes (pipeline.js). The domain-wide one: more moves than this in an hour stops moving
         // until an admin resumes; 0 or unset = half the watched mailboxes, at least 100 (a misfire on

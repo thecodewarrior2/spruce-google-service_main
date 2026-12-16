@@ -316,7 +316,7 @@ function qrCodeSign(E, qrs, judged, o = {}) {
     const links = judged.filter(j => /\bQR code/.test(String(j.from || '')));
     if (!links.length) return { weight: 0, text: `It has ${codes}, with no web link in ${n === 1 ? 'it' : 'them'}: not counted (a number, an address or words in ${n === 1 ? 'it are' : 'them are'} read with the email).` };
     const org = (o.orgDomains || []).map(d => String(d).toLowerCase());
-    const allowed = (o.allowLinkDomains || []).map(d => String(d).toLowerCase());
+    const allowed = require('../link-sites').linkSiteDomains(o.allowLinkDomains);
     const under = (h, d) => h === d || h.endsWith(`.${d}`);
     const senderReg = o.senderDomain ? E.registrableDomain(String(o.senderDomain).toLowerCase()) : '';
     const shortener = (h) => (E.publicShorteners || []).some(d => under(h, d));

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.246: An allowed link site no longer hides a phishing listing of its own subdomains
+
+- **Settings → Sender lists → Link sites** is for a site a phishing list flagged by mistake. A big site listed whole (a
+  social network's domain, which flags every newsletter's icon link to it) can now be added there safely: a list naming
+  the site itself, its `www.` or a domain above it no longer flags its links, but a list naming **another of its
+  subdomains** (`login.site.example`) or **an exact page** on it (`site.example/login`) still does. Before, a listing
+  of any subdomain of an allowed site was passed over too.
+- Each site now has a checkbox, **Also pass over listings of its subdomains** (off by default; stored as
+  `*.site.example`, which `ALLOW_LINK_DOMAINS` also takes). Tick it only for a site whose subdomains are all its own (a
+  mail service's click trackers), never for a big site where a lure can live on a subdomain. Without it, to pass a listed
+  subdomain (`l.vendor.example`), add that subdomain itself: allowing the parent (`vendor.example`) no longer covers it.
+- A list naming an exact page on an allowed site always still flags it: no setting passes it over.
+- Emails already checked keep their verdict; Check again judges one again.
+
 ## 0.6.245: Each email keeps the sender's history as known when it was judged; Performance shows how often the AI got one
 
 - **Recorded for training a later model.** Each judged email now keeps, with the facts recorded for a future input format

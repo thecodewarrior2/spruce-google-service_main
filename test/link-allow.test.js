@@ -11,11 +11,17 @@ const { policyValue } = require('../src/pipeline');
 // A list that has the whole of tracker.vendor.example and evil-login.example, and one exact page on the tracker.
 const LIST = 'HaGeZi Threat Intelligence Feeds';
 const feeds = {
-    urlHit: async (url, { exactOnly = false } = {}) => {
+    urlHit: async (url, { exactOnly = false, skipName = null } = {}) => {
         if (url === 'https://l.vendor.example/hacked/login') return 'OpenPhish community feed';
         if (exactOnly) return null;
-        const host = new URL(url).hostname;
-        return /(^|\.)l\.vendor\.example$|(^|\.)evil-login\.example$/.test(host) ? LIST : null;
+        // As feeds.js: the host and each domain above it, but the names an allowed link domain passes over (0.6.246).
+        const parts = new URL(url).hostname.split('.');
+        for (let i = 0; i < parts.length - 1; i++) {
+            const name = parts.slice(i).join('.');
+            if (skipName && skipName(name)) continue;
+            if (name === 'l.vendor.example' || name === 'evil-login.example') return LIST;
+        }
+        return null;
     },
     domainHit: async () => null, addressHit: async () => null, confidenceOf: () => 'list'
 };
@@ -34,10 +40,13 @@ test('a link domain on a list is dangerous until it is allowed; then its listing
     assert.ok(!r.signals.some(s => s.kind === 'dangerous-links'));
     const note = r.signals.find(s => s.kind === 'allowed-link-domain');
     assert.ok(note && note.weight === 0 && /l\.vendor\.example/.test(note.text) && note.text.includes(LIST), JSON.stringify(r.signals));
-    // Its parent domain allows it too; another site's listing still counts.
-    r = await judge(`${LINKS} <a href="https://evil-login.example/x">Sign in</a>`, ['vendor.example']);
+    // Another site's listing still counts.
+    r = await judge(`${LINKS} <a href="https://evil-login.example/x">Sign in</a>`, ['l.vendor.example']);
     assert.deepEqual(r.links.filter(l => l.severity === 'danger').map(l => new URL(l.url).hostname), ['evil-login.example'], 'only the other site (the record lists flagged links only)');
     assert.ok(r.signals.some(s => s.kind === 'dangerous-links'));
+    // (0.6.246) Its parent domain allowed: a list naming the subdomain itself still counts (link-allow-subdomains-0.6.246).
+    r = await judge(LINKS, ['vendor.example']);
+    assert.deepEqual(r.links.map(l => l.severity), ['danger', 'danger']);
 });
 
 test('an exact page listed on an allowed link domain still flags its link', async () => {

@@ -1145,3 +1145,7 @@ details.join-row > summary:focus-visible { outline: 3px solid var(--accent); out
 .setup-tile .svc-chip { min-width: 0; font-size: 12.5px; padding: 2px 9px 2px 4px; vertical-align: middle; }
 .setup-tile .svc-chip .svc-icon { width: 18px; height: 18px; font-size: 12.5px; }
 .setup-tile .pol-pill { vertical-align: middle; }
+/* (0.6.246) Settings → Sender lists → Link sites: one row a site, with its subdomains checkbox. */
+.link-sites { display: grid; gap: 8px; margin-bottom: 8px; }
+.link-site-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.link-site-row input[type=text] { flex: 1 1 220px; min-width: 0; }

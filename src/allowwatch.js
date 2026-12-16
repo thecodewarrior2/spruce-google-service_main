@@ -55,7 +55,7 @@ function install(Service, { isAllowed }) {
             };
             for (const d of this.cfg.allowDomains || []) put(d, 'allowDomains');
             for (const a of this.cfg.allowAddresses || []) put(String(a).split('@')[1], 'allowAddresses');
-            for (const d of this.cfg.allowLinkDomains || []) put(d, 'allowLinkDomains');
+            for (const d of require('./link-sites').linkSiteDomains(this.cfg.allowLinkDomains)) put(d, 'allowLinkDomains');
             for (const v of Object.values((await this.store.getState('brandSenders')) || {})) if (v && v.domain) put(v.domain, 'brandSenders');
             for (const d of Object.keys((await this.store.getState('confirmedDomains')) || {})) put(d, 'confirmedDomains');   // (0.6.49)
             for (const [k, v] of Object.entries((await this.store.getState('spamRescued')) || {})) if (v && v.shared && !k.includes('@')) put(k, 'spamRescued');
@@ -99,7 +99,8 @@ function install(Service, { isAllowed }) {
         },
         async allowLinkDomainsNow() {
             const set = await this.allowSuspendedSet();
-            return set.size ? (this.cfg.allowLinkDomains || []).filter(d => !set.has(String(d).toLowerCase())) : this.cfg.allowLinkDomains;
+            const { linkSite } = require('./link-sites');
+            return set.size ? (this.cfg.allowLinkDomains || []).filter(d => !set.has(linkSite(d).domain)) : this.cfg.allowLinkDomains;
         },
         // The hourly job: the domains due (never looked up, or 30 days since), at most PER_RUN, within budgetMs.
         async checkAllowlists({ budgetMs = 20000 } = {}) {

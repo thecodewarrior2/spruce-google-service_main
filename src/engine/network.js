@@ -8,10 +8,10 @@
 //     extension's senderDomainShared: one listing of a hacked school site must not flag all staff mail);
 //   - registry dates: up to LINK_AGE_LOOKUPS unfamiliar link domains, and the sender's (registrable) domain;
 //   - Spamhaus's DBL and ZRD (0.5.37; off by default): the sender's domain and link sites, at most 6 an email.
-// (0.5.73) An allowed link domain (Settings → Sender lists, ctx.allowLinkDomains, and its subdomains) is matched
-// against the phishing lists by exact address only, as the organization's own domains are: a listing of its
+// (0.5.73) An allowed link domain (Settings → Sender lists, ctx.allowLinkDomains, and its subdomains): a listing of its
 // whole domain (a newsletter's click tracker listed by mistake) is a note of no weight, a listing of the exact
-// page still flags the link. Cloudflare, Safe Browsing, Spamhaus and where a link leads are checked as before.
+// page still flags the link. (0.6.246) So does a listing of another of its subdomains (phish.vendor.example): only the
+// allowed domain itself and its www. are passed over (before, any of its subdomains' listings was). Cloudflare, Safe Browsing, Spamhaus and where a link leads are checked as before.
 // A link any of them flags becomes "dangerous" (analyze.js linkSignals, the extension's dangerous-links
 // sign, then counts it); the sender's findings and the site ages become signs of their own. A lookup that
 // fails or is slow leaves things "not checked".
@@ -127,9 +127,14 @@ async function networkChecks(E, intel, facts, judged, ctx) {
     // (0.5.62) The organization's domain behind a sender's subdomain is looked up too (in hosts, above): newsletters and
     // no-reply addresses often send from a name with no DNS records of its own (news.tv-station.example), and then the
     // organization's domain is what can be judged.
-    const allowed = (ctx.allowLinkDomains || []).map(d => String(d).toLowerCase());
+    const sites = (ctx.allowLinkDomains || []).map(require('../link-sites').linkSite).filter(x => x.domain);
+    const allowed = sites.map(x => x.domain);
     const allowedLink = (h) => !!h && allowed.some(d => h === d || h.endsWith('.' + d));
-    const listHit = (u) => intel.feeds.urlHit(u, { exactOnly: ours(hostOf(u)) || allowedLink(hostOf(u)) }).catch(() => null);
+    // (0.6.246) For an allowed link domain, only a listing of the domain itself, its www. or a domain above it is passed
+    // over: a list naming another of its subdomains (phish.vendor.example) or the exact page still flags the link, unless
+    // the entry is *.vendor.example ("Also pass over listings of its subdomains"). Your own domains: exact pages only.
+    const allowedName = (name) => sites.some(({ domain: d, subdomains }) => name === d || name === `www.${d}` || d.endsWith(`.${name}`) || (subdomains && name.endsWith(`.${d}`)));
+    const listHit = (u) => { const h = hostOf(u); return intel.feeds.urlHit(u, ours(h) ? { exactOnly: true } : allowedLink(h) ? { skipName: allowedName } : {}).catch(() => null); };
     // (0.6.133) A short link the service followed (Follow links) is judged by where it ends: a list naming the short-link
     // service's whole domain (dub.sh, used for good and bad files alike) no longer flags every link through it; a list entry
     // for that exact short link still does. Not followed (the setting off, a failure): its domain counts, as before.

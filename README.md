@@ -49,8 +49,10 @@ mode).
   - **Allowed link domains** (0.5.73, Settings → Sender lists, or `ALLOW_LINK_DOMAINS`) are link sites a phishing
     list flagged by mistake, such as a newsletter's click tracker: a list's listing of their whole domain no
     longer flags their links, in anyone's mail, and the email shows a note saying it wasn't counted. A listing
-    of the exact page still does, and Cloudflare, Safe Browsing and where each link leads are checked as
-    before. Sites where anyone can put up a page, link shorteners and your own domains can't be added.
+    of the exact page still does, and (0.6.246) so does a listing of another of its subdomains (allowing
+    `site.example` passes over a listing of `site.example` or `www.site.example`, not of `login.site.example`,
+    unless its "Also pass over listings of its subdomains" box is ticked, stored as `*.site.example`). Cloudflare, Safe Browsing and where each link leads
+    are checked as before. Sites where anyone can put up a page, link shorteners and your own domains can't be added.
   - **Both need DMARC to pass.** The allowlist and "inside the organization" go by the From address,
     which anyone can write. They count only when Gmail's own DMARC check passed for its domain. A
     forged allowlisted or staff address is judged like any mail from outside, and the record says so.
