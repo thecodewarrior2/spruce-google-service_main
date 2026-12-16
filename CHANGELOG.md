@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.251: The dashboard is quick again: its saved copy is read and written in small steps, and Review counts as before
+
+- **Fixed: since 0.6.249 the dashboard's pages took up to a minute and timed out**, and its instances were restarted for
+  using too much memory. Two causes:
+  - **Review's count** read its emails with a query of its own, a page of 5,000 after another. But nearly every recorded
+    email can wait in one of Review's queues (promotional ones too), so it read every record of the retention period, one
+    page at a time: up to a minute for each new dashboard instance. It reads them again with the dashboard's copy of the
+    records, eight parts at once, as before 0.6.249.
+  - **The saved copy** was written as one block of text and read back whole: a second or two of the dashboard's only
+    thread every few minutes, and, as an instance started, twice the copy's memory at once. It is now written and read
+    500 records at a time, with a pause for other work between them: at 135,000 records, 2 s to write and 3.5 s to read,
+    never holding up a page for more than a few hundredths of a second, with about a third of the memory at its peak.
+    It is written at most every 10 minutes (5 before) and only after a change. A copy in the old format isn't used: the
+    first start after this update reads Firestore once, as before 0.6.249, then writes the new copy.
+- Today's records first (0.6.249) stay as they were. Nothing about how email is judged changes.
+
 ## 0.6.250: Health → Performance: a Days choice and Download JSON
 
 - **Health → Performance → Download JSON** (new): every number on the page in one file, to compare one period or version

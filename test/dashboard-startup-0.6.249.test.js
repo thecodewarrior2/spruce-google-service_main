@@ -1,13 +1,12 @@
 'use strict';
 // 0.6.249: the dashboard reads less from Firestore when an instance starts. Today's records first (older days when a page
-// shows them), Review's counts from the emails that may wait only, and a saved copy of the cache in Cloud Storage that a
+// shows them), and a saved copy of the cache in Cloud Storage that a
 // new instance reads instead of a month of records. Every address here is made up.
 const test = require('node:test');
 const assert = require('node:assert');
 const { MemoryStore } = require('../src/store/memory');
-const { RecordCache, waitingCandidate } = require('../src/dashboard/cache');
+const { RecordCache } = require('../src/dashboard/cache');
 const { memorySavedCache, createSavedCache } = require('../src/dashboard/saved-cache');
-const RQ = require('../src/review-queues');
 const { loadConfig } = require('../src/config');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -19,10 +18,9 @@ const rec = (ageDays, over = {}) => Object.assign({ key: `sk${++n}`, user: `robi
     signals: [{ kind: 'lookalike-domain', text: 'A look-alike domain', weight: 4 }, { kind: 'new-sender', text: 'First email', weight: 1 }] }, over);
 // A store that counts what the cache reads.
 function counting(store) {
-    const seen = { ranges: [], waiting: 0, changed: 0 };
-    const listRecords = store.listRecords.bind(store), listWaiting = store.listWaitingRecords.bind(store), changed = store.listRecordsChangedSince.bind(store);
+    const seen = { ranges: [], changed: 0 };
+    const listRecords = store.listRecords.bind(store), changed = store.listRecordsChangedSince.bind(store);
     store.listRecords = async (o) => { seen.ranges.push(o.sinceMs); return listRecords(o); };
-    store.listWaitingRecords = async (s) => { seen.waiting++; return listWaiting(s); };
     store.listRecordsChangedSince = async (...a) => { seen.changed++; return changed(...a); };
     return seen;
 }
@@ -52,58 +50,12 @@ test('the first read is today\'s records only; a page that shows 30 days has the
     assert.equal(old.byKey.size, 5);
 });
 
-test('Review\'s emails: read with their own query, the same queues and counts as from every record, and kept up to date', async () => {
-    const store = new MemoryStore();
-    await mixed(store);
-    const seen = counting(store);
-    const cache = new RecordCache(store, { keepDays: 92, firstDays: 1, refreshMs: 0 });
-    const waiting = await cache.waiting(Date.now() - 90 * DAY);
-    assert.equal(seen.waiting, 1, 'one query for them');
-    assert.ok(seen.ranges.every(s => s >= Date.now() - 1.01 * DAY), 'and no read of 90 days of records');
-    assert.ok(waiting.every(waitingCandidate), 'only emails that may wait');
-    assert.ok(!waiting.some(r => r.markedBy), 'an answered one is left out');
-    // The same queues as the whole 90 days give (review-queues.js), and the same rescues.
-    const every = new RecordCache(store, { keepDays: 92 });
-    const all = await every.list(Date.now() - 90 * DAY);
-    const sig = (Q) => JSON.stringify(RQ.QUEUES.map(q => Q[q].map(r => r.key).sort()));
-    for (const days of [7, 30, 90]) {
-        const from = Date.now() - days * DAY;
-        assert.equal(sig(RQ.queuesOf(waiting.filter(r => r.processedAt >= from))), sig(RQ.queuesOf(all.filter(r => r.processedAt >= from))), `${days} days`);
-        assert.equal((await cache.waiting(from)).filter(r => r.state === 'released' && r.releasedByUser && !r.markedBy).length,
-            all.filter(r => r.processedAt >= from && r.state === 'released' && r.releasedByUser && !r.markedBy).length);
-    }
-    const Q = RQ.queuesOf(waiting);
-    assert.ok(Q.moved.some(r => r.campaign === 'shared-c' && r.action === 'flag'), 'a flagged copy of a moved campaign: in Moved, as before');
-    // An answer takes it out; a new email that may wait comes in; an older one answered (past the records held) too.
-    const target = waiting.find(r => r.processedAt < Date.now() - 70 * DAY && r.action === 'flag');
-    await new Promise(res => setTimeout(res, 5));
-    await store.updateRecord(target.key, { markedBy: `lee.samplefield@${ORG}`, falseAlarm: false });
-    const fresh = rec(0.01, { action: 'flag' });
-    await store.saveRecord(fresh);
-    cache.stale();
-    const after = await cache.waiting(Date.now() - 90 * DAY);
-    assert.ok(!after.some(r => r.key === target.key), 'answered: gone');
-    assert.ok(after.some(r => r.key === fresh.key), 'new: there');
-    assert.equal(seen.waiting, 1, 'not read again');
-});
-
-test('a store without the query: Review\'s emails from the records themselves', async () => {
-    const store = new MemoryStore();
-    await mixed(store);
-    store.listWaitingRecords = undefined;
-    const cache = new RecordCache(store, { keepDays: 92, firstDays: 1 });
-    const waiting = await cache.waiting(Date.now() - 90 * DAY);
-    assert.equal(waiting.length, 8);
-    assert.ok(waiting.every(waitingCandidate));
-});
-
 test('the saved copy: a new instance reads it, not the records, gets the same records, and reads what changed since', async () => {
     const store = new MemoryStore();
     await mixed(store);
     const saved = memorySavedCache();
     const a = new RecordCache(store, { keepDays: 92, firstDays: 1, saved, refreshMs: 0 });
     const listA = await a.list(Date.now() - 61 * DAY);
-    await a.waiting(Date.now() - 90 * DAY);
     await a.saveNow();
     const written = saved.saves;
     assert.ok(written >= 1 && a.version === a.savedVersion);
@@ -125,11 +77,6 @@ test('the saved copy: a new instance reads it, not the records, gets the same re
     assert.deepEqual(plain(listB), expect, 'the same records as read from Firestore, the change included');
     assert.ok(listB.find(r => r.key === changed.key).markedBy, 'the change');
     assert.ok(Object.isFrozen(listB[0]) && Object.isFrozen(listB[0].sender), 'read only, as the cache\'s own');
-    // Review's emails came with it: no query.
-    const w = await b.waiting(Date.now() - 90 * DAY);
-    assert.equal(seen.waiting, 0, 'Review\'s emails from the copy');
-    assert.ok(!w.some(r => r.key === changed.key), 'the answered one left out (a change since the copy)');
-    assert.equal(w.length, 7, 'the 8 that may wait, less the one answered since');
     // The 1-point signs of an answered email (Proposed weights) survive the copy: it is not slimmed again.
     const answeredA = listA.find(r => r.markedBy);
     assert.deepEqual(plain(listB.find(r => r.key === answeredA.key).answerSigns), plain(answeredA.answerSigns));
@@ -165,7 +112,7 @@ test('the saved copy is not used when it is too old, unreadable, from before the
     const logs = [];
     c = new RecordCache(store, { keepDays: 92, firstDays: 1, saved: broken, log: (m) => logs.push(m) });
     assert.equal((await c.list(Date.now() - 31 * DAY)).length, 5);
-    assert.match(logs.join('\n'), /couldn't be read/);
+    assert.match(logs.join('\n'), /wasn't used \(/);
     // Retention shortened to 15 days: the copy's older records are left out.
     const b = new RecordCache(store, { keepDays: 92, firstDays: 1, saved: memorySavedCache() });
     await b.list(Date.now() - 31 * DAY); await b.saveNow();
@@ -180,7 +127,7 @@ test('the saved copy is not used when it is too old, unreadable, from before the
     assert.equal(sv.saves, 0);
 });
 
-test('the saved copy is written in the background at most every 5 minutes, and only after a change', async () => {
+test('the saved copy is written in the background at most every 10 minutes, and only after a change', async () => {
     const store = new MemoryStore();
     await mixed(store);
     let t = Date.now();
@@ -192,8 +139,10 @@ test('the saved copy is written in the background at most every 5 minutes, and o
     t += 60 * 1000; await c.refresh(); await c.saving;
     assert.equal(saved.saves, 1, 'a minute later: not yet');
     t += 5 * 60 * 1000; await c.refresh(); await c.saving;
-    assert.equal(saved.saves, 2, 'after 5 minutes');
-    t += 6 * 60 * 1000; await c.refresh(); await c.saving;
+    assert.equal(saved.saves, 1, '6 minutes: not yet');
+    t += 5 * 60 * 1000; await c.refresh(); await c.saving;
+    assert.equal(saved.saves, 2, 'after 10 minutes');
+    t += 11 * 60 * 1000; await c.refresh(); await c.saving;
     assert.equal(saved.saves, 2, 'nothing changed: not written');
 });
 
@@ -220,4 +169,31 @@ test('the Cloud Storage client: the file read and written in the bucket with the
     assert.equal(loadConfig({ DASHBOARD_CACHE_BUCKET: 'p-spruce-cache' }).dashboardCacheBucket, 'p-spruce-cache');
     assert.equal(loadConfig({ DASHBOARD_CACHE_BUCKET: 'gs://x/y' }).dashboardCacheBucket, '');
     assert.equal(loadConfig({}).dashboardCacheBucket, '');
+});
+
+test('(0.6.251) a district\'s month: the copy is written and read in small steps (the dashboard never waits long), and read back whole', async () => {
+    const store = new MemoryStore();
+    const now = Date.now(), N = 40000;
+    for (let i = 0; i < N; i++) store.records.set(`d${i}`, Object.assign(rec(0, { key: `d${i}`, processedAt: now - (i / N) * 30 * DAY, action: i % 10 ? 'promo' : 'flag' }), { updatedAt: now - 1000 }));
+    const saved = memorySavedCache();
+    const a = new RecordCache(store, { keepDays: 35, firstDays: 1, saved, generation: async () => 0 });
+    await a.list(now - 31 * DAY); await a.saving;
+    const blocked = async (fn) => {
+        let worst = 0, last = Date.now();
+        const iv = setInterval(() => { const t = Date.now(); worst = Math.max(worst, t - last); last = t; }, 2);
+        try { await fn(); } finally { clearInterval(iv); }
+        return worst;
+    };
+    a.stale();
+    const w = await blocked(() => a.saveNow());
+    assert.ok(w < 300, `writing: at most ${w} ms at once`);
+    const b = new RecordCache(store, { keepDays: 35, firstDays: 1, saved, generation: async () => 0 });
+    const r = await blocked(() => b.refresh());
+    assert.ok(r < 300, `reading: at most ${r} ms at once`);
+    assert.equal(b.byKey.size, a.byKey.size);
+    // A copy cut short: not used.
+    const whole = await saved.load();
+    const cut = new RecordCache(store, { keepDays: 35, firstDays: 1, saved: { load: async () => whole.subarray(0, Math.floor(whole.length / 2)), save: async () => {} }, generation: async () => 0, log: () => {} });
+    await cut.refresh();
+    assert.ok(cut.byKey.size < 10000, 'read from Firestore instead (today only)');
 });

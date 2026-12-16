@@ -20,8 +20,7 @@ const PAGE = 10000;                       // records read at a time when the cac
 // month of a district's records took 20 to 50 seconds on a new instance (Review's counts and Campaigns waited for it).
 const SLICES = 8, SLICE_MIN_MS = 2 * DAY;
 const OLDER_KEPT_MS = 60 * 60 * 1000;
-const zlib = require('zlib'), { promisify } = require('util');
-const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);     // records older than startDays, kept this long after a page last used them
+const zlib = require('zlib');     // records older than startDays, kept this long after a page last used them
 const INTERNED = 200000;                  // distinct strings shared between records (then started again)
 
 // What the dashboard's pages use of a record (src/dashboard/aggregate.js, the lists, the CSV, the review
@@ -91,20 +90,24 @@ function slimmer() {
 }
 const categoryOf = (x) => require('./aggregate').signalCategory(x);
 
-// (0.6.249) The emails Review may list: not answered, and reported by their reader, moved or flagged or promotional, or
-// released (review-queues.js decides each one's queue; Review's count also counts the released ones a reader took back).
-// The dashboard keeps these for the whole retention period (Review's counts look back 90 days), read with
-// store.listWaitingRecords, instead of every record of that period.
-const WAITING_ACTIONS = Object.freeze(['move', 'would-move', 'flag', 'promo']);
-const waitingCandidate = (r) => !!r && !r.markedBy && (!!r.userReported || WAITING_ACTIONS.includes(r.action) || r.state === 'released');
 // (0.6.249) The saved copy (src/dashboard/saved-cache.js): its format, how often it is written, and how old it may be.
-const FILE_VERSION = 1;
-const SAVE_EVERY_MS = 5 * 60 * 1000;
+// (0.6.251) Written and read a few hundred records at a time (gzip of one JSON line each, after a first line that says
+// what it holds), with a pause for other work between them: the whole copy as one JSON text took about a second of the
+// dashboard's only thread to write, and twice the copy's memory to read (a district's month: hundreds of MB, and the
+// dashboard was stopped for using too much).
+const FILE_VERSION = 2;
+const SAVE_EVERY_MS = 10 * 60 * 1000;
 const FILE_MAX_AGE_MS = 7 * DAY;
-const deepFreeze = (v) => {
-    if (v && typeof v === 'object' && !Object.isFrozen(v)) { for (const k of Object.keys(v)) deepFreeze(v[k]); Object.freeze(v); }
-    return v;
-};
+const FILE_BATCH = 500;
+const yieldNow = () => new Promise(res => setImmediate(res));
+// A record read back: its strings shared (slimmer's pool), every part read-only, as the cache's own.
+function thaw(v, I) {
+    if (typeof v === 'string') return I(v);
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = thaw(v[i], I); }
+    else for (const k of Object.keys(v)) v[k] = thaw(v[k], I);
+    return Object.freeze(v);
+}
 
 class RecordCache {
     // keepDays: how far back records are kept (a number, or a function for a setting that can change:
@@ -120,12 +123,9 @@ class RecordCache {
         this.log = log;
         this.store = store; this.keepDays = keepDays; this.startMs = startDays * DAY; this.refreshMs = refreshMs; this.now = now;
         this.firstMs = Math.min(this.startMs, (firstDays === null ? startDays : firstDays) * DAY);
-        this.saved = saved; this.saveEveryMs = saveEveryMs; this.restoreTried = false;
+        this.saved = saved; this.saveEveryMs = saveEveryMs; this.restoreTried = false; this.savedVersion = -1; this.savedAt = 0; this.saving = null;
         this.generation = generation || (async () => { const v = typeof store.getState === 'function' ? await store.getState('dataCleared') : null; return Number(v) || 0; });
-        this.gen = null;   // (the generation this instance started in: null until read; a copy is written only with it) this.savedVersion = -1; this.savedAt = 0; this.saving = null;
-        // (0.6.249) The emails Review may list (waitingCandidate), key → slim record, for the whole retention period; null
-        // until Review's count first asks (or the saved copy had them).
-        this.waitingMap = null; this.waitingLoading = null; this.waitingSorted = null; this.waitingSortedVersion = -1;
+        this.gen = null;   // (the generation this instance started in: null until read; a copy is written only with it)
         this.byKey = new Map(); this.cursor = 0; this.loadedAt = 0; this.loading = null; this.slim = slimmer();
         this.from = Infinity;     // every record processed since this is held (Infinity: none read yet)
         this.olderUsedAt = 0; this.extending = null;
@@ -195,19 +195,12 @@ class RecordCache {
             // doesn't: the saved copy isn't written again for it).
             let changed = false;
             for (const r of rows) {
-                const held = this.byKey.get(r.key) || (this.waitingMap && this.waitingMap.get(r.key));
-                const kept = r.processedAt >= this.from || (this.waitingMap && waitingCandidate(r));
-                if (held ? held.updatedAt !== r.updatedAt || held.processedAt !== r.processedAt : kept) changed = true;
+                const held = this.byKey.get(r.key);
+                if (held ? held.updatedAt !== r.updatedAt || held.processedAt !== r.processedAt : r.processedAt >= this.from) { changed = true; break; }
             }
             if (changed) this.version++;
             for (const r of rows) {
-                let s = null;
-                if (r.processedAt >= this.from) this.byKey.set(r.key, s = this.slim(r));   // (an older one changed: read when a page needs it)
-                // (0.6.249) Review's emails follow every change, whatever its age (within the retention period).
-                if (this.waitingMap) {
-                    if (waitingCandidate(r) && r.processedAt >= at - keepMs) this.waitingMap.set(r.key, s || this.slim(r));
-                    else this.waitingMap.delete(r.key);
-                }
+                if (r.processedAt >= this.from) this.byKey.set(r.key, this.slim(r));   // (an older one changed: read when a page needs it)
                 this.cursor = Math.max(this.cursor, r.updatedAt || r.processedAt || 0);
             }
             // (no record at all yet: changes are looked for from now on)
@@ -221,42 +214,54 @@ class RecordCache {
                 this.from = floor;
                 this.version++;
             }
-            if (this.waitingMap) for (const [k, r] of this.waitingMap) if (r.processedAt < at - keepMs) { this.waitingMap.delete(k); this.version++; }
             this.loadedAt = at;
             this.maybeSave(at);
         })().finally(() => { this.loading = null; });
         return this.loading;
     }
-    // (0.6.249) The saved copy read back: true when it was used (recent, readable, this format). Its records past the
-    // retention period are left out; the records changed since it was written are read next (from its cursor).
+    // (0.6.249) The saved copy read back: true when it was used (recent, readable, this format, written since the records
+    // were last cleared). Its records past the retention period are left out; the records changed since it was written are
+    // read next (from its cursor). (0.6.251) A line at a time from the compressed bytes, with a pause every FILE_BATCH, into
+    // a map of its own (the cache's is replaced only when the whole copy was read).
     async restore(at, keepMs) {
         const t0 = Date.now();
-        let d = null;
         try { this.gen = Number(await this.generation()) || 0; } catch (e) {
             if (this.log) this.log(`dashboard: couldn't tell when the records were last cleared (${String(e.message || e).slice(0, 200)}); the saved copy is neither read nor written`);
             return false;
         }
+        const fail = (why) => { if (this.log) this.log(`dashboard: the saved copy of the records wasn't used (${why}); reading Firestore`); return false; };
+        let buf;
+        try { buf = await this.saved.load(); } catch (e) { return fail(String(e.message || e).slice(0, 200)); }
+        if (!buf) return false;
+        const floor = at - keepMs, I = this.slim.intern, held = new Map();
+        let head = null, n = 0, rest = '';
         try {
-            const buf = await this.saved.load();
-            if (!buf) return false;
-            const I = this.slim.intern;
-            d = JSON.parse((await gunzip(buf)).toString('utf8'), (k, v) => (typeof v === 'string' ? I(v) : v));
-        } catch (e) {
-            if (this.log) this.log(`dashboard: the saved copy of the records couldn't be read (${String(e.message || e).slice(0, 200)}); reading Firestore`);
-            return false;
-        }
-        if (!d || d.v !== FILE_VERSION || d.gen !== this.gen || !Array.isArray(d.records) || !(Number(d.cursor) > 0) || !(Number(d.from) > 0)
-            || !(d.savedAt > at - FILE_MAX_AGE_MS) || d.savedAt > at + 10 * 60 * 1000) return false;
-        const floor = at - keepMs, from = Math.max(Number(d.from), floor);
-        for (const r of d.records) if (r && r.key && r.processedAt >= from) this.byKey.set(r.key, deepFreeze(r));
-        if (Array.isArray(d.waitingKeys) && Array.isArray(d.waitingMore)) {
-            this.waitingMap = new Map();
-            for (const k of d.waitingKeys) { const r = this.byKey.get(k); if (r && r.processedAt >= floor) this.waitingMap.set(k, r); }
-            for (const r of d.waitingMore) if (r && r.key && r.processedAt >= floor) this.waitingMap.set(r.key, deepFreeze(r));
-        }
-        this.from = from; this.cursor = Number(d.cursor); this.version++;
+            const gunzip = zlib.createGunzip();
+            gunzip.setEncoding('utf8');
+            gunzip.end(buf);
+            for await (const chunk of gunzip) {
+                const lines = (rest + chunk).split('\n');
+                rest = lines.pop();
+                for (const line of lines) {
+                    if (!line) continue;
+                    if (!head) {
+                        head = JSON.parse(line);
+                        if (!head || head.v !== FILE_VERSION || head.gen !== this.gen || !(Number(head.cursor) > 0) || !(Number(head.from) > 0)
+                            || !(head.savedAt > at - FILE_MAX_AGE_MS) || head.savedAt > at + 10 * 60 * 1000) { gunzip.destroy(); return fail('too old, another format, or from before the records were cleared'); }
+                        continue;
+                    }
+                    const r = JSON.parse(line);
+                    n++;
+                    if (r && r.key && r.processedAt >= Math.max(Number(head.from), floor)) held.set(r.key, thaw(r, I));
+                    if (n % FILE_BATCH === 0) await yieldNow();
+                }
+            }
+            if (rest || !head || n !== head.count) return fail('incomplete');
+        } catch (e) { return fail(String(e.message || e).slice(0, 200)); }
+        this.byKey = held;
+        this.from = Math.max(Number(head.from), floor); this.cursor = Number(head.cursor); this.version++;
         this.savedVersion = this.version; this.savedAt = at;
-        if (this.log) this.log(`dashboard: started from the saved copy of the records (${this.byKey.size} records, ${Math.round((at - from) / DAY)} days, written ${Math.round((at - d.savedAt) / 60000)} min ago) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        if (this.log) this.log(`dashboard: started from the saved copy of the records (${held.size} records, ${Math.round((at - this.from) / DAY)} days, written ${Math.round((at - head.savedAt) / 60000)} min ago) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         return true;
     }
     // (0.6.249) The saved copy written again, at most every saveEveryMs and only when something changed (in the background).
@@ -269,59 +274,34 @@ class RecordCache {
         if (this.saving) await this.saving;
         return this.write();
     }
+    // (0.6.251) A first line (what it holds), then one line per record, compressed as it goes, FILE_BATCH records at a time
+    // with a pause for other work between them.
     async write() {
         if (!this.saved || this.gen === null || !Number.isFinite(this.from) || this.version === this.savedVersion) return;
-        const version = this.version, at = this.now();
+        const version = this.version, at = this.now(), t0 = Date.now();
         this.savedAt = at;   // (a failed write is tried again saveEveryMs later, not at every look)
-        const waitingKeys = [], waitingMore = [];
-        if (this.waitingMap) for (const [k, r] of this.waitingMap) { if (this.byKey.get(k) === r) waitingKeys.push(k); else waitingMore.push(r); }
-        const body = { v: FILE_VERSION, gen: this.gen, savedAt: at, from: this.from, cursor: this.cursor, records: [...this.byKey.values()],
-            ...(this.waitingMap ? { waitingKeys, waitingMore } : {}) };
+        const records = [...this.byKey.values()], from = this.from, cursor = this.cursor;
+        const gz = zlib.createGzip(), parts = [];
+        gz.on('data', (c) => parts.push(c));
+        const done = new Promise((res, rej) => { gz.on('end', res); gz.on('error', rej); });
         try {
-            await this.saved.save(await gzip(Buffer.from(JSON.stringify(body))));
+            gz.write(JSON.stringify({ v: FILE_VERSION, gen: this.gen, savedAt: at, from, cursor, count: records.length }) + '\n');
+            for (let i = 0; i < records.length; i += FILE_BATCH) {
+                let text = '';
+                for (let j = i; j < Math.min(records.length, i + FILE_BATCH); j++) text += JSON.stringify(records[j]) + '\n';
+                if (!gz.write(text)) await new Promise(res => gz.once('drain', res));
+                await yieldNow();
+            }
+            gz.end();
+            await done;
+            const buf = Buffer.concat(parts);
+            await this.saved.save(buf);
             this.savedVersion = version;
+            if (this.log) this.log(`dashboard: saved the copy of the records (${records.length} records, ${(buf.length / 1e6).toFixed(1)} MB) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         } catch (e) {
             if (this.log) this.log(`dashboard: the saved copy of the records couldn't be written (${String(e.message || e).slice(0, 200)})`);
             throw e;
         }
-    }
-    // (0.6.249) Review's emails (waitingCandidate) processed since sinceMs, within the retention period, newest first: read
-    // once with the store's own query (the emails that may wait only, not every record of 90 days), then kept up to date
-    // with every change the cache reads. A store without that query: from the records themselves.
-    async waiting(sinceMs = 0) {
-        await this.refresh();
-        if (!this.waitingMap) await this.loadWaiting();
-        if (!this.waitingSorted || this.waitingSortedVersion !== this.version) {
-            this.waitingSorted = [...this.waitingMap.values()].sort((a, b) => b.processedAt - a.processedAt);
-            this.waitingSortedVersion = this.version;
-        }
-        const s = Math.max(sinceMs, this.now() - this.keepMs);
-        let lo = 0, hi = this.waitingSorted.length;
-        while (lo < hi) { const mid = (lo + hi) >> 1; if (this.waitingSorted[mid].processedAt >= s) lo = mid + 1; else hi = mid; }
-        return this.waitingSorted.slice(0, lo);
-    }
-    async loadWaiting() {
-        if (this.waitingLoading) return this.waitingLoading;
-        this.waitingLoading = (async () => {
-            const at = this.now(), floor = at - this.keepMs, cursor = this.cursor;
-            let rows = null;
-            if (this.from > floor && typeof this.store.listWaitingRecords === 'function') {
-                try { rows = await this.store.listWaitingRecords(floor); }
-                catch (e) { if (this.log) this.log(`dashboard: Review's emails couldn't be read on their own (${String(e.message || e).slice(0, 200)}); reading every record`); }
-            }
-            const m = new Map();
-            if (rows) {
-                for (const r of rows) {
-                    if (!waitingCandidate(r) || !(r.processedAt >= floor)) continue;
-                    const own = this.byKey.get(r.key);
-                    m.set(r.key, own && (own.updatedAt || 0) >= (r.updatedAt || 0) ? own : this.slim(r));
-                }
-            } else for (const r of await this.list(floor)) if (waitingCandidate(r)) m.set(r.key, r);
-            this.waitingMap = m; this.version++;
-            // What changed while they were read is read again now (every change since then reaches both).
-            if (rows) { this.cursor = Math.min(this.cursor, cursor); if (this.loading) await this.loading.catch(() => {}); this.cursor = Math.min(this.cursor, cursor); await this.refresh(true); }
-        })().finally(() => { this.waitingLoading = null; });
-        return this.waitingLoading;
     }
     // The records from sinceMs to the oldest held, read when a page first shows a longer period.
     async extend(sinceMs) {
@@ -435,4 +415,4 @@ class EventCache {
     stale() { this.loadedAt = 0; }
 }
 
-module.exports = { RecordCache, EventCache, slimmer, OLDER_KEPT_MS, waitingCandidate, WAITING_ACTIONS, FILE_VERSION };
+module.exports = { RecordCache, EventCache, slimmer, OLDER_KEPT_MS, FILE_VERSION };

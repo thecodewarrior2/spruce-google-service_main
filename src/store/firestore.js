@@ -206,28 +206,6 @@ class FirestoreStore {
         return out;
     }
     // Records processed from sinceMs to before untilMs, newest first, at most limit.
-    // (0.6.249) The records Review may list (src/dashboard/cache.js waitingCandidate), processed since sinceMs: three queries
-    // on Firestore's own single-field indexes (action, state, userReported.at), instead of every record of the retention
-    // period. Answered ones come too (an absent markedBy can't be asked for): the cache leaves them out. A page at a time,
-    // by document id.
-    async listWaitingRecords(sinceMs = 0) {
-        const out = new Map(), col = this.col('records'), PAGE = 5000;
-        const take = (docs) => { for (const d of docs) { const r = clean(d.data()); if (r && r.processedAt >= sinceMs) out.set(r.key, r); } };
-        const paged = async (q) => {
-            let last = null;
-            for (;;) {
-                let p = q.orderBy(FieldPath.documentId()).limit(PAGE);
-                if (last) p = p.startAfter(last);
-                const snap = await p.get();
-                take(snap.docs);
-                if (snap.docs.length < PAGE) return;
-                last = snap.docs[snap.docs.length - 1].id;
-            }
-        };
-        await Promise.all([paged(col.where('action', 'in', ['move', 'would-move', 'flag', 'promo'])), paged(col.where('state', '==', 'released')),
-            col.where('userReported.at', '>', 0).limit(50000).get().then(s => take(s.docs))]);
-        return [...out.values()];
-    }
     async listRecords({ sinceMs = 0, untilMs = Number.MAX_SAFE_INTEGER, limit = 5000 } = {}) {
         const q = await this.col('records').where('processedAt', '>=', sinceMs).where('processedAt', '<', untilMs).orderBy('processedAt', 'desc').limit(limit).get();
         return q.docs.map(d => clean(d.data()));

@@ -121,10 +121,8 @@ const RQ = require('./review-queues');
 const Backup = require('./settings-backup');
 // What Review lists from: the recent records, with the Sender lists' test (pipeline.js senderListTest) that review-queues.js
 // applies (a reader's report stays listed even from a sender on a list).
-// (0.6.249) Only the emails that may wait (src/dashboard/cache.js waitingCandidate: review-queues.js gives every other one
-// no queue), not every record of the period.
 async function reviewRecords(service, cache, sinceMs) {
-    const records = await cache.waiting(sinceMs);
+    const records = await cache.list(sinceMs);
     const listed = await service.senderListTest().catch(() => () => null);
     return { records, listed };
 }
@@ -240,7 +238,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
     // Settings → Policy: the copy forgets them too). (0.6.249) At start: the saved copy in Cloud Storage
     // (DASHBOARD_CACHE_BUCKET, src/dashboard/saved-cache.js) and the records changed since it was written; without one,
     // today's records only. Older records when a page shows them (30 or 90 days, plus the day before that `load` reads:
-    // 92), kept 32 days. Review's counts read only the emails that may wait (cache.waiting).
+    // 92), kept 32 days. (0.6.251: Review's counts read the records again, as before 0.6.249: nearly every record may wait
+    // in one of Review's queues, promotional ones included, so a query of its own read them all, a page after another.)
     const saved = savedCache || (cfg.dashboardCacheBucket && !cfg.demo ? require('./dashboard/saved-cache').createSavedCache({ bucket: cfg.dashboardCacheBucket }) : null);
     const cache = new RecordCache(store, { keepDays: () => Math.min(92, cfg.retentionDays || 35), firstDays: 1, saved, log: cfg.demo ? null : (m) => console.log(m) });
     const events = new EventCache(store);   // (0.6.7) Activity's events, read once and then only the new ones
