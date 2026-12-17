@@ -510,3 +510,62 @@ test('0.6.256: the answers log keeps the AI model for the proposal', () => {
     assert.equal(row.model, 'phish-tiny 0.33.0');
     assert.equal(row.status, 'caution');
 });
+
+// 0.6.257: the method.
+test('0.6.257: the penalty pulls a sign towards today\'s points, not towards 0', () => {
+    // A feature never present: no answer says anything about it, so it stays exactly where the penalty pulls it.
+    const X = [[[0, 1], [1, 1]], [[0, 1]], [[0, 1], [1, 1]], [[0, 1]]], y = [1, 0, 0, 1], w = [1, 1, 1, 1];
+    const b0 = W.fitLogistic(X, y, w, 3), b1 = W.fitLogistic(X, y, w, 3, { center: [0, 0, 0.8] });
+    assert.ok(Math.abs(b0[2]) < 1e-9);
+    assert.ok(Math.abs(b1[2] - 0.8) < 1e-9, String(b1[2]));
+    const c = W.centerOf(['a-made-up', 'b-made-up'], new Map([['a-made-up', 4], ['b-made-up', 0]]), 2);
+    assert.deepEqual(c, [0, 0, 0, 0, 0, 0, 0.5, 2, 0]);
+});
+
+test('0.6.257: copies of one email are one group: the intervals don\'t narrow when every answer comes four times', () => {
+    const base = synthetic(240, 31), copies = [];
+    base.forEach((r, i) => { for (let c = 0; c < 4; c++) copies.push(Object.assign({}, r, { key: `${r.key}-copy${c}`, campaign: `c${i}-copy${c}` })); });
+    const rows = W.answeredRows(copies).rows;
+    assert.equal(rows.length, 960, 'each copy counted (they kept no common campaign code)');
+    assert.equal(W.groupsOf(rows).length, W.groupsOf(W.answeredRows(base).rows).length, 'but one group each');
+    const width = (p) => { const s = p.signs.find(x => x.key === 'only-phish'); return s.interval[1] - s.interval[0]; };
+    const one = W.proposal(base, { boot: 60 }), four = W.proposal(copies, { boot: 60 });
+    assert.ok(width(four) >= 0.7 * width(one), `${width(four)} against ${width(one)}`);
+});
+
+test('0.6.257: the AI\'s line uses only the answers today\'s model scored', () => {
+    const recs = [];
+    let i = 0;
+    const m = (model) => ({ extra: { ver: { app: 'x', checks: 158, model } } });
+    for (let k = 0; k < 20; k++) recs.push(rec(i++, 'safe', [], Object.assign({ ai: 0.3 + k * 0.02 }, m('phish-tiny 0.33.0'))));
+    for (let k = 0; k < 20; k++) recs.push(rec(i++, 'phishing', [], Object.assign({ ai: 0.75 + k * 0.012 }, m('phish-tiny 0.33.0'))));
+    for (let k = 0; k < 30; k++) recs.push(rec(i++, k % 2 ? 'safe' : 'phishing', [], Object.assign({ ai: 0.97 }, m('phish-tiny 0.32.0'))));
+    const rows = W.answeredRows(recs).rows, cfg = { aiThreshold: 0.9, aiSuspicious: 0.65 };
+    const co = W.aiLines(rows, cfg, { model: 'phish-tiny 0.33.0' }).find(l => l.kind === 'company');
+    assert.equal(co.phishing + co.safe, 40, 'the older model\'s answers left out');
+    assert.equal(W.aiLines(rows, cfg).find(l => l.kind === 'company').phishing + W.aiLines(rows, cfg).find(l => l.kind === 'company').safe, 70, 'all, without a model');
+    assert.deepEqual(W.modelsOf(rows).map(x => [x.model, x.phishing, x.safe]), [['phish-tiny 0.33.0', 20, 20], ['phish-tiny 0.32.0', 15, 15]]);
+});
+
+test('0.6.257: with the mail left alone as Safe, a sign common on ordinary mail gets fewer points', () => {
+    const r = rng(41), recs = [];
+    for (let i = 0; i < 200; i++) {
+        const phish = i < 80, signs = [];
+        if (r() < (phish ? 0.6 : 0.2)) signs.push(['common-made-up', 2]);
+        if (r() < (phish ? 0.5 : 0.1)) signs.push(['rare-made-up', 2]);
+        recs.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: 0.2 }));
+    }
+    // The mail left alone: the common sign on 80% of it (more than on phishing), the rare one on none.
+    const sample = [{ day: '2026-12-01', rows: Array.from({ length: 500 }, (_, k) => ({ s: 1, k: 'company', a: 0.05, sg: k % 5 < 4 ? { 'common-made-up': 2 } : {} })) }];
+    const p = W.proposal(recs, { boot: 10, sample });
+    const wo = p.withOrdinary;
+    assert.ok(wo, 'the second fit is there');
+    assert.equal(wo.sampled, 500);
+    assert.equal(wo.weightEach, Math.round(p.safe / 500 * 1000) / 1000, 'together as much as the answered Safe');
+    const common = p.signs.find(s => s.key === 'common-made-up');
+    assert.ok(wo.proposed['common-made-up'] < common.proposed, `${wo.proposed['common-made-up']} < ${common.proposed}`);
+    assert.equal(common.withOrdinary, wo.proposed['common-made-up']);
+    assert.ok(wo.effect && wo.effect.emails === p.effect.emails, 'judged on the same answered emails');
+    assert.ok(['worse', 'mixed', 'better', 'same'].includes(wo.verdict.kind));
+    assert.equal(W.proposal(recs, { boot: 5 }).withOrdinary, null, 'none without a sample');
+});

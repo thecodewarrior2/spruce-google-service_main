@@ -278,6 +278,9 @@ doesn't move alone, without that score beside them), and counts how often each s
 alone (the combined score's sample), so that a sign common on ordinary mail isn't raised without the cost being shown.
 (0.6.256) An answer whose signs' points today can't be known (judged before checks levels were recorded, by a sign since
 changed) is left out rather than guessed. The page shows how many answers each set of checks judged.
+(0.6.257) With few answers a sign stays at today's points. The AI's line is learned only from today's model's scores.
+A second fit also counts the mail nobody answers as genuine, because otherwise the answers compare phishing only with
+today's false alarms.
 
 ## The combined score (0.6.195, a preview that decides nothing)
 

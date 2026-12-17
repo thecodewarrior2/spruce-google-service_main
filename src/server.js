@@ -289,7 +289,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         const sample = typeof store.shadowRows === 'function' ? await store.shadowRows(35, now).catch(() => []) : [];
         let checksLevel = null;
         try { checksLevel = require('./checks-level').checksLevel(); } catch (e) { checksLevel = null; }
-        return { records, E, opts: { now, days: logDays, recordDays, log, sample, checksLevel, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory } };
+        // (0.6.257) model: today's AI model, for the AI's line (only the answers it scored).
+        const model = E && E.modelInfo ? `${E.modelInfo.name} ${E.modelInfo.version}` : null;
+        return { records, E, opts: { now, days: logDays, recordDays, log, sample, checksLevel, model, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, isPersonal: E && E.isPersonalMailDomain, category: A.signalCategory } };
     };
     const weightsProposal = async (force = false, by = null) => {
         const kept = await store.getState('weightsProposal').catch(() => null);

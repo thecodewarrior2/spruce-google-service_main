@@ -799,7 +799,10 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     before checks levels were recorded no longer set today's points. An answer is left out when today's points for one
     of its signs aren't known (the page says how many and for which signs). The AI's line by sender uses every answered
     email. The verdict can be "mixed" (more genuine mail flagged somewhere, fewer elsewhere). The page shows which checks
-    judged the answers, and the download adds each answer's status and AI model.
+    judged the answers, and the download adds each answer's status and AI model. (0.6.257) A sign with few answers stays
+    near today's points instead of drifting towards 0. Copies of one email are resampled together, so they don't narrow
+    the intervals. The AI's line uses only the answers today's model scored. A second fit also counts the mail nobody
+    answers (the combined score's sample) as genuine, shown beside the first with its own effect and verdict.
   - **Combined score** (0.6.195, a preview that decides nothing): one judgment that weighs the rules, the AI and whether
     an email acts like its sender normally does (a known sender suddenly linking to a site it never used, a new Reply-To,
     many of your people at once: how a taken-over account of a school you deal with looks), shown beside today's verdicts

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.257: Proposed weights: steadier points, honest intervals, today's model, and the mail nobody answers
+
+Health → Proposed weights only proposes: nothing here changes how email is judged (checks level 158 stays).
+
+- **Signs with few answers stay at today's points.** The fit's penalty pulled every sign towards 0 points, so a sign
+  seen on a dozen answers drifted to "lower" whatever those answers said. It now pulls towards today's points. Only
+  answers that disagree move a sign.
+- **Copies no longer narrow the intervals.** Copies of one email that kept no campaign code were counted as different
+  emails. They have the same answer, signs, AI score and kind of sender, so the resamples now draw them together.
+  Cross-validation keeps them in one fold, so a copy is never judged with points fitted on its twin. Each resample also
+  works out the scale again. The intervals are wider, and honest.
+- **The AI's move line uses only the answers today's model scored.** Another model's scores say nothing about today's
+  line. The page lists the answers by model.
+- **New: the mail nobody answers, as evidence.** Only flagged mail gets answered, so the answered Safe emails are today's
+  false alarms. A sign that caused them looked like evidence of genuine mail, whether or not it is common on ordinary
+  mail. A second fit also counts the combined score's sample of the mail left alone as genuine (together as much as the
+  answered Safe). It shows its points in the signs' table ("With mail left alone"), with its held-out effect and its
+  verdict beside the first.
+- The signs' table is narrower: "Keep" is explained once above it.
+
 ## 0.6.256: Proposed weights: corrected today's points, the AI's line, the verdict and the export
 
 Health → Proposed weights only proposes: nothing here changes how email is judged (checks level 158 stays).

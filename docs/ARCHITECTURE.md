@@ -572,6 +572,16 @@ when judged), not the remapped score. `verdictOf` (15 in the file's header) adds
 level: recent, older, 0. `exportRows` (format 3) adds `status` and `model` (`ver.model`, else `ai.model`; the answers
 log's `v.model`).
 
+(0.6.257) `fitLogistic(…, { center })` penalizes the distance to `center`. `fitPoints` works out the scale, then fits
+with `centerOf` (today's points ÷ s; 1 ÷ s for the rarer feature; 0 for the context), so a sign with little evidence
+stays at today's points. Each row has a `group` (its answer, signs, AI score to 4 decimals and kind): `groupsOf`. The
+bootstrap draws groups and works out `scaleOf` again per resample. `crossValidate` deals groups to stratified folds.
+`aiLines` keeps only rows whose `model` is `opts.model` (the server passes today's `name version`); `modelsOf` counts the
+answers with an AI score by model. `withOrdinary`: `ordinaryRowsOf` turns the combined score's sampled rows (`s: 1`)
+into Safe rows, read with today's points and levels like `ordinaryOf`, each with weight `wt` = fit Safe ÷ sampled
+(`classWeights(y, wt)`). It refits with them (`fitPoints`), runs `crossValidate(…, { extra })` (they train every fold,
+and are never judged), then `ordinaryOf` and `verdictOf` on its points. Each sign carries `withOrdinary`.
+
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
 again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row
 per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`, (0.6.234) `checks`, (0.6.256) `status`, `model`; sorted, so not in answer order); admins only.) (0.6.168) Signs that only say
