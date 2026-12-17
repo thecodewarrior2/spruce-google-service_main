@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.258: Mail left for review is tagged Unknown, not Phishing
+
+Dashboard only: nothing changes how email is judged (checks level 158 stays).
+
+- **The Phishing tag only on mail taken for phishing.** Every email left for review as suspicious was tagged Phishing in
+  Mail, on its page and in Review, though a suspicious email isn't moved: 3 or 4 rule points, or an AI score short of the
+  move line. A vendor's reply whose sender check (DMARC) failed, which the AI read as genuine, showed as Phishing before
+  anyone answered it. Phishing is now kept for mail moved, or that would be in monitor mode (rules 5 points or more, the
+  AI's move line, a phishing list).
+- **A grey Unknown tag** for mail left for review, until it is answered. Spam, Adult, Sextortion and Promotional keep
+  their tags. The answers are the same.
+- **When the AI and the rules disagree,** a note beside the tag says so: "The AI reads it as genuine (1%); the rules
+  found 4 points.", or the AI at the suspicious line with the rules under 3 points.
+
 ## 0.6.257: Proposed weights: steadier points, honest intervals, today's model, and the mail nobody answers
 
 Health → Proposed weights only proposes: nothing here changes how email is judged (checks level 158 stays).
