@@ -217,7 +217,8 @@ sextortion: Adult; spam: Spam; flagged by the rules or answered Phishing: Phishi
 AI alone: Suspicious). Moved back, both come off and it gets `SPRUCE/Moved back`. Suspicious mail left in the Inbox gets
 `SPRUCE/Suspicious` while that label is on.
 
-(0.6.258) **The dashboard's tag** beside each email (Mail, the email's page, Review) says what the service took it for:
+(0.6.258) **The dashboard's tag** beside each email (Mail, the email's page, Review; 0.6.259: first in Mail → Emails'
+"What happened" column, where the tags line up) says what the service took it for:
 **Phishing** only for mail moved, or that would be in monitor mode (rules 5 points or more, the AI's move line, a phishing
 list); **Unknown** (grey) for mail left for review as suspicious, until it is answered; Spam, Adult, Sextortion and
 Promotional as before. Beside Unknown, a note says when the AI and the rules disagree ("The AI reads it as genuine (1%);
