@@ -6,7 +6,8 @@ Dashboard only: nothing changes how email is judged (checks level 158 stays).
 
 - **The tag (Phishing, Spam, Unknown, Promotional…) comes first in "What happened, and where it is now",** in a column as
   wide as the widest tag, there even when an email has none. The tags line up down the list, and the pills after them
-  (Would be moved, In the Inbox…) start at the same place on every row and wrap only within their own column. Before, the
+  (Would be moved, In the Inbox…) start at the same place on every row: beside the tags when the column has room, else
+  all below them. Before, the
   tag came after the pills, so it moved with their length and dropped to a second line under a long pill
   ("Promotional (not moved)"). On a phone's cards the tag and pills share one line that wraps.
 
