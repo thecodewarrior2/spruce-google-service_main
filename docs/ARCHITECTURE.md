@@ -112,7 +112,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    inside the organization (and "AI on inside mail" is off) or the email is clearly not in English.
    It is given the email's facts (`aiFacts` in `src/engine/analyze.js`): subject, sender, DMARC, links and what
    the link checks found, layout, header findings, the text; and, for the model's input format 2 (since
-   phish-tiny 0.16.0; formats 3 and 4 have them too, and the current model, 0.32.0, reads format 4, which adds the facts beyond the email (`src/context-facts.js`) and the words of documents and pictures; a format-1 model leaves them out), what the sender checks found: who the
+   phish-tiny 0.16.0; formats 3, 4 and 5 have them too; format 4 adds the facts beyond the email (`src/context-facts.js`) and the words of documents and pictures, and format 5, which the current model, 0.33.0, reads (0.6.254), takes the service's own fact phrases out of what the sender writes; a format-1 model leaves them out), what the sender checks found: who the
    sender's name claims to be and whether the domain is theirs (`aiSenderIdentity`), Reply-To domains that
    aren't the sender's, the attached files' kinds (never their names) and failing SPF/DKIM. A long text is given as
    its first 6,000 and last 2,000 characters, and the model (since phish-tiny 0.20.0, `config.headTokens`) reads its
@@ -1088,9 +1088,10 @@ gives no score, saying why (the rules run as always). (0.6.22) Neither for a big
 (mailer-daemon or postmaster, DMARC passing, multipart/report; report-type=delivery-status: `providerBounce`).
 
 The model runs in ONNX Runtime (`src/engine/model.js`, from `models/phish-tiny/model.onnx`). Since 0.5.50 it
-is an ELECTRA-small network (phish-tiny 0.18.0, 0.19.0 since 0.5.54, 0.20.0 since 0.5.55, 0.21.0 since 0.5.67, 0.22.0 since 0.5.69, 0.25.0 since 0.6.53, 0.26.0 since 0.6.58, with a spam answer, 0.27.0 since 0.6.69, 0.28.0 since 0.6.74, 0.29.0 since 0.6.80, 0.30.0 (input format 4) since 0.6.89, 0.31.0 since 0.6.138, and 0.32.0 since 0.6.166; 12 layers; 14 MB): about 68 ms for a full-length pass on one
+is an ELECTRA-small network (phish-tiny 0.18.0, 0.19.0 since 0.5.54, 0.20.0 since 0.5.55, 0.21.0 since 0.5.67, 0.22.0 since 0.5.69, 0.25.0 since 0.6.53, 0.26.0 since 0.6.58, with a spam answer, 0.27.0 since 0.6.69, 0.28.0 since 0.6.74, 0.29.0 since 0.6.80, 0.30.0 (input format 4) since 0.6.89, 0.31.0 since 0.6.138, 0.32.0 since 0.6.166, and 0.33.0 (input format 5, up to 512 word pieces) since 0.6.254; 12 layers; 14 MB): about 68 ms for a full-length pass of 256 word pieces on one
 Cloud Run CPU, one thread, at the "basic" graph optimization level (the higher levels turn the 8-bit weights
-into 8-bit arithmetic, which changes the answers); the BERT-tiny models before it took about 6 ms. An email's
+into 8-bit arithmetic, which changes the answers); the BERT-tiny models before it took about 6 ms. (0.6.254) phish-tiny 0.33.0
+reads up to 512 word pieces: a long email's answer took 210 ms against 0.32.0's 121 ms on one CPU (measured, every pass). An email's
 explanation passes (its sentences) run as one batch, and only for an email the model leans toward phishing.
 An ordinary email takes about 50 ms of processor time; one the model flags, with its explanation, about
 420 ms; the rest is waiting for Gmail and Firestore. So each worker instance takes 32 requests at a time

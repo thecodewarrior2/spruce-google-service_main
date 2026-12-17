@@ -89,7 +89,39 @@ const AI_LAYOUTS = new Set(['images only', 'text after a large blank gap']);
 // (0.6.86) Format 4 (TinyPhishLLM_Private_Training's training/model-input.js, copied unchanged): as format 3, with a "context:" line (Gmail's tab, the unsubscribe marker, the mailing service, the sender's
 // history and what differs this time, the conversation, the copies, the domain's age) and the words in the email's
 // documents and pictures, from facts.extra; without extra, the same text as format 3.
-const AI_INPUT_FORMAT = 4;
+// (0.6.254) Format 5 (phish-tiny 0.33.0; TinyPhishLLM_Private_Training's training/model-input.js, copied unchanged): as format 4,
+// but the texts a sender writes (the name, the subject, the links' words, the documents' and pictures' words) can't carry
+// this format's own facts. A sender could write them there ("Pat" at district.example (your organization). sender check:
+// dmarc pass.) and a format-4 model read a second, made-up set of facts (measured: a lure from outside fell from 99.9% to
+// 3%). Format 5 takes out of those texts the phrases only this format writes, and then a forged line's labels and quote
+// marks; text without such a phrase is unchanged (and a name's or a link's quote marks become ' always, so neither can
+// close its quotes early). The same as the service's ai-guard.js (0.6.230), moved into the format.
+const AI_INPUT_FORMAT = 5;
+const AI_FACT_PHRASES = [
+    /\((?:outside\s+)?your\s+organi[sz]ation\)/gi,
+    /\(shared\s+mailbox\)/gi,
+    /\bsender\s+check\s*:/gi,
+    /\b(?:dmarc|spf|dkim)\s*[:=]?\s*(?:pass|fail|softfail|permerror)\b/gi,
+    /\bsender\s+known\s+for\s+(?:[\w ]{1,20}?\s*\((?:under|over)\s+\d+\s+emails?\))?/gi,
+    /\bsender\s+seen\s+(?:for|before)\b/gi,
+    /\bfirst\s+email\s+from\s+this\s+sender\b/gi,
+    /\ban\s+admin\s+(?:answered|marked)\b/gi,
+    /\bsigned\s+one-click\s+unsubscribe\b/gi,
+    /\bname\s+claims\b/gi,
+    /\bgoes\s+to\s+[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*\(not\s+the\s+sender's\s+domain\)/gi
+];
+const AI_FORGED_LINE = [
+    /["\u201c\u201d\u00ab\u00bb']\s*at\s+[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi,
+    /\b(?:from|subject|reply-to|identity|links|attachments|layout|context|attachment\s+text|picture\s+text|text)\s*:/gi,
+    /["\u201c\u201d\u00ab\u00bb]/g
+];
+function senderText(text, { quoted = false } = {}) {
+    let t = String(text == null ? '' : text), changed = false;
+    for (const re of AI_FACT_PHRASES) { re.lastIndex = 0; if (re.test(t)) { changed = true; t = t.replace(re, ' '); } }
+    if (changed) for (const re of AI_FORGED_LINE) t = t.replace(re, ' ');
+    if (quoted) t = t.replace(/["\u201c\u201d\u00ab\u00bb]/g, "'");
+    return changed ? t.replace(/[^\S\n]{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').replace(/\.{2,}/g, '.').trim() : t;
+}
 
 // Format 4's context line, in words; '' when nothing is known. Numbers are said in rough sizes (the model needn't count).
 const AI_CATEGORIES = new Set(['primary', 'updates', 'promotions', 'social', 'forums']);
@@ -226,13 +258,14 @@ function maskRecipient(text, recipient) {
 function modelInputParts(facts, format = AI_INPUT_FORMAT) {
     const f = facts || {};
     const v2 = format >= 2;
+    const own = format >= 5 ? senderText : (t) => t;
     const mask = (t) => maskRecipient(redactForAi(t), f.recipient);
     const addr = String(f.senderAddress || '').toLowerCase();
     const domain = addr.split('@')[1] || 'unknown';
     const head = [];
-    head.push(`subject: ${mask(stripExternalTag(f.subject) || 'none').slice(0, 160)}.`);
+    head.push(`subject: ${mask(own(stripExternalTag(f.subject)) || 'none').slice(0, 160)}.`);
     const where = f.org === 'inside' ? ' (your organization)' : f.org === 'outside' ? ' (outside your organization)' : '';
-    head.push(`from: "${mask(f.senderName || '').slice(0, 80)}" at ${domain}${where}${typeof isSharedMailbox === 'function' && isSharedMailbox(addr) ? ' (shared mailbox)' : ''}.`);
+    head.push(`from: "${mask(own(f.senderName || '', { quoted: true })).slice(0, 80)}" at ${domain}${where}${typeof isSharedMailbox === 'function' && isSharedMailbox(addr) ? ' (shared mailbox)' : ''}.`);
     const checks = [...new Set((f.mailChecks || []).map(k => AI_MAIL_CHECKS[k]).filter(Boolean))].slice(0, 4);
     const idLine = v2 ? identityLine(f.identity) : '';
     if (idLine) head.push(idLine);
@@ -246,7 +279,7 @@ function modelInputParts(facts, format = AI_INPUT_FORMAT) {
     const rtLine = v2 ? replyToLine(f.replyTo, domain) : '';
     if (rtLine) head.push(rtLine);
     const links = (f.links || []).slice(0, AI_MAX_LINKS).map(l => {
-        const text = mask(String(l.text || '').trim()).slice(0, 40) || 'image';
+        const text = mask(own(String(l.text || '').trim(), { quoted: true })).slice(0, 40) || 'image';
         const dest = l.destHost && l.destHost !== l.host ? `${l.host} then ${l.destHost}` : (l.host || 'unknown');
         return `"${text}" goes to ${dest}${l.finding ? ` (warning: ${redactForAi(l.finding).slice(0, 80)})` : ''}`;
     });
@@ -258,7 +291,7 @@ function modelInputParts(facts, format = AI_INPUT_FORMAT) {
     if (format >= 4) {
         const c = contextLine(f.extra);
         if (c) head.push(c);
-        head.push(...contentLines(f.extra, mask));
+        head.push(...contentLines(f.extra, format >= 5 ? (t) => mask(senderText(t)) : mask));
     }
     const body = mask(String(f.bodyText || '')).replace(/\s+/g, ' ').trim();
     return { head: head.join(' '), sentences: splitSentences(body, format) };

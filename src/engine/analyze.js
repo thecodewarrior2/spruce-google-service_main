@@ -946,9 +946,12 @@ async function analyzeOnce(facts, ctx = {}) {
     // (0.6.230) The sender's name, the subject, the links' text and the attachments' and pictures' text without the service's
     // own fact phrases ("(your organization)", "sender check: dmarc pass"…): written there, they gave the AI a second, made-up
     // set of facts (ai-guard.js). Ordinary text is given unchanged.
+    // (0.6.254) Input format 5 (phish-tiny 0.33.0) does this itself (senderText in vendor/spruce/ai.js), the way the model was
+    // trained: a format-5 model is given the texts as the email has them. ai-guard.js's neutralize stays for an older model.
     const G = require('./ai-guard');
+    const NZ = modelFormat >= 5 ? (t) => (t == null ? '' : String(t)) : G.neutralize;
     const aiFacts = {
-        subject: G.neutralize(facts.subject), senderName: G.neutralize(facts.senderName, { name: true }), senderAddress: facts.senderAddress,
+        subject: NZ(facts.subject), senderName: NZ(facts.senderName, { name: true }), senderAddress: facts.senderAddress,
         org: (ctx.orgDomains || []).length ? (ownAddress || notifInside ? 'inside' : 'outside') : undefined,
         auth: facts.auth ? { dmarc: facts.auth.dmarc, spf: facts.auth.spf || undefined, dkim: facts.auth.dkim || undefined } : null,
         // Input format 2 (phish-tiny 0.16.0; a format-1 model doesn't read them): what the sender checks found,
@@ -964,7 +967,7 @@ async function analyzeOnce(facts, ctx = {}) {
         identity: safeOne(() => { const id = E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }); return id && notifInside && id.colleague ? Object.assign({}, id, { colleague: false }) : id; }),
         replyTo: safeOne(() => E.aiReplyToDomains(facts.replyTo || [], facts.senderAddress)) || [],
         attachments: safeOne(() => E.aiAttachmentFacts((facts.attachmentFiles || facts.attachments || []).filter(a => !a.inline))) || [],
-        links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: G.neutralize(j.text), host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
+        links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: NZ(j.text), host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
         // (0.5.55) At most 8,000 characters: a longer text keeps its first 6,000 and its last 2,000, since the model
         // (since phish-tiny 0.20.0) reads a long email's start and its end.
         bodyText: (t => t.length > 8000 ? `${t.slice(0, 6000)}\n${t.slice(-2000)}` : t)(String(bodyText || '')),
@@ -1004,7 +1007,7 @@ async function analyzeOnce(facts, ctx = {}) {
         if (!out.route) out.route = signals.filter(x => x && /^(route-|dkim-)/.test(String(x.kind || ''))).map(x => x.kind);
         return CF.cleanContext(out);
     });
-    aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: G.neutralize(att.attachmentText || ''), pictureText: G.neutralize(aiPictures ? (att.pictureTextAi != null ? att.pictureTextAi : att.pictureText) || '' : '') } : {});
+    aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: NZ(att.attachmentText || ''), pictureText: NZ(aiPictures ? (att.pictureTextAi != null ? att.pictureTextAi : att.pictureText) || '' : '') } : {});
     // (0.6.88) A platform's notification proven by Gmail (DMARC passing for the platform's own domain: notifications.js), whose
     // name claims the platform's company ("Adobe Acrobat Sign" from adobesign.com): the domain is that company's, for the AI.
     if (relay && aiFacts.identity && aiFacts.identity.brand && aiFacts.identity.owner !== 'yes') {

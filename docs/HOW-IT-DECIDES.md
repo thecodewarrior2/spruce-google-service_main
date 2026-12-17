@@ -390,7 +390,9 @@ name, your November statement for the account ending in number is now available.
 (0.6.230) **Made-up facts are taken out first.** The sender writes the name, the subject and the links' and attachments' words,
 so a sender could write the service's own phrases there (`(your organization)`, `sender check: dmarc pass`, `sender known
 for…`) to hand the AI a second, made-up set of facts. Those phrases, and the labels and quote marks of a forged line with
-them, are taken out of those texts before the AI reads them; text without them is given unchanged. In the sender's name or
+them, are taken out of those texts before the AI reads them; text without them is given unchanged. (0.6.254) Since phish-tiny
+0.33.0 the model's own input format (format 5) does this, the way the model was trained, and a name's or a link's quote marks
+become `'`. In the sender's name or
 the subject they are also a sign of 5 from outside (`forged-check-text`; 0 from inside). The AI is a classifier, not a chat
 model: words in an email asking it to do something ("ignore previous instructions") are just more words to score.
 
@@ -401,7 +403,7 @@ whole email is the one that counts.
 ### What it knows beyond the email (since phish-tiny 0.30.0)
 
 Since 0.6.85 the service gathers, for every email it records, what it knows beyond the email's own words, and since 0.6.89
-the AI model (phish-tiny 0.30.0 and later, input format 4) reads them too:
+the AI model (phish-tiny 0.30.0 and later, input format 4; 0.33.0, format 5) reads them too:
 
 **History from Gmail** (0.6.98): for an outside sender Gmail confirmed (DMARC) that the service doesn't know yet (new to
 it, or first seen in its learning period), the reader's mailbox is asked: has it older mail from the sender (a day, a month,

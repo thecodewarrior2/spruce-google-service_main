@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.254: AI model phish-tiny 0.33.0: far fewer genuine emails called phishing; input format 5
+
+- **The AI model is phish-tiny 0.33.0** (TinyPhishLLM `c9c1bb9`), trained from 0.32.0 with each sender's history as the
+  service has it. On a district's held-out mail it calls far fewer genuine emails phishing at the 65% line (54 → 23 of
+  2,331) and misses less spam (137 → 82), with no more of its phishing missed at 65% (0 of 17 for both). The research
+  collections' phishing missed: 112 → 92 of 3,038; published phishing: 16 → 17 of 954. Every safety check passes
+  (TinyPhishLLM's changelog has the rest).
+- **What it misses or gets wrong that 0.32.0 didn't:**
+  - At the 90% line (move), 2 of the district's 17 phishing emails score just under 90%. They're still marked suspicious.
+  - A few more of the research collections' genuine emails are called unwanted (77 → 88 of 4,072).
+  - On this repository's made-up test emails: a made-up shop catalog ("scan the code") scores 88% where 0.32.0 gave 6%;
+    and a made-up outside document-share lure (DMARC failing, a login link) scores 98%, but only 16% to 53% with a plainer
+    subject, where 0.32.0 gave 100%. The rules still mark that lure.
+- **Input format 5** (`modelInputParts` in `vendor/spruce/ai.js`, copied from the model's): the service's own fact phrases
+  are taken out of what the sender writes (the name, the subject, the links' and documents' words) by the format itself, as the
+  model was trained, and a name's or a link's quote marks become `'`. `ai-guard.js` no longer changes those texts for a
+  format-5 model (it still does for an older one); its sign (`forged-check-text`, 5 from outside) is unchanged.
+- **Long emails take longer for the AI:** the model reads up to 512 word pieces (0.32.0: 256). A long email's AI answer took
+  210 ms instead of 121 ms on one CPU; a short one is unchanged.
+- After the update, recent delivered mail is checked again with the new model (checks level 157).
+- Tests: `test/ai-guard.test.js` (a forged name or subject gets exactly the answer of the same text without the forged words)
+  and `test/cost-0.6.189.test.js` (the second picture pass: the AI's answer held low so that only the QR code is tested).
+
 ## 0.6.253: New worker instances get ready before they take email; fewer refused notifications; delays by hour
 
 - **A new worker instance gets ready before it takes email.** It used to read the threat lists (tens of MB) and the other

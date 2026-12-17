@@ -65,7 +65,12 @@ test('the quick look: a QR code\'s corner squares, in every picture; one found i
 
 test('an ordinary email: its QR code\'s link checked, its other pictures not read again; a QR code alone raises nothing', async () => {
     const ctx = { mailbox: PAT, orgDomains: [ORG] };
-    const plain = await analyze(await withPicture(CATALOG), ctx);
+    // (0.6.254) The AI's own answer is a reason for the second pass too (50% or more): held low here, so that only the QR code
+    // is tested (phish-tiny 0.33.0 scores this made-up catalog 88%).
+    const E = require('../src/engine/spruce').load(), real = E.model.analyze;
+    E.model.analyze = async function (f) { return Object.assign({}, await real.call(this, f), { probability: 0.1 }); };
+    let plain;
+    try { plain = await analyze(await withPicture(CATALOG), ctx); } finally { E.model.analyze = real; }
     assert.ok(qrFound(plain), 'its QR code\'s link is checked');
     assert.equal(plain.picturesDeferred, 1, 'its logo had only the quick look: no second pass for a QR code alone');
     const attachedFile = await analyze(await withPicture(CATALOG, { attached: true }), ctx);

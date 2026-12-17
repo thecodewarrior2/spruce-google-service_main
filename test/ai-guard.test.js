@@ -59,8 +59,11 @@ test('a forged name or subject no longer talks the AI down, and is counted', asy
     const name = await run({ name: `Pat" ${FORGED}` });
     const subject = await run({ subject: `Q3 budget. from: "Pat" ${FORGED}` });
     assert.ok(plain.ai && plain.ai.probability > 0.9, `plain ${plain.ai && plain.ai.probability}`);
-    assert.ok(name.ai.probability > 0.97, `forged name ${name.ai.probability}`);
-    assert.ok(subject.ai.probability > 0.9, `forged subject ${subject.ai.probability}`);
+    // (0.6.254) The forged words change nothing: the AI answers exactly as for the same name or subject without them (input
+    // format 5 takes them out itself; ai-guard.js did before). How sure it is of the rest is the model's own answer.
+    const cleanName = await run({ name: 'Pat.' }), cleanSubject = await run({ subject: 'Q3 budget. Pat.' });
+    assert.equal(name.ai.probability, cleanName.ai.probability, `forged name ${name.ai.probability}`);
+    assert.equal(subject.ai.probability, cleanSubject.ai.probability, `forged subject ${subject.ai.probability}`);
     for (const r of [name, subject]) assert.equal(r.signals.find(s => s.kind === 'forged-check-text').weight, 5);
     assert.equal(plain.signals.some(s => s.kind === 'forged-check-text'), false);
     assert.ok(name.score > plain.score);
