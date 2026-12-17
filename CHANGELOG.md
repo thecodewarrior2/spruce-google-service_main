@@ -10,9 +10,11 @@
 - **What it misses or gets wrong that 0.32.0 didn't:**
   - At the 90% line (move), 2 of the district's 17 phishing emails score just under 90%. They're still marked suspicious.
   - A few more of the research collections' genuine emails are called unwanted (77 → 88 of 4,072).
-  - On this repository's made-up test emails: a made-up shop catalog ("scan the code") scores 88% where 0.32.0 gave 6%;
-    and a made-up outside document-share lure (DMARC failing, a login link) scores 98%, but only 16% to 53% with a plainer
-    subject, where 0.32.0 gave 100%. The rules still mark that lure.
+  - Two of this repository's made-up test emails: a shop catalog whose picture's code leads to another domain ("scan the
+    code") scores 88% where 0.32.0 gave 6%, and an outside document-share lure (DMARC failing) scores only 16% to 53% with
+    a plain "Q3 budget" subject, where 0.32.0 gave 100% (the rules still mark it). Measured on more made-up emails of the
+    same kinds, neither is a general change: 96 such catalogs, called phishing at 65% 29 (0.32.0) → 30, at 90% 25 → 19;
+    160 such lures with plain subjects, missed at 65% 0 → 1 (the "Q3 budget" one), at 90% 0 → 2.
 - **Input format 5** (`modelInputParts` in `vendor/spruce/ai.js`, copied from the model's): the service's own fact phrases
   are taken out of what the sender writes (the name, the subject, the links' and documents' words) by the format itself, as the
   model was trained, and a name's or a link's quote marks become `'`. `ai-guard.js` no longer changes those texts for a
