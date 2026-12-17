@@ -215,6 +215,13 @@ test('0.5.14: the directory\'s names in Reply-To, Cc and To: replies to an outsi
     assert.equal(E.colleagueLineSigns([{ line: 'reply-to', h: E.colleagueNameHash('Sam Testwood'), domain: 'freemail.example' }], ORG, colleagues, '')[0].text,
         'Replies go to an outside address (an address at freemail.example) under the name of someone in your organization.');
     assert.deepEqual(E.colleagueLineSigns([{ line: 'reply-to', h: E.colleagueNameHash('Sam Testwood'), domain: 'freemail.example', fromSame: true }], ORG, colleagues, ''), []);
+    // (0.6.255) An address no mail can reach: a payment service's receipt with the reader's own address cut off in
+    // Reply-To, or a malformed one. A whole outside address is still a sign.
+    for (const a of [`sam.testwood@${ORG}...`, `sam.testwood@${ORG}.`, 'sam.testwood@maple-sch...', 'sam.testwood@maple-schools', 'sam.testwood@freemail..example'])
+        assert.deepEqual(E.colleagueLineSigns([{ line: 'reply-to', name: 'Sam Testwood', address: a }], [ORG], colleagues, ''), [], a);
+    r = await judge(mail([`To: ${USER}`, `Reply-To: Sam Testwood <sam.testwood@${ORG.slice(0, 16)}...>`], 'PayPal <service@paypal.com>'));
+    assert.deepEqual(signs(r), []);
+    assert.equal(E.colleagueLineSigns([{ line: 'reply-to', name: 'Sam Testwood', address: 'sam.testwood@freemail.example' }], [ORG], colleagues, '')[0].kind, 'colleague-reply-to');
 });
 
 // (0.5.66) "…show more" shows the whole email: every sentence, the first 40 also scored on their own.

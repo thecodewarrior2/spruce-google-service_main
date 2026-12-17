@@ -1059,6 +1059,10 @@ function colleagueLineSigns(people, own, colleagues, fromAddress) {
         const address = String(p.address || '').toLowerCase();
         const domain = String(p.domain || (address.includes('@') ? address.slice(address.lastIndexOf('@') + 1) : '')).toLowerCase();
         if (!domain || owns.some(o => isOwnDomain(domain, o)) || p.fromSame || (address && address === from)) continue;
+        // (0.6.255) An address no mail can reach: cut off ("pat@maple-sch..." in PayPal's receipts, which put the
+        // account holder's own address in Reply-To and shorten it) or malformed. Replies can't go there.
+        const whole = domain.replace(/\.+$/, '');
+        if (whole !== domain || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(whole) || owns.some(o => o.startsWith(whole + '.'))) continue;
         const h = p.h || colleagueNameHash(p.name);
         if (!h || !colleagues.has(h)) continue;
         const look = owns.find(o => ownDomainLookalike(domain, o)) || '';

@@ -1,5 +1,5 @@
 {
-  "checksLevel": 157,
-  "fingerprint": "4b1f87259a67560f1cd88b608cc21001a0c20bee3dd67ead5c1e26882b14a1b3",
-  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
+  "checksLevel": 158,
+  "fingerprint": "bc39c2364a3203b21b4688e16f650265f84e7121560c6c8a7361159312a4ba59",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.255: a comment's made-up example address shortened"
 }

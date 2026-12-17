@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.255: a cut-off address in Reply-To is no longer "replies go to an outside address"
+
+- **PayPal's receipts no longer get +3 for their Reply-To.** PayPal puts the account holder's own address in Reply-To and
+  cuts it off (`pat.madeup@maple-sch...`). The check for a colleague's name on an outside Reply-To address read
+  the cut-off domain as outside the organization and added 3 points: with the receipt's 1 point for coming from outside,
+  that made a genuine receipt suspicious. An address no mail can reach (cut off, ending in dots, or malformed), or one
+  cut off partway through your own domain, is now never a sign there: replies can't go to it. A whole outside address
+  under a colleague's name is still a sign (3), as before.
+- Checks level 158: recent delivered mail is checked again after the update.
+
 ## 0.6.254: AI model phish-tiny 0.33.0: far fewer genuine emails called phishing; input format 5
 
 - **The AI model is phish-tiny 0.33.0** (TinyPhishLLM `c9c1bb9`), trained from 0.32.0 with each sender's history as the
