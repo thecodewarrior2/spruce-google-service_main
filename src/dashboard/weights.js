@@ -49,9 +49,25 @@
 //      mail. The combined score's sample (src/combined.js: one email in 20 of the mail today's checks leave alone, its
 //      signs' kinds and points, no text) gives, per sign, how often it is there per 1,000 such emails, and how many of
 //      them the proposal would flag or move that today's points don't.
+//  (0.6.256) Five corrections:
+//  12. Level 0 (an answer from before levels were kept) is no checks level: it holds every version before them. Today's
+//      points are read only from levels above 0, and a sign "varies" only when it has two points at one of those. A sign
+//      seen only at level 0 has no points known today, and a sign with several levels of evidence (the engine's, ENGINE_LEVELS,
+//      or two points at one level above 0) is never re-read at one level's points, and keeps only the points
+//      seen within RECENT_LEVELS of the newest level that has it: an answered email carrying such a sign at points no
+//      longer given (or not known) is left out of the fit and the expected effect ("points changed since", listed by
+//      sign), unless the AI's score alone moves it (its points don't decide). With no level above 0 at all, level 0 is
+//      read as one level, as before.
+//  13. The AI's move line (7) is worked out on every answered email: those the AI's score moves are the ones at the line.
+//  14. "A flag that wasn't from the points" is read from the points the email had when it was judged, not today's: an
+//      email moved on its points whose points are lower today is no longer counted as moved by something else.
+//  15. The verdict: worse when it would miss phishing or move more genuine mail (answered Safe, or the mail left alone);
+//      mixed when it flags more genuine mail somewhere and fewer elsewhere; better when only fewer.
+//  16. The answers by checks level (recent, older, before levels were kept), and each answer's status and AI model in
+//      the export.
 const AL = require('../answers-log');
 const DAY = 24 * 60 * 60 * 1000;
-const MIN_CLASS = 30, MIN_SIGN = 10, MIN_KIND = 10, MAX_SIGNS = 40, BOOT = 200, FOLDS = 5, LAMBDA = 1;
+const MIN_CLASS = 30, MIN_SIGN = 10, MIN_KIND = 10, MAX_SIGNS = 40, BOOT = 200, FOLDS = 5, LAMBDA = 1, RECENT_LEVELS = 10;
 const MOVE = 5, SUSPICIOUS = 3;
 const FIXED_SCALE = 5 / Math.log(19);
 const KINDS = ['company', 'personal', 'unconfirmed', 'inside'];
@@ -60,6 +76,14 @@ const KINDS = ['company', 'personal', 'unconfirmed', 'inside'];
 // intercept (one organization's answers proposed 9 points for it, which would move nearly all outside mail). Left out of the
 // fit and the proposal; their points stay as they are, and the page says so.
 const BASELINE_SIGNS = new Set(['outside-org']);
+// (0.6.256) The signs whose points the engine sets by what it found (dangerous-links: 2, 3 or 5 by what the link checks
+// found), as the engine's code gives them: their points are never read as "changed since" (each answer keeps its own), even
+// when the answers show only one of their levels. test/weights.test.js reads the engine's code and fails when a sign with
+// several points there is missing here. The groups ("other: …") are several signs each, so they always count as several.
+const ENGINE_LEVELS = new Set(['adult-picture', 'app-consent', 'attachment-otx', 'brand-name-likely', 'callback-bill-other', 'callback-number-reported',
+    'classroom-invite-outside', 'dangerous-links', 'device-code', 'fake-reply', 'file-named-for-reader', 'forged-check-text', 'forged-received',
+    'hidden-decoy-link', 'paste-command', 'safety-claim', 'sender-colleague-name', 'sender-domain-spam', 'sliced-picture-body', 'young-link-domain']);
+const severalLevels = (k) => ENGINE_LEVELS.has(k) || /^other:/.test(k);
 const KIND_WORDS = { company: 'A company Gmail confirmed (DMARC passed)', personal: 'A personal free-mail account', unconfirmed: 'A sender Gmail couldn\'t confirm', inside: 'Inside the organization' };
 
 // A small seeded random generator (the same answers give the same intervals each time).
@@ -128,29 +152,44 @@ function answeredRows(records, { isPersonal = null, category = null, log = null,
         for (const s of signsOf(r, category)) if (!signs.has(s.key) || signs.get(s.key) < s.weight) signs.set(s.key, s.weight);
         const p = r.ai && typeof r.ai.probability === 'number' ? r.ai.probability : null;
         const checks = Number((r.ver && r.ver.checks) || 0) || 0;
-        rows.push({ y, signs, ai: p, kind: senderKind(r, isPersonal), score: typeof r.score === 'number' ? r.score : [...signs.values()].reduce((a, b) => a + b, 0), status: r.status || '', checks });
+        const score = typeof r.score === 'number' ? r.score : [...signs.values()].reduce((a, b) => a + b, 0);
+        // (0.6.256) judged: the score the email had when it was judged (14, at the top); model: the AI model that scored it.
+        const model = String((r.ver && r.ver.model) || (r.ai && r.ai.model) || '') || null;
+        rows.push({ y, signs, ai: p, kind: senderKind(r, isPersonal), score, judged: score, status: r.status || '', checks, model });
     }
     return { rows, left, fromLog, oldest };
 }
 
 // (0.6.196) Today's points (8, at the top): { today: Map(kind → points), level, remapped: rows changed, varies: [kinds] }.
 // Changes the rows in place (their signs' points and score).
+// (0.6.256, 12 at the top) And current: Map(kind → Set(points given today)) for the signs that vary, unknown: [kinds seen
+// only at level 0], with level 0 no level of its own (unless no answer has a level above 0).
 function todayPoints(rows, level = null) {
     const byKind = new Map();   // kind → Map(level → Set(points))
-    let top = Number(level) || 0;
+    let top = Number(level) || 0, known = false;
     for (const r of rows) {
         if (!level && r.checks > top) top = r.checks;
+        if (r.checks > 0) known = true;
         for (const [k, w] of r.signs) {
             const m = byKind.get(k) || new Map(); const set = m.get(r.checks) || new Set();
             set.add(w); m.set(r.checks, set); byKind.set(k, m);
         }
     }
-    const today = new Map(), varies = [];
+    const today = new Map(), varies = [], current = new Map(), unknown = [];
     for (const [k, m] of byKind) {
-        if ([...m.values()].some(set => set.size > 1)) { varies.push(k); continue; }
-        // The newest level that has the sign (0 = a record from before levels were kept: the oldest).
-        const newest = [...m.keys()].sort((a, b) => b - a)[0];
-        if (newest > 0) today.set(k, [...m.get(newest)][0]);
+        // The levels that say what the points are: above 0 (or every one, 0 included, when no answer has a level).
+        const lv = [...m.keys()].filter(x => !known || x > 0);
+        if (!lv.length) { unknown.push(k); continue; }
+        const newest = Math.max(...lv);
+        if (lv.some(x => m.get(x).size > 1) || (known && severalLevels(k))) {
+            varies.push(k);
+            const now = new Set();
+            for (const x of lv) if (!known || x >= newest - RECENT_LEVELS) for (const w of m.get(x)) now.add(w);
+            current.set(k, now);
+            continue;
+        }
+        // The newest level that has the sign (0 = a record from before levels were kept: only when no answer has a level).
+        if (newest > 0 || !known) today.set(k, [...m.get(newest)][0]);
     }
     let remapped = 0;
     for (const r of rows) {
@@ -162,7 +201,27 @@ function todayPoints(rows, level = null) {
         }
         remapped += changed;
     }
-    return { today, level: top, remapped, varies };
+    // (0.6.256) Each row's signs whose points today aren't known: r.stale (kinds), or none.
+    for (const r of rows) {
+        const st = [];
+        for (const [k, w] of r.signs) {
+            if (BASELINE_SIGNS.has(k)) continue;
+            if (unknown.includes(k) || (current.has(k) && !current.get(k).has(w))) st.push(k);
+        }
+        r.stale = st.length ? st : null;
+    }
+    return { today, level: top, remapped, varies, current, unknown };
+}
+
+// (0.6.256) The answered emails by the checks level that judged them: within RECENT_LEVELS of today's level, older, and
+// before levels were kept (0).
+function byLevelOf(rows, level) {
+    const out = { level, recentFrom: Math.max(1, level - RECENT_LEVELS), recent: { phishing: 0, safe: 0 }, older: { phishing: 0, safe: 0 }, unknown: { phishing: 0, safe: 0 } };
+    for (const r of rows) {
+        const b = !r.checks ? out.unknown : r.checks >= out.recentFrom ? out.recent : out.older;
+        if (r.y === 1) b.phishing++; else b.safe++;
+    }
+    return out;
 }
 
 // (0.6.198) The signs with several levels (11, at the top): each row's sign renamed "kind@points". Returns the kinds split.
@@ -272,7 +331,9 @@ const mode = (list) => { const c = new Map(); for (const v of list) c.set(v, (c.
 // wasn't from the points, or the AI at the suspicious line.
 function judgeRow(r, points, cfg) {
     const ai = r.ai, outside = r.kind !== 'inside';
-    const baseFlag = r.status === 'flagged' && r.score < MOVE, baseCaution = r.status === 'caution' && r.score < SUSPICIOUS;
+    // (0.6.256) From the points it had when it was judged (14, at the top), not today's.
+    const judged = typeof r.judged === 'number' ? r.judged : r.score;
+    const baseFlag = r.status === 'flagged' && judged < MOVE, baseCaution = r.status === 'caution' && judged < SUSPICIOUS;
     const moved = points >= MOVE || baseFlag || (ai !== null && outside && ai >= cfg.aiThreshold);
     const aiSusp = ai !== null && ai >= cfg.aiSuspicious;
     const rulesSusp = points >= SUSPICIOUS && !(r.kind === 'company' && !aiSusp);
@@ -301,14 +362,21 @@ function proposal(records, opts = {}) {
     const { left, fromLog, oldest } = answered;
     const points = todayPoints(answered.rows, opts.checksLevel);
     const levels = splitLevels(answered.rows, points.varies);
-    const rows = answered.rows.filter(r => !aiMoves(r, cfg));
-    const aiDecided = { phishing: answered.rows.filter(r => aiMoves(r, cfg) && r.y === 1).length, safe: answered.rows.filter(r => aiMoves(r, cfg) && r.y === 0).length };
+    // (0.6.256) The answers whose points today aren't known (12, at the top): left out unless the AI's score alone moves them.
+    const usable = answered.rows.filter(r => !r.stale || aiMoves(r, cfg));
+    const staleRows = answered.rows.filter(r => r.stale && !aiMoves(r, cfg)), staleBy = new Map();
+    for (const r of staleRows) for (const k of r.stale) staleBy.set(k, (staleBy.get(k) || 0) + 1);
+    const stale = { phishing: staleRows.filter(r => r.y === 1).length, safe: staleRows.filter(r => r.y === 0).length,
+                    signs: [...staleBy].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(([key, n]) => ({ key, n, unknown: points.unknown.includes(key) })) };
+    const rows = usable.filter(r => !aiMoves(r, cfg));
+    const aiDecided = { phishing: usable.filter(r => aiMoves(r, cfg) && r.y === 1).length, safe: usable.filter(r => aiMoves(r, cfg) && r.y === 0).length };
     const phishing = answered.rows.filter(r => r.y === 1).length, safe = answered.rows.length - phishing;
     const fitPhishing = rows.filter(r => r.y === 1).length, fitSafe = rows.length - fitPhishing;
-    const base = { aiDecided, todayPoints: { level: points.level, remapped: points.remapped, varies: points.varies.slice(0, 40), split: [...levels].slice(0, 40) }, at: now, days: opts.days || null, recordDays: opts.recordDays || null, answers: answered.rows.length, fromLog, oldestFromLog: oldest, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
+    const base = { aiDecided, todayPoints: { level: points.level, remapped: points.remapped, varies: points.varies.slice(0, 40), split: [...levels].slice(0, 40), unknown: points.unknown.slice(0, 40), recentLevels: RECENT_LEVELS }, stale, byLevel: byLevelOf(answered.rows, points.level), at: now, days: opts.days || null, recordDays: opts.recordDays || null, answers: answered.rows.length, fromLog, oldestFromLog: oldest, phishing, safe, left, minimums: { perAnswer: MIN_CLASS, perSign: MIN_SIGN, perKind: MIN_KIND }, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious };
     if (fitPhishing < MIN_CLASS || fitSafe < MIN_CLASS) {
         const ai = aiDecided.phishing + aiDecided.safe ? ` (left out: ${aiDecided.phishing + aiDecided.safe} the AI's score moves on its own, where points don't decide)` : '';
-        return Object.assign(base, { enough: false, why: `Not enough answers yet: ${fitPhishing} answered Phishing and ${fitSafe} answered Safe${ai}; at least ${MIN_CLASS} of each are needed before anything is proposed.` });
+        const old = stale.phishing + stale.safe ? ` (left out: ${stale.phishing + stale.safe} whose signs' points changed since they were judged)` : '';
+        return Object.assign(base, { enough: false, why: `Not enough answers yet: ${fitPhishing} answered Phishing and ${fitSafe} answered Safe${ai}${old}; at least ${MIN_CLASS} of each are needed before anything is proposed.` });
     }
     // Each sign: how many answered emails carry it, and its points today (the most common; the range when it varies).
     const stats = new Map();
@@ -350,28 +418,35 @@ function proposal(records, opts = {}) {
         n: key === 'rarer' ? rows.filter(r => [...r.signs.keys()].some(k => !keys.includes(k))).length : rows.filter(r => r.kind === key).length }));
     const excluded = [...baseline.values()].map(b => ({ key: b.key, current: mode(b.weights), n: b.phishing + b.safe, phishing: b.phishing, safe: b.safe,
         why: 'Only says the sender is outside the organization: the kind of sender already counts that, so it isn\'t given points of its own.' }));
-    const effect = crossValidate(answered.rows, keys, cfg, opts);   // (every answered email: those the AI moves stay moved)
+    const effect = crossValidate(usable, keys, cfg, opts);   // (every answered email whose points are known: those the AI moves stay moved)
     const ordinary = ordinaryOf(opts.sample, proposed, points.today, cfg, levels);
     if (ordinary) for (const sg of signs.concat(few)) { const c = ordinary.perSign[sg.key]; sg.ordinaryPer1000 = c === undefined ? 0 : c; }
     return Object.assign(base, {
         enough: true, signs, few, excluded, context: ctxRows, verdict: verdictOf(effect, ordinary), ordinary,
         scale: { pointsPerLogOdds: Math.round(s * 1000) / 1000, anchor, todayPointLogOdds: Math.round(perPoint * 1000) / 1000 },
         effect,
-        aiLines: aiLines(rows, cfg, opts),
+        aiLines: aiLines(answered.rows, cfg, opts),   // (0.6.256: every answered email, those at the line included: 13)
         boot, folds: opts.folds || FOLDS
     });
 }
 
-// (0.6.168) Whether the proposal as a whole is worth taking, by its held-out effect: worse when it moves more answered Safe or
-// catches fewer answered Phishing than today; better when it moves fewer Safe and catches at least as many; otherwise mixed.
+// (0.6.168) Whether the proposal as a whole is worth taking, by its held-out effect.
+// (0.6.256, 15 at the top) worse: it would catch fewer answered Phishing, move more answered Safe or newly move mail today's
+// checks leave alone, or flag more genuine mail with nothing fewer; mixed: more genuine mail flagged somewhere (answered Safe
+// or the mail left alone) and fewer elsewhere; better: fewer and no more anywhere; otherwise the same.
 function verdictOf(e, ordinary = null) {
     if (!e || !e.safe || !e.phishing) return null;
-    // (0.6.196) And on the mail today's checks leave alone: more of it flagged is more false alarms nobody answered yet.
-    const moreFalse = e.safe.movedAfter > e.safe.movedNow || e.safe.flaggedAfter > e.safe.flaggedNow || !!(ordinary && ordinary.sampled && ordinary.newlyFlagged > 0);
+    const o = ordinary && ordinary.sampled ? ordinary : null;
     const fewerCaught = e.phishing.flaggedAfter < e.phishing.flaggedNow || e.phishing.movedAfter < e.phishing.movedNow;
-    if (moreFalse || fewerCaught) return { kind: 'worse', moreFalse, fewerCaught };
-    if (e.safe.movedAfter < e.safe.movedNow || e.safe.flaggedAfter < e.safe.flaggedNow) return { kind: 'better', moreFalse: false, fewerCaught: false };
-    return { kind: 'same', moreFalse: false, fewerCaught: false };
+    const moreMoved = e.safe.movedAfter > e.safe.movedNow || !!(o && o.newlyMoved > 0);
+    const moreFlagged = e.safe.flaggedAfter > e.safe.flaggedNow || !!(o && o.newlyFlagged > 0);
+    const fewerFalse = e.safe.movedAfter < e.safe.movedNow || e.safe.flaggedAfter < e.safe.flaggedNow || !!(o && (o.flaggedAfter < o.flaggedNow || o.movedAfter < o.movedNow));
+    const moreFalse = moreMoved || moreFlagged;
+    const why = { moreFalse, moreMoved, moreFlagged, fewerFalse, fewerCaught };
+    if (fewerCaught || moreMoved || (moreFlagged && !fewerFalse)) return Object.assign({ kind: 'worse' }, why);
+    if (moreFlagged) return Object.assign({ kind: 'mixed' }, why);
+    if (fewerFalse) return Object.assign({ kind: 'better' }, why);
+    return Object.assign({ kind: 'same' }, why);
 }
 
 // (0.6.196) On the mail today's checks leave alone (10, at the top): sample: the combined score's day documents
@@ -476,11 +551,13 @@ function aiLines(rows, cfg, opts = {}) {
 // and try other weights on the same answers. Each row: y (1 Phishing, 0 Safe), the signs' kinds and points, the AI's
 // phishing score (or null), the kind of sender and the rule score. Nothing else: no text, subject, address, domain, date,
 // campaign code or who answered; the proposal's "by" (who worked it out) is left out too. Rows are sorted, not in answer order.
-const EXPORT_FORMAT = 2;   // (0.6.234: checks, each answer's checks level)
+const EXPORT_FORMAT = 3;   // (0.6.234: checks, each answer's checks level; 0.6.256: status and model)
 function exportRows(rows) {
     const out = (rows || []).map(r => ({ y: r.y, signs: Object.fromEntries([...r.signs].sort((a, b) => a[0].localeCompare(b[0]))), ai: typeof r.ai === 'number' ? Math.round(r.ai * 10000) / 10000 : null, kind: r.kind, score: typeof r.score === 'number' ? Math.round(r.score * 100) / 100 : null,
         // (0.6.234) The checks level that judged it (0: before levels were kept): a sign whose points changed since keeps its old points.
-        checks: Number(r.checks) || 0 }));
+        checks: Number(r.checks) || 0,
+        // (0.6.256) What the checks did with it when it was judged (flagged, caution, …) and the AI model that scored it.
+        status: r.status || '', model: r.model || null }));
     return out.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 function exportFile(proposal, rows, about = {}) {
@@ -488,8 +565,8 @@ function exportFile(proposal, rows, about = {}) {
     delete p.by;
     return { format: EXPORT_FORMAT, kind: 'spruce-proposed-weights', exported: new Date(about.at || Date.now()).toISOString(), app: about.app || null, checksLevel: about.checksLevel || null,
              model: about.model || null, mode: about.mode || null, lines: { aiSuspicious: p.aiSuspicious, aiThreshold: p.aiThreshold, rulesSuspicious: SUSPICIOUS, rulesMove: MOVE },
-             about: 'The proposal (Health → Proposed weights) and the answered emails it rests on: y 1 = answered Phishing, 0 = Safe; signs: each sign kind and its points today; ai: the AI phishing score; kind: the sender kind; checks: the checks level that judged it (0: before levels were kept; a sign whose points changed since keeps the points it had). No text, subject, address, domain, date or who answered.',
+             about: 'The proposal (Health → Proposed weights) and the answered emails it rests on: y 1 = answered Phishing, 0 = Safe; signs: each sign kind and its points today; ai: the AI phishing score; kind: the sender kind; checks: the checks level that judged it (0: before levels were kept; a sign whose points changed since keeps the points it had); status: what the checks did with it then; model: the AI model that scored it. No text, subject, address, domain, date or who answered.',
              proposal: p, answers: exportRows(rows) };
 }
 
-module.exports = { splitLevels, levelKey, todayPoints, ordinaryOf, BASELINE_SIGNS, verdictOf, exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };
+module.exports = { ENGINE_LEVELS, byLevelOf, RECENT_LEVELS, splitLevels, levelKey, todayPoints, ordinaryOf, BASELINE_SIGNS, verdictOf, exportFile, exportRows, EXPORT_FORMAT, proposal, answeredRows, signsOf, fitLogistic, senderKind, crossValidate, aiLines, judgeRow, MIN_CLASS, MIN_SIGN, MIN_KIND, BOOT, FOLDS, LAMBDA, KIND_WORDS, DAY };

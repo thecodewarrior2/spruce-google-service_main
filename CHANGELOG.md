@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.256: Proposed weights: corrected today's points, the AI's line, the verdict and the export
+
+Health → Proposed weights only proposes: nothing here changes how email is judged (checks level 158 stays).
+
+- **The AI's move line by sender was always empty.** It was worked out without the answered emails the AI's score moves,
+  which are exactly the ones at the line, so "today" read 0 caught and 0 false alarms and most sender kinds "not enough
+  answers". It now uses every answered email.
+- **Answers from before checks levels were recorded no longer set today's points.** They were read as one level. A
+  sign whose points changed back then looked like a sign with several levels: the page proposed a change for hidden
+  decoy links "at 5 points", which no email gets today. And a sign seen only on such answers kept its old points
+  (duplicate headers read as 2 points, though it is 4). Today's points now come only from the recorded levels. An
+  answer is left out of the fit and the expected effect when today's points for one of its signs aren't known: a sign
+  seen only before levels were recorded, or a level of evidence not seen within 10 checks levels of the sign's newest.
+  The page lists how many were left out and for which signs. Their AI scores still count for the AI's line.
+- **Signs whose points depend on the evidence** (dangerous links: 2, 3 or 5) are never re-read at one of their levels,
+  even when the recent answers show only one. They are taken from the engine's code (a test fails when a new one is
+  missing).
+- **An email moved on its points** is no longer counted as moved by something else (a phishing list) when its points
+  are lower today. This had hidden the effect of lowering a sign.
+- **The verdict:** "worse" when the proposal would catch fewer answered Phishing, move more answered Safe or newly move
+  mail today's checks leave alone. Also "worse" when it would flag more genuine mail with nothing fewer. **New: "mixed"** when
+  it flags more genuine mail somewhere and fewer elsewhere. The warning names each side.
+- **The page shows which checks judged the answers:** recent levels, older ones, or before levels were recorded.
+- **Download JSON** (format 3): each answered email also has its status when judged (flagged, caution, clean) and the AI
+  model that scored it. Still no text, address, domain, date or who answered.
+
 ## 0.6.255: a cut-off address in Reply-To is no longer "replies go to an outside address"
 
 - **PayPal's receipts no longer get +3 for their Reply-To.** PayPal puts the account holder's own address in Reply-To and

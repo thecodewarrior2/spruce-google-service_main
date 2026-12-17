@@ -263,8 +263,10 @@ test('the export: the proposal without who worked it out, and one row per answer
     assert.equal(file.answers.length, rows.length);
     assert.equal(file.answers.filter(a => a.y === 1).length, p.phishing);
     for (const a of file.answers) {
-        assert.deepEqual(Object.keys(a).sort(), ['ai', 'checks', 'kind', 'score', 'signs', 'y'], '(0.6.234) and the checks level');
+        assert.deepEqual(Object.keys(a).sort(), ['ai', 'checks', 'kind', 'model', 'score', 'signs', 'status', 'y'], '(0.6.234) and the checks level; (0.6.256) the status and the model');
         assert.equal(typeof a.checks, 'number');
+        assert.ok(['flagged', 'caution', 'clean'].includes(a.status), a.status);
+        assert.equal(a.model, 'phish-tiny');
         assert.ok(a.y === 0 || a.y === 1);
         for (const [k, w] of Object.entries(a.signs)) { assert.match(k, /^[a-z0-9:-]+( [A-Za-z ]+)?$/); assert.equal(typeof w, 'number'); }
     }
@@ -385,4 +387,126 @@ test('0.6.198: a sign with several levels is fitted per level, each with its own
     assert.equal(hi.current, 5); assert.equal(lo.current, 2);
     assert.ok(!all.some(s => s.key === 'links-made-up'), 'no single weight for every level');
     assert.ok(hi.proposed > lo.proposed, `${hi.proposed} > ${lo.proposed}`);
+});
+
+// 0.6.256: level 0 holds every version before levels were kept; today's points come from the levels above it, and an answer
+// whose sign has points no longer given (or not known) is left out of the fit and the effect.
+const at = (checks) => ({ ver: { app: 'x', checks, model: 'phish-tiny 0.33.0' } });
+test('0.6.256: level 0 is no level: a sign seen only there has no points known today, and its answers are left out', () => {
+    const recs = [];
+    for (let i = 0; i < 160; i++) {
+        const phish = i % 2 === 0, old = i < 60;
+        const signs = [['lure-made-up', phish ? 3 : 1]];
+        if (old && i % 3 === 0) signs.push(['gone-made-up', 2]);       // only before levels were kept
+        if (i % 5 === 0) signs.push(['changed-made-up', old ? 2 : 4]);  // 2 before levels, 4 at level 131
+        recs.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: 0.2, extra: old ? {} : at(131) }));
+    }
+    const p = W.proposal(recs, { boot: 5 });
+    assert.deepEqual(p.todayPoints.unknown, ['gone-made-up']);
+    const gone = recs.filter((r, i) => i < 60 && i % 3 === 0).length;
+    assert.equal(p.stale.phishing + p.stale.safe, gone);
+    assert.deepEqual(p.stale.signs, [{ key: 'gone-made-up', n: gone, unknown: true }]);
+    assert.ok(!p.signs.concat(p.few).some(s => s.key === 'gone-made-up'), 'no proposal for it');
+    assert.equal(p.signs.concat(p.few).find(s => s.key === 'changed-made-up').current, 4, 'read at level 131, not level 0');
+    assert.equal(p.effect.emails, 160 - gone, 'left out of the effect too');
+    assert.equal(p.phishing + p.safe, 160, 'still counted as answered');
+    assert.deepEqual(p.byLevel.unknown, { phishing: 30, safe: 30 });
+    assert.deepEqual(p.byLevel.recent, { phishing: 50, safe: 50 });
+    assert.equal(p.byLevel.recentFrom, 131 - W.RECENT_LEVELS);
+});
+
+test('0.6.256: a sign the engine gives several points is never re-read at one of them; points no longer given leave the answer out', () => {
+    const recs = [];
+    for (let i = 0; i < 200; i++) {
+        const phish = i % 2 === 0;
+        const signs = [['lure-made-up', phish ? 3 : 1]];
+        // dangerous-links: 3 and 5 before levels were kept, only 5 seen at level 150 (3 is still given today).
+        if (i < 40 && i % 4 === 1) signs.push(['dangerous-links', 3]);
+        if (i % 4 === 0) signs.push(['dangerous-links', 5]);
+        // A made-up sign whose 5 points stopped at level 100: only 2 from level 140 on.
+        if (i >= 40 && i < 80 && i % 4 === 2) signs.push(['retired-made-up', 5]);
+        if (i >= 80 && i % 4 === 2) signs.push(['retired-made-up', 2]);
+        const level = i < 40 ? {} : i < 80 ? at(100) : i < 140 ? at(140) : at(150);
+        if (i >= 80 && i < 90) signs.push(['retired-made-up', 1]);   // two points at one level: it varies
+        recs.push(rec(i, phish ? 'phishing' : 'safe', signs, { ai: 0.2, extra: level }));
+    }
+    const p = W.proposal(recs, { boot: 5 });
+    assert.ok(W.ENGINE_LEVELS.has('dangerous-links'));
+    assert.ok(p.todayPoints.varies.includes('dangerous-links'), 'several levels, though the answers show one');
+    assert.equal(p.todayPoints.remapped, 0, 'no 3 read as 5');
+    const keys = p.signs.concat(p.few).map(s => s.key);
+    assert.ok(keys.includes('dangerous-links@5'));
+    const st = Object.fromEntries(p.stale.signs.map(s => [s.key, s.n]));
+    assert.equal(st['dangerous-links'], 10, 'its 3 isn\'t seen within the recent levels: those answers are left out');
+    assert.equal(st['retired-made-up'], 10, 'its 5 stopped at level 100');
+    assert.ok(!keys.includes('retired-made-up@5'));
+});
+
+test('0.6.256: the AI\'s move line is worked out on every answered email, those the AI moves included', () => {
+    const recs = [];
+    let i = 0;
+    for (let k = 0; k < 40; k++) recs.push(rec(i++, 'safe', k % 4 ? [] : [['lure-made-up', 3]], { ai: 0.2 + k * 0.015 }));
+    for (let k = 0; k < 40; k++) recs.push(rec(i++, 'phishing', k % 2 ? [['lure-made-up', 3]] : [], { ai: 0.6 + k * 0.01 }));
+    const p = W.proposal(recs, { boot: 5, aiThreshold: 0.9, aiSuspicious: 0.65 });
+    const co = p.aiLines.find(l => l.kind === 'company');
+    assert.equal(co.enough, true);
+    assert.equal(co.today.caught, recs.filter(r => !r.falseAlarm && r.ai.probability >= 0.9 - 1e-9).length, 'the ones at the line are counted');
+    assert.ok(co.today.caught > 0);
+});
+
+test('0.6.256: an email moved on its points is no longer counted as moved by something else when its points are lower today', () => {
+    const cfg = { aiThreshold: 0.95, aiSuspicious: 0.7 };
+    const row = { y: 0, ai: 0.1, kind: 'company', status: 'flagged', judged: 6, score: 4, signs: new Map([['changed-made-up', 4]]) };
+    assert.equal(W.judgeRow(row, row.score, cfg).moved, false, 'flagged on 6 points then, 4 today: not moved');
+    const listed = Object.assign({}, row, { judged: 2, score: 2 });
+    assert.equal(W.judgeRow(listed, 2, cfg).moved, true, 'flagged with 2 points: something else moved it');
+});
+
+test('0.6.256: the verdict: worse when it misses phishing or moves more genuine mail; mixed when it flags more somewhere and fewer elsewhere', () => {
+    const e = (sm, sm2, sf, sf2, pm = 5, pm2 = 5, pf = 9, pf2 = 9) => ({ safe: { movedNow: sm, movedAfter: sm2, flaggedNow: sf, flaggedAfter: sf2 }, phishing: { movedNow: pm, movedAfter: pm2, flaggedNow: pf, flaggedAfter: pf2 } });
+    assert.equal(W.verdictOf(e(10, 11, 30, 20)).kind, 'worse', 'more moved, however many fewer flagged');
+    assert.equal(W.verdictOf(e(10, 10, 30, 31)).kind, 'worse', 'more flagged, nothing fewer');
+    const o = (nf, nm, fn, fa) => ({ sampled: 100, newlyFlagged: nf, newlyMoved: nm, flaggedNow: fn, flaggedAfter: fa, movedNow: 0, movedAfter: nm });
+    const m = W.verdictOf(e(10, 9, 30, 25), o(2, 0, 10, 12));
+    assert.equal(m.kind, 'mixed');
+    assert.deepEqual([m.moreFlagged, m.fewerFalse, m.moreMoved, m.fewerCaught], [true, true, false, false]);
+    assert.equal(W.verdictOf(e(10, 9, 30, 25), o(0, 1, 10, 9)).kind, 'worse', 'newly moves mail nobody answered');
+    assert.equal(W.verdictOf(e(10, 9, 30, 25), o(0, 0, 10, 9)).kind, 'better');
+});
+
+// The engine's signs with several points must be in ENGINE_LEVELS: read from the engine's code, every sign whose points
+// there are two numbers, or worked out (not a constant), with the few constants named here.
+test('0.6.256: every sign the engine gives several points is in ENGINE_LEVELS', () => {
+    const fs = require('fs'), path = require('path');
+    const CONSTANTS = new Set(['outside-org', 'first-time', 'google-form-asks', 'lumu-header']);
+    const files = [];
+    const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (!/models|node_modules/.test(f)) walk(p); } else if (p.endsWith('.js')) files.push(p); } };
+    for (const d of ['vendor/spruce', 'src/engine']) walk(path.join(__dirname, '..', d));
+    const by = new Map();
+    for (const f of files) {
+        const src = fs.readFileSync(f, 'utf8'), re = /kind: '([a-z0-9-]+)'/g;
+        let m;
+        while ((m = re.exec(src))) {
+            let i = m.index, j = m.index, depth = 0;
+            for (; i > 0; i--) { const c = src[i]; if (c === '}') depth++; else if (c === '{') { if (!depth) break; depth--; } }
+            for (depth = 0; j < src.length; j++) { const c = src[j]; if (c === '{') depth++; else if (c === '}') { if (!depth) break; depth--; } }
+            const obj = src.slice(i, j + 1), w = obj.length < 2000 && /(?:^|[{,\s])weight(?:\s*:\s*([^,}]+))?\s*[,}]/.exec(obj);
+            if (!w) continue;
+            const e = by.get(m[1]) || { lits: new Set(), expr: false }, v = (w[1] || 'weight').trim();
+            if (/^-?\d+(\.\d+)?$/.test(v)) e.lits.add(Number(v)); else e.expr = true;
+            by.set(m[1], e);
+        }
+    }
+    const several = [...by].filter(([k, e]) => (e.expr || e.lits.size > 1) && !CONSTANTS.has(k)).map(([k]) => k);
+    assert.ok(several.includes('dangerous-links') && several.includes('hidden-decoy-link'), several.join(','));
+    assert.deepEqual(several.filter(k => !W.ENGINE_LEVELS.has(k)), [], 'add these to ENGINE_LEVELS (src/dashboard/weights.js)');
+});
+
+test('0.6.256: the answers log keeps the AI model for the proposal', () => {
+    const AL = require('../src/answers-log');
+    const r = AL.asRecord({ id: 'x1', a: 'safe', at: 1, s: [], ai: 0.2, sc: 2, st: 'caution', kd: 'company', c: 'h', v: { app: '0.6.256', checks: 158, model: 'phish-tiny 0.33.0' } });
+    assert.deepEqual(r.ver, { checks: 158, model: 'phish-tiny 0.33.0' });
+    const row = W.answeredRows([r]).rows[0];
+    assert.equal(row.model, 'phish-tiny 0.33.0');
+    assert.equal(row.status, 'caution');
 });

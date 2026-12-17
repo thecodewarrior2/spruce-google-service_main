@@ -188,7 +188,8 @@ And:
   any of an email's text): counts and points only, and the admin who asked for it to be worked out again;
 - (0.6.167) **the proposed weights' download** (Health → Proposed weights → Download JSON, admins only): made when an admin
   asks, never stored by the service: the proposal (without who worked it out) and one row per answered email with only the
-  answer (Phishing or Safe), the signs' kinds and points, the rule score, the AI score and the kind of sender. No text,
+  answer (Phishing or Safe), the signs' kinds and points, the rule score, the AI score, the kind of sender, (0.6.234) the
+  checks level and (0.6.256) the status when judged (flagged, caution, clean) and the AI model's name and version. No text,
   subject, address, domain, date, campaign code or who answered. It is a file on the admin's computer once downloaded:
   share it only as your organization allows.
 - (0.6.164) **the answers log** (`answers/{id}`, `src/answers-log.js`), so that Health → Proposed weights can learn from

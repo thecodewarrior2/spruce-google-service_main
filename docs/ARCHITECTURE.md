@@ -560,9 +560,21 @@ no AI feature (the policy ORs them); `ordinaryOf` reads the combined score's sam
 on unflagged mail and what the proposal would add there, which also counts in `verdictOf`. (0.6.198) `splitLevels`
 renames each level of a sign that varies at one checks level to `kind@points`, a feature of its own (also in `ordinaryOf`).
 
+(0.6.256) Level 0 (`ver.checks` missing) is no level: `todayPoints` reads today's points only from levels above 0, unless
+no row has one. A sign "varies" when it has two points at one level above 0, or is in `ENGINE_LEVELS` (the engine's signs
+whose points depend on the evidence; `test/weights.test.js` scans `vendor/spruce/` and `src/engine/` and fails on one
+missing), or is a group (`other:…`). Such a sign is never remapped. Its `current` points are those seen within
+`RECENT_LEVELS` (10) of its newest level. `unknown`: the signs seen only at level 0. A row with a sign that is `unknown`,
+or at points not in `current`, gets `r.stale`. Unless `aiMoves`, such a row is left out of the fit and of
+`crossValidate`, counted in `stale` (by sign). `aiLines` gets every answered row: before 0.6.256 it got the fit's rows,
+which have no AI score at the line. `judgeRow` reads "flagged by something other than points" from `r.judged` (the score
+when judged), not the remapped score. `verdictOf` (15 in the file's header) adds `mixed`. `byLevelOf` counts the answers by
+level: recent, older, 0. `exportRows` (format 3) adds `status` and `model` (`ver.model`, else `ai.model`; the answers
+log's `v.model`).
+
 (0.6.160, `src/dashboard/weights.js`; Health → Proposed weights, `GET /api/weights`, `POST /api/weights` to work it out
 again, (0.6.167) `GET /api/weights.json` to download it (`exportFile`: the proposal without `by`, and `answers`, one row
-per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`; sorted, so not in answer order); admins only.) (0.6.168) Signs that only say
+per answered email: `y`, `signs` (kind → points), `score`, `ai`, `kind`, (0.6.234) `checks`, (0.6.256) `status`, `model`; sorted, so not in answer order); admins only.) (0.6.168) Signs that only say
 where the sender is (`BASELINE_SIGNS`: `outside-org`, on every outside email) are left out of the fit and listed apart
 (`excluded`): beside the intercept and the "inside" sender kind they carry nothing of their own, and the fit had loaded the
 weight of all outside mail on them (one organization's answers proposed 9 points, which would have moved nearly all outside

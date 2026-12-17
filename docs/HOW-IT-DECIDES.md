@@ -276,6 +276,8 @@ with today's points (an answer from before a sign's points changed told it the o
 decide (the policy moves on the points or on the AI's score, never their sum, so on the answered emails the AI's score
 doesn't move alone, without that score beside them), and counts how often each sign is on the mail today's checks leave
 alone (the combined score's sample), so that a sign common on ordinary mail isn't raised without the cost being shown.
+(0.6.256) An answer whose signs' points today can't be known (judged before checks levels were recorded, by a sign since
+changed) is left out rather than guessed. The page shows how many answers each set of checks judged.
 
 ## The combined score (0.6.195, a preview that decides nothing)
 

@@ -795,7 +795,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     points), the points learned as the policy uses them (on the answered emails the AI's score doesn't move alone, without
     the AI's score added in), and how often each sign is on the mail today's checks leave alone (from the combined score's
     sample), with how much of that mail the proposal would flag or move that today's points don't. (0.6.198) A sign with
-    several levels of evidence (dangerous links: 2, 3 or 5 points) gets a proposal for each level.
+    several levels of evidence (dangerous links: 2, 3 or 5 points) gets a proposal for each level. (0.6.256) Answers from
+    before checks levels were recorded no longer set today's points. An answer is left out when today's points for one
+    of its signs aren't known (the page says how many and for which signs). The AI's line by sender uses every answered
+    email. The verdict can be "mixed" (more genuine mail flagged somewhere, fewer elsewhere). The page shows which checks
+    judged the answers, and the download adds each answer's status and AI model.
   - **Combined score** (0.6.195, a preview that decides nothing): one judgment that weighs the rules, the AI and whether
     an email acts like its sender normally does (a known sender suddenly linking to a site it never used, a new Reply-To,
     many of your people at once: how a taken-over account of a school you deal with looks), shown beside today's verdicts
