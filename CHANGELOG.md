@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.6.264: Send to Trash, and an admin's Move to Trash
+
+No verdict changes (checks level 158 stays: recorded as not judging anything differently) and no new Gmail permission
+(`installLevel` 14 stays: `gmail.modify` allows the Trash). Off until an admin turns it on.
+
+- **Settings → Policy → Send to Trash:** moved mail of the kinds chosen goes to its reader's Trash instead of Spam. Each
+  part has its own switch, off by default, turned on with a ticked "I agree" (as Skip review):
+  - **AI score:** its own Trash line. It starts at the AI move line and can only be higher: with mail moved at 95%, the
+    Trash line is 95% or more (99% suggested at first); if the move line is raised above it later, it starts there.
+    Between the two lines, mail goes to Spam as before. **AI score applies to** chooses which moved mail the line
+    covers, each by its own AI score: phishing (the AI's phishing score; the only one at first), spam (its spam score),
+    adult content and sextortion (the higher of the two: the model has no adult score).
+  - **Rules, high score:** from a rules score of 5 (where the rules move mail) or higher.
+  - **Threat lists and dangerous links**, **Spam**, and **Sextortion and adult content.**
+- It only changes where moved mail goes: what is moved, the brake, a campaign's hold and monitor mode (recorded as "would
+  be trashed", nothing moved) are as before. Mail from inside your organization always goes to Spam. If Gmail refuses the
+  Trash, the email goes to Spam. Each email's page says when Send to Trash matched it; Mail → Emails says "In the Trash".
+- **Release** takes an email out of the Trash and back to the Inbox. Gmail deletes the Trash after 30 days.
+- **Move to Trash (admins only):** on an email's page (its copies waiting with it), for several selected in Mail →
+  Emails, and Trash all copies on a campaign. Any email, wherever it is, in monitor mode too (an admin acting, as Release
+  is); asked first; noted in Activity. **Restore** on its page takes it out again. Moderators can't (the server refuses).
+- **Inspect the attachments, clearer:** the malware lookups are headed "Checked against malware databases" (each says
+  "not on its list", "not checked: couldn't be asked…" or KNOWN MALWARE), no longer "Known malware:", which read like a
+  verdict. A PDF's open action alone (which page or zoom to show first, in many ordinary PDFs) is now described as that,
+  with "no code and no Launch action was found that it could run"; with JavaScript or a Launch action it stays
+  Dangerous. Nothing judged differently.
+- Settings → Backup never turns Send to Trash on by import: it is agreed to on the Policy page. The services also read
+  `TRASH_AI_THRESHOLD`, `TRASH_AI_KINDS`, `TRASH_RULES` and `TRASH_KINDS` (docs/DEPLOY.md), as `STRICT_SPAM`.
+
 ## 0.6.263: Mail → Emails shows an admin's answer; the email's page what it came in as
 
 Only the dashboard changes (checks level 158 and `installLevel` 14 stay).

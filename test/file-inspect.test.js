@@ -159,3 +159,13 @@ test('0.6.209: /api/message/original and /api/message/inspect: admins only, read
         assert.equal((await post('/api/message/inspect', { key: gone.key })).status, 404);
     } finally { await close(); }
 });
+
+test('0.6.264: an open action alone (a page or zoom to show first) is a plain note, not a warning; with code it is dangerous', async () => {
+    const plain = await one(file('scan.pdf', 'application/pdf', '%PDF-1.4\n1 0 obj << /OpenAction [3 0 R /Fit] >> endobj\n%%EOF'));
+    assert.equal(plain.verdict, 'none');
+    assert.ok(says(plain, /open action .* as many ordinary PDFs do\. No code and no Launch action/), JSON.stringify(plain.findings));
+    assert.ok(!says(plain, /does something by itself/));
+    const code = await one(file('a.pdf', 'application/pdf', '%PDF-1.4\n1 0 obj << /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >> endobj\n%%EOF'));
+    assert.equal(code.verdict, 'danger');
+    assert.ok(says(code, /does something by itself .* code or a Launch action that this could run/));
+});

@@ -195,7 +195,12 @@ async function inspectOne(f, engineFound) {
         const { found, files, unread } = pdfNames(b);
         if (found.has('JavaScript') || found.has('JS')) add('danger', 'It contains JavaScript (code that runs in a PDF reader).');
         if (found.has('Launch')) add('danger', 'It can start a program or open a file on the computer (a Launch action).');
-        if (found.has('OpenAction') || found.has('AA')) add(found.has('JavaScript') || found.has('JS') || found.has('Launch') ? 'danger' : 'info', 'It does something by itself when opened or when its pages are shown.');
+        // (0.6.264) An open action alone is in many ordinary PDFs (which page or zoom to show first, a scanner's or form
+        // maker's settings); the danger is what it runs, so it is named with the code or the Launch action it can start.
+        if (found.has('OpenAction') || found.has('AA')) {
+            if (found.has('JavaScript') || found.has('JS') || found.has('Launch')) add('danger', 'It does something by itself when opened or when its pages are shown, and it has code or a Launch action that this could run.');
+            else add('info', 'It has an open action (which page or zoom to show first, or a step when a page is shown), as many ordinary PDFs do. No code and no Launch action was found that it could run.');
+        }
         if (found.has('EmbeddedFile')) add('warn', `It carries other files inside${files.length ? `: ${files.slice(0, 10).join(', ')}` : ''}.`);
         if (found.has('SubmitForm') || found.has('ImportData')) add('warn', 'It has a form that sends what is typed into it somewhere.');
         if (found.has('RichMedia')) add('warn', 'It has embedded media or Flash content.');

@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
+const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures', 'trashAi', 'trashAiKinds', 'trashRules', 'trashKinds'];
 // (0.6.261) Its last step (32) is above the worker's 16 emails per instance (deploy/worker-scale.sh): harmless, Cloud Run's
 // concurrency stays the ceiling, so the ramp reaches it in an instance's third minute and 32 never raises it.
 const PUSH_RAMP = [4, 8, 16, 16, 32];
@@ -81,6 +81,14 @@ function loadConfig(env = process.env) {
         // forged-headers, spam-headers, sender-listed, dmarc-fail, dmarc-missing, dangerous-links (comma-separated; the
         // 0.6.59 names forged-id and listed still read). None by default. Settings → Policy → Skip review too.
         strictSpam: require('./policy').strictKinds(list(env.STRICT_SPAM)),
+        // (0.6.264) Send to Trash (policy.js trashWhy): what the policy moves goes to the reader's Trash instead of Spam, for
+        // these kinds, outside mail only. All off by default. TRASH_AI_THRESHOLD: the AI's Trash line (0.95…, 0 off; never
+        // below the move line in force); TRASH_RULES: a rules score (5 or more, 0 off); TRASH_KINDS: lists, spam, adult;
+        // TRASH_AI_KINDS: what the AI's line applies to (phishing, spam, adult; phishing when empty).
+        trashAi: num(env.TRASH_AI_THRESHOLD, 0),
+        trashAiKinds: require('./policy').trashAiKinds(list(env.TRASH_AI_KINDS)),
+        trashRules: num(env.TRASH_RULES, 0),
+        trashKinds: require('./policy').trashKinds(list(env.TRASH_KINDS)),
         // Whether the AI model reads mail from inside the organization (your domains, Gmail's DMARC check
         // passing): off by default; the rule checks (links, headers, the rest) read it either way, and a
         // forged inside address (DMARC not passing) is outside mail, read by the AI. Settings → Policy too.
@@ -295,6 +303,8 @@ function configProblems(c) {
     if (!(Number.isInteger(c.retentionDays) && c.retentionDays >= 14 && c.retentionDays <= 365)) p.push('RETENTION_DAYS must be a whole number of days from 14 to 365.');
     if (!(Number.isInteger(c.answersLogDays) && c.answersLogDays >= 35 && c.answersLogDays <= 365)) p.push('ANSWERS_LOG_DAYS must be a whole number of days from 35 to 365.');
     if (!(c.aiSuspicious >= 0.5 && c.aiSuspicious <= 1)) p.push('AI_SUSPICIOUS_THRESHOLD must be between 0.5 and 1.');
+    if (c.trashAi && !(c.trashAi > 0.5 && c.trashAi <= 1)) p.push('TRASH_AI_THRESHOLD must be 0 (off) or the AI score from which moved mail goes to the Trash (0.95…, at most 1; never below AI_MOVE_THRESHOLD in force).');
+    if (c.trashRules && !(Number.isInteger(c.trashRules) && c.trashRules >= 5 && c.trashRules <= 100)) p.push('TRASH_RULES must be 0 (off) or a whole rules score from 5 to 100.');
     if (!(c.aiThreshold > 0.5 && c.aiThreshold <= 1 && c.aiThreshold >= c.aiSuspicious)) p.push('AI_MOVE_THRESHOLD must be between AI_SUSPICIOUS_THRESHOLD (where an email counts as suspicious) and 1.');
     return p;
 }

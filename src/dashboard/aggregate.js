@@ -594,7 +594,7 @@
     // Health → Activity's kinds: alerts (what needs looking at), what admins did, errors, and the watching of
     // mailboxes. An automatic alert of an admin-related kind (a large campaign, an update that failed) is an
     // alert, not something an admin did.
-    const ADMIN_KINDS = ['release', 'resume', 'campaign', 'watch-asked', 'mark', 'check', 'settings', 'digest', 'training', 'clear', 'update'];
+    const ADMIN_KINDS = ['release', 'trash', 'resume', 'campaign', 'watch-asked', 'mark', 'check', 'settings', 'digest', 'training', 'clear', 'update'];
     const ACTIVITY = { alert: (e) => !!e.alert && !isAdminAction(e), admin: (e) => isAdminAction(e) || (ADMIN_KINDS.includes(e.kind) && !e.alert),
         error: (e) => e.kind === 'error' || e.kind === 'gap', watch: (e) => ['watch', 'watch-asked', 'watch-takeover', 'mode'].includes(e.kind) };
     function activity(events, kind) { return ACTIVITY[kind] ? events.filter(ACTIVITY[kind]) : events; }

@@ -1,5 +1,5 @@
 {
   "checksLevel": 158,
-  "fingerprint": "bc39c2364a3203b21b4688e16f650265f84e7121560c6c8a7361159312a4ba59",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.255: a comment's made-up example address shortened"
+  "fingerprint": "a3eda10a93a4a06cf9c1bdf8e5b48c8b3dad505fd75847fe2af67381ee17bcb6",
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.264 Send to Trash: where moved mail goes (Trash or Spam), what the AI's Trash line applies to, and the attachment report's words; off by default; no verdict changes"
 }

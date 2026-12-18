@@ -219,4 +219,60 @@ function decide(result, cfg, state = {}) {
     return { action: 'move', trigger, why };
 }
 
-module.exports = { decide, adultOfResult, isAllowed, suspiciousWhy, rulesOnlyVerified, aiSpamOf, strictWhy, strictKinds, STRICT_KINDS, AI_SUSPICIOUS };
+// (0.6.264) Send to Trash (Settings → Policy → Send to Trash): mail the policy already moves goes to its reader's Trash
+// instead of Spam, for the kinds an admin chose. It never decides that an email is moved: only where a move puts it.
+//   trashAi     the AI's Trash line (0: off). Never below the move line: in force, the higher of the two (trashLine).
+//   trashRules  the rule checks' Trash score (0: off), 5 points (the move line) or more.
+//   trashKinds  'lists' (a sender on a threat list, or a link flagged dangerous), 'spam' (mail moved as spam), 'adult'
+//               (adult content and sextortion).
+// Only mail from outside: mail from inside (your domains with DMARC passing, a Classroom notification or a Google share
+// from one of your people) goes to Spam as before, whatever it is. Trusted senders are never moved at all.
+// Gmail keeps the Trash 30 days; Release takes an email out of it, back to the Inbox.
+const TRASH_KINDS = ['lists', 'spam', 'adult'];
+const TRASH_RULES_MIN = 5, TRASH_RULES_MAX = 100;
+// (0.6.264) What the AI's Trash line applies to: the kind of mail moved, each with its AI score: phishing (the AI's
+// phishing score), spam (its spam score), adult content and sextortion (the higher of the two: the model has no adult
+// score). Phishing alone unless an admin chooses others.
+const TRASH_AI_KINDS = ['phishing', 'spam', 'adult'];
+function trashAiKinds(list, fallback = true) {
+    const items = (Array.isArray(list) ? list : String(list || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(Boolean);
+    const out = TRASH_AI_KINDS.filter(k => items.includes(k));
+    return out.length || !fallback ? out : ['phishing'];
+}
+function trashKinds(list) {
+    const items = (Array.isArray(list) ? list : String(list || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(Boolean);
+    return TRASH_KINDS.filter(k => items.includes(k));
+}
+// The AI's Trash line in force: 0 (off), or the setting raised to the move line when the move line is higher.
+function trashLine(cfg) {
+    const t = Number(cfg && cfg.trashAi) || 0;
+    return t > 0 ? Math.max(t, Number(cfg.aiThreshold) || 0) : 0;
+}
+// Why a move goes to the Trash (words), or null: Spam as before.
+function trashWhy(decision, result, cfg) {
+    if (!decision || !['move', 'would-move'].includes(decision.action) || !result || !cfg) return null;
+    if (result.inside || result.classroomInside || result.shareInside || result.status === 'trusted') return null;
+    const kinds = trashKinds(cfg.trashKinds), why = [];
+    const adult = result.adult && result.adult.kind, spam = decision.trigger === 'spam';
+    const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+    if (adult && kinds.includes('adult')) why.push(adult === 'sextortion' ? 'sextortion' : 'adult content');
+    if (spam && !adult && kinds.includes('spam')) why.push('spam');
+    const line = trashLine(cfg), ai = result.ai || {};
+    if (line) {
+        const kind = adult ? 'adult' : spam ? 'spam' : 'phishing';
+        const pp = typeof ai.probability === 'number' ? ai.probability : null, ps = typeof ai.spam === 'number' ? ai.spam : null;
+        const q = kind === 'phishing' ? pp : kind === 'spam' ? ps : (pp === null && ps === null ? null : Math.max(pp || 0, ps || 0));
+        const word = { phishing: 'phishing', spam: 'spam', adult: adult === 'sextortion' ? 'sextortion' : 'adult content' }[kind];
+        if (trashAiKinds(cfg.trashAiKinds).includes(kind) && q !== null && q >= line) why.push(`the AI scored it ${pct(q)} ${kind === 'adult' ? `(${word})` : word} (Trash from ${pct(line)})`);
+    }
+    if (!spam) {
+        const s = result.strictSigns || {};
+        if (kinds.includes('lists') && (s.senderListed || s.dangerousLinks)) why.push(s.senderListed ? 'the sender is on a threat list' : 'a link is flagged dangerous');
+        const r = Number(cfg.trashRules) || 0;
+        if (r && typeof result.score === 'number' && result.score >= r) why.push(`the rule checks scored it ${result.score} (Trash from ${r})`);
+    }
+    return why.length ? why.join(', and ') : null;
+}
+
+module.exports = { decide, adultOfResult, isAllowed, suspiciousWhy, rulesOnlyVerified, aiSpamOf, strictWhy, strictKinds, STRICT_KINDS, AI_SUSPICIOUS,
+    trashWhy, trashLine, trashKinds, TRASH_KINDS, trashAiKinds, TRASH_AI_KINDS, TRASH_RULES_MIN, TRASH_RULES_MAX };

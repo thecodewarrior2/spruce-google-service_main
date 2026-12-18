@@ -150,6 +150,10 @@ class GmailClient {
             throw e;
         });
     }
+    // (0.6.264) The Trash (Send to Trash, an admin's Move to Trash) and out of it again (Release, Restore). gmail.modify
+    // allows both: no new scope. Gmail deletes what is in the Trash after 30 days.
+    trash(user, id) { return this.call(user, 'POST', `/messages/${encodeURIComponent(id)}/trash`, { body: {} }); }
+    untrash(user, id) { return this.call(user, 'POST', `/messages/${encodeURIComponent(id)}/untrash`, { body: {} }); }
     // The id of a label of ours ("SPRUCE/Moved"), made if the mailbox doesn't have it yet. (0.6.7) Asked once at a
     // time per mailbox and label (two emails at once both made it: one failed), and found again if another
     // instance made it meanwhile (409).

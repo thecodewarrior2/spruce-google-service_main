@@ -81,7 +81,8 @@
     // (0.6.39) One wording for what happened to an email, and where it is, on every page.
     const ACTION = { move: ['Moved to the Spam folder', 'moved'], 'would-move': ['Would be moved', 'would'], flag: ['Suspicious (not moved)', 'flag'], promo: ['Promotional (not moved)', 'promo'] };
     const STATE = { moved: ['In the Spam folder', 'moved'], released: ['Moved back to the Inbox', 'released'], inbox: ['In the Inbox', 'inbox'], reported: ['Out of the Inbox: its reader reported it (Gmail)', 'moved'] };
-    const stateOf = (m) => (m.state === 'released' && m.releasedByUser ? ['Moved back by its reader', 'released'] : STATE[m.state] || [m.state, '']);
+    // (0.6.264) In the Trash: Send to Trash, or an admin's Move to Trash (trashedBy).
+    const stateOf = (m) => (m.trashed ? [m.trashedBy ? `In the Trash (moved by ${m.trashedBy})` : 'In the Trash', 'moved'] : m.state === 'released' && m.releasedByUser ? ['Moved back by its reader', 'released'] : STATE[m.state] || [m.state, '']);
     const pill = ([label, cls]) => h('span', { class: `pill ${cls}`, text: label });
     // (0.6.39) What happened to an email; a move made while the service was in enforce mode says so, so it doesn't seem
     // to contradict a "Monitor mode" badge after switching back.
@@ -843,13 +844,31 @@
             h('div', { class: 'small' }, h('b', { text: 'Every copy: ' }), status),
             h('div', { class: 'actions small' },
                 c.decision !== 'confirmed' ? h('label', { class: 'small' }, search, ' with Phishing, also search every watched mailbox for copies not recorded') : null,
-                c.decision === 'confirmed' ? h('button', { class: 'btn', type: 'button', onclick: postButton('/api/campaign/find', () => ({ key }), (o) => `Searched: ${num(o.found.found)} more found in ${num(o.found.searched)} of ${num(o.found.of)} mailboxes${o.found.moved ? `, ${num(o.found.moved)} moved` : ''}.`) }, 'Search every mailbox again') : null));
+                c.decision === 'confirmed' ? h('button', { class: 'btn', type: 'button', onclick: postButton('/api/campaign/find', () => ({ key }), (o) => `Searched: ${num(o.found.found)} more found in ${num(o.found.searched)} of ${num(o.found.of)} mailboxes${o.found.moved ? `, ${num(o.found.moved)} moved` : ''}.`) }, 'Search every mailbox again') : null,
+                isModerator() ? null : h('button', { class: 'btn danger-outline', type: 'button', onclick: () => trashKeys({ campaign: key }, `every recorded copy of "${c.label}"`) }, 'Trash all copies')));
         if (!m) return h('section', { class: 'card' }, h('b', { text: c.label }), extra);
         const g = Object.assign(groupOfRecords(list.length ? list : [m], key), { subject: m.subject || c.label, sender: m.sender, kind: originalKindOf(m), dmarc: (m.auth && m.auth.dmarc) || 'none',
             signs: (m.signals || []).filter(x => x.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, 3).map(x => ({ text: x.text, weight: x.weight })) });
         const st = { queue: queueOfRecord(m), mode: mode || currentMode, single: true, picked: new Set(), groups: [g], open: 0 };
         reviewKeys = { p: () => act([g], 'phishing'), s: () => act([g], 'spam'), f: () => act([g], 'false-alarm'), i: () => act([g], 'unclear') };
         return h('section', { class: 'card rv-list single', 'aria-label': 'The campaign' }, reviewRow(st, g, 0, reviewEvidence(st, g, m, act, null, { campaignView: true, extra }), act, () => {}));
+    }
+    function trashBlock(m, g) {
+        const admin = !isModerator();
+        const words = m.trashed ? (m.trashedBy ? `In its reader's Trash: moved there by ${m.trashedBy}${m.trashedAt ? `, ${when(m.trashedAt)}` : ''}.` : `In its reader's Trash: Send to Trash (${m.trashWhy || 'Settings → Policy'}).`)
+            : m.trashWhy ? (m.action === 'would-move' ? `Send to Trash: it would have gone to the Trash, not Spam (${m.trashWhy}).` : `Send to Trash matched (${m.trashWhy}), but Gmail refused the Trash: it went to Spam.`) : null;
+        const keys = (g && g.keys && g.keys.length ? g.keys : [m.key]);
+        const btn = !admin ? null : m.trashed ? h('button', { class: 'btn', type: 'button', onclick: () => (m.trashedBy ? restoreKey(m.key) : act0Release(m)) }, m.trashedBy ? 'Restore from the Trash' : 'Release (out of the Trash, to the Inbox)')
+            : h('button', { class: 'btn danger-outline', type: 'button', onclick: () => trashKeys({ keys }, keys.length > 1 ? `these ${num(keys.length)} copies` : 'this email') }, keys.length > 1 ? `Move ${num(keys.length)} copies to Trash` : 'Move to Trash');
+        if (!words && !btn) return null;
+        return h('div', { class: 'rv-trash small' }, words ? h('span', { text: words }) : null, btn);
+    }
+    // A trashed email Send to Trash put there: released as any moved email (out of the Trash, back to the Inbox).
+    async function act0Release(m) {
+        if (!window.confirm('Move it out of the Trash and back to the Inbox? It counts as a false alarm, as Release always does.')) return;
+        acting++; const bt = busyStart();
+        try { await api('/api/release', { method: 'POST', body: { key: m.key } }); toast('Moved back to the Inbox.'); render(); }
+        catch (e) { toast(`Couldn't move it back: ${e.message}`, { error: true }); } finally { acting--; busyEnd(bt); }
     }
     const kpi = (label, value, note) => h('div', { class: 'card kpi' }, h('div', { class: 'label', text: label }), h('div', { class: 'value', text: value }), note ? h('div', { class: 'note', text: note }) : null);
 
@@ -1002,6 +1021,7 @@
         bulkBar.append(count,
             ...['phishing', 'spam', 'false-alarm', 'unclear'].map(a => h('button', { class: `btn ${ANSWER[a].cls}`, type: 'button', title: ANSWER[a].help, onclick: bulk(a) }, ANSWER[a].label)),
             spamSenderBox('their senders\'') || '',
+            isModerator() ? '' : h('button', { class: 'btn danger-outline', type: 'button', onclick: async () => { if (await trashKeys({ keys: [...selected] }, `${num(selected.size)} selected email${selected.size === 1 ? '' : 's'}`)) { selected.clear(); } } }, 'Move to Trash'),
             h('button', { class: 'linkbtn', type: 'button', onclick: () => { selected.clear(); all.checked = false; for (const [, c] of boxes) c.checked = false; changed(); } }, 'Clear'));
         return [pageHead(`Emails ${scope}`.trim(), downloads(csv)),
             h('p', { class: 'sub' }, `${num(d.total)} recorded in the last ${days} days. `, (filt.user || filt.campaign) ? h('a', { href: '#/messages', text: 'Show all' }) : null),
@@ -1301,9 +1321,9 @@
     // (0.6.210) What a known-malware service answered for a file's fingerprint (src/intel/hash-lookup.js).
     const LOOKUP_WORDS = (a, keyPage) => {
         const st = a && a.state;
-        return st === 'found' ? 'known malware' : st === 'none' ? 'not known'
+        return st === 'found' ? 'KNOWN MALWARE' : st === 'none' ? 'not on its list'
             : st === 'nokey' ? `not asked: no key saved (Settings → Threat feeds → ${keyPage})` : st === 'refused' ? `refused the key (Settings → Threat feeds → ${keyPage})`
-            : `couldn't be asked${a && a.error ? ` (${a.error})` : ''}`;
+            : `not checked: couldn't be asked${a && a.error ? ` (${a.error})` : ''}`;
     };
     const VERDICT = { danger: ['bad', '!', 'Dangerous'], warn: ['warn', '?', 'Suspicious'], none: ['off', '–', 'Nothing unusual found'] };
     function fileReport(d) {
@@ -1330,7 +1350,7 @@
                         h('span', { class: 'sr-only', text: { danger: 'Danger: ', warn: 'Warning: ', info: 'Note: ' }[x.level] }), x.text.replace(/^./, c => c.toUpperCase())))) : null,
                     f.inside && f.inside.length ? h('details', { class: 'small' }, h('summary', { text: `What is inside (${num(f.inside.length)})` }),
                         h('ul', { class: 'mono' }, f.inside.map(n => h('li', { text: n })))) : null,
-                    !nokey(f) ? h('div', { class: 'small file-lookups' }, h('b', { text: 'Known malware: ' }),
+                    !nokey(f) ? h('div', { class: 'small file-lookups' }, h('b', { text: 'Checked against malware databases: ' }),
                         `MalwareBazaar: ${LOOKUP_WORDS(f.lookups.malwarebazaar, 'abuse.ch')} · OTX: ${LOOKUP_WORDS(f.lookups.otx, 'OTX')}.`) : null,
                     f.sha256 ? h('div', { class: 'small muted file-hash' }, 'SHA-256 ', h('code', { class: 'mono', text: f.sha256 }), ' ', copyButton(f.sha256, 'SHA-256')) : null);
             })),
@@ -2067,6 +2087,74 @@
                 `An email from outside your organization with any sign turned on here goes straight to Spam${enforce ? '' : ' (monitor mode: recorded as "would move", nothing moved)'} and never waits in Review, whatever the AI and the other checks find. Its reader can still take it out of Spam. Trusted senders that Gmail confirms and mail from inside your organization are never moved by these; the brake and a campaign's pause still apply. Each is off by default: turn one on only after looking at what it catches (Mail → Messages).`)),
             ...rows);
     }
+    // (0.6.264) Settings → Policy → Send to Trash (policy.js trashWhy): moved mail goes to its reader's Trash instead of Spam,
+    // for the kinds turned on. Never decides that mail is moved; outside mail only. Each part on its own, agreed to when it
+    // sends more mail to the Trash. The AI's line starts at the move line and only goes up from it.
+    const TRASH_ITEMS = [
+        { k: 'lists', title: 'Threat lists and dangerous links', what: 'Moved mail whose sender is on a phishing or spam list the service reads (or is blocked), or with a link a phishing list, Google Safe Browsing or the link checks flag dangerous.',
+          warn: 'A real business whose domain or click tracker was listed for a while would have its mail in the Trash, where it is easy to miss.' },
+        { k: 'spam', title: 'Spam', what: 'Mail moved as spam: senders on Spam senders, promotional senders answered Spam, spam learning, list or marketing mail padded with hidden text.',
+          warn: 'Readers look in Spam for a newsletter they wanted; fewer look in the Trash.' },
+        { k: 'adult', title: 'Sextortion and adult content', what: 'Extortion claiming a recording of its reader, and explicit adult spam, from outside.',
+          warn: 'A rare false alarm (a health or safety notice that quotes such a scam) would be in the Trash.' }
+    ];
+    function trashCard(d) {
+        const P = d.policy || {};
+        const val = (k) => ((P[k] || {}).value !== undefined ? P[k].value : d[k]);
+        const kinds = TRASH_ITEMS.map(x => x.k).filter(k => (val('trashKinds') || []).includes(k));
+        const ai = Number(val('trashAi')) || 0, rules = Number(val('trashRules')) || 0, move = Number(val('aiThreshold')) || 0.9;
+        const enforce = val('mode') === 'enforce';
+        const can = d.projectKnown && !isModerator();
+        const agreeLine = (what) => { const c = h('input', { type: 'checkbox' }); return [c, h('label', { class: 'choice' }, c, h('span', { text: `I agree: send ${what} to the Trash instead of Spam.` }))]; };
+        const row = (title, pillText, on, what, warn, form) => h('div', { class: 'policy-row' },
+            h('div', { class: 'policy-head' }, h('div', { class: 'policy-label' }, h('div', { text: title }), h('div', { class: 'pol-badges' }, h('span', { class: `pol-pill ${on ? 'on' : 'off'}`, text: pillText }))),
+                h('div', { class: 'policy-value' }, h('div', { text: what }), warn ? h('div', { class: 'small warn-text' }, h('b', { text: 'Warning: ' }), warn) : null)),
+            form ? h('div', { class: 'policy-form-slot' }, form) : null);
+        const done = () => `Send to Trash saved. ${enforce ? 'It applies to new mail now.' : 'Monitor mode: recorded as "would be trashed".'}`;
+        // The AI's line: from the move line up.
+        const aiIn = h('input', { type: 'number', min: String(Math.round(move * 1000) / 10), max: '100', step: '0.5', value: ai ? String(Math.round(Math.max(ai, move) * 1000) / 10) : String(Math.max(99, Math.round(move * 1000) / 10)), 'aria-label': 'The AI\'s Trash line, in percent' });
+        const [aiAgree, aiAgreeRow] = agreeLine('moved mail the AI scores this high');
+        const aiForm = !can ? null : h('div', {},
+            confirmForm(ai ? 'Save' : 'Turn on', '/api/policy', () => ({ key: 'trashAi', value: Number(aiIn.value) / 100, agree: aiAgree.checked }), done,
+                h('div', {}, h('label', { class: 'project' }, h('span', { text: `The AI's Trash line, in percent (${pct(move)}, the move line, to 100%)` }), aiIn), aiAgreeRow), ai ? 'Change' : 'Turn on…'),
+            ai ? confirmForm('Turn off', '/api/policy', () => ({ key: 'trashAi', value: 0 }), () => 'The AI\'s Trash line is off: that mail goes to Spam again.') : null);
+        const aiRow = row('AI score', ai ? `From ${pct(Math.max(ai, move))}` : 'Off', !!ai,
+            ai ? `Moved mail the AI scores ${pct(Math.max(ai, move))} or more goes to the Trash${ai < move ? ` (set at ${pct(ai)}; the move line, ${pct(move)}, is higher, so it starts there)` : ''}. Between the move line (${pct(move)}) and that, it goes to Spam.`
+                : `Off: mail the AI moves goes to Spam. Turned on, the line starts at the move line (${pct(move)}) and can only be higher: mail the AI scores below the move line isn't moved at all.`,
+            'The AI is sometimes very sure and wrong. Keep the line high (99% or more) at first, and watch Mail → Emails.', aiForm);
+        // (0.6.264) What the AI's line applies to: phishing, spam, adult content (each with its own AI score); phishing alone at first.
+        const AI_KINDS = [['phishing', 'Phishing', 'the AI\'s phishing score'], ['spam', 'Spam', 'the AI\'s spam score'], ['adult', 'Adult content and sextortion', 'the higher of the two']];
+        const aiKinds = AI_KINDS.map(x => x[0]).filter(k => (val('trashAiKinds') || ['phishing']).includes(k));
+        const kindWords = (l) => AI_KINDS.filter(x => l.includes(x[0])).map(x => x[1].toLowerCase()).join(', ');
+        const kBoxes = AI_KINDS.map(([k, label, score]) => { const c = h('input', { type: 'checkbox', value: k }); c.checked = aiKinds.includes(k); return [c, h('label', { class: 'choice' }, c, h('span', { text: `${label} (${score})` }))]; });
+        const [akAgree, akAgreeRow] = agreeLine('more kinds of moved mail the AI scores this high');
+        const akForm = !can ? null : confirmForm('Save', '/api/policy', () => ({ key: 'trashAiKinds', value: kBoxes.filter(([c]) => c.checked).map(([c]) => c.value), agree: akAgree.checked }),
+            () => 'Saved what the AI\'s Trash line applies to.', h('div', {}, ...kBoxes.map(x => x[1]), ai ? akAgreeRow : null), 'Choose…');
+        const akRow = row('AI score applies to', aiKinds.length === AI_KINDS.length ? 'All' : `${aiKinds.length} of ${AI_KINDS.length}`, !!ai,
+            `${ai ? 'The AI\'s Trash line applies to' : 'When the AI\'s line is on, it applies to'} moved ${kindWords(aiKinds)}, each by its own AI score: phishing by the AI's phishing score, spam by its spam score, adult content and sextortion by the higher of the two. Other moved mail goes to Spam unless another part of Send to Trash takes it.`,
+            null, akForm);
+        // The rules' score: from 5 (where the rules move mail) up.
+        const rIn = h('input', { type: 'number', min: '5', max: '100', step: '1', value: String(rules || 10), 'aria-label': 'The rules\' Trash score' });
+        const [rAgree, rAgreeRow] = agreeLine('moved mail the rule checks score this high');
+        const rForm = !can ? null : h('div', {},
+            confirmForm(rules ? 'Save' : 'Turn on', '/api/policy', () => ({ key: 'trashRules', value: Number(rIn.value), agree: rAgree.checked }), done,
+                h('div', {}, h('label', { class: 'project' }, h('span', { text: 'The rules\' Trash score (5, where the rules move mail, to 100)' }), rIn), rAgreeRow), rules ? 'Change' : 'Turn on…'),
+            rules ? confirmForm('Turn off', '/api/policy', () => ({ key: 'trashRules', value: 0 }), () => 'The rules\' Trash score is off: that mail goes to Spam again.') : null);
+        const rRow = row('Rules, high score', rules ? `From ${num(rules)}` : 'Off', !!rules,
+            rules ? `Moved mail the rule checks score ${num(rules)} or more goes to the Trash. From 5 to ${num(rules - 1)}, it goes to Spam.` : 'Off: mail the rules move goes to Spam. Turned on, from a score of 5 (where the rules move mail) or higher.',
+            'A real email with many signs at once (a new sender, a failed sender check and a link shortener) can score high too.', rForm);
+        const kindRows = TRASH_ITEMS.map(x => {
+            const isOn = kinds.includes(x.k), next = isOn ? kinds.filter(k => k !== x.k) : TRASH_ITEMS.map(y => y.k).filter(k => k === x.k || kinds.includes(k));
+            const [agree, agreeRow] = agreeLine(`${x.title.toLowerCase()}`);
+            const form = !can ? null : confirmForm(isOn ? 'Turn off' : 'Turn on', '/api/policy', () => ({ key: 'trashKinds', value: next, agree: isOn ? false : agree.checked }),
+                () => (isOn ? `${x.title}: off. That mail goes to Spam again.` : `${x.title}: on. ${enforce ? 'That mail now goes to the Trash.' : 'Monitor mode: recorded as "would be trashed".'}`), isOn ? null : agreeRow);
+            return row(x.title, isOn ? 'Trash' : 'Off', isOn, x.what, x.warn, form);
+        });
+        return h('section', { class: 'card spaced trash-policy' }, h('h2', { text: 'Send to Trash' }),
+            h('div', { class: 'alert warning' }, h('div', {}, h('b', { text: 'Mail in the Trash is easy to miss, and Gmail deletes it after 30 days. ' }),
+                `This only changes where moved mail goes: what is moved is decided as before. Mail from inside your organization always goes to Spam. ${enforce ? '' : 'Monitor mode: nothing is moved; each email says whether it would be trashed. '}Release (on an email's page) takes it out of the Trash, back to the Inbox. An admin can also move any email to the Trash by hand (its page, Mail → Emails, a campaign).`)),
+            aiRow, akRow, rRow, ...kindRows);
+    }
     // (0.6.211) Policy in groups, like Threat feeds: each a row, closed at first, with its settings' values in the row;
     // open, its settings (each changed as before). A mode or line chosen in a group opens it at its row.
     const POLICY_GROUPS = [
@@ -2074,6 +2162,7 @@
         ['ai', 'AI', ['aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside']],
         ['suspicious', 'Suspicious mail', ['suspiciousLabel', 'ignoreSuspicious']],
         ['skip', 'Skip review', []],
+        ['trash', 'Send to Trash', []],
         ['links', 'Links & web pages', ['followLinks', 'landingPage']],
         ['pictures', 'Pictures', ['pictureChecks', 'adultPictures']],
         ['files', 'Attached files', ['yaraScan']],
@@ -2150,6 +2239,11 @@
             brake: brakeN === -1 ? [chip(pillOf('brakePerHour', brakeN)), ` ${d.brakeOff && d.brakeOff.at ? `since ${new Date(d.brakeOff.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${d.brakeOff.by ? `, by ${d.brakeOff.by}` : ''} · ` : d.brakeOff && d.brakeOff.env ? 'in settings.env (BRAKE_PER_HOUR=off) · ' : ''}you are alerted at ${num(d.brakeLimit)} moves an hour, nothing stops`]
                 : [chip(pillOf('brakePerHour', brakeN)), brakeN ? ' then moving stops' : ` ${num(d.brakeLimit)} moves an hour now, then moving stops`],
             records: lineChips(['recheck', 'retentionDays', 'timeZone']),
+            trash: (() => {
+                const t = Number(val('trashAi')) || 0, r = Number(val('trashRules')) || 0, k = (val('trashKinds') || []).length;
+                const on = [t ? `AI from ${pct(Math.max(t, move))} (${(val('trashAiKinds') || ['phishing']).join(', ')})` : '', r ? `rules from ${num(r)}` : '', k ? `${num(k)} kind${k === 1 ? '' : 's'}` : ''].filter(Boolean);
+                return on.length ? [chip({ text: 'On', state: 'on' }), ` ${on.join(' · ')}`] : [chip({ text: 'Off', state: 'off' }), ' moved mail goes to Spam'];
+            })(),
             capacity: ws ? [h('span', { class: 'line-part' }, 'Emails per instance ', chip({ text: String(ws.concurrency), state: 'value' })), h('span', { class: 'line-sep', 'aria-hidden': 'true', text: '·' }),
                 h('span', { class: 'line-part' }, 'Most instances ', chip({ text: String(ws.maxInstances), state: 'value' })), ` ${ws.setting ? 'chosen' : ws.env && (ws.env.concurrency || ws.env.maxInstances) ? 'settings.env' : 'automatic'}`] : 'How much mail is checked at once',
             decides: 'What is moved, what is only marked, and what is never moved',
@@ -2169,6 +2263,7 @@
                     modeOption('enforce', 'Enforce', 'Move the mail the policy flags to Spam.'))), cards.mode],
             ai: () => [h('section', { class: 'card' }, h('h3', { text: 'How sure the AI must be' }), scale, labels), cards.ai],
             skip: () => [skipReviewCard(d)],
+            trash: () => [trashCard(d)],
             capacity: () => [workerScaleCard(ws, d.projectKnown)],
             decides: () => [h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Moved: sender outside', d.moveOnRules ? `either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (a rules score of 5 or more). The AI score needs no rule, link check or other sign to agree.`
@@ -3275,6 +3370,21 @@
     }
     // Answers emails (one: its own call, so Activity names it; several: in batches of 500), asking first when it is many
     // or moves several back to the Inbox. Returns { text, keys } for the message and its Undo, or null when cancelled.
+    // (0.6.264) An admin's Move to Trash (POST /api/trash: admins only) and Restore, asked first; the toast says what happened.
+    async function trashKeys(body, what) {
+        if (!window.confirm(`Move ${what} to the Trash? It goes to each reader's Trash, wherever it is now${currentMode === 'enforce' ? '' : ' (in monitor mode too: this is you acting, as Release is)'}. Gmail deletes it after 30 days; until then Restore on its page brings it back.`)) return false;
+        acting++; const bt = busyStart('Moving to the Trash…');
+        try {
+            const o = await api('/api/trash', { method: 'POST', body });
+            toast(`Moved to the Trash: ${num(o.trashed)} email${o.trashed === 1 ? '' : 's'} in ${num(o.mailboxes)} mailbox${o.mailboxes === 1 ? '' : 'es'}${o.already ? `; ${num(o.already)} already there` : ''}${o.failed ? `; ${num(o.failed)} couldn't be moved (Health → Activity)` : ''}.`, o.failed ? { error: true } : {});
+            render(); return true;
+        } catch (e) { toast(`Couldn't move it to the Trash: ${e.message}`, { error: true }); return false; } finally { acting--; busyEnd(bt); }
+    }
+    async function restoreKey(key) {
+        acting++; const bt = busyStart('Taking it out of the Trash…');
+        try { await api('/api/trash/restore', { method: 'POST', body: { key } }); toast('Taken out of the Trash.'); render(); }
+        catch (e) { toast(`Couldn't take it out of the Trash: ${e.message}`, { error: true }); } finally { acting--; busyEnd(bt); }
+    }
     async function answerKeys(keys, action, { addSender = action === 'spam' && spamAddSender && !isModerator(), addUnverified = action === 'spam' && keys.length > 0 && keys.every(k => spamUnverifiedKeys.has(k)) && !isModerator(), forget = true,
         takeover = action === 'phishing' && keys.length > 0 && keys.every(k => takeoverKeys.has(k)) } = {}) {
         const n = keys.length;
@@ -3754,7 +3864,9 @@
                     h('div', { class: 'rv-verdict' }, kindTag(originalKindOf(m)), h('b', { text: asKind(m) }), disagreeNote(m)),
                     m.why ? h('p', { class: 'rv-why' }, h('b', { text: 'Why it was flagged: ' }), `${m.why}.`) : null,
                     // (0.6.92) Answered already (an email opened from Mail, a campaign): said here; any answer can still be changed.
-                    m.markedBy || m.userReported || m.falseAlarm != null ? h('div', { class: 'rv-answered', text: answerStatus(m) }) : null),
+                    m.markedBy || m.userReported || m.falseAlarm != null ? h('div', { class: 'rv-answered', text: answerStatus(m) }) : null,
+                    // (0.6.264) The Trash: where it is (Send to Trash, or an admin's), what Send to Trash would do, and the admin's buttons.
+                    canRead ? trashBlock(m, g) : null),
                 tech(lean)),
             // (0.6.204) The answers first, kept in view at the top while the evidence below is read; the options each answer
             // can carry directly under them.

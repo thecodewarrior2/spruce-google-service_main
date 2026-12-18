@@ -40,6 +40,16 @@ mode).
     turned on goes straight to Spam and never waits in Review (monitor mode: "would move"). Each says what can go wrong
     (mailing lists breaking DMARC, a business briefly listed, a newsletter tracker listed by mistake). Trusted senders
     Gmail confirms and mail from inside never are; the brake and a campaign's hold still apply.
+  - **Send to Trash** (0.6.264, its own section of Settings → Policy; `TRASH_AI_THRESHOLD`, `TRASH_RULES`, `TRASH_KINDS`),
+    every part off by default and turned on with a ticked agreement: moved mail of the kinds chosen goes to its reader's
+    Trash instead of Spam. **AI score** from its own line, which starts at the AI move line and can only be higher (a move
+    line raised later raises it too), for the kinds the admin chooses (`TRASH_AI_KINDS`): phishing by the AI's phishing
+    score (the default), spam by its spam score, adult content and sextortion by the higher of the two; **rules, high score** from a score of 5 or more; **threat lists and dangerous
+    links**; **spam**; **sextortion and adult content**. It only changes where moved mail goes, never what is moved; mail
+    from inside always goes to Spam; monitor mode records "would be trashed"; the brake and a campaign's hold apply as
+    before. Gmail deletes the Trash after 30 days; Release takes an email out of it, back to the Inbox. Admins can also
+    **Move to Trash** by hand (an email's page, several selected in Mail → Emails, or Trash all copies of a campaign), in
+    monitor mode too, and **Restore** it; moderators can't. No new Gmail permission (`gmail.modify` allows both).
   - **Mail dressed up as inside is outside mail:** a staff address that fails Gmail's DMARC check is read
     by the AI and gets a sign of its own ("claims to come from inside your organization"), and so does an
     outside sender whose name shows one of your addresses ("it@your-district.org" <x@elsewhere>).

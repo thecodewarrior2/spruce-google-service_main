@@ -52,6 +52,11 @@ const GATED = {
     mode: (v, cur) => (v === 'enforce' && cur !== 'enforce' ? 'switching to enforce mode is agreed to on the Policy page' : null),
     aiMovesInside: (v, cur) => (v === true && cur !== true ? 'letting the AI alone move staff email is agreed to on the Policy page' : null),
     strictSpam: (v, cur) => ((Array.isArray(v) ? v : []).some(k => !(cur || []).includes(k)) ? 'Skip review (mail sent to Spam without review) is agreed to on the Policy page' : null),
+    // (0.6.264) Send to Trash: any part turned on (or the AI's line or the rules' score lowered) is agreed to on the Policy page.
+    trashAi: (v, cur) => (Number(v) > 0 && (!Number(cur) || Number(v) < Number(cur)) ? 'Send to Trash (the AI\'s Trash line) is agreed to on the Policy page' : null),
+    trashRules: (v, cur) => (Number(v) > 0 && (!Number(cur) || Number(v) < Number(cur)) ? 'Send to Trash (the rules\' Trash score) is agreed to on the Policy page' : null),
+    trashAiKinds: (v, cur) => ((Array.isArray(v) ? v : []).some(k => !(cur || ['phishing']).includes(k)) ? 'Send to Trash (what the AI\'s line applies to) is agreed to on the Policy page' : null),
+    trashKinds: (v, cur) => ((Array.isArray(v) ? v : []).some(k => !(cur || []).includes(k)) ? 'Send to Trash (its kinds) is agreed to on the Policy page' : null),
     // (0.6.76) Sender standing on keeps the AI from moving some mail: turned on on the Policy page, not by a file.
     senderStanding: (v, cur) => (v === 'on' && cur !== 'on' ? 'turning on sender standing is done on the Policy page' : null),
     // (0.6.159) Near-copy answers carrying a Mark safe: turned on on the Policy page, not by a file.

@@ -1165,3 +1165,7 @@ details.join-row > summary:focus-visible { outline: 3px solid var(--accent); out
 .link-sites { display: grid; gap: 8px; margin-bottom: 8px; }
 .link-site-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .link-site-row input[type=text] { flex: 1 1 220px; min-width: 0; }
+/* (0.6.264) The Trash: an admin's Move to Trash (outlined, not the page's main button), and the line on an email's page. */
+.btn.danger-outline { color: var(--critical-text); border-color: color-mix(in srgb, var(--critical) 55%, var(--border)); }
+.btn.danger-outline:hover { background: color-mix(in srgb, var(--critical) 10%, transparent); }
+.rv-trash { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }

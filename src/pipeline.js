@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const { readMessage } = require('./engine/mime');
 const { analyze, aiReading, senderVerified, sameOrgDomain, platformNotification, shareSource } = require('./engine/analyze');
 const { MASS_SHARE, isPlatformDomain } = require('./engine/notifications');
-const { decide, isAllowed, suspiciousWhy, STRICT_KINDS, strictKinds, AI_SUSPICIOUS } = require('./policy');
+const { decide, isAllowed, suspiciousWhy, STRICT_KINDS, strictKinds, AI_SUSPICIOUS, trashWhy, trashLine, trashKinds, TRASH_KINDS, trashAiKinds, TRASH_AI_KINDS, TRASH_RULES_MIN, TRASH_RULES_MAX } = require('./policy');
 const { GoogleApiError } = require('./gmail/client');
 const { compareHistoryIds, movesForward } = require('./store/history');
 const { buildDigest, mime, isSummary, localParts } = require('./digest');
@@ -321,11 +321,13 @@ function watchSummary({ ok, failed, stopped, groups, extra, ou, orgDomains, rene
 // install.sh), that one is newer and applies. The most recent change wins, wherever it was made.
 // (0.6.193) The sub-labels of SPRUCE/Moved: what a moved email was classified as.
 const MOVED_CLASSES = ['Phishing', 'Spam', 'Adult', 'Suspicious'];
-const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
+const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures', 'trashAi', 'trashAiKinds', 'trashRules', 'trashKinds'];
 // (0.6.95) How far back an update's re-check goes (Settings → Policy): off, or these many hours.
 const UPDATE_RECHECK_HOURS = [0, 6, 12, 24, 48, 72];
 const LIST_KEYS = ['allowDomains', 'allowAddresses', 'allowLinkDomains'];
 // (0.6.59; 0.6.65) Settings → Policy → Skip review (policy.js strictWhy).
+const TRASH_AI_WORDS = { phishing: 'phishing', spam: 'spam', adult: 'adult content and sextortion' };
+const TRASH_WORDS = { lists: 'threat lists and dangerous links', spam: 'spam', adult: 'adult content and sextortion' };
 const STRICT_WORDS = { 'forged-headers': 'forged headers', 'spam-headers': 'spam headers', 'sender-listed': 'sender on a threat list', 'dmarc-fail': 'failed sender check', 'dmarc-missing': 'no DMARC', 'dangerous-links': 'dangerous links' };
 const MAX_ALLOWED = 500;
 // (0.6.59) Spam learning: the longest run, and how sure the AI's spam answer must be (outside promotional mail).
@@ -431,6 +433,30 @@ function policyValue(key, v, now = {}) {
         return Number.isFinite(n) && n > 0.5 && n >= floor && n <= 1 ? Math.round(n * 1000) / 1000
             : bad(`The AI move threshold is from the suspicious line (${pc(floor)}) to 100%. To go lower, lower the suspicious line first.`);
     }
+    // (0.6.264) Send to Trash: the AI's line starts at the move line and only goes up from it (a later, higher move line
+    // raises it in force: policy.js trashLine); 0 or off turns it off. A rules score from the move line (5); kinds from TRASH_KINDS.
+    if (key === 'trashAi') {
+        if (v === false || v === null || /^\s*(off|0)?\s*$/i.test(String(v))) return 0;
+        const n = Number(v), floor = typeof now.aiThreshold === 'number' ? now.aiThreshold : 0.9;
+        return Number.isFinite(n) && n >= floor && n <= 1 ? Math.round(n * 1000) / 1000
+            : bad(`The AI's Trash line starts at the AI move level (${pc(floor)}) and goes up to 100%, or is off. Mail the AI scores below the move level isn't moved at all.`);
+    }
+    if (key === 'trashRules') {
+        if (v === false || v === null || /^\s*(off|0)?\s*$/i.test(String(v))) return 0;
+        const n = Number(v);
+        return Number.isInteger(n) && n >= TRASH_RULES_MIN && n <= TRASH_RULES_MAX ? n
+            : bad(`The rules' Trash score is a whole number from ${TRASH_RULES_MIN} (where the rules move mail) to ${TRASH_RULES_MAX}, or off.`);
+    }
+    if (key === 'trashAiKinds') {
+        const items = asList(v), wrong = items.filter(x => !TRASH_AI_KINDS.includes(String(x).toLowerCase()));
+        if (wrong.length) return bad(`The AI's Trash line applies to ${TRASH_AI_KINDS.join(', ')}.`);
+        const out = trashAiKinds(items, false);
+        return out.length ? out : bad('Choose at least one kind for the AI\'s Trash line (or turn the line off).');
+    }
+    if (key === 'trashKinds') {
+        const items = asList(v), wrong = items.filter(x => !TRASH_KINDS.includes(String(x).toLowerCase()));
+        return wrong.length ? bad(`Send to Trash takes ${TRASH_KINDS.join(', ')} (or none).`) : trashKinds(items);
+    }
     if (key === 'aiSuspicious') {
         const n = Number(v), ceiling = typeof now.aiThreshold === 'number' ? now.aiThreshold : 1;
         return Number.isFinite(n) && n >= 0.5 && n <= ceiling ? Math.round(n * 1000) / 1000
@@ -451,6 +477,15 @@ function policyValue(key, v, now = {}) {
     if (key === 'answersLogDays') { const n = answersLog.validDays(v); return n !== null ? n : bad(`Answers are kept for Proposed weights a whole number of days, from ${answersLog.MIN_DAYS} to ${answersLog.MAX_DAYS}.`); }
     return bad('That setting can\'t be changed on the dashboard.');
 }
+// (0.6.264) Send to Trash in force, in a sentence (Activity, after a change).
+function trashSummary(cfg) {
+    const parts = [], line = trashLine(cfg), kinds = trashKinds(cfg.trashKinds);
+    if (line) parts.push(`the AI scores ${Math.round(line * 1000) / 10}% or more (${trashAiKinds(cfg.trashAiKinds).map(k => TRASH_AI_WORDS[k]).join(', ')})`);
+    if (Number(cfg.trashRules)) parts.push(`the rule checks score ${cfg.trashRules} or more`);
+    for (const k of kinds) parts.push(TRASH_WORDS[k]);
+    if (!parts.length) return 'nothing goes to the Trash; moved mail goes to Spam.';
+    return `outside mail that is moved goes to its reader's Trash instead of Spam when ${parts.join('; ')}${cfg.mode === 'enforce' ? '' : ' (monitor mode: recorded as "would be trashed", nothing moved)'}. Gmail empties the Trash after 30 days; Release brings an email back.`;
+}
 function policyWords(key, v) {
     if (LIST_KEYS.includes(key)) { const l = asList(v); return l.length ? (l.length > 5 ? `${l.length} entries` : l.join(', ')) : 'none'; }
     if (key === 'mode') return v === 'enforce' ? 'enforce' : 'monitor';
@@ -463,6 +498,10 @@ function policyWords(key, v) {
     if (key === 'nearCopyAnswers') return v === 'off' ? 'off' : v === 'not-safe' ? 'Phishing and Spam answers only' : 'all answers';
     if (key === 'followLinks') return v === 'all' ? 'all links' : v === 'short' ? 'short links only' : 'off';
     if (key === 'aiThreshold' || key === 'aiSuspicious') return `${Math.round(Number(v) * 1000) / 10}%`;
+    if (key === 'trashAi') return Number(v) ? `${Math.round(Number(v) * 1000) / 10}%` : 'off';
+    if (key === 'trashRules') return Number(v) ? `${Number(v)} points` : 'off';
+    if (key === 'trashAiKinds') return trashAiKinds(v).map(x => TRASH_AI_WORDS[x]).join(', ');
+    if (key === 'trashKinds') { const l = trashKinds(v); return l.length ? l.map(x => TRASH_WORDS[x]).join(', ') : 'none'; }
     if (key === 'brakePerHour') return Number(v) === -1 ? 'off (moving never stops on its own)' : Number(v) ? `${Number(v).toLocaleString('en-US')} moves an hour` : 'automatic (half the watched mailboxes, at least 100)';
     if (key === 'retentionDays' || key === 'answersLogDays') return `${Number(v)} days`;
     if (key === 'recheckAfterUpdateHours') return Number(v) ? (Number(v) % 24 ? `the last ${Number(v)} hours` : `the last ${Number(v) / 24} day${Number(v) === 24 ? '' : 's'}`) : 'off';
@@ -869,6 +908,7 @@ class Service {
             : key === 'safeBrowsing' ? (value
                 ? `${by} turned on Google Safe Browsing on the dashboard (${how}): the addresses of the links in each email are now also looked up with Google (without the part after "#", and one-time links without their query), within 30 seconds everywhere.`
                 : `${by} turned off Google Safe Browsing on the dashboard (${how}): links are no longer sent to Google. The saved key stays in Secret Manager until it is removed.`)
+            : key === 'trashAi' || key === 'trashAiKinds' || key === 'trashRules' || key === 'trashKinds' ? `${by} changed Send to Trash (${({ trashAi: 'the AI\'s Trash line', trashAiKinds: 'what the AI\'s Trash line applies to', trashRules: 'the rules\' Trash score', trashKinds: 'the kinds sent to the Trash' })[key]}) from ${policyWords(key, before)} to ${policyWords(key, value)} on the dashboard (${how}): ${trashSummary(this.cfg)}`
             : key === 'mode'
             ? (value === 'enforce' ? `${by} switched to enforce mode on the dashboard (${how}): from now on, emails the policy flags are moved to Spam.`
                 : `${by} switched to monitor mode on the dashboard (${how}): nothing is moved from now on, and emails already moved stay in Spam.`)
@@ -1821,9 +1861,18 @@ class Service {
         }
 
         let state = 'inbox';
+        // (0.6.264) Send to Trash (policy.js trashWhy): the kinds an admin chose go to the reader's Trash instead of Spam; in
+        // monitor mode or held, only noted ("would be trashed"). If Gmail refuses the Trash, it goes to Spam as before.
+        const trash = trashWhy(decision, result, this.cfg);
+        let trashed = false;
         if (decision.action === 'move') {
             if (!alreadyMoved) {
-                await this.gmail.modify(user, msg.id, ['SPAM', ...await this.movedLabelIds(user, this.movedClass({ adult: result.adult && result.adult.kind, trigger: decision.trigger, status: result.status }))], ['INBOX']);
+                const labels = await this.movedLabelIds(user, this.movedClass({ adult: result.adult && result.adult.kind, trigger: decision.trigger, status: result.status }));
+                if (trash) {
+                    try { await this.gmail.modify(user, msg.id, labels, ['INBOX']); await this.gmail.trash(user, msg.id); trashed = true; }
+                    catch (e) { this.log.error(`trash ${user} ${msg.id} (moved to Spam instead):`, e); }
+                }
+                if (!trashed) await this.gmail.modify(user, msg.id, ['SPAM', ...labels], ['INBOX']);
             }
             state = 'moved';
         } else if (decision.action === 'would-move' && this.cfg.monitorLabel) {
@@ -1845,6 +1894,7 @@ class Service {
         if (decision.action !== 'promo') await this.linkSitesNew(result, msg, user).catch(() => {});
         const rec = this.recordOf(user, msg, facts, result, decision, { now, campaign, campaignLabel, senderDomain, held, state, userPlaced, labeled });
         if (adultLabeled) rec.adultLabel = true;
+        if (trash) { rec.trashWhy = trash; if (trashed) rec.trashed = true; }
         if (standingNote) rec.standing = Object.assign({}, standingNote, decision.standing ? { applied: 'review' } : {});
         await this.store.saveRecord(rec);
         // (0.6.245) Health → Performance: whether the AI was given the sender's history, and why not (src/context-facts.js
@@ -1854,6 +1904,7 @@ class Service {
         const nearHard = !!(decision.autoAnswer && decision.autoAnswer.answer && decision.autoAnswer.answer !== 'safe');
         if (decision.autoAnswer && decision.autoAnswer.kind === 'near') await this.count(day, 'nearCopyAnswered');
         await this.count(day, decision.autoAnswer && !nearHard ? 'autoAnswered' : decision.action === 'move' ? 'moved' : decision.action === 'would-move' ? 'wouldMove' : decision.action === 'promo' ? 'promotional' : 'flagged');
+        if (trashed) await this.count(day, 'trashed');
         await this.countVersion(day, `va_${decision.action === 'would-move' ? 'wouldMove' : decision.action === 'move' ? 'moved' : decision.action === 'promo' ? 'promo' : 'flag'}`);
         if (decision.action === 'move' && !this.alerted.has(campaign.key)) {
             // (counted until the campaign's alert is sent; after that this instance writes nothing more)
@@ -3441,11 +3492,54 @@ class Service {
         const moved = await this.movedLabelsOff(rec.user);
         // Noted first: the Inbox label this adds comes back in the history, and must not read as the user's.
         await this.store.updateRecord(key, { releasingAt: this.now() });
+        // (0.6.264) Out of the Trash first (Send to Trash, or an admin's Move to Trash of a moved email).
+        if (rec.trashed) await this.gmail.untrash(rec.user, rec.messageId);
         await this.gmail.modify(rec.user, rec.messageId, ['INBOX', released], ['SPAM', ...moved]);
         const now = this.now();
-        const out = await this.store.updateRecord(key, { state: 'released', releasedBy: by, releasedByUser: false, releasedAt: now, falseAlarm: rec.falseAlarm === null ? true : rec.falseAlarm, markedBy: rec.markedBy || by });
+        const out = await this.store.updateRecord(key, Object.assign({ state: 'released', releasedBy: by, releasedByUser: false, releasedAt: now, falseAlarm: rec.falseAlarm === null ? true : rec.falseAlarm, markedBy: rec.markedBy || by },
+            rec.trashed ? { trashed: false } : {}));
         await this.store.incStat(this.dayOf(now), 'released');
         if (!quiet) await this.store.addEvent({ kind: 'release', user: rec.user, text: `${by} moved an email from ${rec.sender.address} to ${rec.user} back to the Inbox.` });
+        return { record: out };
+    }
+    // (0.6.264) An admin's Move to Trash (the email's page, several on Mail → Emails, every copy of a campaign): each copy goes
+    // to its reader's Trash, wherever it is (the Inbox, Spam), in monitor mode too (an admin acting, as Release). Its record
+    // keeps what the checks said, and says who trashed it; Restore takes it out of the Trash again (Gmail keeps it 30 days).
+    // Admins only (server.js: not a moderator's route). At most 500 at once.
+    async trashByAdmin(keys, by, { what = '' } = {}) {
+        const list = [...new Set((keys || []).map(String))].slice(0, 500);
+        let trashed = 0, already = 0, failed = 0;
+        const users = new Set(), senders = new Set();
+        await pool(list, 10, async (key) => {
+            const rec = await this.store.getRecord(key);
+            if (!rec) { failed++; return; }
+            if (rec.trashed) { already++; return; }
+            try {
+                await this.gmail.trash(rec.user, rec.messageId);
+                await this.store.updateRecord(key, { trashed: true, trashedBy: by, trashedAt: this.now() });
+                trashed++; users.add(rec.user); if (rec.sender && rec.sender.address) senders.add(rec.sender.address);
+            } catch (e) { failed++; this.log.error(`trash ${key}:`, e); }
+        });
+        if (trashed) await this.store.incStat(this.dayOf(this.now()), 'trashedByAdmin', trashed);
+        const from = senders.size === 1 ? ` from ${[...senders][0]}` : senders.size ? ` from ${senders.size} senders` : '';
+        if (trashed || failed) await this.store.addEvent({ kind: 'trash', text: `${by} moved ${trashed} email${trashed === 1 ? '' : 's'}${from} to the Trash${what ? ` (${what})` : ''}, in ${users.size} mailbox${users.size === 1 ? '' : 'es'}${failed ? `; ${failed} couldn't be moved` : ''}. Restore brings one back for 30 days.` });
+        return { trashed, already, failed, mailboxes: users.size };
+    }
+    async trashCampaign(key, by) {
+        const recs = await this.campaignRecords(key);
+        if (!recs.length) return { error: 'not found', status: 404 };
+        return this.trashByAdmin(recs.map(r => r.key), by, { what: `every copy of "${recs[0].campaignLabel}"` });
+    }
+    // Out of the Trash: where it was before (Gmail's untrash). One the service sent there (Send to Trash) is released instead.
+    async restoreFromTrash(key, by) {
+        const rec = await this.store.getRecord(key);
+        if (!rec) return { error: 'not found', status: 404 };
+        if (!rec.trashed) return { error: 'It isn\'t in the Trash (as far as the service knows).', status: 409 };
+        if (!rec.trashedBy && rec.state === 'moved') return this.release(key, by);
+        try { await this.gmail.untrash(rec.user, rec.messageId); }
+        catch (e) { this.log.error(`untrash ${key}:`, e); return { error: e && e.status === 404 ? 'Gmail no longer has it: the Trash is emptied after 30 days, or its reader deleted it.' : 'Gmail didn\'t take it out of the Trash: try again.', status: 502 }; }
+        const out = await this.store.updateRecord(key, { trashed: false, restoredBy: by, restoredAt: this.now() });
+        await this.store.addEvent({ kind: 'trash', user: rec.user, text: `${by} took an email from ${(rec.sender && rec.sender.address) || 'a sender'} to ${rec.user} out of the Trash${rec.trashedBy ? ` (moved there by ${rec.trashedBy})` : ''}.` });
         return { record: out };
     }
     // The user moved an email the service had put in Spam back to the Inbox (or marked it "Not spam"). The
