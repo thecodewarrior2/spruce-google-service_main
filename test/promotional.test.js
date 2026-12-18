@@ -43,8 +43,8 @@ test('the signs: a signed one-click unsubscribe, or Gmail\'s Promotions category
     assert.deepEqual(promotionalSigns(await facts({ oneClick: false }), ['INBOX', 'CATEGORY_UPDATES']), []);
 });
 
-test('promotional mail is recorded for Review, never moved; labeled in enforce mode only; filed under the company, not the platform', async () => {
-    const svc = make();
+test('promotional mail is recorded for Review, never moved; labeled only while its label is on (0.6.266); filed under the company, not the platform', async () => {
+    const svc = make('enforce', { LABELS: 'promotional' });
     const r = await judge(svc, PAT);
     assert.deepEqual([r.action, r.trigger, r.state], ['promo', 'promotional', 'inbox']);
     const rec = await svc.store.getRecord(r.key);
@@ -52,9 +52,9 @@ test('promotional mail is recorded for Review, never moved; labeled in enforce m
     assert.match(rec.why, /one-click unsubscribe/);
     assert.ok(svc.modified.some(m => m.add.includes('L_SPRUCE/Promotional')), 'its label');
     assert.ok(!svc.modified.some(m => m.add.includes('SPAM')), 'never moved for being promotional');
-    const monitor = make('monitor');
-    assert.equal((await judge(monitor, PAT)).action, 'promo');
-    assert.equal(monitor.modified.length, 0, 'monitor mode leaves mailboxes untouched');
+    const plain = make();
+    assert.equal((await judge(plain, PAT)).action, 'promo');
+    assert.equal(plain.modified.length, 0, 'off by default: mailboxes untouched');
     assert.equal((await judge(make('enforce', { PROMOTIONAL: 'off' }), PAT)).action, 'none', 'turned off');
 });
 

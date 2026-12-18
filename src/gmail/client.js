@@ -154,6 +154,17 @@ class GmailClient {
     // allows both: no new scope. Gmail deletes what is in the Trash after 30 days.
     trash(user, id) { return this.call(user, 'POST', `/messages/${encodeURIComponent(id)}/trash`, { body: {} }); }
     untrash(user, id) { return this.call(user, 'POST', `/messages/${encodeURIComponent(id)}/untrash`, { body: {} }); }
+    // (0.6.266) Settings → Policy → Gmail labels: this mailbox's labels, name → id (one call), and a label deleted (Gmail takes it
+    // off every email that has it). gmail.modify allows both: no new scope.
+    async existingLabels(user) {
+        const out = new Map();
+        for (const l of (await this.call(user, 'GET', '/labels')).labels || []) out.set(l.name, l.id);
+        return out;
+    }
+    async deleteLabel(user, id) {
+        await this.call(user, 'DELETE', `/labels/${encodeURIComponent(id)}`);
+        for (const k of [...this.labelIds.keys()]) if (k.startsWith(`${user}|`)) this.labelIds.delete(k);
+    }
     // The id of a label of ours ("SPRUCE/Moved"), made if the mailbox doesn't have it yet. (0.6.7) Asked once at a
     // time per mailbox and label (two emails at once both made it: one failed), and found again if another
     // instance made it meanwhile (409).

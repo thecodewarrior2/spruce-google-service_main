@@ -206,7 +206,7 @@ For each new Inbox message:
 
 | Situation | Action |
 |---|---|
-| The rules flag it (score 5+), from any sender | **Move to Spam** (labels `SPRUCE/Moved` and `SPRUCE/Moved/Phishing`) |
+| The rules flag it (score 5+), from any sender | **Move to Spam** (with the Gmail labels turned on: `SPRUCE/Moved`, `SPRUCE/Phishing`) |
 | The AI scores **90%** or more (`AI_MOVE_THRESHOLD`), sender outside the organization (or a staff address without DMARC passing): the AI score alone, no rule, link check or other sign needs to agree | **Move to Spam** |
 | **Spam, not phishing** (0.6.19): list or marketing mail (an unsubscribe header or link) that hides a block of unrelated text below the message, with nothing else suspicious; not from an established sender (0.6.27: Gmail verified it and its domain is a year old or more, as real newsletters pad their emails too) | **Move to Spam** as spam (trigger "spam"; the user can take it back out) |
 | (0.6.55) **The AI's spam answer** (a model that has one: phish-tiny 0.26.0 on) is **90%** or more (`AI_MOVE_THRESHOLD`): a business's bulk marketing, from an outside sender Gmail couldn't confirm (DMARC), not in Gmail's Promotions tab, the rules clean and the phishing answer under the suspicious line | **Move to Spam** as spam, by the same rules (`MOVE_ON_RULES`, monitor mode, the brake) |
@@ -222,10 +222,17 @@ For each new Inbox message:
 | (0.6.52) **Promotional**: Gmail put it in its Promotions category, or the sender signed a one-click unsubscribe (bulk senders must add one to marketing mail), or (0.6.55) the AI's spam answer is 90% or more (0.6.156: not from a correspondent: a sender with at least 5 clean emails over 30 days writing to Gmail's Primary tab, with no unsubscribe header; 0.6.157: nor from a person's own mailbox at a personal mail provider, iCloud or Gmail, writing to Primary with no unsubscribe header to at most 50 people here); from an outside sender Gmail verified (DMARC), and nothing else found | Never moved for that: listed in **Review → Promotional** for an admin to answer once per company (Spam, or Keep); in enforce mode labeled `SPRUCE/Promotional` |
 | Allowlisted sender, DMARC passing | Nothing |
 
-(0.6.193) **The labels on moved email:** every moved email gets `SPRUCE/Moved` and the sub-label of what it was classified as: `SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious` (adult content or
-sextortion: Adult; spam: Spam; flagged by the rules or answered Phishing: Phishing; moved on weaker evidence, such as the
-AI alone: Suspicious). Moved back, both come off and it gets `SPRUCE/Moved back`. Suspicious mail left in the Inbox gets
-`SPRUCE/Suspicious` while that label is on.
+(0.6.266) **Gmail labels** (Settings → Policy → Gmail labels; `LABELS`): every label the service adds in its readers'
+mailboxes is optional, and all are **off by default**: one for each kind of email but Safe, `SPRUCE/Phishing`, `SPRUCE/Spam`,
+`SPRUCE/Adult`, `SPRUCE/Sextortion`, `SPRUCE/Suspicious` (left for review) and `SPRUCE/Promotional`, and two for where the
+service put it, `SPRUCE/Moved` and `SPRUCE/Moved back`. An email gets one kind label, the kind it is now: an admin's answer
+replaces it, and Safe takes it off. Labels are added in monitor mode too (an email that would be moved gets its kind's
+label). **Turning a label off takes it out of every watched mailbox** (Gmail removes it from every email that has it; the
+emails stay where they are): the first mailboxes at once, the rest by the hourly job; an off label, or an old one, can be
+taken out again with **Remove from mailboxes**. Before 0.6.266 `SPRUCE/Moved` (with a sub-label such as
+`SPRUCE/Moved/Phishing`) and `SPRUCE/Moved back` were always added: after the update they stay in the mailboxes until
+removed there; turning on the Suspicious label before 0.6.266 keeps `SPRUCE/Suspicious`, `SPRUCE/Adult` and
+`SPRUCE/Sextortion` on until the labels are changed.
 
 (0.6.258) **The dashboard's tag** beside each email (Mail, the email's page, Review; 0.6.259: first in Mail → Emails'
 "What happened" column, where the tags line up) says what the service took it for:
@@ -476,8 +483,8 @@ receipts and other mail without the promotional signs are checked as usual; Undo
 it there); from then on, people taking its mail back out of Spam and the 3-person rule below work as for any spam. **Keep** leaves them in the Inbox and puts the company on **Settings → Sender lists → Promotional
 senders kept**: its later promotional mail isn't listed (it is still checked, and moved if it is phishing or spam); an
 admin removes it there. Mail from your own domains (staff and school newsletters), Trusted senders, platform shares, and a
-sender the reader took back out of Spam are never listed. In enforce mode the email also gets the Gmail label
-`SPRUCE/Promotional` (`PROMOTIONAL_LABEL_NAME`, empty for none); `PROMOTIONAL=off` turns it all off.
+sender the reader took back out of Spam are never listed. While its label is on (Settings → Policy → Gmail labels, 0.6.266)
+the email also gets the Gmail label `SPRUCE/Promotional` (`PROMOTIONAL_LABEL_NAME`); `PROMOTIONAL=off` turns it all off.
 
 **Adult content** (0.6.158, `src/adult.js`): explicit sexual mail (adult spam, an adult site's promotion) and sextortion are
 a category of their own, so they can be counted and found. The check is strict: one explicit phrase ("hot singles near
@@ -489,9 +496,9 @@ Beside a school's words (students, parents, teachers), weaker terms alone don't 
 and a deadline or a threat to send it to the reader's contacts. From outside it is moved to Spam whatever Gmail's sender
 check says, promotional or not (adult content as spam, sextortion as phishing); from inside it is only flagged for review.
 Monitor mode, `MOVE_ON_RULES`, the brakes and Trusted senders work as for any move. The record keeps the category and up to
-5 names of the rules that matched, never the email's words. While the Suspicious label is on (Settings → Policy), such an
-email left in the Inbox also gets the Gmail label `SPRUCE/Adult` (`ADULT_LABEL_NAME`, empty for none); marked safe, it comes
-off. (0.6.193) A moved one has `SPRUCE/Moved/Adult` instead. Today counts it, Mail → Messages filters by it (Adult content, Sextortion), and Health → Statistics counts both.
+5 names of the rules that matched, never the email's words. While its label is on (Settings → Policy → Gmail labels, 0.6.266),
+such an email gets the Gmail label `SPRUCE/Adult` (`ADULT_LABEL_NAME`), or `SPRUCE/Sextortion`, moved or not; marked safe, it
+comes off. Today counts it, Mail → Messages filters by it (Adult content, Sextortion), and Health → Statistics counts both.
 
 **Spam people took back** (0.6.26): when someone moves mail the service moved as spam (trigger `spam`) back out
 of Spam, that sender's spam isn't moved for them again for 6 months: a sender is its organization's domain, or the
@@ -710,7 +717,7 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
       marked "not read by the model". Nothing is kept, and Activity notes that you looked.
   - Marking suspicious emails shows what the move rules miss, and gives the retraining export its best examples.
   - **In enforce mode, Phishing moves an email still in the Inbox to Spam** (the button then reads **Phishing:
-    move to Spam**), with the service's `SPRUCE/Moved` and `SPRUCE/Moved/Phishing` labels (`/Spam` for Spam); Activity notes who. In monitor mode nothing is
+    move to Spam**), with `SPRUCE/Moved` and `SPRUCE/Phishing` (`SPRUCE/Spam` for Spam) while those labels are on; Activity notes who. In monitor mode nothing is
     moved. An email no longer in the Inbox (archived, deleted) is left where it is.
 - **Mail:**
   - **Emails:** search and filters (also by Message-ID), opening each email's decision; (0.6.204) 50 to a page, with who

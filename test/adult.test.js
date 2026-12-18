@@ -156,20 +156,25 @@ test('the brake holds it like any move', () => {
     assert.equal(decide(Object.assign({}, result, { status: 'trusted' }), cfg, {}).action, 'none');
 });
 
-test('the SPRUCE/Adult label: only with the opt-in labels on, in monitor mode too; off again when marked safe', async () => {
-    const svc = make('enforce', { SUSPICIOUS_LABEL: 'true' });
+test('0.6.266: the SPRUCE/Adult label: only while it is on (Gmail labels), moved or not, in monitor mode too; off again when marked safe', async () => {
+    const off = make('enforce');
+    await judge(off, PAT);
+    assert.ok(!off.modified.some(m => m.add.some(l => /SPRUCE/.test(l))), 'every label is off by default');
+    const svc = make('enforce', { LABELS: 'moved,adult' });
     const r = await judge(svc, PAT);
-    // (0.6.193) Moved: SPRUCE/Moved/Adult, not SPRUCE/Adult.
-    assert.ok(svc.modified.some(m => m.add.includes('L_SPRUCE/Moved/Adult')) && !svc.modified.some(m => m.add.includes('L_SPRUCE/Adult')));
-    assert.ok(!(await svc.store.getRecord(r.key)).adultLabel);
-    const mon = make('monitor', { SUSPICIOUS_LABEL: 'true' });
+    assert.ok(svc.modified.some(m => m.add.includes('SPAM') && m.add.includes('L_SPRUCE/Moved') && m.add.includes('L_SPRUCE/Adult')), 'moved: SPRUCE/Moved and SPRUCE/Adult');
+    assert.equal((await svc.store.getRecord(r.key)).gmailLabel, 'adult');
+    const mon = make('monitor', { LABELS: 'adult' });
     await judge(mon, PAT);
     assert.ok(mon.modified.some(m => m.add.includes('L_SPRUCE/Adult')) && !moved(mon));
-    const none = make('enforce', { SUSPICIOUS_LABEL: 'true', ADULT_LABEL_NAME: '' });
+    const old = make('monitor', { SUSPICIOUS_LABEL: 'true' });
+    await judge(old, PAT);
+    assert.ok(old.modified.some(m => m.add.includes('L_SPRUCE/Adult')), 'the Suspicious label setting from before 0.6.266 keeps it on');
+    const none = make('enforce', { LABELS: 'adult', ADULT_LABEL_NAME: '' });
     await judge(none, PAT);
     assert.ok(!none.modified.some(m => m.add.some(l => l === 'L_SPRUCE/Adult')), "'' adds none");
     // marked safe: the label comes off
-    const inside = make('enforce', { SUSPICIOUS_LABEL: 'true' });
+    const inside = make('enforce', { LABELS: 'adult' });
     const f = await judge(inside, PAT, { from: `sam.testwood@${ORG}` });
     await inside.mark(f.key, true, ADMIN);
     assert.ok(inside.modified.some(m => m.remove.includes('L_SPRUCE/Adult')));

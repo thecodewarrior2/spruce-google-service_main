@@ -50,6 +50,9 @@ const repos = require('./repos');
 const { updateInfo, startUpdate, checkNow } = require('./update');
 const { scaleInfo, saveScale } = require('./worker-scale');
 const { suspiciousWhy, rulesOnlyVerified, strictKinds, trashKinds, trashLine, trashAiKinds } = require('./policy');
+const GL = require('./labels');
+// (0.6.266) Settings → Policy → Gmail labels: how taking labels out of the mailboxes goes (counts only, no addresses).
+const labelRemovalBrief = (st) => (st && st.kinds ? { kinds: st.kinds, by: st.by, at: st.at, total: st.total || 0, left: Array.isArray(st.left) ? st.left.length : 0, removed: st.removed || 0, failed: st.failed || 0, finishedAt: st.finishedAt || null } : null);
 
 // (0.6.253) How long a Gmail notification over the startup ramp's limit waits for a place before it is answered "later".
 const RAMP_WAIT_MS = 20000;
@@ -119,7 +122,7 @@ const DEMO_PROJECT = 'demo-project';
 const POLICY_TRIES = 5, POLICY_LOCK_MS = 10 * 60 * 1000;
 // What a policy change is for, in Activity's words (a wrong project ID, 0.5.30).
 const POLICY_WHAT = { mode: 'the mode', adultPictures: 'the adult-picture check (on or off)', pictureChecks: 'Picture checks (quick or full)', aiThreshold: 'the AI move threshold', aiSuspicious: 'the AI suspicious line', aiScansInside: 'whether the AI reads inside mail',
-    aiMovesInside: 'whether the Let the AI alone move staff email', yaraScan: 'the YARA scan of attachments (on or off)', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', lumu: 'Lumu (on or off)', suspiciousLabel: 'the Suspicious label', followLinks: 'Follow links (off, short links only, or all links)', landingPage: 'Landing page (reading the page a followed link ends on)', certWatch: 'Certificate logs (new certificates for look-alikes of your domain)', ignoreSuspicious: 'Ignore suspicious', nearCopyAnswers: 'near-copy answers', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
+    aiMovesInside: 'whether the Let the AI alone move staff email', yaraScan: 'the YARA scan of attachments (on or off)', safeBrowsing: 'Google Safe Browsing (on or off)', spamhaus: 'Spamhaus (on or off)', abusech: 'abuse.ch (on or off)', lumu: 'Lumu (on or off)', suspiciousLabel: 'the Suspicious label', labels: 'the Gmail labels', followLinks: 'Follow links (off, short links only, or all links)', landingPage: 'Landing page (reading the page a followed link ends on)', certWatch: 'Certificate logs (new certificates for look-alikes of your domain)', ignoreSuspicious: 'Ignore suspicious', nearCopyAnswers: 'near-copy answers', recheck: 're-checking delivered mail', brakePerHour: 'the brake', timeZone: 'the time zone',
     strictSpam: 'Skip review', trashAi: 'Send to Trash (the AI\'s Trash line)', trashAiKinds: 'Send to Trash (what the AI\'s line applies to)', trashRules: 'Send to Trash (the rules\' Trash score)', trashKinds: 'Send to Trash (its kinds)', allowDomains: 'the allowlisted domains', allowAddresses: 'the allowlisted addresses', allowLinkDomains: 'the allowed link domains', releasesRepo: 'the release repository', modelRepo: 'the model repository', retentionDays: 'how long records are kept', watchScope: 'who is checked (the pilot or the whole domain)' };
 // The project ID a policy change must be confirmed with ('' when the dashboard doesn't know it).
 const expectedProject = (cfg) => cfg.project || (cfg.demo ? DEMO_PROJECT : '');
@@ -951,7 +954,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             const mb = await mailboxes();
             // (the list, only with ?mailboxes=1, at most 500: Settings → Mailboxes reads GET /api/mailboxes since 0.5.53)
             const listed = q && q.get && q.get('mailboxes') ? await store.listWatched(500) : null;
-            return { mode: cfg.mode, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, moveOnRules: cfg.moveOnRules, aiMovesInside: cfg.aiMovesInside, aiScansInside: cfg.aiScansInside, strictSpam: cfg.strictSpam || [], trashAi: cfg.trashAi || 0, trashAiKinds: trashAiKinds(cfg.trashAiKinds), trashRules: cfg.trashRules || 0, trashKinds: cfg.trashKinds || [], trashLine: trashLine(cfg), suspiciousLabel: cfg.suspiciousLabel, suspiciousLabelName: cfg.suspiciousLabelName, adultLabelName: cfg.adultLabelName || '', followLinks: cfg.followLinks || 'off', landingPage: !!cfg.landingPage, certWatch: !!cfg.certWatch, yaraScan: !!cfg.yaraScan, yara: service.intel && service.intel.yara ? await service.intel.yara.status().catch(() => null) : null, lookalikeWatch: !!cfg.lookalikeWatch, ignoreSuspicious: !!cfg.ignoreSuspicious, senderStanding: cfg.senderStanding || 'off', nearCopyAnswers: cfg.nearCopyAnswers || 'all', pictureChecks: cfg.pictureChecks === 'full' ? 'full' : 'quick', adultPictures: cfg.adultPictures === 'on' ? 'on' : 'off', adultPicturesModel: require('./engine/adult-pictures').available(), standingWeek: await standingWeek(), recheck: cfg.recheck, recheckDays: cfg.recheckDays, recheckAfterUpdateHours: cfg.recheck ? cfg.recheckAfterUpdateHours : 0, recheckAfterUpdateHoursSet: cfg.recheckAfterUpdateHours, brakePerHour: cfg.brakePerHour,
+            return { mode: cfg.mode, aiThreshold: cfg.aiThreshold, aiSuspicious: cfg.aiSuspicious, moveOnRules: cfg.moveOnRules, aiMovesInside: cfg.aiMovesInside, aiScansInside: cfg.aiScansInside, strictSpam: cfg.strictSpam || [], trashAi: cfg.trashAi || 0, trashAiKinds: trashAiKinds(cfg.trashAiKinds), trashRules: cfg.trashRules || 0, trashKinds: cfg.trashKinds || [], trashLine: trashLine(cfg), suspiciousLabel: cfg.suspiciousLabel, suspiciousLabelName: cfg.suspiciousLabelName, labels: GL.labelsOn(cfg), labelNames: GL.labelNames(cfg), labelRemoval: labelRemovalBrief(await store.getState('labelRemoval').catch(() => null)), adultLabelName: cfg.adultLabelName || '', followLinks: cfg.followLinks || 'off', landingPage: !!cfg.landingPage, certWatch: !!cfg.certWatch, yaraScan: !!cfg.yaraScan, yara: service.intel && service.intel.yara ? await service.intel.yara.status().catch(() => null) : null, lookalikeWatch: !!cfg.lookalikeWatch, ignoreSuspicious: !!cfg.ignoreSuspicious, senderStanding: cfg.senderStanding || 'off', nearCopyAnswers: cfg.nearCopyAnswers || 'all', pictureChecks: cfg.pictureChecks === 'full' ? 'full' : 'quick', adultPictures: cfg.adultPictures === 'on' ? 'on' : 'off', adultPicturesModel: require('./engine/adult-pictures').available(), standingWeek: await standingWeek(), recheck: cfg.recheck, recheckDays: cfg.recheckDays, recheckAfterUpdateHours: cfg.recheck ? cfg.recheckAfterUpdateHours : 0, recheckAfterUpdateHoursSet: cfg.recheckAfterUpdateHours, brakePerHour: cfg.brakePerHour,
                      brakeLimit: await service.brakeLimit(), spamBrakePerHour: cfg.spamBrakePerHour || 0, campaignHoldAfter: cfg.campaignHoldAfter, alertEmail: cfg.alertEmail || '',
                      // (0.6.222) The brake off (who, when, before the recommended days?), and how long enforce mode has run.
                      brakeOff: service.brakeOffInfo ? await service.brakeOffInfo() : null, enforce: service.enforceInfo ? await service.enforceInfo() : null, brakeOffDays: BRAKE_OFF_DAYS,
@@ -1225,6 +1228,14 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             if (!out.error && !(out.trashed + out.already + out.failed)) return { error: 'Choose emails to move to the Trash.', status: 400 };
             cache.stale();
             return out;
+        },
+        // (0.6.266) Settings → Policy → Gmail labels: an off label taken out of every watched mailbox again (admins only).
+        'POST /api/labels/remove': async (q, body, admin) => {
+            const kind = String(body.kind || '');
+            if (!GL.LABEL_KINDS.includes(kind)) return { error: 'No such label.', status: 400 };
+            if (GL.labelsOn(cfg).includes(kind)) return { error: 'That label is on: turn it off first (it is then taken out of every mailbox).', status: 409 };
+            const out = await service.startLabelRemoval([kind], admin.email);
+            return out || { error: 'Nothing to remove.', status: 409 };
         },
         'POST /api/trash/restore': async (q, body, admin) => { const out = await service.restoreFromTrash(String(body.key || ''), admin.email); cache.stale(); return out; },
         'POST /api/campaign/find': async (q, body, admin) => {
@@ -1701,7 +1712,7 @@ async function main() {
         const { buildDemo, directoryNames } = require('./demo/seed');
         let raws, staff;
         ({ store, intel, raws, staff } = await buildDemo({ cfg, now: Date.now() }));
-        gmail = { labelId: async (u, n) => `Label_${n}`, modify: async () => ({}), trash: async () => ({}), untrash: async () => ({}), labels: async () => ['INBOX'], search: async () => ({ ids: [], next: null }), headers: async () => ({}),
+        gmail = { labelId: async (u, n) => `Label_${n}`, modify: async () => ({}), trash: async () => ({}), untrash: async () => ({}), existingLabels: async () => new Map(), deleteLabel: async () => ({}), labels: async () => ['INBOX'], search: async () => ({ ids: [], next: null }), headers: async () => ({}),
             // the made-up directory, for the colleague-name check
             userNames: async () => directoryNames(staff),
             // the made-up emails themselves, for Re-scan, Show the email and the retraining export

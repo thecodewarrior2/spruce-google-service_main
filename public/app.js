@@ -2186,14 +2186,50 @@
                 `This only changes where moved mail goes: what is moved is decided as before. Mail from inside your organization always goes to Spam. ${enforce ? '' : 'Monitor mode: nothing is moved; each email says whether it would be trashed. '}Release (on an email's page) takes it out of the Trash, back to the Inbox. An admin can also move any email to the Trash by hand (its page, Mail → Emails, a campaign).`)),
             aiRow, akRow, rRow, ...kindRows);
     }
+    // (0.6.266) Settings → Policy → Gmail labels (src/labels.js): each label the service can add in its readers' mailboxes,
+    // on or off on its own (all off by default). Turning one off takes it out of every watched mailbox (the email keeps where it
+    // is: only the label goes). An off label can be taken out again (Remove from mailboxes), as can an old one.
+    const LABEL_ITEMS = [
+        ['phishing', 'Phishing', 'Moved as phishing, or would be in monitor mode.'],
+        ['spam', 'Spam', 'Moved as spam, or would be.'],
+        ['adult', 'Adult content', 'Explicit adult mail: moved, would be, or left for review.'],
+        ['sextortion', 'Sextortion', 'Extortion claiming a recording of its reader: moved, would be, or left for review.'],
+        ['suspicious', 'Suspicious (left for review)', 'Something worth a look, not moved: Review → Suspicious (Unknown). None while Ignore suspicious is on.'],
+        ['promotional', 'Promotional', 'Marketing or subscribed mail (never moved for that): Review → Promotional.'],
+        ['moved', 'Moved', 'Any email the service moved to Spam or the Trash, with its kind label beside it when that is on.'],
+        ['moved-back', 'Moved back', 'An email an admin put back in the Inbox (Release, or answered Safe).']];
+    function labelsCard(d) {
+        const on = d.labels || [], names = d.labelNames || {}, can = d.projectKnown && !isModerator(), rm = d.labelRemoval;
+        const rows = LABEL_ITEMS.map(([k, title, what]) => {
+            const isOn = on.includes(k), name = names[k];
+            const next = isOn ? on.filter(x => x !== k) : LABEL_ITEMS.map(x => x[0]).filter(x => x === k || on.includes(x));
+            const form = !can || !name ? null : h('div', {},
+                confirmForm(isOn ? 'Turn off' : 'Turn on', '/api/policy', () => ({ key: 'labels', value: next }),
+                    () => (isOn ? `${name}: off. It is being taken out of every watched mailbox.` : `${name}: on. New mail gets it${d.mode === 'enforce' ? '' : ' (in monitor mode too)'}.`),
+                    isOn ? h('p', { class: 'small', text: `Turning it off also takes ${name} out of every watched mailbox: Gmail removes the label from every email that has it. The emails stay where they are.` }) : null),
+                !isOn ? h('button', { class: 'btn sm', type: 'button', onclick: postButton('/api/labels/remove', () => ({ kind: k }), (o) => (o && o.left ? `Taking ${name} out of the mailboxes: ${num(o.done)} done, ${num(o.left)} to go (the hourly job does the rest).` : `${name} taken out of every watched mailbox.`),
+                    `Take ${name} out of every watched mailbox? Gmail removes the label from every email that has it; the emails stay where they are.`) }, 'Remove from mailboxes') : null);
+            return h('div', { class: 'policy-row' },
+                h('div', { class: 'policy-head' }, h('div', { class: 'policy-label' }, h('div', { text: title }), h('div', { class: 'pol-badges' }, h('span', { class: `pol-pill ${isOn ? 'on' : 'off'}`, text: isOn ? 'On' : 'Off' }))),
+                    h('div', { class: 'policy-value' }, h('div', {}, name ? h('code', { class: 'mono', text: name }) : h('i', { text: 'no name set (settings.env)' })), h('div', { class: 'small muted', text: what }))),
+                form ? h('div', { class: 'policy-form-slot' }, form) : null);
+        });
+        const progress = rm ? h('div', { class: `alert ${rm.finishedAt ? 'info' : 'warning'}`, role: 'status' }, h('div', { text: rm.finishedAt
+            ? `Last removal, started by ${rm.by} ${when(rm.at)}: done ${when(rm.finishedAt)}, ${num(rm.removed)} label${rm.removed === 1 ? '' : 's'} deleted in ${num(rm.total)} mailbox${rm.total === 1 ? '' : 'es'}${rm.failed ? `; ${num(rm.failed)} couldn't be reached (Remove from mailboxes tries again)` : ''}.`
+            : `Taking ${(rm.kinds || []).map(k => names[k]).filter(Boolean).join(', ')} out of the mailboxes (started by ${rm.by} ${when(rm.at)}): ${num(rm.total - rm.left)} of ${num(rm.total)} done; the hourly job does the rest.` })) : null;
+        return h('section', { class: 'card spaced gmail-labels' }, h('h2', { text: 'Gmail labels' }),
+            h('p', { class: 'sub', text: `Labels the service adds in its readers' Gmail, so they see what it found. Each is off until you turn it on. An email gets one label for what it is (Phishing, Spam, Adult content, Sextortion, Suspicious or Promotional), changed when an admin answers it (Safe takes it off), plus Moved or Moved back for where the service put it. Nothing is moved by a label${d.mode === 'enforce' ? '' : '; in monitor mode, emails that would be moved get their label too'}.` }),
+            progress, ...rows);
+    }
     // (0.6.211) Policy in groups, like Threat feeds: each a row, closed at first, with its settings' values in the row;
     // open, its settings (each changed as before). A mode or line chosen in a group opens it at its row.
     const POLICY_GROUPS = [
         ['mode', 'Mode', ['mode']],
         ['ai', 'AI', ['aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside']],
-        ['suspicious', 'Suspicious mail', ['suspiciousLabel', 'ignoreSuspicious']],
+        ['suspicious', 'Suspicious mail', ['ignoreSuspicious']],
         ['skip', 'Skip review', []],
         ['trash', 'Send to Trash', []],
+        ['labels', 'Gmail labels', []],
         ['links', 'Links & web pages', ['followLinks', 'landingPage']],
         ['pictures', 'Pictures', ['pictureChecks', 'adultPictures']],
         ['files', 'Attached files', ['yaraScan']],
@@ -2260,7 +2296,8 @@
         const lines = {
             mode: [chip(pillOf('mode', mode)), mode === 'enforce' ? ' flagged mail is moved to Spam' : ' nothing is moved, only recorded'],
             ai: lineChips(['aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside']),
-            suspicious: lineChips(['suspiciousLabel', 'ignoreSuspicious']),
+            suspicious: lineChips(['ignoreSuspicious']),
+            labels: (() => { const n = (d.labels || []).length; return n ? [chip({ text: `${n} on`, state: 'on' }), ` ${(d.labels || []).map(k => (LABEL_ITEMS.find(x => x[0] === k) || [k, k])[1]).join(', ')}`] : [chip({ text: 'Off', state: 'off' }), ' no labels in readers\' mailboxes']; })(),
             skip: skipOn ? [chip({ text: 'On', state: 'on' }), ` ${num(skipOn)} sign${skipOn === 1 ? '' : 's'} sent straight to Spam`] : [chip({ text: 'Off', state: 'off' }), ' everything flagged is reviewed'],
             links: lineChips(['followLinks', 'landingPage']),
             pictures: lineChips(['pictureChecks', 'adultPictures']),
@@ -2295,6 +2332,7 @@
             ai: () => [h('section', { class: 'card' }, h('h3', { text: 'How sure the AI must be' }), scale, labels), cards.ai],
             skip: () => [skipReviewCard(d)],
             trash: () => [trashCard(d)],
+            labels: () => [labelsCard(d)],
             capacity: () => [workerScaleCard(ws, d.projectKnown)],
             decides: () => [h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Moved: sender outside', d.moveOnRules ? `either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (a rules score of 5 or more). The AI score needs no rule, link check or other sign to agree.`
@@ -4702,8 +4740,6 @@
             : 'Off: mail from inside the organization (your domains, Gmail confirming the sender is real (DMARC)) isn\'t read by the AI. The rule checks read it as any email: its links, its headers and the rest; a forged inside address (DMARC not passing) is outside mail, and the AI reads it') },
         { key: 'aiMovesInside', label: 'Let the AI alone move staff email', show: (v, d) => (v ? `On: an email from inside the organization that the AI scores ${pct(d.aiThreshold)} or more is ${d.mode === 'enforce' ? 'moved to Spam' : 'recorded as "would move" (monitor mode)'} on the AI score alone, as outside mail is, whatever the rules find. The AI reads inside mail for it`
             : 'Off: the AI score alone never moves mail from inside the organization (your domains, Gmail confirming the sender is real (DMARC)); the rules still can (a staff account taken over), and a forged inside address is outside mail') },
-        { key: 'suspiciousLabel', label: 'Suspicious label', show: (v, d) => (v ? `On: an email that is suspicious but not moved gets the label ${d.suspiciousLabelName || 'SPRUCE/Suspicious'} in its mailbox, so its reader sees it (in monitor mode too). Nothing is moved by it${d.ignoreSuspicious ? '. None get it while Ignore suspicious is on' : ''}${d.adultLabelName ? `. Adult content and sextortion also get ${d.adultLabelName}, moved or not` : ''}`
-            : 'Off: suspicious emails that aren\'t moved stay in the Inbox unmarked; only the dashboard lists them (Review)') },
         // (0.6.111) Off by default (src/intel/follow.js): links followed through their redirects by the service itself.
         { key: 'followLinks', label: 'Follow links', show: (v) => (v === 'all' ? 'All links: the service follows each link in an outside email through its redirects, as a click would, and checks where it ends; each site is asked for its headers, and a web page at the end is read as text (never run) for a redirect written in it. Unsubscribe, sign-in and one-time links, mailing services\' click tracking (but up to 2 tracker links an email whose text shows another site, so where they lead is checked: that counts a click), a verified sender\'s own links, Trusted senders and mail from inside are never followed; at most 5 links an email, each answer kept a day'
             : v === 'short' ? 'Short links only: where a short link (bit.ly, tinyurl…) in an outside email leads is asked of the short-link service by the service itself, and the destination is checked like any link; the page it leads to is never opened'
@@ -4722,7 +4758,7 @@
         { key: 'certWatch', label: 'Certificate logs', show: (v, d) => (v ? `On${d.lookalikeWatch ? '' : ', but the look-alike watch is off (LOOKALIKE_WATCH), so nothing is asked until it is on'}: once a day, crt.sh (a public search of the Certificate Transparency logs, where every web certificate is written when it is issued) is asked for certificates whose names contain your domain's name. A domain whose own name imitates yours joins Settings → Look-alikes, marked "found in certificate logs", with the same alert and the same sign in mail as one the DNS watch finds. Only your domain's name is sent, to crt.sh; nothing about any email`
             : 'Off: only the DNS watch looks for look-alikes of your domain (the default)') },
         // (0.6.75) Off by default: suspicious mail that isn't moved is still recorded and looked at again, but not listed for review.
-        { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${d.suspiciousLabel ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
+        { key: 'ignoreSuspicious', label: 'Ignore suspicious', show: (v, d) => (v ? `On: emails that are suspicious but not moved are still checked, recorded and looked at again an hour and a day later (and moved if they then should be), but Review doesn't list them (no Suspicious tab, not counted as waiting)${(d.labels || []).includes('suspicious') ? ', and they get no Suspicious label' : ''}. Moved emails are reviewed as before`
             : 'Off: emails that are suspicious but not moved are listed in Review → Suspicious for an answer (the default)') },
         // (0.6.76) Sender standing (src/standing.js): off, show only (the default) or on.
         { key: 'senderStanding', label: 'Sender standing', show: (v, d) => {

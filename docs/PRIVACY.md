@@ -399,9 +399,10 @@ Cloud Scheduler, Cloud Build; with Settings → Link clicks on, the Admin SDK's 
 
 ## What users notice
 
-- A moved email lands in Spam with the label `SPRUCE/Moved` and one saying what it was classified as
-  (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious`). One an admin moves back returns to the Inbox
-  with `SPRUCE/Moved back`. Nothing is withheld: every email reaches the mailbox, in the Inbox or in Spam.
+- A moved email lands in Spam; one an admin moves back returns to the Inbox. The Gmail labels that say so (`SPRUCE/Moved`,
+  `SPRUCE/Moved back`, and one for what an email is, such as `SPRUCE/Phishing`) are added only while an admin has turned them
+  on (0.6.266; all off by default); turning one off deletes it from every watched mailbox (`gmail.modify` allows it).
+  Nothing is withheld: every email reaches the mailbox, in the Inbox or in Spam.
 - A user can always move a moved email back ("Not spam"). The service sees the Inbox label come back,
   never moves that email again, and shows admins that the user took it back.
 - Monitor mode changes nothing in mailboxes (unless `MONITOR_LABEL` is set, or the Suspicious label is turned on).

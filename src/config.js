@@ -11,7 +11,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // Spamhaus, abuse.ch). They read from a live
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
-const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures', 'trashAi', 'trashAiKinds', 'trashRules', 'trashKinds'];
+const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures', 'trashAi', 'trashAiKinds', 'trashRules', 'trashKinds', 'labels'];
 // (0.6.261) Its last step (32) is above the worker's 16 emails per instance (deploy/worker-scale.sh): harmless, Cloud Run's
 // concurrency stays the ceiling, so the ramp reaches it in an instance's third minute and 32 never raises it.
 const PUSH_RAMP = [4, 8, 16, 16, 32];
@@ -154,6 +154,13 @@ function loadConfig(env = process.env) {
         // A Gmail label on emails that are suspicious but not moved, so their readers see it (0.5.33): OFF by
         // default; an admin turns it on in Settings → Policy (a policy setting).
         suspiciousLabel: bool(env.SUSPICIOUS_LABEL, false),
+        // (0.6.266) Settings → Policy → Gmail labels: which labels are added in readers' mailboxes (src/labels.js), all off by
+        // default: phishing, spam, adult, sextortion, suspicious, promotional, moved, moved-back. Unset: SUSPICIOUS_LABEL's
+        // (before 0.6.266, it turned on SPRUCE/Suspicious and SPRUCE/Adult).
+        labels: env.LABELS === undefined ? null : require('./labels').labelList(env.LABELS),
+        phishingLabelName: env.PHISHING_LABEL_NAME === undefined ? 'SPRUCE/Phishing' : env.PHISHING_LABEL_NAME,
+        spamLabelName: env.SPAM_LABEL_NAME === undefined ? 'SPRUCE/Spam' : env.SPAM_LABEL_NAME,
+        sextortionLabelName: env.SEXTORTION_LABEL_NAME === undefined ? 'SPRUCE/Sextortion' : env.SEXTORTION_LABEL_NAME,
         // (0.6.111) Settings → Policy → Follow links (src/intel/follow.js): off (the default), short (short links only) or all.
         followLinks: followMode(env.FOLLOW_LINKS),
         // (0.6.161) Settings → Policy → Landing page (src/intel/landing.js): OFF by default; with Follow links on, the page a

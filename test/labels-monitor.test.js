@@ -39,15 +39,25 @@ test('monitor mode: an email tried again (and any other) makes no label and chan
     assert.deepEqual(modified, [], 'nothing changed in the mailbox');
 });
 
-// (0.6.193) Every moved email: SPRUCE/Moved and the sub-label of what it was classified as.
-test('what a moved email was classified as: its sub-label under SPRUCE/Moved', () => {
-    const svc = new Service({ cfg: loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER }), store: new MemoryStore(), gmail: {}, log: { error() {}, warn() {} } });
-    assert.equal(svc.movedClass({ adult: 'adult', trigger: 'spam' }), 'Adult');
-    assert.equal(svc.movedClass({ adult: 'sextortion', trigger: 'rules' }), 'Adult');
-    assert.equal(svc.movedClass({ trigger: 'spam', status: 'suspicious' }), 'Spam');
-    assert.equal(svc.movedClass({ trigger: 'rules', status: 'flagged' }), 'Phishing');
-    assert.equal(svc.movedClass({ trigger: 'rules+ai', status: 'flagged' }), 'Phishing');
-    assert.equal(svc.movedClass({ trigger: 'ai', status: 'suspicious' }), 'Suspicious', 'the AI alone');
-    assert.equal(svc.movedClass({ trigger: 'ai', status: 'suspicious' }, 'phishing'), 'Phishing', 'answered Phishing');
-    assert.equal(svc.movedClass({ trigger: 'rules', status: 'flagged' }, 'spam'), 'Spam', 'answered Spam');
+// (0.6.266) What an email is, for its kind label (Settings → Policy → Gmail labels): one label, the kind it is now.
+test('0.6.266: an email\'s kind label: what it came in as, then an admin\'s answer (Safe: none)', () => {
+    const L = require('../src/labels');
+    const cfg = loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER });
+    assert.equal(L.kindOfDecision({ action: 'move', trigger: 'spam' }, { adult: { kind: 'adult' } }, cfg), 'adult');
+    assert.equal(L.kindOfDecision({ action: 'move', trigger: 'rules' }, { adult: { kind: 'sextortion' } }, cfg), 'sextortion');
+    assert.equal(L.kindOfDecision({ action: 'would-move', trigger: 'spam' }, {}, cfg), 'spam');
+    assert.equal(L.kindOfDecision({ action: 'move', trigger: 'ai' }, {}, cfg), 'phishing');
+    assert.equal(L.kindOfDecision({ action: 'flag' }, {}, cfg), 'suspicious');
+    assert.equal(L.kindOfDecision({ action: 'flag' }, {}, Object.assign({}, cfg, { ignoreSuspicious: true })), null, 'Ignore suspicious');
+    assert.equal(L.kindOfDecision({ action: 'promo' }, {}, cfg), 'promotional');
+    assert.equal(L.kindOfDecision({ action: 'none' }, {}, cfg), null);
+    assert.equal(L.kindOfRecord({ action: 'flag', markedBy: 'a', falseAlarm: false, spam: true }), 'spam', 'answered Spam');
+    assert.equal(L.kindOfRecord({ action: 'move', trigger: 'spam', markedBy: 'a', falseAlarm: false }), 'phishing', 'answered Phishing');
+    assert.equal(L.kindOfRecord({ action: 'move', adult: 'adult', markedBy: 'a', falseAlarm: false, spam: true }), 'adult');
+    assert.equal(L.kindOfRecord({ action: 'move', markedBy: 'a', falseAlarm: true }), null, 'Safe: no label');
+    assert.equal(L.kindOfRecord({ action: 'flag', markedBy: 'a', unclear: true }), 'suspicious', 'Not sure: as it came in');
+    assert.deepEqual(L.labelsOn(cfg), [], 'all off by default');
+    assert.deepEqual(L.labelsOn(loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER, SUSPICIOUS_LABEL: 'true' })), ['adult', 'sextortion', 'suspicious'], 'SUSPICIOUS_LABEL from before 0.6.266');
+    assert.deepEqual(L.labelsOn(loadConfig({ STORE: 'memory', ORG_DOMAINS: ORG, PILOT_USERS: USER, LABELS: 'moved, spam, nonsense' })), ['spam', 'moved']);
+    assert.deepEqual(L.namesToRemove(cfg, 'moved'), ['SPRUCE/Moved', 'SPRUCE/Moved/Phishing', 'SPRUCE/Moved/Spam', 'SPRUCE/Moved/Adult', 'SPRUCE/Moved/Suspicious'], 'with the old sub-labels');
 });

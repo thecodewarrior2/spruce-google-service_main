@@ -308,8 +308,9 @@ When it finishes, it prints the **dashboard address**.
 - **Monitor for two to three weeks.**
   - Open the *Would be moved* emails: **Review**.
   - Use **Safe (false alarm)**, **Phishing** or **Spam** (keys **F**, **P** and **S**); **Undo** in the message after each answer takes it back.
-  - Optional (off by default): **Settings → Policy → Suspicious label** puts the Gmail label
-    `SPRUCE/Suspicious` on those emails, so their readers see them, in monitor mode too; nothing is moved by it.
+  - Optional (all off by default): **Settings → Policy → Gmail labels** puts labels in readers' Gmail, such as
+    `SPRUCE/Suspicious` on those emails or `SPRUCE/Phishing`, so they see what was found, in monitor mode too; nothing is
+    moved by a label, and turning one off takes it out of every mailbox again.
   - **Mail → Found later** lists mail found to be phishing after it was delivered (a list added its site
     later): in monitor mode it is recorded as "would move", like any email.
   - Also go through **Review → Suspicious, not moved** now and then: phishing among them is what the
@@ -322,9 +323,8 @@ When it finishes, it prints the **dashboard address**.
     the project ID and **Save** (within 30 seconds, everywhere); or
   - set `MODE=enforce` in `deploy/settings.env`, and run `bash deploy/install.sh` again.
 
-  Moved mail goes to Spam with the label `SPRUCE/Moved` and one saying what it was classified as
-  (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult` or `/Suspicious`). A user can always move it back, and the
-  dashboard records that.
+  Moved mail goes to Spam (with `SPRUCE/Moved` and its kind's label, such as `SPRUCE/Phishing`, if those Gmail labels are
+  on). A user can always move it back, and the dashboard records that.
 - **In enforce mode, the brakes** (README, "Careful by default"):
   - **Moving a campaign paused for your decision** (an alert, and a banner on Today). Many copies were
     moved on evidence nothing outside the email confirms, so the others are left in the Inbox, like any

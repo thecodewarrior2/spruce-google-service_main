@@ -150,10 +150,13 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    (`SPAM_BRAKE_PER_HOUR`, else the brake's number) in their own hourly counter (`moveCounts` bucket `spam|hour|resumed`),
    never the domain-wide one; over it, state `spamBrake` holds only spam (`held: 'spam-brake'`) until an admin resumes
    it (`resumeSpam`, `POST /api/resume` with `spam`). The domain-wide brake, on, still holds spam too.
-10. **It is carried out:** `messages.modify` adds `SPAM`, `SPRUCE/Moved` and (0.6.193) the sub-label of what it was classified as
-    (`SPRUCE/Moved/Phishing`, `/Spam`, `/Adult`, `/Suspicious`: `movedClass` in `src/pipeline.js`) and takes `INBOX` off; in
-    monitor mode `MONITOR_LABEL` if set; for a suspicious email, the Suspicious label when that setting is on (never while Ignore suspicious is on, 0.6.75:
-    then Review doesn't list suspicious emails either, `src/review-queues.js`).
+10. **It is carried out:** `messages.modify` adds `SPAM` and takes `INBOX` off, with the Gmail labels that are on (0.6.266,
+    `src/labels.js`, Settings → Policy → Gmail labels, all off by default): `SPRUCE/Moved` and the email's kind label
+    (`kindOfDecision`: Phishing, Spam, Adult, Sextortion). Not moved, it gets its kind's label (Phishing or Spam when it would
+    move, Suspicious when left for review, never while Ignore suspicious is on, Promotional), in monitor mode too, and
+    `MONITOR_LABEL` if set. An answer, a re-check, Release and Undo make the kind label what the email is now
+    (`Service.setKindLabel`; Safe takes it off). A label turned off is deleted from every watched mailbox
+    (`startLabelRemoval`, then `labelRemovalStep` in the hourly job; Gmail's `labels.delete`).
 11. **It is recorded** (`records/{user|id}`), only when something happened (moved, would move, suspicious):
     the sender, the subject (`STORE_SUBJECTS`), the signs, the flagged links, the AI score and its short
     quotes, the decision and why. The day's counters (`stats`) count every email.
@@ -523,9 +526,9 @@ claim of a recording (recorded you, the webcam, adult sites visited; "a compromi
 a payment (bitcoin, a wallet, an amount) and a deadline or a threat to send it to contacts; never with `SUPPORT` wording or
 a warning about the scam. `policy.js decide`: from outside, `adultMove` (after the rules and the AI, before the spam signs
 and Skip review), trigger `spam` (sextortion `rules`), its why from `adultWhy`; from inside or with `MOVE_ON_RULES` off,
-`flag`. `standing.js whyNotEligible` refuses it. The record keeps `adult` and `adultTerms`; `adultLabel` when
-`Service.adultLabel` added `ADULT_LABEL_NAME` (with `SUSPICIOUS_LABEL` on, a move, a "would move" or a flag, not an
-automatic answer; on arrival and on a re-check); `mark` takes it off a false alarm. `aggregate.js`: `summary.adult`,
+`flag`. `standing.js whyNotEligible` refuses it. The record keeps `adult` and `adultTerms`; `adultLabel` and `gmailLabel` when
+its Gmail label was added (0.6.266: `SPRUCE/Adult` or `SPRUCE/Sextortion` while that label is on, `src/labels.js`); `mark`
+takes it off a false alarm. `aggregate.js`: `summary.adult`,
 `filterRecords` action `adult` or `sextortion` (`CATEGORY`), `verdictKind` returns the kind first, and `statistics`'
 Volume metrics `adult` and `sextortion`.
 
@@ -952,8 +955,9 @@ Their data is never exported for retraining: their terms don't allow it to train
     the ramp's limit a notification waits for a place up to `RAMP_WAIT_MS` (20 s, first come first served; the limit rising
     with age is looked at every half second) before the 503: every 503 makes Pub/Sub pause deliveries to the whole
     subscription (0.1 to 60 s) and backs the refused one off further (up to the subscription's 600 s).
-  - **A move whose record failed isn't lost.** The next try sees the service's own `SPRUCE/Moved`
-    label and writes the record without moving the email again.
+  - **A move whose record failed isn't lost.** Just before moving, the email's claim is marked (`noteMoving`, 0.6.266; if
+    that can't be written, nothing is moved); the next try sees the mark (or, while it is on, the service's own
+    `SPRUCE/Moved` label) on an email no longer in the Inbox, and writes the record without moving it again.
   - **The sync position only moves forward,** whichever notification finishes last. History is read
     4,000 messages at a time; a longer backlog is read in parts, never skipped.
 - **Brakes for a whole district** (`brakes` in `src/pipeline.js`). A move first passes:

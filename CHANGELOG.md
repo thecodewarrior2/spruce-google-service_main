@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.266: Gmail labels, each optional
+
+Nothing judged differently (checks level 158) and no new Gmail permission (`gmail.modify` allows deleting a label;
+`installLevel` 14).
+
+- **Settings → Policy → Gmail labels:** every label the service adds in readers' mailboxes in one place, each on or off on
+  its own, **all off by default**: `SPRUCE/Phishing`, `SPRUCE/Spam`, `SPRUCE/Adult`, `SPRUCE/Sextortion`, `SPRUCE/Suspicious`
+  (left for review), `SPRUCE/Promotional` (one for each kind but Safe), `SPRUCE/Moved` and `SPRUCE/Moved back`. Also
+  `LABELS` in `settings.env`.
+- An email gets **one label for what it is**, changed when an admin answers it (Phishing to Spam swaps them; Safe takes it
+  off), on a re-check, on Release and on Undo. Labels are added in monitor mode too (an email that would be moved gets its
+  kind's label); a promotional email gets its label in monitor mode now as well (it was enforce mode only).
+- **Turning a label off takes it out of every watched mailbox:** Gmail removes it from every email that has it (the emails
+  stay where they are). The first mailboxes at once, the rest by the hourly job; the card shows how far it is. **Remove from
+  mailboxes** does it again for an off label, or for an old one.
+- **Changed defaults:** `SPRUCE/Moved` and `SPRUCE/Moved back` were always added, with a sub-label for what a moved email
+  was (`SPRUCE/Moved/Phishing`…): now off until turned on, and the kind labels replace the sub-labels. The ones already in
+  mailboxes stay until removed (Remove from mailboxes on the Moved row takes `SPRUCE/Moved` and its sub-labels). A
+  Suspicious label turned on before keeps `SPRUCE/Suspicious`, `SPRUCE/Adult` and now `SPRUCE/Sextortion` on until the
+  labels are changed. Settings → Policy → Suspicious mail keeps Ignore suspicious; its Label switch moved here.
+- **A move whose record failed is still found again** without `SPRUCE/Moved`: the email's claim is marked just before it is
+  moved, and if that mark can't be saved nothing is moved (tried again later).
+
 ## 0.6.265: Health → Answered by day
 
 Dashboard only: nothing judged differently (checks level 158), nothing to install (`installLevel` 14).

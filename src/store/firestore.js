@@ -123,10 +123,12 @@ class FirestoreStore {
             if (v && (v.state || 'done') === 'done') return { done: true };
             if (v && v.state === 'working' && now - v.at < leaseMs) return { busy: true };
             const tries = ((v && v.tries) || 0) + 1;
-            t.set(ref, { at: now, state: 'working', tries, expireAt: this.expiry(now) });
-            return { tries };
+            t.set(ref, Object.assign({ at: now, state: 'working', tries, expireAt: this.expiry(now) }, v && v.moving ? { moving: true } : {}));
+            return v && v.moving ? { tries, moving: true } : { tries };
         });
     }
+    // (0.6.266) An email about to be moved: noted on its claim, for a later try after a failed save (pipeline.js checkMessageNow).
+    async noteMoving(user, id) { await this.seenRef(user, id).set({ moving: true }, { merge: true }); }
     async unclaim(user, id) { await this.seenRef(user, id).set({ state: 'retry' }, { merge: true }); }
     async markSeen(user, id, extra = {}) { const at = Date.now(); await this.seenRef(user, id).set(Object.assign({ at, state: 'done', expireAt: this.expiry(at) }, extra), { merge: true }); }
     // (0.5.51) The emails with re-check hashes (seen markers with rx) delivered between sinceMs and untilMs,

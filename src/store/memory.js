@@ -49,9 +49,11 @@ class MemoryStore {
         if (v && v.state === 'done') return { done: true };
         if (v && v.state === 'working' && now - v.at < leaseMs) return { busy: true };
         const tries = ((v && v.tries) || 0) + 1;
-        this.setSeen(k, { at: now, state: 'working', tries });
-        return { tries };
+        this.setSeen(k, Object.assign({ at: now, state: 'working', tries }, v && v.moving ? { moving: true } : {}));
+        return v && v.moving ? { tries, moving: true } : { tries };
     }
+    // (0.6.266) An email about to be moved: noted on its claim (pipeline.js checkMessageNow, a later try after a failed save).
+    async noteMoving(user, id) { const v = this.seenIds.get(`${user}|${id}`); if (v) v.moving = true; else this.setSeen(`${user}|${id}`, { at: Date.now(), state: 'working', moving: true }); }
     async unclaim(user, id) { const v = this.seenIds.get(`${user}|${id}`); if (v) v.state = 'retry'; }
     async markSeen(user, id, extra = {}) {
         const k = `${user}|${id}`, v = this.seenIds.get(k);
