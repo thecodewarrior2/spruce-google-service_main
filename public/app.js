@@ -101,9 +101,30 @@
         unknown: ['Unknown', 'Left for review, not moved: something is worth a look, but neither the rules nor the AI is sure enough to call it phishing. Your answer decides'],
         promotional: ['Promotional', 'Marketing or subscribed mail (Gmail\'s Promotions category, or a one-click unsubscribe the sender signed): never moved for that; an admin answers it in Review → Promotional'],
         adult: ['Adult', 'Explicit sexual content (adult spam, an adult site\'s promotion): moved to Spam from outside, whatever the sender check says; left for review from inside'],
+        safe: ['Safe', 'An admin answered it Safe: a false alarm'],
         sextortion: ['Sextortion', 'Claims a compromising recording of its reader and demands payment: extortion, moved as phishing from outside; left for review from inside'] };
     const kindTag = (k) => (KIND[k] ? h('span', { class: `kind-tag ${k}`, title: KIND[k][1], text: KIND[k][0] }) : null);
-    const asKind = (m) => { const k = kindOf(m), a = (ACTION[m.action] || [m.action])[0]; return k === 'spam' ? `${a}: spam, not phishing` : k === 'phishing' && m.action !== 'flag' ? `${a}: phishing` : k === 'adult' ? `${a}: adult content` : k === 'sextortion' ? `${a}: sextortion` : a; };
+    // (0.6.263) What it came in as: the checks' verdict alone. The record's spam field is an admin's Spam answer (mark()); a spam
+    // verdict is trigger 'spam'. And what it is now: an admin's (or a moderator's) answer when there is one (Phishing, Spam,
+    // Safe; not Not sure, nor its reader moving it back), else what it came in as. Adult and sextortion keep their own label
+    // when the answer agrees (Spam, Phishing).
+    const originalKindOf = (m) => kindOf(m && m.kind === undefined && m.spam && m.trigger !== 'spam' ? Object.assign({}, m, { spam: false }) : m);
+    const answerKindOf = (m) => {
+        if (!m || !m.markedBy || m.unclear || (m.falseAlarm !== true && m.falseAlarm !== false)) return null;
+        const o = originalKindOf(m);
+        return m.falseAlarm ? 'safe' : m.spam ? (o === 'adult' ? 'adult' : 'spam') : (o === 'sextortion' ? 'sextortion' : 'phishing');
+    };
+    const currentKindOf = (m) => answerKindOf(m) || originalKindOf(m);
+    // The list's tag: the answer, marked as one, saying what it came in as.
+    const listKindTag = (m) => {
+        const a = answerKindOf(m), o = originalKindOf(m), t = kindTag(a || o);
+        if (!a || !t) return t;
+        t.classList.add('answered');
+        t.title = `Answered ${KIND[a][0]} by ${m.markedBy}${m.autoAnswered ? ' (automatically, from an earlier answer)' : ''}. It came in as ${o && KIND[o] ? KIND[o][0] : 'nothing found'}: the email's page shows what the checks found.`;
+        t.prepend(h('span', { class: 'answered-mark', 'aria-hidden': 'true', text: '✓ ' }));
+        return t;
+    };
+    const asKind = (m) => { const k = originalKindOf(m), a = (ACTION[m.action] || [m.action])[0]; return k === 'spam' ? `${a}: spam, not phishing` : k === 'phishing' && m.action !== 'flag' ? `${a}: phishing` : k === 'adult' ? `${a}: adult content` : k === 'sextortion' ? `${a}: sextortion` : a; };
     // (0.6.258) For mail left for review: where the AI and the rules disagree, said beside the Unknown tag.
     const aiOf = (m) => (!m ? null : typeof m.ai === 'number' ? m.ai : m.ai && typeof m.ai.probability === 'number' ? m.ai.probability : null);
     const disagreeNote = (m) => {
@@ -824,7 +845,7 @@
                 c.decision !== 'confirmed' ? h('label', { class: 'small' }, search, ' with Phishing, also search every watched mailbox for copies not recorded') : null,
                 c.decision === 'confirmed' ? h('button', { class: 'btn', type: 'button', onclick: postButton('/api/campaign/find', () => ({ key }), (o) => `Searched: ${num(o.found.found)} more found in ${num(o.found.searched)} of ${num(o.found.of)} mailboxes${o.found.moved ? `, ${num(o.found.moved)} moved` : ''}.`) }, 'Search every mailbox again') : null));
         if (!m) return h('section', { class: 'card' }, h('b', { text: c.label }), extra);
-        const g = Object.assign(groupOfRecords(list.length ? list : [m], key), { subject: m.subject || c.label, sender: m.sender, kind: kindOf(m), dmarc: (m.auth && m.auth.dmarc) || 'none',
+        const g = Object.assign(groupOfRecords(list.length ? list : [m], key), { subject: m.subject || c.label, sender: m.sender, kind: originalKindOf(m), dmarc: (m.auth && m.auth.dmarc) || 'none',
             signs: (m.signals || []).filter(x => x.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, 3).map(x => ({ text: x.text, weight: x.weight })) });
         const st = { queue: queueOfRecord(m), mode: mode || currentMode, single: true, picked: new Set(), groups: [g], open: 0 };
         reviewKeys = { p: () => act([g], 'phishing'), s: () => act([g], 'spam'), f: () => act([g], 'false-alarm'), i: () => act([g], 'unclear') };
@@ -996,7 +1017,7 @@
                 { name: '', get: m => box(m) },
                 // (0.6.204) Six columns that fit: who it was to is under the sender; where it is now beside what happened.
                 { name: 'Email', cls: 'trunc', sort: m => (m.subject || '').toLowerCase(), get: m => h('div', {}, h('div', { class: 'msg-subject', text: m.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: `${m.sender.name ? `${m.sender.name} · ` : ''}${m.sender.address}` }), h('div', { class: 'muted small', text: `to ${m.user}` })) },
-                { name: 'What happened, and where it is now', get: m => h('div', { class: 'what-happened' }, h('span', { class: 'kind-slot' }, kindTag(kindOf(m))), h('span', { class: 'wh-pills' }, actionPill(m), pill(stateOf(m)),
+                { name: 'What happened, and where it is now', get: m => h('div', { class: 'what-happened' }, h('span', { class: 'kind-slot' }, listKindTag(m)), h('span', { class: 'wh-pills' }, actionPill(m), pill(stateOf(m)),
                     m.recheck ? h('span', { class: 'found-later small' }, alertIcon(`Found after it was delivered (checked again ${when(m.recheck.at)})${m.recheck.clicked ? ': a link in it was clicked' : m.recheck.opened ? ': it had been opened' : ''}`), ' found later') : null)) },
                 { name: 'AI score', num: true, sort: m => (m.score || 0) * 1000 + (m.ai || 0), get: m => h('div', { class: 'scores' }, h('div', { text: `AI ${m.ai === null ? '–' : pct(m.ai)}` }), typeof m.aiSpam === 'number' ? h('div', { class: 'tech-only' }, h('div', { class: 'muted small', title: 'The AI\'s spam answer: how sure it is that this is a business\'s bulk marketing', text: `spam ${pct(m.aiSpam)}` })) : null, h('div', { class: 'muted small tech-only', text: `rules ${m.score === null || m.score === undefined ? '–' : m.score}` })) },
                 { name: 'When', sort: m => m.processedAt || 0, get: m => h('span', { class: 'nowrap', text: when(m.processedAt) }) }
@@ -1020,7 +1041,7 @@
         return { campaign: campaign || first.campaign || null, label: first.campaignLabel || '', count: list.length, keys: list.map(r => r.key).filter(Boolean),
             users: [...new Set(list.map(r => r.user).filter(Boolean))], senders: [...new Set(list.map(r => r.sender && r.sender.address).filter(Boolean))],
             subject: first.subject || '', sender: first.sender ? { name: first.sender.name || '', address: first.sender.address || '' } : null, firstAt, ai, score, inside: !!first.inside,
-            kind: kindOf(first), dmarc: dmarc || 'none',
+            kind: originalKindOf(first), dmarc: dmarc || 'none',
             signs: (first.signals || []).filter(x => x.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, 3).map(x => ({ text: x.text, weight: x.weight })) };
     }
     // The queue an email would be listed in, for the card's wording (QUEUES).
@@ -1531,7 +1552,7 @@
             h('div', { class: 'grid detail' },
                 h('div', { class: 'grid' },
                     h('section', { class: 'card' }, h('h2', { text: 'What happened' }),
-                        h('div', { class: `decision ${decisionClass}` }, h('b', { text: pasted ? (PASTED[m.action] || m.action) : m.state === 'released' ? (m.releasedByUser ? 'Moved back to the Inbox by the user' : `Moved back to the Inbox by ${m.releasedBy}`) : asKind(m) }), pasted || m.state === 'released' ? null : [kindTag(kindOf(m)), disagreeNote(m)], h('div', { text: m.state === 'released' ? `${when(m.releasedAt)}. It was moved because ${m.why}.` : m.why ? `Because ${m.why}.` : 'No sign of phishing from the checks or the AI.' }),
+                        h('div', { class: `decision ${decisionClass}` }, h('b', { text: pasted ? (PASTED[m.action] || m.action) : m.state === 'released' ? (m.releasedByUser ? 'Moved back to the Inbox by the user' : `Moved back to the Inbox by ${m.releasedBy}`) : asKind(m) }), pasted || m.state === 'released' ? null : [kindTag(originalKindOf(m)), disagreeNote(m)], h('div', { text: m.state === 'released' ? `${when(m.releasedAt)}. It was moved because ${m.why}.` : m.why ? `Because ${m.why}.` : 'No sign of phishing from the checks or the AI.' }),
                             rescueToCheck ? h('div', { text: m.trigger === 'ai' && !(m.score >= 5) ? 'The AI flagged it as phishing. Make sure it is safe, or confirm phishing and warn the user.' : 'The checks flagged it. Make sure it is safe, or confirm phishing and warn the user.' }) : null),
                         h('div', { class: 'small muted', text: `${verdictText} ${m.markedBy ? `(${m.markedBy})` : ''}`.trim() }),
                         // (0.6.32) A pasted email with a training rule's header the rule didn't match: why.
@@ -3730,7 +3751,7 @@
                     !m.spamSender && m.promoSpam ? [' ', h('a', { class: 'list-label spam small-label', href: '#/allowlist', title: `${m.promoSpam} is on Settings → Sender lists → Promotional senders sent to Spam`, text: 'Promotional, to Spam' })] : null,
                     h('br'), 'To ', shortList(users, `Who received "${m.subject || 'this email'}"`, { copy: true, describe: (k) => `${num(k)} people in your organization received a copy${g.keys.length > 1 ? `; ${num(g.keys.length)} copies wait for review` : ''}.` }),
                     g.senders.length > 1 ? [h('br'), `From ${num(g.senders.length)} addresses: `, shortList(g.senders, 'Who sent it', { copy: true, describe: (k) => `The copies came from ${num(k)} sender addresses.` })] : null,
-                    h('div', { class: 'rv-verdict' }, kindTag(kindOf(m)), h('b', { text: asKind(m) }), disagreeNote(m)),
+                    h('div', { class: 'rv-verdict' }, kindTag(originalKindOf(m)), h('b', { text: asKind(m) }), disagreeNote(m)),
                     m.why ? h('p', { class: 'rv-why' }, h('b', { text: 'Why it was flagged: ' }), `${m.why}.`) : null,
                     // (0.6.92) Answered already (an email opened from Mail, a campaign): said here; any answer can still be changed.
                     m.markedBy || m.userReported || m.falseAlarm != null ? h('div', { class: 'rv-answered', text: answerStatus(m) }) : null),

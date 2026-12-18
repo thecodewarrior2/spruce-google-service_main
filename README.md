@@ -223,7 +223,10 @@ AI alone: Suspicious). Moved back, both come off and it gets `SPRUCE/Moved back`
 list); **Unknown** (grey) for mail left for review as suspicious, until it is answered; Spam, Adult, Sextortion and
 Promotional as before. Beside Unknown, a note says when the AI and the rules disagree ("The AI reads it as genuine (1%);
 the rules found 4 points."). The judging is unchanged. (0.6.260: Review's list rows too, which still said Phishing
-until then; Review's Kind filter has Unknown.)
+until then; Review's Kind filter has Unknown.) (0.6.263) Once an admin or a moderator has answered it, Mail → Emails shows
+the answer instead, with a check mark: ✓ Phishing, ✓ Spam or ✓ **Safe** (green); its tooltip says what it came in as.
+The email's own page keeps what it came in as, with the answer under it. Not sure, and its reader moving it back,
+change nothing.
 
 It also looks things up (`src/intel/`; `docs/PRIVACY.md` says exactly what is sent where):
 

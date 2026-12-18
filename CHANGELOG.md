@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.263: Mail → Emails shows an admin's answer; the email's page what it came in as
+
+Only the dashboard changes (checks level 158 and `installLevel` 14 stay).
+
+- **An answered email's tag is the answer.** Answered Phishing, Spam or Safe (a false alarm), its row in Mail → Emails
+  says ✓ Phishing, ✓ Spam or ✓ Safe (new, green), and its tooltip who answered and what it came in as. Before, the tag
+  stayed what the checks said (an Unknown answered Phishing still said Unknown; one answered Safe still said Phishing).
+  Not sure, and its reader moving it back, change nothing. Adult and sextortion keep their own label when the answer
+  agrees.
+- **The email's page shows what it came in as**: its tag (at the top and beside the verdict) and the verdict's words are
+  the checks' alone, with "Answered … by …" under them. A Spam answer used to turn its tags into Spam there too, as the
+  record's spam field is the answer's (a spam verdict is `trigger: 'spam'`).
+- The list's rows now carry who answered (`markedBy`, `autoAnswered`), which the tag needs.
+
 ## 0.6.262: Worker capacity's button says what it does
 
 Only the dashboard changes (checks level 158 and `installLevel` 14 stay).

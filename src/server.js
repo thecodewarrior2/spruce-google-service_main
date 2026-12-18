@@ -91,6 +91,8 @@ const MAILBOXES_KEPT_MS = 60 * 1000;
 // beyond the subject (which can be turned off: STORE_SUBJECTS); an email's own page reads the whole record.
 const brief = (r) => ({ key: r.key, user: r.user, processedAt: r.processedAt, sender: r.sender, subject: r.subject, campaign: r.campaign,
     status: r.status, score: r.score, ai: r.ai ? Math.round((r.ai.probability || 0) * 1000) / 1000 : null, aiSpam: r.ai && typeof r.ai.spam === 'number' ? Math.round(r.ai.spam * 1000) / 1000 : null, action: r.action, trigger: r.trigger, state: r.state, mode: r.mode || null, movedAt: r.movedAt || null, spam: !!r.spam, adult: r.adult || undefined, releasedByUser: !!r.releasedByUser, falseAlarm: r.falseAlarm, unclear: !!r.unclear,
+    // (0.6.263) who answered it (an admin or a moderator), so the list's tag shows the answer, not only the verdict
+    markedBy: r.markedBy || null, autoAnswered: r.autoAnswered ? true : undefined,
     // (0.6.60) reported by its reader with Gmail's Report phishing (Settings → User reports)
     userReported: r.userReported ? { at: r.userReported.at || null } : undefined,
     // found after delivery (0.5.35): the Messages list marks it
