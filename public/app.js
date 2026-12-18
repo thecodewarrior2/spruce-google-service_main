@@ -3604,7 +3604,7 @@
             box,
             chips('Sender check', 'dmarc', [['any', 'Any'], ['pass', 'Passed ✓'], ['fail', 'Failed ✗'], ['none', 'None']]),
             chips('AI score', 'ai', [['any', 'Any'], ['low', 'Under 50%'], ['mid', `50–${Math.round(aiThreshold * 100) - 1}%`], ['high', `${pct(aiThreshold)}+`]]),
-            chips('Kind', 'kind', [['any', 'Any'], ['phishing', 'Phishing'], ['spam', 'Spam']]),
+            chips('Kind', 'kind', [['any', 'Any'], ['phishing', 'Phishing'], ['unknown', 'Unknown'], ['spam', 'Spam']]),
             h('div', { class: 'rv-filter-foot' },
                 h('span', { class: 'grow small', text: filtering ? `Showing ${num(emails)} email${emails === 1 ? '' : 's'} in ${num(visible.length)} item${visible.length === 1 ? '' : 's'}${F.q.trim() ? ` matching "${F.q.trim()}"` : ''}, of ${num(st.groups.length)}.` : `${num(st.groups.length)} item${st.groups.length === 1 ? '' : 's'}. Click a sender's ⌕ to see only their mail.` }),
                 tickAll, clear));

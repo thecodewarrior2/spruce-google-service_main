@@ -634,14 +634,15 @@
             subject: g.subject, sender: g.sender, firstAt: g.firstAt, ai: g.ai, score: g.score, inside: g.inside, kind: g.kind, signs: g.signs, dmarc: g.dmarc || 'none' }));
     }
     // (0.6.27) What the service took an email for, in one word for the dashboard: 'spam' (moved or to be moved as spam:
-    // trigger 'spam', or an admin's "Spam" answer), 'phishing' (moved, to be moved or flagged on the rules or the AI),
-    // or null (nothing found); (0.6.158) 'adult' or 'sextortion' first (src/adult.js).
+    // trigger 'spam', or an admin's "Spam" answer), 'phishing' (moved or to be moved on the rules, the AI or a list),
+    // 'unknown' (left for review as suspicious: 0.6.260), or null (nothing found); (0.6.158) 'adult' or 'sextortion' first (src/adult.js).
     function verdictKind(r) {
         if (!r) return null;
         if (isAdult(r)) return r.adult;   // (0.6.158) 'adult' or 'sextortion': their own label
         if (r.spam || r.trigger === 'spam') return 'spam';
         if (isPromo(r)) return 'promotional';
-        return ['move', 'would-move', 'flag'].includes(r.action) ? 'phishing' : null;
+        // (0.6.260) Suspicious (flag): 'unknown', as the dashboard's own kindOf (0.6.258); this one fed Review's list rows.
+        return ['move', 'would-move'].includes(r.action) ? 'phishing' : r.action === 'flag' ? 'unknown' : null;
     }
     // (0.6.52) Review → Promotional: the waiting promotional emails, one item per company (the From address's organization),
     // most emails first: its keys (at most REVIEW_GROUP_MAX), recipients, sending addresses, a few subjects, the signs, and

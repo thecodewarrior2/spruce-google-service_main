@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.260: Review's list rows say Unknown too
+
+Dashboard only: nothing changes how email is judged (checks level 158 stays).
+
+- **The tag on Review's list rows matches the card.** 0.6.258 tagged suspicious mail (left for review, not moved)
+  Unknown on the email's card and page, but the row above it, whose tag the server works out, still said Phishing: a
+  shop's sale email the AI read as 0% phishing and 99% spam showed Phishing on its row and Unknown in its card. The
+  server's tag now follows the same rule: Phishing only for mail moved or that would be, Unknown for suspicious mail.
+- **Review's Kind filter has Unknown** beside Phishing and Spam, so suspicious mail can be listed on its own (before, it
+  was listed under Phishing).
+
 ## 0.6.259: Mail → Emails: the tags line up
 
 Dashboard only: nothing changes how email is judged (checks level 158 stays).
