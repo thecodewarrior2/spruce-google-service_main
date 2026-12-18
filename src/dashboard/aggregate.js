@@ -723,5 +723,21 @@
         }
         return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
     }
-    return { answeredByDay, answeredCsv, DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, csvCell, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
+    // (0.6.268) Mail → Moved back: the emails readers took back themselves, so an admin can check them (a reader who rescued
+    // real phishing may be about to click it). kind 'released': the service moved it, its reader moved it back to the Inbox;
+    // 'placed': the checks flagged it and its reader put it in the Inbox themselves (out of Spam or another folder), so it was
+    // never moved. risk: 'high' (the AI moved it as phishing, or the rules scored 5 or more), 'spam' (moved as spam), 'low'.
+    // answer: what an admin or moderator answered since ('phishing', 'spam', 'safe', 'unclear'), or null: still to check.
+    // show: 'open' (default: not answered yet) or 'all'. Newest first, the unanswered high-risk ones on top.
+    function movedBack(records, { show = 'open' } = {}) {
+        const answerOf = (r) => (r.unclear ? 'unclear' : r.markedBy ? (r.falseAlarm === true ? 'safe' : r.spam ? 'spam' : 'phishing') : null);
+        const riskOf = (r) => ((r.trigger === 'ai' && !r.spam) || (Number(r.score) || 0) >= 5 ? 'high' : r.trigger === 'spam' ? 'spam' : 'low');
+        const all = records.filter(r => (r.state === 'released' && r.releasedByUser) || (r.userPlaced && r.state !== 'moved'))
+            .map(r => ({ r, kind: r.state === 'released' && r.releasedByUser ? 'released' : 'placed', risk: riskOf(r), answer: answerOf(r),
+                at: Number(r.releasedAt) || Number(r.processedAt) || 0 }));
+        const open = all.filter(x => !x.answer);
+        const list = (show === 'all' ? all : open).sort((a, b) => ((!b.answer && b.risk === 'high') - (!a.answer && a.risk === 'high')) || b.at - a.at);
+        return { total: all.length, open: open.length, openHigh: open.filter(x => x.risk === 'high').length, list };
+    }
+    return { movedBack, answeredByDay, answeredCsv, DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, csvCell, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
 });

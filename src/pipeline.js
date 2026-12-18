@@ -54,6 +54,10 @@ const BRAND_SENDERS_MAX = 500;
 // (0.6.52) Promotional senders an admin chose to keep (Review → Promotional → Keep): at most this many companies.
 const PROMO_KEPT_MAX = 3000;
 const LEARNED_PHONES_MAX = 1000;   // (0.6.199) numbers learned from safe answers, at most
+// (0.6.267) Numbers learned from a company's own mail: a toll-free number in its clean, confirmed mail on PHONE_SIGHT_DAYS
+// different days at least PHONE_SIGHT_SPAN apart (state phoneSightings, at most PHONE_SIGHTINGS_MAX numbers being counted).
+// A Phishing or Spam answer on the company's email stops it for PHONE_BLOCK_MS; a flagged email from it starts its count over.
+const PHONE_SIGHT_DAYS = 3, PHONE_SIGHT_SPAN = 7 * DAY, PHONE_SIGHTINGS_MAX = 3000, PHONE_BLOCK_MS = 30 * DAY;
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
 const BRAKE_OFF_DAYS = 60;   // (0.6.222) days in enforce mode recommended before the brake is turned off (a recommendation)
@@ -570,6 +574,7 @@ class Service {
         // (0.6.76) Sender standing: clean mail's counts and profiles, added up and written with the day's counters; and each
         // sender's standing as read, for STANDING_CACHE_MS.
         this.standingBuf = new Map(); this.standingCache = new Map();
+        this.phoneBuf = new Map(); this.phoneResets = new Set();   // (0.6.267) phone numbers seen in a company's own mail
         // (0.6.85) Campaign copies counted here and not yet written, and the shared counts as read (COPY_CACHE_MS).
         this.copyBuf = new Map(); this.copyParts = new Map();
         this._correspondents = null; this._correspondentsP = null; this.correspondentCache = new Map();
@@ -652,6 +657,7 @@ class Service {
     }
     async flushStats() {
         await this.flushStanding().catch((e) => this.log.error('sender standing:', e));
+        await this.flushPhones().catch((e) => this.log.error('phone numbers seen:', e));
         await this.flushCopies().catch((e) => this.log.error('campaign copies:', e));
         if (!this.statBuf.size) return;
         const buf = this.statBuf;
@@ -1313,7 +1319,7 @@ class Service {
         const builtIn = [...require('./engine/phones').KNOWN].map(([number, label]) => ({ number, label, builtIn: true }));
         const learned = (await this.store.getState('learnedPhones')) || {};
         return { list: Object.entries(all).map(([number, v]) => ({ number, label: v.label, by: v.by, at: v.at })).sort((a, b) => (b.at || 0) - (a.at || 0)), builtIn,
-            learned: Object.entries(learned).map(([id, v]) => ({ id, number: v.number, domain: v.domain, by: v.by, at: v.at, key: v.key || null })).sort((a, b) => (b.at || 0) - (a.at || 0)) };
+            learned: Object.entries(learned).map(([id, v]) => ({ id, number: v.number, domain: v.domain, by: v.by, at: v.at, key: v.key || null, from: v.from || 'answer', days: v.days || null, since: v.since || null })).sort((a, b) => (b.at || 0) - (a.at || 0)) };
     }
     // (0.6.199) Numbers learned from safe answers (state learnedPhones: "number@domain" → { number, domain, by, at, key }): a
     // "call this number" email marked safe, from an outside company's own domain Gmail confirmed, teaches its toll-free
@@ -1346,13 +1352,22 @@ class Service {
         return added;
     }
     // Taken off: Undo, an admin's Remove, or a Phishing or Spam answer on mail from that domain giving the number.
-    async forgetLearnedPhones(ids, by, why = '') {
+    async forgetLearnedPhones(ids, by, why = '', { block = true } = {}) {
         const all = Object.assign({}, (await this.store.getState('learnedPhones')) || {});
         const gone = (ids || []).filter(id => all[id]);
         if (!gone.length) return { error: 'That number isn\'t on the list.', status: 404 };
+        const fromMail = gone.filter(id => all[id].from === 'mail');
         for (const id of gone) delete all[id];
         await this.store.setState('learnedPhones', all);
         this._learnedPhones = null;
+        // (0.6.267) A number learned from a company's own mail and removed isn't learned from its mail again (a Phishing or
+        // Spam answer instead stops its domain for PHONE_BLOCK_MS: blockPhonesOf).
+        if (block && fromMail.length) {
+            const st = (await this.store.getState('phoneSightings')) || {};
+            const seen = Object.assign({}, st.seen || {}), blocked = Object.assign({}, st.blocked || {});
+            for (const id of fromMail) { blocked[id] = true; delete seen[id]; }
+            await this.store.setState('phoneSightings', { seen, blocked });
+        }
         if (why) await this.store.addEvent({ kind: 'settings', text: `${by} ${why}: ${gone.map(id => id.replace('@', ' from ')).join(', ')}.` });
         return { ok: true, removed: gone };
     }
@@ -1364,6 +1379,84 @@ class Service {
         const all = (await this.store.getState('learnedPhones')) || {};
         if (!ids.some(id => all[id])) return null;
         return this.forgetLearnedPhones(ids, by, 'answered Phishing or Spam on an email giving a number learned from a safe answer, so it was taken off');
+    }
+    // (0.6.267) Numbers learned from a company's own mail. A clean email from an outside company's own domain that Gmail
+    // confirmed (the same senders a safe answer teaches: src/engine/phones.js learnablePhones) notes the toll-free numbers it
+    // gives, once a day each; on PHONE_SIGHT_DAYS days at least PHONE_SIGHT_SPAN apart, a number is learned as that domain's
+    // own (learnedPhones, from: 'mail'), and counts only in that domain's confirmed mail. Never from a personal account, a
+    // platform or payment service, mail from inside or forwarded, or a number the FTC's or FCC's complaints named.
+    async notePhoneSightings(facts, result, { relay = false, now, day }) {
+        if (relay || !result || result.inside || result.status !== 'clean' || !result.verified || !facts.auth || facts.auth.dmarc !== 'pass') return;
+        const P = require('./engine/phones');
+        const domain = ST.senderDomain(spruce.load(), facts, this.cfg.orgDomains);
+        if (!domain || isPlatformDomain(facts.senderAddress) || require('./engine/callback').PAY_SERVICES.has(domain)) return;
+        let numbers = P.numbersIn(`${facts.subject || ''}\n${String(facts.visibleText || '').slice(0, 20000)}`).filter(n => P.tollFree(n) && !P.KNOWN.has(n));
+        if (!numbers.length) return;
+        const [known, learned, reported] = await Promise.all([this.knownPhonesMap(), this.learnedPhonesMap(), this.reportedLookup()]);
+        numbers = numbers.filter(n => !known.has(n) && !(learned.get(n) || []).includes(domain) && !(typeof reported === 'function' && reported(n)));
+        for (const n of numbers.slice(0, 5)) {
+            const id = `${n}@${domain}`;
+            if (!this.phoneBuf.has(`${id}|${day}`)) this.phoneBuf.set(`${id}|${day}`, { id, number: n, domain, day, at: now });
+        }
+        if (!this.statFlushMs || this.phoneBuf.size >= 500) await this.flushPhones();
+    }
+    // A flagged email from a company starts its numbers' count over.
+    async notePhoneFlag(facts) {
+        const domain = ST.senderDomain(spruce.load(), facts, this.cfg.orgDomains);
+        if (!domain) return;
+        this.phoneResets.add(domain);
+        if (!this.statFlushMs) await this.flushPhones();
+    }
+    async flushPhones() {
+        if (!this.phoneBuf.size && !this.phoneResets.size) return;
+        const buf = [...this.phoneBuf.values()], resets = this.phoneResets;
+        this.phoneBuf = new Map(); this.phoneResets = new Set();
+        const now = this.now();
+        const st = (await this.store.getState('phoneSightings')) || {};
+        const seen = Object.assign({}, st.seen || {}), blocked = Object.assign({}, st.blocked || {});
+        for (const k of Object.keys(blocked)) if (blocked[k] !== true && !(blocked[k] > now)) delete blocked[k];
+        for (const k of Object.keys(seen)) if (resets.has(seen[k].domain)) delete seen[k];
+        for (const b of buf) {
+            if (resets.has(b.domain) || blocked[b.domain] || blocked[b.id]) continue;
+            const e = seen[b.id] || { number: b.number, domain: b.domain, days: [], first: b.at };
+            if (!e.days.includes(b.day)) e.days = [...e.days, b.day].slice(-10);
+            e.first = Math.min(e.first || b.at, b.at); e.last = Math.max(e.last || 0, b.at);
+            seen[b.id] = e;
+        }
+        // Ready: learned, and no longer counted.
+        const ready = Object.entries(seen).filter(([, e]) => e.days.length >= PHONE_SIGHT_DAYS && e.last - e.first >= PHONE_SIGHT_SPAN);
+        const added = [];
+        if (ready.length) {
+            const all = Object.assign({}, (await this.store.getState('learnedPhones')) || {});
+            for (const [id, e] of ready) {
+                delete seen[id];
+                if (all[id]) continue;
+                if (Object.keys(all).length >= LEARNED_PHONES_MAX) break;
+                all[id] = { number: e.number, domain: e.domain, by: 'its own mail', from: 'mail', days: e.days.length, since: e.first, at: now, key: null };
+                added.push(all[id]);
+            }
+            if (added.length) { await this.store.setState('learnedPhones', all); this._learnedPhones = null; }
+        }
+        const keys = Object.keys(seen);
+        if (keys.length > PHONE_SIGHTINGS_MAX) for (const k of keys.sort((a, b) => (seen[a].last || 0) - (seen[b].last || 0)).slice(0, keys.length - PHONE_SIGHTINGS_MAX)) delete seen[k];
+        await this.store.setState('phoneSightings', { seen, blocked });
+        for (const x of added) await this.store.addEvent({ kind: 'settings', text: `A toll-free number in ${x.domain}'s own mail (confirmed by Gmail, nothing flagged, on ${x.days} days over ${Math.round((now - x.since) / DAY)} days) was learned as ${x.domain}'s own: ${require('./engine/phones').shown(x.number)} (Settings → Sender lists → Known phone numbers).` });
+        return added;
+    }
+    // A Phishing or Spam answer on a company's email: its numbers learned from its mail are taken off, and none is counted or
+    // learned from its mail for PHONE_BLOCK_MS.
+    async blockPhonesOf(rec, by) {
+        const domain = ST.senderDomain(spruce.load(), { senderAddress: rec && rec.sender && rec.sender.address }, this.cfg.orgDomains);
+        if (!domain) return null;
+        await this.flushPhones();
+        const st = (await this.store.getState('phoneSightings')) || {};
+        const seen = Object.assign({}, st.seen || {}), blocked = Object.assign({}, st.blocked || {});
+        for (const k of Object.keys(seen)) if (seen[k].domain === domain) delete seen[k];
+        if (blocked[domain] !== true) blocked[domain] = this.now() + PHONE_BLOCK_MS;
+        await this.store.setState('phoneSightings', { seen, blocked });
+        const all = (await this.store.getState('learnedPhones')) || {};
+        const ids = Object.keys(all).filter(id => all[id] && all[id].from === 'mail' && all[id].domain === domain);
+        return ids.length ? this.forgetLearnedPhones(ids, by, `answered Phishing or Spam on an email from ${domain}, so the numbers learned from its own mail were taken off`, { block: false }) : null;
     }
     async addKnownPhone(number, label, by) {
         const n = require('./engine/phones').normalize(number);
@@ -1835,6 +1928,9 @@ class Service {
             if (learned) decision = learned.action === 'move' && await this.brakeOn(now) ? Object.assign({}, learned, { action: 'would-move', why: `${learned.why}; the brake is on, so it was left in the Inbox` }) : learned;
         }
         if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.learnStanding(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('sender standing:', e));
+        // (0.6.267) Toll-free numbers in a company's own clean mail (learned after several days); a flagged email starts over.
+        if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.notePhoneSightings(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('phone numbers seen:', e));
+        else if (!relay && decision.action !== 'none' && decision.action !== 'promo') await this.notePhoneFlag(facts).catch((e) => this.log.error('phone numbers seen:', e));
         if (decision.action === 'none') {
             await this.noteShadow(user, msg, facts, result, 'none');
             return this.withIndex({ user, messageId: msg.id, action: 'none', status: result.status, ai: result.ai && result.ai.probability }, msg, facts, result);
@@ -3637,8 +3733,8 @@ class Service {
         // (0.6.222) One the AI alone moved as phishing: an alert too (its reader may be about to click it).
         const aiPhish = rec.trigger === 'ai';
         const aiPct = rec.ai && typeof rec.ai.probability === 'number' ? ` (${Math.round(rec.ai.probability * 100)}%)` : '';
-        const text = strong ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the checks flagged it (score ${rec.score}). Make sure it's safe, or mark it phishing and warn them.`
-                   : aiPhish ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the AI flagged it as phishing${aiPct}. Make sure it's safe, or mark it phishing and warn them.`
+        const text = strong ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the checks flagged it (score ${rec.score}). Make sure it's safe (Mail → Moved back), or mark it phishing and warn them.`
+                   : aiPhish ? `${user} moved an email from ${rec.sender.address} back to the Inbox, though the AI flagged it as phishing${aiPct}. Make sure it's safe (Mail → Moved back), or mark it phishing and warn them.`
                             : `${user} moved an email from ${rec.sender.address} back to the Inbox (counted as a false alarm).`;
         if (strong || aiPhish) await this.alert('user-release', text, { user, key });
         else await this.store.addEvent({ kind: 'user-release', user, key, text });
@@ -3675,6 +3771,7 @@ class Service {
         let phonesLearned = [];
         if (falseAlarm && !noRemember) phonesLearned = await this.learnPhones(rec, by).catch(e => { this.log.error('learned phones:', e); return []; });
         if (!falseAlarm) await this.unlearnPhonesOf(rec, by).catch(e => this.log.error('learned phones:', e));
+        if (!falseAlarm) await this.blockPhonesOf(rec, by).catch(e => this.log.error('learned phones:', e));   // (0.6.267)
         let staffSenderAdded = null;
         if (falseAlarm && !noRemember) {
             const sn = (rec.signals || []).find(x => x && x.kind === 'inside-name-mismatch' && x.address);
@@ -3727,7 +3824,10 @@ class Service {
         if (!falseAlarm && move) {
             await this.refreshPolicy();
             const as = spam ? 'spam' : 'phishing';
-            moved = this.cfg.mode !== 'enforce' ? 'monitor' : rec.state !== 'inbox' || rec.action === 'move' ? 'not-in-inbox' : await this.moveRecord(out, by, `confirmed it as ${as}`, as);
+            // (0.6.268) Also one its reader moved back to the Inbox themselves (Mail → Moved back): an admin's Phishing or Spam
+            // answer moves it out again. One an admin moved back stays (that admin's decision stands).
+            const inInbox = (rec.state === 'inbox' && rec.action !== 'move') || (rec.state === 'released' && !!rec.releasedByUser);
+            moved = this.cfg.mode !== 'enforce' ? 'monitor' : !inInbox ? 'not-in-inbox' : await this.moveRecord(out, by, `confirmed it as ${as}`, as);
             if (moved === 'moved') {
                 out = await this.store.getRecord(key);
                 if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as}${out.takeover ? ' (from a real account that was taken over)' : ''} and moved it to Spam.` });
@@ -3750,6 +3850,10 @@ class Service {
             if (u.state === 'inbox' && rec.state === 'moved') {
                 await this.gmail.modify(rec.user, rec.messageId, ['INBOX'], ['SPAM', ...await this.movedLabelsOff(rec.user)]);
                 await this.store.updateRecord(key, { state: 'inbox', movedAt: null });
+            } else if (u.state === 'released' && rec.state === 'moved' && rec.releasedByUser) {
+                // (0.6.268) An answer that moved out again an email its reader had moved back: back where its reader put it.
+                await this.gmail.modify(rec.user, rec.messageId, ['INBOX'], ['SPAM', ...await this.movedLabelsOff(rec.user)]);
+                await this.store.updateRecord(key, { state: 'released', movedAt: null });
             } else if (u.state === 'moved' && rec.state === 'released' && rec.releasedBy === u.by) {
                 const r = await this.store.getRecord(key);
                 await this.moveRecord(r, by, 'undid an answer');

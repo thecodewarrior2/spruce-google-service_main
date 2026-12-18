@@ -53,7 +53,8 @@ const isCallback = (s) => !!s && (/^callback-/.test(String(s.kind || '')) || (!s
 
 // Changes the signals in place, once the other checks have given theirs. o: { subject, bodyText, attachmentText,
 // pictureText, known: Map(number → label) of your admins' (Settings), reported: (number) → { ftc, fcc, count, days } or null (the FTC's and the FCC's complaints),
-// (0.6.199) learned: Map(number → [domains]) learned from safe answers (learnablePhones), senderDomain: the sender's
+// (0.6.199) learned: Map(number → [domains]) learned from safe answers (learnablePhones) or, since 0.6.267, from the
+// company's own clean mail (src/pipeline.js notePhoneSightings), senderDomain: the sender's
 // registrable domain (src/standing.js senderDomain), verified: Gmail confirmed the sender }. A learned number is known only
 // in mail its own domain sends, confirmed: a number learned from one sender never vouches for it in anyone else's mail.
 function phoneContext(signals, o = {}) {
@@ -62,7 +63,7 @@ function phoneContext(signals, o = {}) {
     const numbers = numbersIn(`${o.subject || ''}\n${String(o.bodyText || '').slice(0, 20000)}\n${String(o.attachmentText || '').slice(0, 4000)}\n${String(o.pictureText || '').slice(0, 4000)}`);
     if (!numbers.length) return;
     const own = (n) => !!(o.verified && o.senderDomain && o.learned && typeof o.learned.get === 'function' && (o.learned.get(n) || []).includes(o.senderDomain));
-    const labelOf = (n) => (o.known && typeof o.known.get === 'function' && o.known.get(n)) || KNOWN.get(n) || (own(n) ? `${o.senderDomain}'s own, learned from a safe answer` : null);
+    const labelOf = (n) => (o.known && typeof o.known.get === 'function' && o.known.get(n)) || KNOWN.get(n) || (own(n) ? `${o.senderDomain}'s own, learned from its mail or a safe answer` : null);
     const known = numbers.filter(n => labelOf(n));
     // What the email asks the reader to call, for the record (an admin can add a number from the email's page).
     // (next to the first callback sign: a record keeps the first 20 signs, and learning reads this one from it)

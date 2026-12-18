@@ -2459,11 +2459,11 @@
                     h('td', {}, h('button', { class: 'btn sm', type: 'button', onclick: remove(x.number) }, 'Remove')))))))
                 : h('p', { class: 'muted', text: 'None added yet.' }),
             h('div', { class: 'actions' }, number, label, add),
-            h('h3', { text: 'Learned from safe answers' }),
-            h('p', { class: 'small muted', text: 'A "call this number" email marked safe, from a company\'s own domain that Gmail confirmed, teaches its toll-free numbers as that company\'s. Each counts only in that company\'s own confirmed mail, never in anyone else\'s. Not learned from personal accounts, payment services or platforms where someone else writes part of the email, mail from inside, or a number reported to the FTC; local numbers are never learned (add them above). Undo, a Phishing or Spam answer on that company\'s email giving the number, or Remove takes one off.' }),
+            h('h3', { text: 'Learned' }),
+            h('p', { class: 'small muted', text: 'Toll-free numbers learned as a company\'s own, two ways: from a "call this number" email marked safe, and (since 0.6.267) from the company\'s own mail, when the same number is in its clean mail on 3 different days at least a week apart and nothing from it was flagged in between. Only from a company\'s own domain that Gmail confirmed; each counts only in that company\'s own confirmed mail, never in anyone else\'s. Never from personal accounts, payment services or platforms where someone else writes part of the email, mail from inside, or a number reported to the FTC or FCC; local numbers are never learned (add them above). A Phishing or Spam answer on that company\'s email takes its numbers off (and stops learning from its mail for 30 days); Undo or Remove takes one off, and a number removed isn\'t learned from that company\'s mail again.' }),
             (d.learned || []).length ? h('div', { class: 'table-wrap row-cards' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Company domain', 'Learned', ''].map(t => h('th', { text: t })))),
                 h('tbody', {}, d.learned.map(x => h('tr', {}, h('td', { 'data-label': 'Number', text: phoneShown(x.number) }), h('td', { 'data-label': 'Company domain', text: x.domain }),
-                    h('td', { 'data-label': 'Learned', class: 'small' }, `${x.by || ''}${x.at ? `, ${when(x.at)}` : ''}${x.key ? ' ' : ''}`, x.key ? h('a', { href: `#/message?${q({ key: x.key })}`, text: '(the email)' }) : null),
+                    h('td', { 'data-label': 'Learned', class: 'small' }, x.from === 'mail' ? `from its own mail${x.days ? ` (on ${x.days} days)` : ''}${x.at ? `, ${when(x.at)}` : ''}` : `${x.by || ''}${x.at ? `, ${when(x.at)}` : ''}${x.key ? ' ' : ''}`, x.key ? h('a', { href: `#/message?${q({ key: x.key })}`, text: '(the email)' }) : null),
                     h('td', {}, h('button', { class: 'btn sm', type: 'button', onclick: async () => {
                         if (!window.confirm(`Remove ${phoneShown(x.number)} (${x.domain})? Its "call this number" emails are counted again.`)) return;
                         try { await api('/api/known-phones', { method: 'POST', body: { forget: x.id } }); toast('Removed.'); render(); } catch (e) { toast(e.message, { error: true }); }
@@ -3746,7 +3746,8 @@
                     return h('div', { class: 'alert warning' }, h('div', { class: 'grow' }, h('b', { text: `${num(olderWaiting)} item${olderWaiting === 1 ? '' : 's'} from before the last ${days} days still wait${olderWaiting === 1 ? 's' : ''} for an answer.` }), ' The menu counts the period you pick.'),
                         h('button', { class: 'btn', type: 'button', onclick: () => { days = longest; try { localStorage.setItem('spruce.days', String(longest)); } catch (e) { /* not kept */ } reviewStates = {}; pendingAt = 0; pendingSeen = false; refreshPending(); go(olderMovedWaiting || !olderWaiting ? '#/review' : '#/review?queue=suspicious'); render(); } }, `Show the last ${longest} days`));
                 })(),
-                h('div', { class: 'actions' }, queue === 'moved' ? h('a', { class: 'btn', href: '#/readiness' }, 'See Readiness') : h('a', { class: 'btn', href: '#/health' }, 'See Model health'),
+                // (0.6.268) Only Look again (See Readiness and See Model health are in Health's menu).
+                h('div', { class: 'actions' },
                     h('a', { class: 'btn', href: `#/review?${q(queue === 'moved' ? { restart: '1' } : { queue, restart: '1' })}` }, 'Look again'))];
         }
         // The open item: its first copy nobody has reviewed meanwhile (another admin, or Messages).
@@ -5249,6 +5250,56 @@
         return h('div', { class: 'renew' }, button, status);
     }
 
+    // --- Mail → Moved back (0.6.268) -----------------------------------------------------------------
+    // The emails readers took back to the Inbox themselves (out of Spam, or flagged mail they put there), so an admin can check
+    // them: a reader who rescued real phishing may be about to click it. Not answered yet by default, the risky ones on top;
+    // the same answers as Review, several at once (Phishing or Spam moves it back to the Spam folder in enforce mode).
+    const MB_RISK = { high: ['Risky', 'flag', 'The AI moved it as phishing, or the rules scored it 5 or more'], spam: ['Spam', 'promo', 'It was moved as spam'], low: ['Low', 'inbox', 'A low score: likely a false alarm'] };
+    const MB_ANSWER = { phishing: 'Answered Phishing', spam: 'Answered Spam', safe: 'Answered Safe', unclear: 'Answered Not sure' };
+    async function movedBack(params) {
+        const show = params.get('show') === 'all' ? 'all' : 'open';
+        const d = await api(`/api/moved-back?days=${days}&show=${show}`);
+        const selected = new Set(), boxes = [];
+        const count = h('b', { text: '' });
+        const bulkBar = h('div', { class: 'bulk-bar card', hidden: true });
+        const changed = () => { bulkBar.hidden = !selected.size; count.textContent = `${num(selected.size)} selected`; };
+        pageBusy = () => selected.size > 0;
+        const box = (m) => {
+            const c = h('input', { type: 'checkbox', 'aria-label': `Select the email from ${m.sender.address} to ${m.user}` });
+            c.addEventListener('click', (e) => { e.stopPropagation(); if (c.checked) selected.add(m.key); else selected.delete(m.key); changed(); });
+            c.addEventListener('keydown', (e) => e.stopPropagation());
+            boxes.push([m, c]);
+            return c;
+        };
+        const all = h('input', { type: 'checkbox', 'aria-label': 'Select every email listed' });
+        all.addEventListener('change', () => { for (const [m, c] of boxes) { c.checked = all.checked; if (all.checked) selected.add(m.key); else selected.delete(m.key); } changed(); });
+        const bulk = (action) => async (ev) => {
+            const btnEl = ev.currentTarget; btnEl.disabled = true; acting++; const bt = busyStart('Saving your answers…');
+            try { const done = await answerKeys([...selected], action); if (done) { toast(done.text, { undo: undoKeys(done.keys) }); selected.clear(); render(); } }
+            catch (err) { toast(`Couldn't save your answers: ${err.message}`, { error: true }); } finally { btnEl.disabled = false; acting--; busyEnd(bt); }
+        };
+        bulkBar.append(count,
+            ...['phishing', 'spam', 'false-alarm', 'unclear'].map(a => h('button', { class: `btn ${ANSWER[a].cls}`, type: 'button', title: ANSWER[a].help, onclick: bulk(a) }, ANSWER[a].label)),
+            h('button', { class: 'linkbtn', type: 'button', onclick: () => { selected.clear(); all.checked = false; for (const [, c] of boxes) c.checked = false; changed(); } }, 'Clear'));
+        const filter = h('select', { 'aria-label': 'Which emails' },
+            h('option', { value: 'open', text: 'Not checked yet', selected: show === 'open' }), h('option', { value: 'all', text: 'All moved back', selected: show === 'all' }));
+        filter.addEventListener('change', () => go(`#/movedback?${q({ show: filter.value })}`));
+        const how = (m) => (m.movedHow === 'placed' ? 'Flagged; its reader put it in the Inbox' : 'Moved; its reader moved it back');
+        return [pageHead('Moved back by readers'),
+            h('p', { class: 'sub', text: `Emails the service moved (or flagged) that their readers took back to the Inbox themselves, in the last ${days} days: ${num(d.total)}, of which ${num(d.open)} not checked yet${d.openHigh ? ` (${num(d.openHigh)} risky)` : ''}. Check them in case one is real phishing: answering Phishing or Spam moves it back to the Spam folder${currentMode === 'enforce' ? '' : ' (in enforce mode)'}, and Safe confirms the reader was right.` }),
+            h('div', { class: 'toolbar' }, filter, d.list.length ? h('label', { class: 'small select-all' }, all, ' Select all') : null),
+            bulkBar,
+            h('section', { class: 'card msg-table' }, clickTable([
+                { name: '', get: m => box(m) },
+                { name: 'Email', cls: 'trunc', sort: m => (m.subject || '').toLowerCase(), get: m => h('div', {}, h('div', { class: 'msg-subject', text: m.subject || '(subject not stored)' }), h('div', { class: 'muted small', text: `${m.sender.name ? `${m.sender.name} · ` : ''}${m.sender.address}` }), h('div', { class: 'muted small', text: `to ${m.user}` })) },
+                { name: 'Came in as', get: m => h('div', { class: 'what-happened' }, h('span', { class: 'kind-slot' }, kindTag(originalKindOf(m))), h('span', { class: 'wh-pills' }, pill([how(m), 'released']))) },
+                { name: 'Risk', sort: m => ({ high: 0, spam: 1, low: 2 })[m.risk], get: m => h('span', { class: `pill ${MB_RISK[m.risk][1]}`, title: MB_RISK[m.risk][2], text: MB_RISK[m.risk][0] }) },
+                { name: 'Scores', num: true, sort: m => (m.score || 0) * 1000 + (m.ai || 0), get: m => h('div', { class: 'scores' }, h('div', { text: `AI ${m.ai === null ? '–' : pct(m.ai)}` }), h('div', { class: 'small muted', text: `rules ${m.score || 0}` })) },
+                { name: 'Checked', sort: m => (m.answer ? 1 : 0), get: m => (m.answer ? h('span', { class: 'small', text: `${MB_ANSWER[m.answer]}${m.markedBy ? ` by ${m.markedBy}` : ''}` }) : h('span', { class: 'small muted', text: 'Not yet' })) },
+                { name: 'Moved back', sort: m => m.movedBackAt || 0, get: m => h('span', { class: 'nowrap', text: when(m.movedBackAt) }) }
+            ], d.list, m => go(`#/message?${q({ key: m.key })}`), show === 'open' ? 'Nothing to check: every email readers moved back has been answered.' : 'No reader moved an email back in this period.', m => (!m.answer && m.risk === 'high' ? 'row-alert' : '')))];
+    }
+
     // --- Mail → Found later (0.5.35) -----------------------------------------------------------------
     // Emails already delivered and found to be phishing (or suspicious) later: when a phishing list added one
     // of their sites or senders, or on a second look an hour or a day after they arrived. One card per
@@ -6085,7 +6136,7 @@
                 tile('#/about', 'About', 'The version, the lists, and the model.')])];
     }
     const PERIOD_PAGES = new Set(['review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES0 = { resources: resourcesPage, billing: billingPage, performance: performancePage, statistics: statisticsPage, answered: answeredPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES0 = { resources: resourcesPage, billing: billingPage, performance: performancePage, statistics: statisticsPage, answered: answeredPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, movedback: movedBack, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -6104,7 +6155,7 @@
     // belongs to Mail → Messages. The classic tabs: docs/DASHBOARD-ROLLBACK.md.
     const SECTIONS = {
         // (0.6.205) Google quarantine (Google's own Admin console page) is with the mail, not a section of its own.
-        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People'], ['https://admin.google.com/ac/moderation', 'Google quarantine']]]] },
+        mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['movedback', 'Moved back'], ['users', 'People'], ['https://admin.google.com/ac/moderation', 'Google quarantine']]]] },
         // (0.6.205) In three groups: is it working, is it right, and the tuning few need.
         health: { label: 'Health', groups: [['Service', [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['performance', 'Performance'], ['activity', 'Activity']]],
             ['Accuracy', [['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['answered', 'Answered by day'], ['dmarc', 'DMARC & reputation']]],

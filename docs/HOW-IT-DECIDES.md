@@ -66,7 +66,8 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   (built in: a few support lines read from the companies' own sites; or Settings → Sender lists → Known phone numbers, your
   admins' list), the "call this number" signs aren't counted: a real invoice that gives the company's own support line
   isn't a scam. Also known: a toll-free number learned from a safe answer on a "call this number" email from that company's
-  own confirmed domain, and only in that domain's confirmed mail (never from personal accounts, payment services or
+  own confirmed domain, or (0.6.267) seen in that company's own clean, confirmed mail on 3 different days at least a week
+  apart with nothing from it flagged in between, and only in that domain's confirmed mail (never from personal accounts, payment services or
   platforms, mail from inside, or a number the FTC's or FCC's complaints named; local numbers never). Any other number keeps
   them, and a number people named as an unwanted caller in the last 30 days adds 2, or 3 when both lists name it
   (`callback-number-reported`): the FCC's unwanted-call complaints (no key) and the FTC's Do Not Call complaints (with a free

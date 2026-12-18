@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.268: Mail → Moved back
+
+Includes 0.6.267 (below). Nothing judged differently by this part (checks level 159, from 0.6.267); no new permission
+(`installLevel` 14).
+
+- **Mail → Moved back:** a page for the emails readers took back to the Inbox themselves (out of the Spam folder), and
+  flagged mail they put in the Inbox, so an admin can check them. Not checked yet by default (or all moved back), the risky
+  ones first (the AI moved it as phishing, or the rules scored 5 or more), with what each came in as, its scores, who
+  answered it since, and when it was moved back. Several can be answered at once, as in Review.
+- **Fixed:** answering **Phishing** or **Spam** on an email its reader had moved back left it in the Inbox (it was treated
+  as no longer there). In enforce mode it is now moved to the Spam folder again; Undo puts it back in the Inbox. An email
+  an admin moved back still stays where it is (that admin's decision stands), and monitor mode moves nothing.
+- The alert for a risky email a reader moved back points to Mail → Moved back.
+- Review, with nothing left in a tab: only **Look again** (See Readiness and See Model health are gone from there; both
+  are in Health's menu).
+
+## 0.6.267: Phone numbers learned from a company's own mail
+
+Judges differently (checks level 159: recent delivered mail is checked again). No new permission (`installLevel` 14).
+
+- **Settings → Sender lists → Known phone numbers → Learned:** a company's toll-free number is now also learned from its
+  own clean mail, not only from a Safe answer on a "call this number" email. The same number in mail from the company's
+  own domain, confirmed by Gmail and judged clean, on **3 different days at least a week apart**, is learned as that
+  company's, and counts only in that company's own confirmed mail (a scam that copies its invoice with another number
+  is still caught). An Activity event says when one is learned; the list shows "from its own mail (on N days)".
+- Never learned from personal accounts, platforms or payment services, mail from inside or forwarded, local numbers, or a
+  number the FTC's or FCC's complaints named, as before.
+- **Kept safe:** a flagged email from the company starts its count over; a Phishing or Spam answer on its email takes its
+  mail-learned numbers off and stops learning from its mail for 30 days; Remove takes a number off for good (it isn't
+  learned from that company's mail again).
+- Kept: only the number, the company's domain and the days it was seen (at most 3,000 numbers being counted), never the
+  email.
+
 ## 0.6.266: Gmail labels, each optional
 
 Nothing judged differently (checks level 158) and no new Gmail permission (`gmail.modify` allows deleting a label;

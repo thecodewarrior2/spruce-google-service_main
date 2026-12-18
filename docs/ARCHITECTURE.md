@@ -307,6 +307,13 @@ only the dashboard, wording or documentation keeps the level and re-checks nothi
 admin decided on, is never moved. Mail → Found later lists them with who got each copy and whether they opened
 it; with Link clicks on, Gmail's logs (Admin SDK Reports API) add who clicked a link in it.
 
+(0.6.268.) **Mail → Moved back** (`GET /api/moved-back?days=&show=open|all`, moderators too; `aggregate.js movedBack`): the
+records a reader took back (`state: 'released'` with `releasedByUser`, from `pipeline.js userReleased`) and flagged mail a
+reader put in the Inbox (`userPlaced`, from `checkUnseenInbox`), with `risk` (high: the AI moved it as phishing or the rules
+scored 5+; spam; low) and the `answer` since; unanswered high-risk first. `mark` with `move` now moves a reader-released
+record out again in enforce mode (`moveRecord` checks the Inbox label first); `undoAnswer` puts it back (`state:
+'released'`). A record an admin released stays.
+
 (0.6.70.) **What limits the re-checks.** The queue (`state/recheckQueue`) holds at most 3,000 emails and stays under
 700 KB, well inside Firestore's 1 MiB per document (each entry's site is cut to 100 characters); an email already
 queued isn't queued twice. A list's download finds at most 3,000 emails, of the last `RECHECK_DAYS`; an update's
@@ -844,6 +851,16 @@ All off by default, each turned on on its own Settings page with a key kept in S
   with DMARC passing (`standing.js senderDomain`: no personal providers, not your own), not a platform or payment service,
   not reported to the FTC. `phoneContext` counts one as known only when the email's sender is confirmed and its domain is
   the one it was learned from.
+  (0.6.267) **Learned from a company's own mail** (`pipeline.js notePhoneSightings`, `notePhoneFlag`, `flushPhones`,
+  `blockPhonesOf`): a clean email (decision none or promotional, not moved by an earlier try or put back by its reader) from
+  the same kind of sender notes the toll-free numbers its subject and visible text give (not known, not learned for that
+  domain, not reported), once a day each, buffered and written with the statistics flush to state `phoneSightings`
+  ({ seen: "number@domain" → { number, domain, days[], first, last }, blocked: domain or id → until, or true }, at most 3,000
+  being counted). On 3 different days at least 7 days apart it is learned (`learnedPhones` with `from: 'mail'`, `by: 'its
+  own mail'`, `days`, `since`) and an Activity event says so. A flagged email from the domain starts its count over; a
+  Phishing or Spam answer on its email takes off its mail-learned numbers and blocks it for 30 days; an admin's Remove of a
+  mail-learned number blocks that number@domain for good. Instances may race on the state: the loss is a day's sighting,
+  which only delays learning.
 - **Lumu** (0.6.132): the district's open Lumu Defender incidents (`POST /api/secops/incidents/open`, every page), at most
   every 10 minutes for the installation: after a Gmail notification and with the hourly job (`pipeline.js lumuStep`; no
   Scheduler job of its own). The domains of phishing, malware, C2C, DGA and mining incidents become a list; what a fetch

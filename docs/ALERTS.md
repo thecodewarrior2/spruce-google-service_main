@@ -277,7 +277,9 @@ Mail is still checked; one source of evidence is missing until it comes back.
 ### A user moved a flagged email to the Inbox (`user-inbox`, `user-release`)
 - **When:** a user took an email the checks flag into their Inbox, or back out of Spam; (0.6.222) also one the AI alone
   moved as phishing.
-- **What to do:** make sure it's safe, or confirm it as phishing and warn them.
+- **What to do:** make sure it's safe, or confirm it as phishing and warn them. (0.6.268) **Mail → Moved back** lists every
+  email readers took back (alerted or not), the risky ones first; answering Phishing or Spam there moves it back to the
+  Spam folder (enforce mode).
 
 ### A staff account may be taken over (`account-takeover`)
 - **When:** (0.6.235) an email from one of your own accounts carries a lure a taken-over account sends colleagues: it tells

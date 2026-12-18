@@ -1,5 +1,5 @@
 {
-  "checksLevel": 158,
+  "checksLevel": 159,
   "fingerprint": "a3eda10a93a4a06cf9c1bdf8e5b48c8b3dad505fd75847fe2af67381ee17bcb6",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.266 Gmail labels: which labels are added in readers' mailboxes (all optional, off by default); nothing judged differently"
+  "note": "Recorded by tools/checks-level.js --raised: this level changed how email is checked."
 }

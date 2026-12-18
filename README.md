@@ -158,6 +158,9 @@ For each new Inbox message:
      fraud alert naming a shop isn't one), the scam's text in an attached document or picture with the email all but empty
      (3), and numbers written to slip past filters (the letter O for a zero, invisible characters); (0.6.182) never a
      payment service's own receipt ("paid you", "you sent") confirmed by DMARC, whose footer gives its support number;
+     and not when every number it gives is known (Settings → Sender lists → Known phone numbers), including a company's
+     toll-free number learned from a safe answer or (0.6.267) from its own clean mail confirmed by Gmail, seen on 3 days at
+     least a week apart with nothing from it flagged (counted only in that company's own mail);
    - (0.6.230) the service's own fact phrases ("(your organization)", "sender check: dmarc pass") written into the sender's
      name or the subject to fool the AI: 5 from outside (0 from inside), and they are taken out before the AI reads it;
    - (0.6.115) the picture-only lure: a message cut into picture pieces with no text (a fake invoice in a dozen slices,
@@ -756,6 +759,12 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     all as seen**, takes it off the page (a link shows the ones marked) and off the red banner on Today and
     Messages, until something new is found in it (0.6.17). Answering any of its emails in any way counts as seen too,
     and a seen listing is gone from the page 7 days later (0.6.43).
+  - **Moved back** (0.6.268): the emails readers took back to the Inbox themselves (out of the Spam folder), and flagged
+    mail they put in the Inbox, so an admin can check them: a reader who rescued real phishing may be about to click it.
+    Shows the ones not checked yet by default (or all), risky ones first (the AI moved it as phishing, or the rules scored
+    5 or more), with what it came in as, its scores, whether anyone answered it since, and when it was moved back. Tick
+    several to answer them at once; **Phishing** or **Spam** moves an email its reader moved back to the Spam folder again
+    (enforce mode; Undo puts it back), **Safe** confirms the reader was right. An email an admin moved back stays where it is.
   - **People** (called Users until 0.6.203): everyone who had mail moved, would have had it moved, or got suspicious mail; each opens
     the list of their emails.
 - **Google quarantine** (0.6.109; the menu, under Mail): opens Google's own quarantine (Admin console → Moderation,

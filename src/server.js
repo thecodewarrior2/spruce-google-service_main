@@ -17,7 +17,7 @@
 //     Today, Review            GET overview, pending, review; POST mark, unclear, rescan, bulk, release, resume
 //     Campaigns, Re-checked    GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
-//     Mail                     GET messages, message, users, export.csv; POST check, message/context, message/original
+//     Mail                     GET messages, message, users, moved-back (0.6.268), export.csv; POST check, message/context, message/original
 //                              and message/inspect (0.6.209, admins only)
 //     Health                   GET status, readiness, health, weights, weights.json, dmarc, reputation, activity, activity.csv;
 //                              POST training-export, weights (work the proposed weights out again)
@@ -157,7 +157,7 @@ const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.le
 // to decide (Show the email); and confirming, dismissing or searching for a whole campaign. Never Health, Settings,
 // Look-alikes, the CSV export, the brake, or moving back an email nobody marked a false alarm.
 const MODERATOR_ROUTES = new Set(['GET /api/session', 'GET /api/overview', 'GET /api/pending', 'GET /api/review', 'GET /api/message', 'GET /api/messages',
-    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/help', 'GET /api/remembered',
+    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/moved-back', 'GET /api/help', 'GET /api/remembered',
     'POST /api/mark', 'POST /api/unclear', 'POST /api/undo', 'POST /api/campaign/answer', 'POST /api/rescan', 'POST /api/check', 'POST /api/bulk',
     'POST /api/campaign/confirm', 'POST /api/campaign/release', 'POST /api/campaign/find', 'POST /api/message/context',
     // (0.6.206) A DMARC exception made from an email in Review (adding only: the handler refuses a moderator anything else).
@@ -869,6 +869,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         'GET /api/statistics': async (q) => statisticsOf(q),
         // (0.6.265) Health → Answered by day (admins only): the answers given each day, what they were and who gave them.
         'GET /api/answered': async (q) => answeredOf(q),
+        // (0.6.268) Mail → Moved back: the emails readers took back to the Inbox themselves (?show=open|all).
+        'GET /api/moved-back': async (q) => {
+            const { records } = await load(q);
+            const out = A.movedBack(records.filter(r => r.processedAt >= since(q)), { show: q.get('show') === 'all' ? 'all' : 'open' });
+            return { total: out.total, open: out.open, openHigh: out.openHigh, list: out.list.slice(0, 500).map(x => Object.assign(brief(x.r), { movedHow: x.kind, risk: x.risk, answer: x.answer, movedBackAt: x.at })) };
+        },
         'GET /api/answered.csv': async (q) => { const st = await answeredOf(q); return { csv: A.answeredCsv(st), filename: `spruce-answered-by-day-${A.dayOf(Date.now())}.csv` }; },
         'GET /api/statistics.csv': async (q) => { const st = await statisticsOf(q); return { csv: A.statisticsCsv(st), filename: `spruce-statistics-${st.group}-${A.dayOf(Date.now())}.csv` }; },
         // Health → Model health: the AI's scores and how its moves were undone, the model in use, the threshold.
@@ -1070,7 +1076,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         'GET /api/staff-name-senders': async () => ({ list: await service.staffNameSenderList() }),
         // (0.6.199) Settings → Sender lists → Known phone numbers: add { number, label } or remove { remove: number }. Admins only.
         'GET /api/known-phones': async () => service.knownPhoneList(),
-        'POST /api/known-phones': async (q, body, admin) => (body.forget ? service.forgetLearnedPhones([String(body.forget)], admin.email, 'removed a phone number learned from a safe answer') : body.remove ? service.removeKnownPhone(String(body.remove), admin.email) : service.addKnownPhone(String(body.number || ''), String(body.label || ''), admin.email)),
+        'POST /api/known-phones': async (q, body, admin) => (body.forget ? service.forgetLearnedPhones([String(body.forget)], admin.email, 'removed a learned phone number') : body.remove ? service.removeKnownPhone(String(body.remove), admin.email) : service.addKnownPhone(String(body.number || ''), String(body.label || ''), admin.email)),
         'POST /api/staff-name-senders': async (q, body, admin) => service.removeStaffNameSender(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         'POST /api/promotional-spam': async (q, body, admin) => service.removePromoSpam(String(body.company || ''), admin.email).then(r => { cache.stale(); return r; }),
         // (0.6.56) Remembered Not phishing answers: the list (moderators see it), and an admin removes one.
