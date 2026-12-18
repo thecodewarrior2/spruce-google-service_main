@@ -205,3 +205,11 @@ test('cloud-update.sh: a capacity change asked for, no update: only the worker\'
         for (const p of ['pick', 'image', 'deploy', 'finish']) { r = sb.run(p, { FAKE_SCALE_REQUEST: scaleReq(), FAKE_SCALE: '12|40' }); assert.equal(r.status, 0, `${p}: ${r.out}`); assert.doesNotMatch(r.calls, /run deploy|run services update|docker/, p); }
     } finally { sb.cleanup(); }
 });
+
+test('0.6.262: the card opens its form with "Change capacity…" (its numbers are inside it), and says when 100 caps the most', () => {
+    const app = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    assert.match(app, /function confirmForm\(label, path, body, done, note = null, openLabel = null\)/);
+    assert.match(app, /openLabel \|\| label\);/);
+    assert.match(app, /, note, 'Change capacity…'\)\);/);
+    assert.match(app, /which would call for \$\{num\(Math\.ceil\(ws\.watched \/ ws\.limits\.perMailboxes\)\)\}; \$\{ws\.limits\.maxInstances\[1\]\} is the most/);
+});

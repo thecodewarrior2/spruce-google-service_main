@@ -2073,7 +2073,7 @@
         card.append(h('p', { class: 'sub', text: `How much mail the service checks at once. Emails per instance: how many Gmail notifications one worker instance takes at once; each instance checks at most 12 emails at a time and the others wait inside it, so more than about 16 makes mail wait in busy hours instead of starting another instance. The most instances: how many Cloud Run may run at once in a rush; they cost only while they run. Automatic: ${ws.auto.concurrency} emails per instance, and room for ${num(ws.limits.room)} emails at once or one instance per ${ws.limits.perMailboxes} watched mailboxes, whichever is more (at most ${ws.limits.maxInstances[1]}; below ${Math.ceil(ws.limits.room / ws.limits.maxInstances[1])} emails per instance, ${ws.limits.maxInstances[1]} instances hold fewer than ${num(ws.limits.room)} at once). A value here comes before deploy/settings.env's (WORKER_CONCURRENCY, WORKER_MAX_INSTANCES).` }),
             h('dl', { class: 'kv' },
                 kvRow('Emails per instance', `${ws.concurrency}${src(set.concurrency, env.concurrency, ' (automatic)')}`),
-                kvRow('The most instances', `${ws.maxInstances}${src(set.maxInstances, env.maxInstances, ` (automatic${ws.watched ? `: ${num(ws.watched)} mailboxes watched` : ': the mailboxes watched aren\'t counted yet'})`)}`),
+                kvRow('The most instances', `${ws.maxInstances}${src(set.maxInstances, env.maxInstances, ` (automatic${ws.watched ? `: ${num(ws.watched)} mailboxes watched${Math.ceil(ws.watched / ws.limits.perMailboxes) > ws.limits.maxInstances[1] ? `, which would call for ${num(Math.ceil(ws.watched / ws.limits.perMailboxes))}; ${ws.limits.maxInstances[1]} is the most` : ''}` : ': the mailboxes watched aren\'t counted yet'})`)}`),
                 runWords ? kvRow('Running now', runWords) : null,
                 ws.pending ? kvRow('Being applied', 'The update job is changing it (about a minute).') : null,
                 applied ? kvRow('Last change', applied) : null));
@@ -2085,7 +2085,7 @@
             h('label', { class: 'project' }, h('span', { text: `The most instances (1 to ${ws.limits.maxInstances[1]}; empty: automatic)` }), max),
             h('div', { class: 'small muted', text: ws.canApply ? 'Save and apply changes only these two settings on the worker, in about a minute (the update job; the build stays as it is). Every later install and update keeps them.' : 'Saved here, applied at the next update (Settings → Update) or install.' }));
         card.append(confirmForm('Save and apply', '/api/worker-scale', () => ({ concurrency: conc.value.trim() || 'auto', maxInstances: max.value.trim() || 'auto', apply: true }),
-            (o) => `Worker capacity: ${o.info.concurrency} emails per instance, at most ${o.info.maxInstances} instances. ${o.applying ? 'Applying it now (about a minute).' : o.note || 'Saved.'}`, note));
+            (o) => `Worker capacity: ${o.info.concurrency} emails per instance, at most ${o.info.maxInstances} instances. ${o.applying ? 'Applying it now (about a minute).' : o.note || 'Saved.'}`, note, 'Change capacity…'));
         return card;
     }
     async function settings() {   // Policy
@@ -2825,14 +2825,18 @@
     // and on or off. Each change needs the project ID, as the policy does.
     // A small form under a button (on every Settings page that turns something on or off): the project ID, then
     // confirm; posts body() with it to path.
-    function confirmForm(label, path, body, done, note = null) {
+    // openLabel: the button that opens the form, when it should say more than the one that confirms (0.6.262: a form
+    // whose fields are inside it, as Worker capacity's, opens with "Change capacity…", not with its "Save and apply").
+    function confirmForm(label, path, body, done, note = null, openLabel = null) {
         const err = h('div', { class: 'policy-error', role: 'alert' });
         const project = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'project-id', 'aria-label': 'Google Cloud project ID' });
         const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, label);
         const box = h('div', { class: 'policy-form sb-form', hidden: true }, note,
             h('label', { class: 'project' }, h('span', { text: 'Google Cloud project ID, to confirm' }), project),
-            h('div', { class: 'actions' }, go, h('button', { class: 'btn', type: 'button', onclick: () => { box.hidden = true; opener.hidden = false; } }, 'Cancel')), err);
-        const opener = h('button', { class: 'btn', type: 'button', onclick: () => { box.hidden = false; opener.hidden = true; project.focus(); } }, label);
+            h('div', { class: 'actions' }, go, h('button', { class: 'btn', type: 'button', onclick: () => show(false) }, 'Cancel')), err);
+        // (0.6.262) The opener hidden with display too: .btn's display won over the hidden attribute, so it stayed beside its form.
+        const opener = h('button', { class: 'btn', type: 'button', onclick: () => { show(true); project.focus(); } }, openLabel || label);
+        const show = (open) => { box.hidden = !open; opener.hidden = open; opener.style.display = open ? 'none' : ''; };
         project.addEventListener('input', () => { go.disabled = !project.value.trim(); });
         go.addEventListener('click', async () => {
             err.textContent = ''; go.disabled = true; acting++; const bt = busyStart();

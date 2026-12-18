@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.262: Worker capacity's button says what it does
+
+Only the dashboard changes (checks level 158 and `installLevel` 14 stay).
+
+- **Settings → Policy → Worker capacity opens with "Change capacity…".** Its two numbers are inside the form, so the
+  card showed only a "Save and apply" button with nothing to change, as if it would apply something at once. The button
+  now opens the form (the two numbers, the project ID), and "Save and apply" is inside it.
+- **The most instances says when it is capped.** With more than 5,000 watched mailboxes, one per 50 calls for more than
+  100: the card says how many it would be, and that 100 is the most.
+- **Every confirmed form's opening button now hides while its form is open** (it stayed beside "Save and apply" or "Turn
+  on", looking like a second way to confirm).
+
 ## 0.6.261: The worker's capacity follows the district's size, and can be changed in Settings → Policy
 
 Nothing changes how email is judged (checks level 158 stays). Settings → Update installs it (`installLevel` 14 stays:
