@@ -48,6 +48,7 @@ const { createReleases, parseChangelog, modelSourceOf } = require('./releases');
 const { createReleaseToken } = require('./release-token');
 const repos = require('./repos');
 const { updateInfo, startUpdate, checkNow } = require('./update');
+const { scaleInfo, saveScale } = require('./worker-scale');
 const { suspiciousWhy, rulesOnlyVerified, strictKinds } = require('./policy');
 
 // (0.6.253) How long a Gmail notification over the startup ramp's limit waits for a place before it is answered "later".
@@ -1444,6 +1445,10 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
             await service.alert('release-token', `${admin.email} removed the release repository token on the dashboard (confirmed with the project ID): every copy in Secret Manager was destroyed. A private release repository can't be read until a token is saved again.`, { by: admin.email });
             return { removed: true, releaseToken: await releaseToken.status() };
         },
+        // (0.6.261) Settings → Policy → Worker capacity (src/worker-scale.js): emails per instance and the most worker
+        // instances; Save and apply runs the update job to change only those (admins only: not in MODERATOR_ROUTES).
+        'GET /api/worker-scale': async () => scaleInfo({ cfg, store, cloudrun }),
+        'POST /api/worker-scale': async (q, body, admin) => saveScale({ cfg, store, scheduler, service, admin, body, expectedProject, wrong, cloudrun }),
         'POST /api/update': async (q, body, admin) => startUpdate({ cfg, store, releases, scheduler, service, admin, body, expectedProject, wrong, cloudrun }),
         // Check again (0.5.38): GitHub asked now, at most once a minute for the whole dashboard (src/update.js).
         'POST /api/update/check': async (q, body, admin) => checkNow({ cfg, store, releases: cfg.demo && body && body.manual ? demoReleases({ manual: true }) : releases, cloudrun, admin: admin.email,

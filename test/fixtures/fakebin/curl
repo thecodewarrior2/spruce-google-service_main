@@ -46,6 +46,18 @@ case "$method $url" in
     [ "${FAKE_REQUEST:-}" != denied ] || { echo '{"error":{"code":403,"status":"PERMISSION_DENIED"}}'; exit 22; }
     [ -n "${FAKE_REQUEST:-}" ] || { echo '{"error":{"code":404,"status":"NOT_FOUND"}}'; exit 22; }
     printf '%s' "$FAKE_REQUEST" ;;
+  "GET "*/state/workerScale)   # (0.6.261) FAKE_SCALE: the dashboard's choice, "CONCURRENCY|MAX" (either empty), else not found
+    [ -n "${FAKE_SCALE:-}" ] || { echo '{"error":{"code":404,"status":"NOT_FOUND"}}'; exit 22; }
+    c="${FAKE_SCALE%%|*}" m="${FAKE_SCALE#*|}" f=''
+    [ -z "$c" ] || f="\"concurrency\":{\"integerValue\":\"$c\"}"
+    [ -z "$m" ] || f="$f${f:+,}\"maxInstances\":{\"integerValue\":\"$m\"}"
+    echo "{\"fields\":{\"value\":{\"mapValue\":{\"fields\":{$f}}}}}" ;;
+  "GET "*/state/scaleRequest)   # FAKE_SCALE_REQUEST: the document's JSON, else not found
+    [ -n "${FAKE_SCALE_REQUEST:-}" ] || { echo '{"error":{"code":404,"status":"NOT_FOUND"}}'; exit 22; }
+    [ "$FAKE_SCALE_REQUEST" != denied ] || { echo '{"error":{"code":403,"status":"PERMISSION_DENIED"}}'; exit 22; }
+    printf '%s' "$FAKE_SCALE_REQUEST" ;;
+  "DELETE "*/state/scaleRequest) echo '{}' ;;
+  "PATCH "*/state/workerScaleApplied) printf '%s' "$body" > "$FAKE_DIR/scale-applied.json"; echo '{}' ;;
   "PATCH "*/state/update) n="$(ls "$FAKE_DIR" | grep -c '^update-state-' || true)"; printf '%s' "$body" > "$FAKE_DIR/update-state-$n.json"; echo '{}' ;;
   "DELETE "*/state/updateRequest) echo '{}' ;;
   "POST "*:runQuery)

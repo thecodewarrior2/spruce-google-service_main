@@ -22,11 +22,14 @@ function createCloudRun({ fetch: f = fetch, googleAuth = null } = {}) {
         return text ? JSON.parse(text) : {};
     }
     return {
-        // { iap, image, url, labels } of a service (labels: spruce-version, spruce-install-level…).
+        // { iap, image, url, labels, concurrency, maxInstances } of a service (labels: spruce-version, spruce-install-level…).
         async service(project, region, name) {
             const s = await call(`projects/${project}/locations/${region}/services/${name}`);
             const c = (s.template && s.template.containers && s.template.containers[0]) || {};
-            return { iap: !!s.iapEnabled, image: c.image || '', url: s.uri || '', labels: s.labels || {} };
+            // (0.6.261) concurrency and maxInstances: the worker's capacity (Settings → Policy → Worker capacity); null unknown.
+            const t = s.template || {}, num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+            return { iap: !!s.iapEnabled, image: c.image || '', url: s.uri || '', labels: s.labels || {},
+                concurrency: num(t.maxInstanceRequestConcurrency), maxInstances: num(t.scaling && t.scaling.maxInstanceCount) };
         },
         // The members with roles/run.invoker on a service.
         async invokers(project, region, name) {

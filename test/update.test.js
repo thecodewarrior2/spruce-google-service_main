@@ -227,7 +227,7 @@ test('cloud-update.sh: nothing asked, nothing done; asked, the exact approved co
     // A stand-in for spruce-google-service_main: an approved 9.9.9 on main, and a commit that isn't on it.
     const origin = path.join(sb.home, 'origin');
     fs.mkdirSync(path.join(origin, 'deploy'), { recursive: true }); fs.mkdirSync(path.join(origin, 'vendor', 'spruce'), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, 'deploy', 'cloud-update.sh'), path.join(origin, 'deploy', 'cloud-update.sh'));
+    for (const f of ['cloud-update.sh', 'worker-scale.sh']) fs.copyFileSync(path.join(ROOT, 'deploy', f), path.join(origin, 'deploy', f));
     fs.writeFileSync(path.join(origin, 'vendor', 'spruce', 'VENDOR.json'), JSON.stringify({ model: '0.12.0', modelSource: { repository: 'https://github.com/thecodewarrior2/TinyPhishLLM', commit: 'd'.repeat(40), files: {} } }, null, 2));
     const write = (v, level) => fs.writeFileSync(path.join(origin, 'package.json'), `{\n  "version": "${v}",\n  "installLevel": ${level}\n}\n`);
     git(sb.home, 'init', '-q', '-b', 'main', origin);
@@ -286,7 +286,7 @@ test('cloud-update.sh: nothing asked, nothing done; asked, the exact approved co
         assert.doesNotMatch(r.calls, /run deploy spruce-worker .*--memory/, 'the worker\'s memory unknown: left as it is');
         // (0.6.155) The worker at least 1.5 GiB: 1 GiB raised; more set by hand kept.
         r = run({ FAKE_REQUEST: reqDoc('9.9.9', approved), FAKE_RUNNING: '0-3-8', FAKE_LEVEL: '1', FAKE_WORKER_MEMORY: '1Gi' });
-        assert.match(r.calls, /run deploy spruce-worker .*--update-labels=[^ ]+ --memory=1536Mi --startup-probe=httpGet\.path=\/healthz,[^ ]+ --quiet/);
+        assert.match(r.calls, /run deploy spruce-worker .*--update-labels=[^ ]+ --memory=1536Mi --concurrency=16 --max-instances=60 --startup-probe=httpGet\.path=\/healthz,[^ ]+ --quiet/);
         assert.doesNotMatch(r.calls, /run deploy spruce-admin .*--memory=1536Mi/);
         // (0.6.253) The worker's startup probe; the dashboard none. A gcloud that refuses it: deployed without, as before.
         assert.match(r.calls, /run deploy spruce-worker .*--startup-probe=httpGet\.path=\/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45 --quiet/);

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.6.261: The worker's capacity follows the district's size, and can be changed in Settings → Policy
+
+Nothing changes how email is judged (checks level 158 stays). Settings → Update installs it (`installLevel` 14 stays:
+the update sets the new capacity itself, as `install.sh` does).
+
+- **Fewer emails waiting inside a busy worker instance.** Each instance took up to 32 Gmail notifications at once, but
+  checks at most 12 emails at a time; the others waited inside it. During one district's morning rush an instance with
+  13 to 24 notifications had its processor 85 to 95% busy and its slowest took 34 to 43 seconds; with 10 or fewer most
+  answered within 15 seconds. Now each takes 16 at once, so Cloud Run starts another instance sooner.
+- **The most worker instances follows the district's size.** Automatic: room for at least 960 emails at once (what 30
+  instances of 32 held, so no district has less room than before: 60 of 16) or one instance per 50 watched mailboxes,
+  whichever is more, at most 100. It is a ceiling: instances cost only while they run. `WORKER_MAX_INSTANCES` empty now
+  means automatic (it meant 30); new `WORKER_CONCURRENCY` (4 to 64, empty 16).
+- **Settings → Policy → Worker capacity:** both numbers, automatic or chosen, what the worker runs now (read from Cloud
+  Run), and the last change. Save and apply, confirmed with the project ID like other Policy changes, changes only those
+  two settings on the worker in about a minute: the dashboard still can't change Cloud Run itself, so it asks the
+  spruce-update job (the one Settings → Update uses), whose first step now changes only the worker's capacity when no
+  update is asked for, and notes it in Activity. During an update, the update applies it (if it hasn't deployed the
+  worker yet; otherwise Save and apply again after it). Every later install and update keeps the choice, before
+  settings.env's: `install.sh` labels the worker with settings.env's values (`spruce-scale-conc`, `spruce-scale-max`:
+  `env-N` or `auto`), so Settings → Update keeps them too, and the page says where each number comes from. With neither,
+  an update sets 16 only where the old 32 runs and raises the most instances to the automatic number where it is lower;
+  a number set by hand stays. After `deploy/rollback.sh` (the traffic held on an earlier build) Save and apply changes
+  nothing and says so: a new revision would get no traffic, and would carry the build rolled back from; the next update
+  or install applies it. A request that can't be read, or that waited more than 30 minutes, is noted as failed too.
+  Below 10 emails per instance the 100 instances hold fewer than 960 emails at once (the page says so). Admins only.
+- `deploy/worker-scale.sh` (for `install.sh` and `cloud-update.sh`) and `src/worker-scale.js` hold the same rules;
+  `test/worker-scale-0.6.261.test.js`.
+
 ## 0.6.260: Review's list rows say Unknown too
 
 Dashboard only: nothing changes how email is judged (checks level 158 stays).

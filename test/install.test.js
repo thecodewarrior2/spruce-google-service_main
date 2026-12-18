@@ -59,7 +59,7 @@ test('install.sh: the whole install in order, and what each step sets up', { ski
             assert.ok(has(r.calls, new RegExp(`firestore indexes fields update expireAt --collection-group=${g} --disable-indexes`)), g);
         }
         assert.match(r.out, /Old documents expire by themselves \(Firestore TTL policies\)/);
-        assert.ok(has(r.calls, /run deploy spruce-worker .*--memory=1536Mi --max-instances=30 --execution-environment=gen2 --cpu-boost/), '(0.6.155) the worker 1.5 GiB');
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--concurrency=16 --timeout=120 --memory=1536Mi --max-instances=60 --execution-environment=gen2 --cpu-boost/), '(0.6.155) the worker 1.5 GiB; (0.6.261) 16 emails per instance, room for 960 at once');
         assert.ok(has(r.calls, /run deploy spruce-admin .*--memory=2Gi .*--cpu-boost/));
         // (0.6.123) The dashboard's JavaScript heap is set for its 2 GiB.
         assert.match(fs.readFileSync(path.join(w.fake, 'env-spruce-admin.yaml'), 'utf8'), /NODE_OPTIONS: "--max-old-space-size=1280"/);
@@ -83,10 +83,27 @@ test('install.sh: WORKER_MAX_INSTANCES sets the worker\'s limit, and must be 1 t
     const w = workspace();
     try {
         const env = path.join(w.dir, 'deploy', 'settings.env');
-        fs.appendFileSync(env, 'WORKER_MAX_INSTANCES=60\n');
-        let r = w.run('install.sh');
+        // (0.6.261) Automatic: from the mailboxes watched (one instance per 50 above 960 emails at once).
+        let r = w.run('install.sh', { FAKE_WATCHED: '4000' });
         assert.equal(r.code, 0, r.out);
-        assert.ok(has(r.calls, /run deploy spruce-worker .*--max-instances=60 /));
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--concurrency=16 .*--max-instances=80 /));
+        assert.match(r.out, /Worker capacity: 16 emails per instance \(automatic\), at most 80 instances \(automatic, 4000 mailboxes watched\)/);
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--update-labels=\S*spruce-scale-conc=auto,spruce-scale-max=auto /), 'nothing from settings.env: labelled so');
+        // The dashboard's choice (Settings → Policy → Worker capacity) comes first.
+        r = w.run('install.sh', { FAKE_SCALE: '12|45', FAKE_WATCHED: '4000' });
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--concurrency=12 .*--max-instances=45 /));
+        assert.match(r.out, /12 emails per instance \(Settings → Policy\), at most 45 instances \(Settings → Policy\)/);
+        fs.appendFileSync(env, 'WORKER_MAX_INSTANCES=60\nWORKER_CONCURRENCY=20\n');
+        r = w.run('install.sh');
+        assert.equal(r.code, 0, r.out);
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--concurrency=20 .*--max-instances=60 /));
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--update-labels=\S*spruce-scale-conc=env-20,spruce-scale-max=env-60 /), 'settings.env\'s values labelled, for Settings → Update');
+        r = w.run('install.sh', { FAKE_SCALE: '|45' });
+        assert.ok(has(r.calls, /run deploy spruce-worker .*--concurrency=20 .*--max-instances=45 /), 'each of the two on its own');
+        fs.appendFileSync(env, 'WORKER_CONCURRENCY=100\n');
+        r = w.run('install.sh');
+        assert.notEqual(r.code, 0); assert.match(r.out, /WORKER_CONCURRENCY must be a number from 4 to 64/);
+        fs.appendFileSync(env, 'WORKER_CONCURRENCY=\n');
         fs.appendFileSync(env, 'WORKER_MAX_INSTANCES=500\n');
         r = w.run('install.sh');
         assert.notEqual(r.code, 0); assert.match(r.out, /WORKER_MAX_INSTANCES must be a number from 1 to 100/);

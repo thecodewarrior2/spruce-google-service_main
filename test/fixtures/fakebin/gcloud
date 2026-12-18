@@ -18,6 +18,12 @@ case "$a" in
   "run services describe spruce-admin"*"--format=json"*) if [ "${FAKE_ADMIN_IAP:-on}" = on ]; then printf '{\n  "metadata": {\n    "annotations": {\n      "run.googleapis.com/iap-enabled": "true"\n    }\n  }\n}\n'; else echo '{}'; fi ;;
   "run services describe spruce-admin"*"containers[0].image"*) echo "us-east1-docker.pkg.dev/test-proj/spruce/mail-protection:${FAKE_ADMIN_VERSION:-${FAKE_INSTALLED:-0.2.14}}-src0123456789ab" ;;
   "run services describe spruce-worker"*"resources.limits.memory"*) echo "${FAKE_WORKER_MEMORY:-}" ;;
+  "run services describe spruce-worker"*"containerConcurrency"*) echo "${FAKE_WORKER_CONC:-}" ;;   # (0.6.261) the worker's capacity
+  "run services describe spruce-worker"*"maxScale"*) echo "${FAKE_WORKER_MAX:-}" ;;
+  "run services describe spruce-worker"*"spruce-scale-conc"*) echo "${FAKE_SCALE_LABEL_CONC:-}" ;;   # (0.6.261) "env": from settings.env
+  "run services describe spruce-worker"*"spruce-scale-max"*) echo "${FAKE_SCALE_LABEL_MAX:-}" ;;
+  "run services describe spruce-worker"*"latestRevision"*) [ "${FAKE_TRAFFIC:-latest}" = latest ] && echo True; exit 0 ;;   # pinned: rolled back
+  "run services update spruce-worker"*"--concurrency"*) [ "${FAKE_SCALE_UPDATE:-ok}" = ok ] || exit 1 ;;
   "run services describe spruce-worker"*"spruce-model"*) echo "${FAKE_MODEL:-0-4-0}" ;;
   "run services describe spruce-worker"*"spruce-version"*) echo "${FAKE_RUNNING:-0-3-8}" ;;
   "run services describe spruce-worker"*"spruce-install-level"*) echo "${FAKE_LEVEL:-1}" ;;

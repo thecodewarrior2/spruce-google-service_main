@@ -87,7 +87,8 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   35 days, about 4 GiB stored ($0.45 / $0.55 a month); 90 days, about 10 GiB ($1.40 / $1.60); a year,
   about 40 GiB ($6 / $7). Most of that is the markers of checked emails, not the records.
 - **Campaigns.** A phishing email to every mailbox is checked within a minute or two by extra worker
-  instances, at most 30 (`WORKER_MAX_INSTANCES`, which caps what a burst can cost): cents, not dollars.
+  instances, at most the worker limit (0.6.261: automatic, 60 or one per 50 watched mailboxes, at most 100; Settings →
+  Policy → Worker capacity or `WORKER_MAX_INSTANCES`, which caps what a burst can cost): cents, not dollars.
 - **Dashboard pages left open** refresh every 60 seconds (every 30 before 0.6.189), and the dashboard's copy of the records
   looks for changes at most every 30 seconds (15 before). They read little (counts and the dashboard's
   own copy of the records), but close them when you're done. Since 0.6.7 pages that rarely change (Help,

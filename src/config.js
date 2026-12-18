@@ -12,6 +12,8 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 // copy that only setPolicyValues changes (src/pipeline.js: refreshPolicy, setPolicy); envPolicy keeps what
 // the environment (deploy/settings.env) says. The rest of the configuration is frozen.
 const POLICY_KEYS = ['yaraScan', 'mode', 'aiThreshold', 'aiSuspicious', 'aiScansInside', 'aiMovesInside', 'safeBrowsing', 'spamhaus', 'abusech', 'lumu', 'suspiciousLabel', 'ignoreSuspicious', 'senderStanding', 'recheck', 'brakePerHour', 'timeZone', 'allowDomains', 'allowAddresses', 'allowLinkDomains', 'retentionDays', 'watchScope', 'releasesRepo', 'modelRepo', 'strictSpam', 'recheckAfterUpdateHours', 'followLinks', 'nearCopyAnswers', 'landingPage', 'certWatch', 'answersLogDays', 'pictureChecks', 'adultPictures'];
+// (0.6.261) Its last step (32) is above the worker's 16 emails per instance (deploy/worker-scale.sh): harmless, Cloud Run's
+// concurrency stays the ceiling, so the ramp reaches it in an instance's third minute and 32 never raises it.
 const PUSH_RAMP = [4, 8, 16, 16, 32];
 function pushRamp(v) {
     if (v === undefined || v === '') return PUSH_RAMP.slice();

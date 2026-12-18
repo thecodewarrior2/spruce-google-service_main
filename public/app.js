@@ -2059,9 +2059,38 @@
         ['senders', 'Senders & look-alikes', ['senderStanding', 'nearCopyAnswers', 'certWatch']],
         ['brake', 'Safety brake', ['brakePerHour']],
         ['records', 'Re-checks & records', ['recheck', 'timeZone', 'retentionDays', 'answersLogDays']],
+        ['capacity', 'Worker capacity', []],
         ['decides', 'How it decides', []]];
+    // (0.6.261) Settings → Policy → Worker capacity (src/worker-scale.js): emails per instance and the most worker
+    // instances, automatic or chosen; Save and apply changes only those on the worker (the update job, about a minute).
+    function workerScaleCard(ws, projectKnown) {
+        const card = h('section', { class: 'card spaced worker-scale' }, h('h2', { text: 'Worker capacity' }));
+        if (!ws) { card.append(h('p', { class: 'empty', text: 'Couldn\'t read the worker capacity. Try again in a moment.' })); return card; }
+        const set = ws.setting || {}, run = ws.running || {}, env = ws.env || {};
+        const src = (chosen, fromEnv, auto) => (chosen ? ` (chosen by ${set.by})` : fromEnv ? ' (settings.env)' : auto);
+        const runWords = run.error ? `Cloud Run couldn't be read (${run.error}).` : run.concurrency || run.maxInstances ? `The worker runs now with ${run.concurrency || '?'} emails per instance, at most ${run.maxInstances || '?'} instances.` : null;
+        const applied = ws.applied && ws.applied.at ? `Last applied from here ${when(ws.applied.at)} by ${ws.applied.by}: ${ws.applied.phase === 'done' ? 'done' : 'failed (Health → Activity has why)'}.` : null;
+        card.append(h('p', { class: 'sub', text: `How much mail the service checks at once. Emails per instance: how many Gmail notifications one worker instance takes at once; each instance checks at most 12 emails at a time and the others wait inside it, so more than about 16 makes mail wait in busy hours instead of starting another instance. The most instances: how many Cloud Run may run at once in a rush; they cost only while they run. Automatic: ${ws.auto.concurrency} emails per instance, and room for ${num(ws.limits.room)} emails at once or one instance per ${ws.limits.perMailboxes} watched mailboxes, whichever is more (at most ${ws.limits.maxInstances[1]}; below ${Math.ceil(ws.limits.room / ws.limits.maxInstances[1])} emails per instance, ${ws.limits.maxInstances[1]} instances hold fewer than ${num(ws.limits.room)} at once). A value here comes before deploy/settings.env's (WORKER_CONCURRENCY, WORKER_MAX_INSTANCES).` }),
+            h('dl', { class: 'kv' },
+                kvRow('Emails per instance', `${ws.concurrency}${src(set.concurrency, env.concurrency, ' (automatic)')}`),
+                kvRow('The most instances', `${ws.maxInstances}${src(set.maxInstances, env.maxInstances, ` (automatic${ws.watched ? `: ${num(ws.watched)} mailboxes watched` : ': the mailboxes watched aren\'t counted yet'})`)}`),
+                runWords ? kvRow('Running now', runWords) : null,
+                ws.pending ? kvRow('Being applied', 'The update job is changing it (about a minute).') : null,
+                applied ? kvRow('Last change', applied) : null));
+        if (!projectKnown || isModerator()) return card;
+        const conc = h('input', { type: 'number', min: String(ws.limits.concurrency[0]), max: String(ws.limits.concurrency[1]), step: '1', value: set.concurrency ? String(set.concurrency) : '', placeholder: `automatic (${ws.auto.concurrency})`, 'aria-label': 'Emails per instance' });
+        const max = h('input', { type: 'number', min: '1', max: String(ws.limits.maxInstances[1]), step: '1', value: set.maxInstances ? String(set.maxInstances) : '', placeholder: `automatic (${ws.auto.maxInstances})`, 'aria-label': 'The most instances' });
+        const note = h('div', {},
+            h('label', { class: 'project' }, h('span', { text: `Emails per instance (${ws.limits.concurrency[0]} to ${ws.limits.concurrency[1]}; empty: automatic)` }), conc),
+            h('label', { class: 'project' }, h('span', { text: `The most instances (1 to ${ws.limits.maxInstances[1]}; empty: automatic)` }), max),
+            h('div', { class: 'small muted', text: ws.canApply ? 'Save and apply changes only these two settings on the worker, in about a minute (the update job; the build stays as it is). Every later install and update keeps them.' : 'Saved here, applied at the next update (Settings → Update) or install.' }));
+        card.append(confirmForm('Save and apply', '/api/worker-scale', () => ({ concurrency: conc.value.trim() || 'auto', maxInstances: max.value.trim() || 'auto', apply: true }),
+            (o) => `Worker capacity: ${o.info.concurrency} emails per instance, at most ${o.info.maxInstances} instances. ${o.applying ? 'Applying it now (about a minute).' : o.note || 'Saved.'}`, note));
+        return card;
+    }
     async function settings() {   // Policy
         const d = await settingsData();
+        const ws = await api('/api/worker-scale').catch(() => null);
         const allowed = ((d.policy && d.policy.allowDomains && d.policy.allowDomains.value) || d.allowDomains || []).length;
         const addresses = d.policy && d.policy.allowAddresses ? d.policy.allowAddresses.value.length : d.allowAddresses;
         const P = d.policy || {};
@@ -2100,6 +2129,8 @@
             brake: brakeN === -1 ? [chip(pillOf('brakePerHour', brakeN)), ` ${d.brakeOff && d.brakeOff.at ? `since ${new Date(d.brakeOff.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${d.brakeOff.by ? `, by ${d.brakeOff.by}` : ''} · ` : d.brakeOff && d.brakeOff.env ? 'in settings.env (BRAKE_PER_HOUR=off) · ' : ''}you are alerted at ${num(d.brakeLimit)} moves an hour, nothing stops`]
                 : [chip(pillOf('brakePerHour', brakeN)), brakeN ? ' then moving stops' : ` ${num(d.brakeLimit)} moves an hour now, then moving stops`],
             records: lineChips(['recheck', 'retentionDays', 'timeZone']),
+            capacity: ws ? [h('span', { class: 'line-part' }, 'Emails per instance ', chip({ text: String(ws.concurrency), state: 'value' })), h('span', { class: 'line-sep', 'aria-hidden': 'true', text: '·' }),
+                h('span', { class: 'line-part' }, 'Most instances ', chip({ text: String(ws.maxInstances), state: 'value' })), ` ${ws.setting ? 'chosen' : ws.env && (ws.env.concurrency || ws.env.maxInstances) ? 'settings.env' : 'automatic'}`] : 'How much mail is checked at once',
             decides: 'What is moved, what is only marked, and what is never moved',
             other: 'Settings not in a group above'
         };
@@ -2117,6 +2148,7 @@
                     modeOption('enforce', 'Enforce', 'Move the mail the policy flags to Spam.'))), cards.mode],
             ai: () => [h('section', { class: 'card' }, h('h3', { text: 'How sure the AI must be' }), scale, labels), cards.ai],
             skip: () => [skipReviewCard(d)],
+            capacity: () => [workerScaleCard(ws, d.projectKnown)],
             decides: () => [h('section', { class: 'card' }, h('dl', { class: 'kv' },
                 kvRow('Moved: sender outside', d.moveOnRules ? `either one is enough: the AI scores ${pct(d.aiThreshold)} or more, or the rules flag it (a rules score of 5 or more). The AI score needs no rule, link check or other sign to agree.`
                     : `when the AI scores ${pct(d.aiThreshold)} or more (moving on the rule checks is off: the rules alone don't move mail).`),
@@ -5494,7 +5526,7 @@
     // when ticked, encrypted with a passphrase typed here (never kept); an import is read first, shows what each section
     // would change, and applies the sections ticked, with the project ID typed.
     const BACKUP_SECTIONS = [
-        ['policy', 'Policy', 'The mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from.'],
+        ['policy', 'Policy', 'The mode, the AI lines, the optional services on or off, Trusted senders, the allowed link domains, how long records are kept, how long answers are kept for Proposed weights, Skip review, who is checked, where updates come from, the worker capacity.'],
         ['senders', 'Sender lists', 'Spam senders (and the ones taken off it), Brand senders, Company domains, proven companies, Promotional senders kept, spam people took back.'],
         ['remembered', 'Remembered answers', 'The answers kept for the same email sent again.'],
         ['phishTraining', 'Human Risk Management', 'The rules that recognize your phishing-training emails, and their link domains.'],

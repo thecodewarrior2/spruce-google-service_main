@@ -591,8 +591,10 @@ The installer keeps it there:
     **Billing → Budgets & alerts**, scoped to this project.
 - **Only the newest 3 builds are kept** in Artifact Registry. Google applies the cleanup about once a
   day.
-- **Instance limits:** at most 30 workers (`WORKER_MAX_INSTANCES`) and 3 dashboards running at once,
-  so a burst of mail can't run up the bill.
+- **Instance limits:** at most 3 dashboards running at once, and a limit on workers so a burst of mail can't run up the
+  bill. (0.6.261) The worker limit is automatic: room for 960 emails at once (60 instances of 16) or one instance per 50
+  watched mailboxes, whichever is more, at most 100; or your own number (Settings → Policy → Worker capacity, or
+  `WORKER_MAX_INSTANCES`). Instances cost only while they run.
 
 **A whole district** (estimates, about 10 emails a mailbox a day, in `us-central1`; `us-east1` costs
 about twice as much for Firestore). The breakdown, the free allowances and what the estimates assume are
@@ -654,7 +656,8 @@ a service is under strain:
   reading and Node's own helpers). Emails wait for it. More instances share the work, as for CPU below; a smaller number of
   emails at once per instance (the worker's concurrency) helps too.
 - **CPU at 90% or more for 5 minutes or more:** each instance is busy all the time and emails wait. More instances share
-  the work: raise `WORKER_MAX_INSTANCES` (30 by default) and run `bash deploy/update.sh`, or give each instance more CPU
+  the work: raise the most instances (Settings → Policy → Worker capacity, Save and apply; or `WORKER_MAX_INSTANCES` and
+  `bash deploy/update.sh`), or give each instance more CPU
   (below). If it reaches the maximum number of instances, Cloud Run's page for spruce-worker shows the instance count at
   its limit.
 - **Memory at 85% or more:** near 100% Cloud Run stops the instance ("Memory limit exceeded" in its logs) and its emails

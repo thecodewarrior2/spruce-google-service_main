@@ -1117,7 +1117,7 @@ reads up to 512 word pieces: a long email's answer took 210 ms against 0.32.0's 
 explanation passes (its sentences) run as one batch, and only for an email the model leans toward phishing.
 An ordinary email takes about 50 ms of processor time; one the model flags, with its explanation, about
 420 ms; the rest is waiting for Gmail and Firestore. So each worker instance takes 32 requests at a time
-(`--concurrency=32`) and checks at most 12 emails at once, 2 of them large (over 4 MB): roughly 15 emails a
+(`--concurrency=32`; 16 since 0.6.261, docs/SCALING.md, "The worker's capacity") and checks at most 12 emails at once, 2 of them large (over 4 MB): roughly 15 emails a
 second per instance before its processor is full (it was about 28 with the old model). A district of 10,000
 mailboxes (about 100,000 emails a day, about 1 a second on average) still needs one instance outside
 campaigns; during one, Cloud Run adds instances up to `WORKER_MAX_INSTANCES`.

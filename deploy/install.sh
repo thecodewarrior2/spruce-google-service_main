@@ -16,7 +16,7 @@ retry() { local i; for i in 1 2 3 4 5 6; do if "$@"; then return 0; fi; echo "  
 SETTINGS=deploy/settings.env
 [ -f "$SETTINGS" ] || fail "copy deploy/settings.example.env to $SETTINGS and fill it in first."
 PROJECT= REGION= ORG_DOMAINS= PILOT_GROUP= DIRECTORY_ADMIN= ADMIN_EMAILS= ADMIN_GROUP= MODERATOR_GROUP= MODE=monitor
-AI_MOVE_THRESHOLD= AI_SUSPICIOUS_THRESHOLD= ALLOW_DOMAINS= ALLOW_ADDRESSES= BRAKE_PER_HOUR= BUDGET_ALERT= ALERT_EMAIL= CAMPAIGN_HOLD_AFTER= TIME_ZONE= WORKER_MAX_INSTANCES= RETENTION_DAYS=
+AI_MOVE_THRESHOLD= AI_SUSPICIOUS_THRESHOLD= ALLOW_DOMAINS= ALLOW_ADDRESSES= BRAKE_PER_HOUR= BUDGET_ALERT= ALERT_EMAIL= CAMPAIGN_HOLD_AFTER= TIME_ZONE= WORKER_MAX_INSTANCES= WORKER_CONCURRENCY= RETENTION_DAYS=
 AUDIT_DAYS= PUBSUB_BACKLOG_ALERT= AUDIT_LOG= AUDIT_LOG_DAYS= GAPS_ALERT_DAY= GAPS_ALERT_MAILBOX= RELEASES_REPO= MODEL_REPO=
 while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
@@ -25,7 +25,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     key="$(echo "$key" | tr -d '[:space:]')"; val="$(echo "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
     case "$val" in *'"'* | *'\'* | *'$'* | *'`'*) fail "$key: quotes, backslashes and \$ are not allowed in settings." ;; esac
     case "$key" in
-        PROJECT | REGION | ORG_DOMAINS | PILOT_GROUP | DIRECTORY_ADMIN | ADMIN_EMAILS | ADMIN_GROUP | MODERATOR_GROUP | MODE | AI_MOVE_THRESHOLD | AI_SUSPICIOUS_THRESHOLD | ALLOW_DOMAINS | ALLOW_ADDRESSES | BRAKE_PER_HOUR | BUDGET_ALERT | ALERT_EMAIL | CAMPAIGN_HOLD_AFTER | TIME_ZONE | WORKER_MAX_INSTANCES | RETENTION_DAYS | AUDIT_DAYS | PUBSUB_BACKLOG_ALERT | AUDIT_LOG | AUDIT_LOG_DAYS | GAPS_ALERT_DAY | GAPS_ALERT_MAILBOX | RELEASES_REPO | MODEL_REPO) printf -v "$key" '%s' "$val" ;;
+        PROJECT | REGION | ORG_DOMAINS | PILOT_GROUP | DIRECTORY_ADMIN | ADMIN_EMAILS | ADMIN_GROUP | MODERATOR_GROUP | MODE | AI_MOVE_THRESHOLD | AI_SUSPICIOUS_THRESHOLD | ALLOW_DOMAINS | ALLOW_ADDRESSES | BRAKE_PER_HOUR | BUDGET_ALERT | ALERT_EMAIL | CAMPAIGN_HOLD_AFTER | TIME_ZONE | WORKER_MAX_INSTANCES | WORKER_CONCURRENCY | RETENTION_DAYS | AUDIT_DAYS | PUBSUB_BACKLOG_ALERT | AUDIT_LOG | AUDIT_LOG_DAYS | GAPS_ALERT_DAY | GAPS_ALERT_MAILBOX | RELEASES_REPO | MODEL_REPO) printf -v "$key" '%s' "$val" ;;
         *) fail "unknown setting '$key' in $SETTINGS." ;;
     esac
 done < "$SETTINGS"
@@ -46,8 +46,10 @@ case "$ALERT_TO" in '' | *@*.*) ;; *) fail "ALERT_EMAIL must be an email address
 TZ_NAME="${TIME_ZONE:-UTC}"
 [[ "$TZ_NAME" =~ ^(UTC|[A-Za-z_]+(/[A-Za-z0-9_+-]+)+)$ ]] || fail "TIME_ZONE must be a time zone name, like America/New_York (or empty for UTC)."
 [[ "$BUDGET_ALERT" =~ ^(off|[0-9]+(\.[0-9]{1,2})?)$ ]] || fail "BUDGET_ALERT must be an amount (like 1 or 5) or off."
-WORKER_MAX="${WORKER_MAX_INSTANCES:-30}"
-[[ "$WORKER_MAX" =~ ^[0-9]+$ ]] && [ "$WORKER_MAX" -ge 1 ] && [ "$WORKER_MAX" -le 100 ] || fail "WORKER_MAX_INSTANCES must be a number from 1 to 100 (or empty for 30)."
+# (0.6.261) The worker's capacity (deploy/worker-scale.sh): emails per instance and the most instances; empty = automatic.
+# Settings → Policy → Worker capacity comes first when an admin chose there (step 7).
+[ -z "$WORKER_MAX_INSTANCES" ] || { [[ "$WORKER_MAX_INSTANCES" =~ ^[0-9]+$ ]] && [ "$WORKER_MAX_INSTANCES" -ge 1 ] && [ "$WORKER_MAX_INSTANCES" -le 100 ]; } || fail "WORKER_MAX_INSTANCES must be a number from 1 to 100 (or empty: automatic, from the mailboxes watched)."
+[ -z "$WORKER_CONCURRENCY" ] || { [[ "$WORKER_CONCURRENCY" =~ ^[0-9]+$ ]] && [ "$WORKER_CONCURRENCY" -ge 4 ] && [ "$WORKER_CONCURRENCY" -le 64 ]; } || fail "WORKER_CONCURRENCY must be a number from 4 to 64 (or empty for 16)."
 # 0.5.29: how long Activity is kept (AUDIT_DAYS), and the two options Google charges for (off by default).
 # How long records are kept (RETENTION_DAYS, also on the dashboard, Settings → Policy; empty = 35) is checked
 # by keep_days_ok below, again after the dashboard's policy is taken.
@@ -89,6 +91,7 @@ gcloud config set project "$PROJECT" --quiet >/dev/null
 # The policy settings changed on the dashboard (Settings → Policy): taken where settings.env doesn't set
 # them, asked about where the two differ, and written into settings.env (deploy/dashboard-policy.sh).
 . deploy/dashboard-policy.sh
+. deploy/worker-scale.sh
 dashboard_policy_read "$PROJECT" "$MODE" "$AI_MOVE_THRESHOLD" "$BRAKE_PER_HOUR" "$TIME_ZONE" "$ALLOW_DOMAINS" "$ALLOW_ADDRESSES" "$AI_SUSPICIOUS_THRESHOLD" "$RETENTION_DAYS"
 dashboard_policy_reconcile "$SETTINGS"
 case "$MODE" in monitor | enforce) ;; *) fail "MODE must be monitor or enforce." ;; esac
@@ -330,10 +333,20 @@ WF="$(env_file worker ROLE worker "${COMMON[@]}" PILOT_GROUP "$PILOT_GROUP" DIRE
 # the threat lists and the rest the first emails would wait for (at most a minute). A gcloud too old for the flag (or a
 # probe refused) deploys without it, as before.
 WORKER_PROBE=(--startup-probe=httpGet.path=/healthz,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=45)
+# (0.6.261) Its capacity (deploy/worker-scale.sh): the dashboard's choice (Settings → Policy → Worker capacity), else
+# settings.env's, else automatic: 16 emails per instance, and the most instances from the mailboxes watched (not known
+# yet on a first install: room for as many emails at once as before).
+WATCHED="$(dashboard_watched_count "$PROJECT")"
+IFS=, read -r DASH_CONC DASH_MAX <<< "$(dashboard_fs "$PROJECT" "$(dashboard_base "$PROJECT")/state/workerScale" 2>/dev/null | worker_scale_parse)"
+WORKER_CONC="${DASH_CONC:-${WORKER_CONCURRENCY:-$WORKER_SCALE_CONCURRENCY}}"
+WORKER_MAX="${DASH_MAX:-${WORKER_MAX_INSTANCES:-$(worker_scale_auto_max "$WATCHED" "$WORKER_CONC")}}"
+echo "  Worker capacity: $WORKER_CONC emails per instance ($( [ -n "$DASH_CONC" ] && echo 'Settings → Policy' || { [ -n "$WORKER_CONCURRENCY" ] && echo settings.env || echo automatic; } )), at most $WORKER_MAX instances ($( [ -n "$DASH_MAX" ] && echo 'Settings → Policy' || { [ -n "$WORKER_MAX_INSTANCES" ] && echo settings.env || echo "automatic, ${WATCHED:-an unknown number of} mailboxes watched"; } ))."
+# settings.env's values (or none) as labels, so Settings → Update keeps to them the same way (deploy/cloud-update.sh).
+SCALE_LABELS="spruce-scale-conc=$( [ -n "$WORKER_CONCURRENCY" ] && echo "env-$WORKER_CONCURRENCY" || echo auto ),spruce-scale-max=$( [ -n "$WORKER_MAX_INSTANCES" ] && echo "env-$WORKER_MAX_INSTANCES" || echo auto )"
 worker_deploy() {
     gcloud run deploy spruce-worker --image="$IMAGE" --region="$REGION" --service-account="$SA_RUN" --no-allow-unauthenticated \
-        --concurrency=32 --timeout=120 --memory=1536Mi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
-        --env-vars-file="$WF" --update-labels="$LABELS" "$@" --quiet
+        --concurrency="$WORKER_CONC" --timeout=120 --memory=1536Mi --max-instances="$WORKER_MAX" --execution-environment=gen2 --cpu-boost \
+        --env-vars-file="$WF" --update-labels="$LABELS,$SCALE_LABELS" "$@" --quiet
 }
 worker_deploy "${WORKER_PROBE[@]}" || { echo "  (deploying the worker without the startup probe)"; worker_deploy; }
 # All traffic to this build, even after deploy/rollback.sh pinned an older one.
@@ -349,7 +362,6 @@ AF="$(env_file admin ROLE admin "${COMMON[@]}" IAP_AUDIENCE "$IAP_AUD" ADMIN_EMA
     NODE_OPTIONS "--max-old-space-size=$ADMIN_HEAP_MB")"
 # Always on from 10,000 watched mailboxes (deploy/dashboard-policy.sh); not known yet (a first install,
 # before the first watch renewal): left as it is, and the next install or Settings → Update decides.
-WATCHED="$(dashboard_watched_count "$PROJECT")"
 ADMIN_MIN=()
 if [[ "$WATCHED" =~ ^[0-9]+$ ]]; then
     if [ "$WATCHED" -ge "$DASHBOARD_ALWAYS_ON_AT" ]; then ADMIN_MIN=(--min-instances=1); echo "  $WATCHED mailboxes watched: the dashboard stays on (one instance always running, about \$20 a month), so its pages open at once."

@@ -105,7 +105,7 @@ made-up emails):
 | The model file | 4.6 MB | 14 MB |
 
 A district of 100,000 emails a day (about 1 a second) still fits one instance outside campaigns; a campaign
-starts more instances sooner (`WORKER_MAX_INSTANCES`, 30 by default). The model's answers are held to its
+starts more instances sooner (`WORKER_MAX_INSTANCES`, 30 by default; 0.6.261: automatic, below). The model's answers are held to its
 reference (400 made-up inputs, `test/fixtures/model-reference.json`) as before.
 
 **Per email** after 0.5.0: about 3 Firestore reads and 3 writes for the email's own notification, 1
@@ -281,3 +281,33 @@ for the cap to be raised.
   [quantization](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html),
   [the blocking issue](https://github.com/microsoft/onnxruntime/issues/19611)
 - [Firebase Extensions deprecation](https://firebase.google.com/docs/extensions/faq-and-troubleshooting)
+
+## The worker's capacity (0.6.261)
+
+Two numbers decide how much mail is checked at once (Settings → Policy → Worker capacity; `deploy/worker-scale.sh` and
+`src/worker-scale.js` hold the rules):
+
+- **Emails per instance** (Cloud Run's concurrency): 16 by default, 4 to 64 (`WORKER_CONCURRENCY`). It is what one
+  instance can handle, the same for every district. Each instance checks at most 12 emails at once (`EMAIL_SLOTS`,
+  `src/pipeline.js`); the others wait inside it. At 32 (before 0.6.261) a busy instance held 20 or more: on one district,
+  during a morning rush, an instance with 13 to 24 notifications had its processor 85 to 95% busy and its slowest
+  notification took 34 to 43 seconds, while one with 10 or fewer mostly answered within 15 seconds. At 16, Cloud Run
+  starts another instance instead of queuing inside one.
+- **The most instances:** this one follows the district's size. Automatic: room for at least 960 emails at once (what
+  30 instances of 32 had, so no district has less room than before: 60 instances of 16) or one instance per 50 watched
+  mailboxes, whichever is more, at most 100 (Cloud Run's usual limit per service). Or a number from 1 to 100
+  (`WORKER_MAX_INSTANCES`). It is a ceiling: instances cost only while they run, and the budget alert still applies.
+
+An admin's choice on the dashboard comes first, then settings.env's, then the automatic numbers. Save and apply changes
+only these two settings on the worker, in about a minute: the dashboard can't change Cloud Run itself, so it asks the
+spruce-update job (the one Settings → Update uses), whose first step changes them when no update is asked for. Every
+later install and update keeps the choice. settings.env's values reach Settings → Update through the worker's labels
+(`install.sh` sets `spruce-scale-conc` and `spruce-scale-max` to `env-N`, or `auto` when settings.env has none), so an
+update follows the same order as an install. With neither, an update sets 16 only where the old 32 runs and raises the
+most instances to the automatic number where it is lower (a number set by hand in Cloud Run is kept).
+
+- Below 10 emails per instance, the most (100) holds fewer than 960 emails at once (at 4: 400). Lower numbers make each
+  email wait less inside an instance, but leave less room in a rush.
+- After `bash deploy/rollback.sh` the worker's traffic is held on an earlier build. Save and apply then changes nothing
+  (a new revision would get none of the traffic, and would carry the build rolled back from) and says so in Activity;
+  the next update or install, which moves the traffic, applies the choice.
