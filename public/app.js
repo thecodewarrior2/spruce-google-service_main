@@ -1880,6 +1880,37 @@
         const cls = !dir || Math.abs(d) < 1e-9 ? '' : (d * dir > 0 ? 'stat-better' : 'stat-worse');
         return h('td', { class: `num ${cls}`, text: Math.abs(d) < 1e-9 ? '0' : text });
     }
+    // (0.6.265) Health → Answered by day: how many emails were answered each day (on the day the answer was given), what
+    // they were answered and who answered them. From the records kept (Settings → Policy, how long records are kept).
+    const ANSWERED_RANGES = [7, 14, 30];
+    async function answeredPage(params) {
+        const want = Number(params.get('days')) || 14;
+        const d = await api(`/api/answered?days=${want}`);
+        const n = d.n, ranges = [...new Set([...ANSWERED_RANGES.filter(k => k <= d.retentionDays), d.n])].sort((a, b) => a - b);
+        const cols = [['phishing', 'Phishing'], ['spam', 'Spam'], ['safe', 'Safe'], ['unclear', 'Not sure']];
+        const cell = (v) => h('td', { class: 'num', text: v ? num(v) : '–' });
+        const whoOf = (day) => Object.entries(day.people).sort((a, b) => b[1].total - a[1].total).map(([by, c]) => `${by} ${num(c.total)}`).join(', ');
+        const daysTable = h('div', { class: 'table-wrap' }, h('table', { class: 'answered-table' },
+            h('thead', {}, h('tr', {}, h('th', { text: 'Day' }), h('th', { class: 'num', text: 'Answered' }), cols.map(([, l]) => h('th', { class: 'num', text: l })),
+                h('th', { class: 'num', text: 'Automatic', title: 'Answered by themselves: a remembered answer or a near-copy answer (not counted in Answered)' }), h('th', { text: 'Who' }))),
+            h('tbody', {}, d.days.map(day => h('tr', { class: day.total ? '' : 'muted' },
+                h('th', { scope: 'row', text: day.day }), h('td', { class: 'num' }, h('b', { text: num(day.total) })), cols.map(([k]) => cell(day[k])), cell(day.auto),
+                h('td', { class: 'small', text: whoOf(day) || '' }))))));
+        const peopleTable = d.people.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'answered-table' },
+            h('thead', {}, h('tr', {}, h('th', { text: 'Who' }), h('th', { class: 'num', text: 'Answered' }), cols.map(([, l]) => h('th', { class: 'num', text: l })),
+                h('th', { class: 'num', text: 'Days answering' }), h('th', { class: 'num', text: 'A day, on those days' }))),
+            h('tbody', {}, d.people.map(p => h('tr', {}, h('th', { scope: 'row', text: p.by }), h('td', { class: 'num' }, h('b', { text: num(p.total) })), cols.map(([k]) => cell(p[k])),
+                cell(p.days), h('td', { class: 'num', text: p.days ? String(Math.round(p.total / p.days * 10) / 10) : '–' })))))) : h('div', { class: 'empty', text: 'Nobody answered an email in this period.' });
+        return [pageHead('Answered by day', downloads(csvLink(`/api/answered.csv?days=${n}`))),
+            h('p', { class: 'sub', text: `How many emails admins and moderators answered each day (Phishing, Spam, Safe or Not sure), counted on the day the answer was given, not the day the email came. Last ${n} days: ${num(d.total)} answered on ${num(d.activeDays)} day${d.activeDays === 1 ? '' : 's'}${d.activeDays ? ` (${d.perActiveDay} a day on those days)` : ''}${d.auto.total ? `; ${num(d.auto.total)} more answered by themselves (remembered or near-copy answers)` : ''}.` }),
+            h('nav', { class: 'segmented', 'aria-label': 'Period' }, ranges.map(k => h('a', { href: `#/answered?days=${k}`, 'aria-current': k === n ? 'page' : null, text: `${k} days` }))),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'Each day' }), daysTable),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'By who answered' }), peopleTable),
+            h('section', { class: 'card spaced' }, h('h2', { text: 'Reading it' }), h('ul', { class: 'small' },
+                h('li', { text: 'Safe includes an email an admin moved back to the Inbox. An answer changed later counts once, as its last answer, on the day it was changed; an answer undone no longer counts.' }),
+                h('li', { text: 'A campaign answered at once counts each of its copies an admin answered. Answers given by themselves (Settings → Sender lists → Remembered answers) are under Automatic, not under anyone.' }),
+                h('li', { text: `Read from the emails' records, kept ${d.retentionDays} days (Settings → Policy): download the CSV to keep the counts longer. Health → Statistics counts answers by the day the email came instead.` })))];
+    }
     async function statisticsPage(params) {
         const group = STAT_GROUPS.some(([k]) => k === params.get('group')) ? params.get('group') : 'cohort';
         const n = STAT_RANGES.includes(Number(params.get('days'))) ? Number(params.get('days')) : 90;
@@ -4263,9 +4294,13 @@
             try { await api('/api/digest', { method: 'POST', body: { enabled: toggle.checked } }); toast(toggle.checked ? 'The weekly summary is on.' : 'The weekly summary is off.'); render(); }
             catch (e) { toggle.checked = !toggle.checked; toast(`Couldn't change it: ${e.message}`, { error: true }); } finally { acting--; busyEnd(bt); }
         });
-        const show = async () => {
-            try { const { preview: p } = await api('/api/digest/preview'); preview.textContent = `Subject: ${p.subject}\n\n${p.text}`; preview.hidden = false; }
-            catch (e) { toast(`Couldn't make the preview: ${e.message}`); }
+        // (0.6.265) The button says it is working (a week of mail takes a moment), and a failure stays on the card.
+        const problem = h('div', { class: 'alert critical', role: 'alert', hidden: true });
+        const show = async (e) => {
+            const b = e.currentTarget; b.disabled = true; b.textContent = 'Making the preview…'; problem.hidden = true;
+            try { const { preview: p } = await api('/api/digest/preview'); preview.textContent = `Subject: ${p.subject}\n\n${p.text}`; preview.hidden = false; preview.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+            catch (err) { preview.hidden = true; problem.textContent = `Couldn't make the preview: ${err.message}`; problem.hidden = false; }
+            finally { b.disabled = false; b.textContent = 'Preview'; }
         };
         const facts = [g.updatedBy ? `Turned ${g.enabled ? 'on' : 'off'} by ${g.updatedBy}, ${when(g.updatedAt)}.` : 'Off: nobody has turned it on.', g.lastSentAt ? `Last sent ${when(g.lastSentAt)}.` : ''].filter(Boolean).join(' ');
         return h('section', { class: 'card spaced' }, h('h2', { text: 'Weekly summary email' }),
@@ -4275,7 +4310,7 @@
             h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: show }, 'Preview'),
                 MEMORY ? null : h('button', { class: 'btn', type: 'button', onclick: postButton('/api/digest/send', () => ({}), (o) => (o.demo ? 'Demo mode: nothing sent.' : `Put in ${num(o.sent)} admin Inbox${o.sent === 1 ? '' : 'es'}${o.failed && o.failed.length ? `; ${o.failed.length} couldn't be reached` : ''}.`),
                     'Put this week\'s summary in every dashboard admin\'s Inbox now?') }, 'Send one now')),
-            preview);
+            problem, preview);
     }
 
     // --- Settings → Update: the approved versions (from the release repository), their changes, the button, and
@@ -6014,7 +6049,7 @@
                 tile('#/about', 'About', 'The version, the lists, and the model.')])];
     }
     const PERIOD_PAGES = new Set(['review', 'campaigns', 'users', 'messages', 'rechecked', 'health', 'readiness', 'status', 'trainingexport']);
-    const ROUTES0 = { resources: resourcesPage, billing: billingPage, performance: performancePage, statistics: statisticsPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
+    const ROUTES0 = { resources: resourcesPage, billing: billingPage, performance: performancePage, statistics: statisticsPage, answered: answeredPage, weights: weightsPage, combined: combinedPage, dmarc: dmarcPage, trainingexport: trainingPage, overview, review, campaigns, users, messages, message, check, rechecked, lookalikes, health, readiness, activity, status, settings, allowlist, mailboxes, summary, retraining, safebrowsing: safeBrowsingPage, spamhaus: spamhausPage, lumu: () => optionalPage('lumu'), ftc: () => optionalPage('ftc'), abusech: abusechPage, clicks: clicksPage, userreports: userReportsPage, phishtraining: phishTrainingPage, classroom: classroomPage, backup: backupPage, update: updatePage, about,
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
@@ -6036,7 +6071,7 @@
         mail: { label: 'Mail', groups: [[null, [['messages', 'Emails'], ['check', 'Check an email'], ['campaigns', 'Campaigns'], ['rechecked', 'Found later'], ['users', 'People'], ['https://admin.google.com/ac/moderation', 'Google quarantine']]]] },
         // (0.6.205) In three groups: is it working, is it right, and the tuning few need.
         health: { label: 'Health', groups: [['Service', [['status', 'Service status'], ['resources', 'Resources'], ['billing', 'Cloud billing'], ['performance', 'Performance'], ['activity', 'Activity']]],
-            ['Accuracy', [['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['dmarc', 'DMARC & reputation']]],
+            ['Accuracy', [['readiness', 'Ready for Enforce?'], ['health', 'Model health'], ['statistics', 'Statistics'], ['answered', 'Answered by day'], ['dmarc', 'DMARC & reputation']]],
             ['Advanced tuning', [['weights', 'Proposed weights'], ['combined', 'Combined score'], ['trainingexport', 'Retraining examples']]]] },
         // (0.6.205) An overview first; the five threat feeds on one page; small pages that belong together, together.
         settings: { label: 'Settings', groups: [[null, [['setup', 'Overview']]],

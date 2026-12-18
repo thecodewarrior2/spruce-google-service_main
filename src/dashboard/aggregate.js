@@ -676,5 +676,52 @@
             .sort((a, b) => b.count - a.count || (b.lastAt || 0) - (a.lastAt || 0));
     }
 
-    return { DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, csvCell, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
+    // (0.6.265) Health → Answered by day: the answers given each day (by the day they were given, not the day the email came),
+    // what they were (phishing, spam, safe, not sure) and who gave them (an admin or a moderator; answers given by themselves,
+    // a remembered or near-copy answer, apart). From the records kept (RETENTION_DAYS): an answer stays counted on its day
+    // while its email's record is kept; an answer changed later counts as its last answer, on the day it was changed.
+    const ANSWER_KINDS = ['phishing', 'spam', 'safe', 'unclear'];
+    function answerOfRecord(r) {
+        if (r.markedBy) {
+            const kind = r.unclear ? 'unclear' : r.falseAlarm === true ? 'safe' : r.falseAlarm === false ? (r.spam ? 'spam' : 'phishing') : null;
+            if (!kind) return null;
+            // markedAt: a campaign's answer (0.6.265); undo.at: every other answer; releasedAt: moved back by an admin.
+            const at = Number((r.autoAnswered && r.autoAnswered.at) || Math.max(Number(r.markedAt) || 0, Number(r.undo && r.undo.at) || 0) || r.releasedAt || 0);
+            return at ? { kind, at, by: r.autoAnswered ? null : String(r.markedBy) } : null;
+        }
+        if (r.state === 'released' && r.releasedBy && !r.releasedByUser && Number(r.releasedAt)) return { kind: 'safe', at: Number(r.releasedAt), by: String(r.releasedBy) };
+        return null;
+    }
+    function answeredByDay(records, now, n) {
+        const since = now - n * DAY, blank = () => ({ total: 0, phishing: 0, spam: 0, safe: 0, unclear: 0 });
+        const days = new Map(), people = new Map(), auto = blank();
+        for (let i = n - 1; i >= 0; i--) days.set(dayOf(now - i * DAY), Object.assign({ day: dayOf(now - i * DAY), auto: 0, people: {} }, blank()));
+        for (const r of records) {
+            const a = answerOfRecord(r);
+            if (!a || a.at < since || a.at > now) continue;
+            const day = days.get(dayOf(a.at));
+            if (!day) continue;
+            if (!a.by) { day.auto++; auto.total++; auto[a.kind]++; continue; }
+            day.total++; day[a.kind]++;
+            const dp = day.people[a.by] || (day.people[a.by] = blank()); dp.total++; dp[a.kind]++;
+            const p = people.get(a.by) || Object.assign({ by: a.by, days: 0, first: a.at, last: a.at }, blank());
+            p.total++; p[a.kind]++; p.first = Math.min(p.first, a.at); p.last = Math.max(p.last, a.at);
+            people.set(a.by, p);
+        }
+        for (const p of people.values()) p.days = [...days.values()].filter(d => d.people[p.by]).length;
+        const list = [...days.values()].reverse();
+        const total = list.reduce((s, d) => s + d.total, 0), active = list.filter(d => d.total).length;
+        return { days: list, people: [...people.values()].sort((x, y) => y.total - x.total || x.by.localeCompare(y.by)), auto, kinds: ANSWER_KINDS,
+            total, activeDays: active, perActiveDay: active ? Math.round(total / active * 10) / 10 : 0 };
+    }
+    function answeredCsv(st) {
+        const rows = [['day', 'who', 'total', 'phishing', 'spam', 'safe', 'not_sure']];
+        for (const d of st.days) {
+            rows.push([d.day, 'everyone', d.total, d.phishing, d.spam, d.safe, d.unclear]);
+            for (const [by, c] of Object.entries(d.people).sort()) rows.push([d.day, by, c.total, c.phishing, c.spam, c.safe, c.unclear]);
+            if (d.auto) rows.push([d.day, 'automatic (remembered or near-copy answers)', d.auto, '', '', '', '']);
+        }
+        return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    }
+    return { answeredByDay, answeredCsv, DAY, rescueToCheck, dayOf, dayIn, addDays, setTimeZone, TRIGGERS, signalCategory, summary, trend, topReasons, campaigns, users, filterRecords, modelHealth, readiness, toCsv, csvCell, activity, isAdminAction, activityCsv, rechecked, recheckAlert, recheckReason, promoGroups, reviewGroups, verdictKind, statistics, statisticsCsv, cohortKey, STAT_METRICS };
 });

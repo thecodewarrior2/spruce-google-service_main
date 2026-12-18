@@ -852,6 +852,11 @@ The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `
     (caught later by a re-check, reported by readers, opened first, hours to catch, caught on arrival ÷ all phishing
     known), the AI's scores of answered phishing and false alarms, and the rules' share. Each record says what judged it;
     emails checked are counted by version with the daily counts, which outlive the records.
+  - **Answered by day** (0.6.265, admins only): how many emails were answered each day, counted on the day the answer was
+    given (not the day the email came): Phishing, Spam, Safe (moved back by an admin included) and Not sure, who answered
+    (each admin or moderator, with their answers a day on the days they answered), and answers given by themselves
+    (remembered or near-copy) apart. 7, 14 or 30 days, as far back as the records are kept; Download CSV (each day, and
+    each person's counts that day).
   - **DMARC & reputation** (0.6.1): for each of your domains (`ORG_DOMAINS`), its DMARC record and SPF record exactly as published
     (with a Copy button), what they tell other mail servers to do with mail that pretends to come from you (policy,
     subdomains, the share it applies to, alignment, where reports go), a grade (strong, can be stronger, needs

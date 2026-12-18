@@ -1,5 +1,5 @@
 {
   "checksLevel": 158,
   "fingerprint": "a3eda10a93a4a06cf9c1bdf8e5b48c8b3dad505fd75847fe2af67381ee17bcb6",
-  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.264 Send to Trash: where moved mail goes (Trash or Spam), what the AI's Trash line applies to, and the attachment report's words; off by default; no verdict changes"
+  "note": "Recorded by tools/checks-level.js --cosmetic: 0.6.265: answered-by-day answer times (markedAt) and the weekly summary preview reading the dashboard's records; nothing judged differently"
 }

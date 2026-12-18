@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.265: Health → Answered by day
+
+Dashboard only: nothing judged differently (checks level 158), nothing to install (`installLevel` 14).
+
+- **Health → Answered by day** (admins only; in the Accuracy menu beside Statistics): how many emails admins and
+  moderators answered each day, counted on the day the answer was given, not the day the email came (Health → Statistics
+  counts by the email's day). Each day: Answered, Phishing, Spam, Safe (an email an admin moved back included), Not sure,
+  Automatic (remembered or near-copy answers, not counted under anyone) and who answered how many. By who answered: each
+  admin's or moderator's answers by kind, the days they answered and how many a day on those days.
+- 7, 14 or 30 days, as far back as the emails' records are kept (Settings → Policy). An answer changed later counts once,
+  as its last answer, on the day it was changed; an undone one no longer counts. Download CSV: each day, and each person's
+  counts that day.
+- **Settings → Weekly summary → Preview works on a large district:** it read the whole week's records from the database
+  again, which could take long enough to look like nothing happened. It now uses the records the dashboard already holds,
+  the button says "Making the preview…" while it works, and a failure stays on the card instead of a passing message.
+- **Fixed (0.6.264, not yet released):** Mail → Emails and an email's list row now say "In the Trash" (the dashboard's
+  record cache didn't keep where Send to Trash or Move to Trash put an email).
+
 ## 0.6.264: Send to Trash, and an admin's Move to Trash
 
 No verdict changes (checks level 158 stays: recorded as not judging anything differently) and no new Gmail permission

@@ -50,6 +50,10 @@ function slimmer() {
         state: I(r.state), held: I(r.held), braked: r.braked, userPlaced: r.userPlaced, ownAddressUnverified: r.ownAddressUnverified,
         releasedBy: I(r.releasedBy), releasedAt: r.releasedAt, releasedByUser: r.releasedByUser, falseAlarm: r.falseAlarm, unclear: r.unclear, markedBy: I(r.markedBy), takeover: r.takeover === true ? true : undefined,
         heldMovedBy: I(r.heldMovedBy), heldMovedAt: r.heldMovedAt, inside: r.inside,
+        // (0.6.265) In the Trash (0.6.264: Send to Trash or an admin's Move to Trash), and when a campaign's answer was given
+        // (Health → Answered by day).
+        trashed: r.trashed === true ? true : undefined, trashedBy: I(r.trashedBy) || undefined, trashedAt: r.trashedAt || undefined, trashWhy: I(r.trashWhy) || undefined,
+        markedAt: r.markedAt || undefined,
         // (0.6.44) The sender check (Review's tag and filter, the Sender lists' and the suspicious line's tests: 0.6.40),
         // a Spam answer and when an answer was given (Re-checked's "answered", 0.6.43), and why it went to Spam.
         auth: r.auth ? Object.freeze({ dmarc: I(r.auth.dmarc), headerFrom: I(r.auth.headerFrom) }) : r.auth, spam: r.spam, spamSender: I(r.spamSender), promoSpam: I(r.promoSpam),

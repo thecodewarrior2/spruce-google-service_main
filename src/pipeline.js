@@ -3307,7 +3307,7 @@ class Service {
         await this.store.setCampaign(key, { decision: 'confirmed', decidedBy: by, decidedAt: this.now(), label: recs[0].campaignLabel });
         const moved = await this.moveHeld(r => r.campaign === key, by, 'confirmed the campaign as phishing', { budgetMs: 150000, records: recs });
         // (0.6.39) Every copy answered phishing: an earlier Spam or Not sure answer on a copy doesn't stay.
-        for (const r of recs) if (r.falseAlarm !== false || r.spam || r.unclear) await this.store.updateRecord(r.key, { falseAlarm: false, spam: false, unclear: false, markedBy: by });
+        for (const r of recs) if (r.falseAlarm !== false || r.spam || r.unclear) await this.store.updateRecord(r.key, { falseAlarm: false, spam: false, unclear: false, markedBy: by, markedAt: this.now() });
         const found = search ? await this.findCopies(key, by, { budgetMs: Math.max(30000, 240000 - (Date.now() - start)) }) : null;
         await this.store.addEvent({ kind: 'campaign', campaign: key, text: `${by} confirmed "${recs[0].campaignLabel}" as phishing${moved.monitor ? ' (monitor mode: nothing moved)' : `: ${moved.moved} copies moved to Spam`}${found ? `; a search of ${found.searched} mailboxes found ${found.found} more${found.moved ? `, ${found.moved} moved` : ''}` : ''}.` });
         return { moved, found };
@@ -3454,7 +3454,7 @@ class Service {
                         signals: [{ weight: 0, kind: 'campaign-copy', text: `A copy of a campaign ${by} confirmed as phishing.` }], links: [], checks: null, ai: null, auth: null, attachments: [],
                         action: moving ? 'move' : 'would-move', trigger: 'admin', why: `found by ${by}'s search for copies of the campaign${moving ? '' : this.cfg.mode === 'enforce' ? ' (not moved: the campaign isn\'t confirmed)' : ' (monitor mode: not moved)'}`,
                         braked: false, held: null, mode: this.cfg.mode, evidence: 'admin', confirmedBy: [],
-                        state: moving ? 'moved' : 'inbox', releasedBy: null, releasedAt: null, falseAlarm: false, markedBy: by
+                        state: moving ? 'moved' : 'inbox', releasedBy: null, releasedAt: null, falseAlarm: false, markedBy: by, markedAt: this.now()
                     });
                     await this.store.incStat(this.dayOf(now), moving ? 'moved' : 'wouldMove');
                     if (moving) out.moved++;
@@ -5170,8 +5170,10 @@ class Service {
         for (const g of this.cfg.adminGroups) for (const u of await this.gmail.groupMembers(this.cfg.directoryAdmin, g, this.cfg.orgDomains)) out.add(u);
         return [...out].filter(a => this.cfg.orgDomains.includes(a.split('@')[1]));
     }
-    async digestContent(now = this.now()) {
-        const records = await this.store.listRecords({ sinceMs: now - 8 * DAY, limit: 100000 });
+    // (0.6.265) records: the week's records when the caller has them already (the dashboard's preview, from its cache),
+    // instead of reading them all from the store again.
+    async digestContent(now = this.now(), { records: given = null } = {}) {
+        const records = Array.isArray(given) ? given : await this.store.listRecords({ sinceMs: now - 8 * DAY, limit: 100000 });
         const stats = await this.store.getStats(this.dayOf(now - 7 * DAY), this.dayOf(now));
         const events = await this.store.listEvents(now - 7 * DAY);
         const users = (await this.store.listUsers()).filter(u => u.watched);

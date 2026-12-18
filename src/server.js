@@ -428,6 +428,12 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         return rows.reduce((t, r) => t + (Number(r.landingRead) || 0), 0);
     };
     // (0.6.137) Health → Statistics.
+    const answeredOf = async (q) => {
+        const keep = Number(cfg.retentionDays) || 35;
+        const n = Math.min(keep, Math.max(1, Number(q.get('days')) || 14));
+        const records = await cache.list(Date.now() - (keep + 1) * A.DAY);
+        return Object.assign(A.answeredByDay(records, Date.now(), n), { n, retentionDays: keep });
+    };
     const statisticsOf = async (q) => {
         const n = Math.min(365, Math.max(1, Number(q.get('days')) || 30));
         const from = Date.now() - n * A.DAY;
@@ -858,6 +864,9 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         // (0.6.137) Health → Statistics: every recorded number, grouped by what judged the email (?group=cohort, model,
         // checks, week, day), for up to 365 days (the records themselves only for RETENTION_DAYS; the counters for longer).
         'GET /api/statistics': async (q) => statisticsOf(q),
+        // (0.6.265) Health → Answered by day (admins only): the answers given each day, what they were and who gave them.
+        'GET /api/answered': async (q) => answeredOf(q),
+        'GET /api/answered.csv': async (q) => { const st = await answeredOf(q); return { csv: A.answeredCsv(st), filename: `spruce-answered-by-day-${A.dayOf(Date.now())}.csv` }; },
         'GET /api/statistics.csv': async (q) => { const st = await statisticsOf(q); return { csv: A.statisticsCsv(st), filename: `spruce-statistics-${st.group}-${A.dayOf(Date.now())}.csv` }; },
         // Health → Model health: the AI's scores and how its moves were undone, the model in use, the threshold.
         'GET /api/health': async (q) => {
@@ -1360,7 +1369,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         // The weekly summary email: on or off (off by default), a preview, and one now.
         // (0.6.7) At most one preview a minute, shared: each reads the week's records and every mailbox.
-        'GET /api/digest/preview': async () => ({ preview: await shortLived('digest-preview', 60 * 1000, () => service.digestContent()) }),
+        // (0.6.265) From the dashboard's cache of records (read already for its other pages), not a second full read of the week.
+        'GET /api/digest/preview': async () => ({ preview: await shortLived('digest-preview', 60 * 1000, async () => service.digestContent(Date.now(), { records: await cache.list(Date.now() - 8 * A.DAY) })) }),
         'POST /api/digest': async (q, body, admin) => service.setDigest(body.enabled === true, admin.email),
         'POST /api/digest/send': async (q, body, admin) => {
             if (Date.now() - digestSentAt < 60 * 1000) return { error: 'Sent less than a minute ago.', status: 429 };
