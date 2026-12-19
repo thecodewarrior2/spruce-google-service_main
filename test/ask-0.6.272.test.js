@@ -198,6 +198,10 @@ test('0.6.272: the panel in the menu: asks when on, searches when off; Settings 
     assert.match(page, /confirmForm\('Save', '\/api\/ask\/settings'/);
     assert.match(page, /monthlyLimit: monthly\.value\.trim\(\), dailyLimit: daily\.value\.trim\(\)/);
     assert.match(css, /\.ask-panel \{ flex: 1 0 auto; min-height: 210px;/, 'never squeezed below its content: the menu scrolls instead');
+    // (0.6.277) a hidden panel doesn't take the mode card's margin away: the card and the footer stay in the bottom corner
+    assert.match(css, /\.ask-panel:not\(\[hidden\]\) \+ \.mode-card \{ margin-top: 0; \}/);
+    assert.doesNotMatch(css, /\.ask-panel \+ \.mode-card/);
+    assert.match(css, /\.mode-card\[hidden\] \+ \.side-foot \{ margin-top: auto; \}/);
     const install = read('deploy/install.sh');
     assert.match(install, /gcloud services enable aiplatform\.googleapis\.com --quiet/);
     assert.match(install, /--role=roles\/aiplatform\.user --condition=None/);

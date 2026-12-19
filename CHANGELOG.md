@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.277: the menu's mode card, theme switch and Help back in the bottom corner
+
+Dashboard only: judges nothing differently (checks level 162), no new permission (install level 15).
+
+- With Ask the docs off (0.6.276), the mode card, the theme switch, Help and the signed-in address moved up under
+  Settings: a rule meant for the visible Ask panel still applied to the hidden one. They stay in the menu's bottom corner
+  again, whether the Ask panel is shown or not.
+
 ## 0.6.276: the menu's Ask box is hidden while Ask the docs is off
 
 Dashboard only: judges nothing differently (checks level 162), no new permission (install level 15).

@@ -80,7 +80,10 @@ button { font: inherit; }
 /* (0.6.272) Ask the docs, in the menu's free space; "Wider" lifts it into a larger panel beside the menu. */
 .ask-panel { flex: 1 0 auto; min-height: 210px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .ask-panel[hidden] { display: none; }
-.ask-panel + .mode-card { margin-top: 0; }
+.ask-panel:not([hidden]) + .mode-card { margin-top: 0; }
+/* (0.6.277) The mode card, the theme switch, Help and the signed-in address stay in the menu's bottom corner, with the Ask
+   panel hidden (it is off) and with the mode card not yet shown. */
+.mode-card[hidden] + .side-foot { margin-top: auto; }
 .ask-head { display: flex; align-items: center; gap: 10px; }
 .ask-head h2 { font-size: 13px; margin: 0 auto 0 0; }
 .ask-log { position: relative; flex: 1 1 auto; min-height: 60px; max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; overflow-wrap: anywhere; }
