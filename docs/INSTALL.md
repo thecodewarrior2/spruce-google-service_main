@@ -756,7 +756,8 @@ arrive within about a day. Exact net figures are in the Cloud console (Billing â
 ## Ask the docs (Settings â†’ Ask the docs, 0.6.272)
 
 A box in the dashboard's menu where admins and moderators ask about the service in their own words. Off by default:
-until an admin turns it on, the box searches the docs (no AI, nothing sent anywhere).
+until an admin turns it on, the box isn't shown (0.6.276) and nothing is sent anywhere; Help and Settings have their own
+search.
 
 - **How it answers:** the question's words find the sections of this version's docs that fit it best (the Help docs,
   the changelog, the AI model's own docs); up to eight of them and the question go to **Gemini on Vertex AI, in your own

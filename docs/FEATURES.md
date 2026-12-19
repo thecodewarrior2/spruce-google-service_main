@@ -109,7 +109,7 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
 - **Search** (also in Help): type a few words to find a setting, a Policy group or a Help section, and open it there.
 - **Ask the docs** (off by default): a box in the menu where admins and moderators ask about the service; Gemini on
   Vertex AI answers from this version's docs, with its sources, under a monthly cost limit the admins set (Settings →
-  Ask the docs). Off, the box searches the docs.
+  Ask the docs). Off, the box isn't shown.
 - **Policy**: mode, AI move and suspicious lines, the AI on inside mail, the brake, time zone, record retention, picture
   checks, follow links, landing pages, sender standing, re-checking delivered mail, Skip review, Send to Trash, Gmail
   labels, ignore suspicious, worker capacity. Each change needs the project ID and is noted in Activity.

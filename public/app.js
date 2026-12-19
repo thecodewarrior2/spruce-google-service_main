@@ -162,8 +162,8 @@
     }
 
     // (0.6.272) Ask the docs, in the menu's free space: with it on (Settings → Ask the docs), a question is answered by
-    // Gemini from the docs (POST /api/ask), with the sections it used as links into Help; off, the same box searches the
-    // docs (GET /api/help/search). The conversation stays while the dashboard is open (the last four turns go with a
+    // Gemini from the docs (POST /api/ask), with the sections it used as links into Help; (0.6.276) off, it isn't shown
+    // (before, the same box searched the docs: GET /api/help/search, still used if it is turned off while open). The conversation stays while the dashboard is open (the last four turns go with a
     // question, for follow-ups); nothing of it is kept anywhere. "Wider" opens it in a larger panel beside the menu.
     const askState = { on: false, ready: false, turns: [], busy: false, wide: false };
     function askSourceLink(x) {
@@ -183,6 +183,8 @@
     function showAskPanel() {
         const panel = $('#askPanel');
         if (!panel || !askState.ready) return;
+        // (0.6.276) Off, the panel isn't shown: Help and Settings have their own search boxes (0.6.271).
+        if (!askState.on) { panel.hidden = true; panel.replaceChildren(); askState.wide = false; askState.turns = []; return; }
         panel.hidden = false;
         panel.classList.toggle('wide', askState.wide);
         const on = askState.on;
@@ -6211,7 +6213,7 @@
         const share = s.monthlyLimit ? Math.min(1, u.monthCost / s.monthlyLimit) : 0;
         const meter = h('div', { class: 'ask-meter', role: 'img', 'aria-label': `${Math.round(share * 100)}% of this month's limit used` }, h('span', { class: share >= 0.9 ? 'full' : '' }));
         meter.firstChild.style.width = `${Math.max(share ? 2 : 0, Math.round(share * 100))}%`;
-        const out = [serviceTitle('Ask the docs (Gemini)', s.on ? 'on' : 'off', s.on ? 'questions in the menu are answered by Gemini' : 'the menu\'s box searches the docs instead'),
+        const out = [serviceTitle('Ask the docs (Gemini)', s.on ? 'on' : 'off', s.on ? 'questions in the menu are answered by Gemini' : 'no box in the menu'),
             h('p', { class: 'sub', text: 'A box in the menu where admins and moderators ask about the service in their own words. Gemini, on Vertex AI in this Google Cloud project, answers from the sections of this version\'s docs that match the question (the Help docs, the changelog and the AI model\'s own docs), and names them. Each question costs a little; the limits below stop it before it costs more than you allow.' })];
         if (d.demo) out.push(h('div', { class: 'alert info', role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: 'i' }), h('div', { class: 'grow', text: 'Demo mode: no AI is called. A question shows the docs that would be sent.' })));
         out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'This month' }),
@@ -6239,7 +6241,7 @@
                 lab('Model (Vertex AI)', model), lab('Location (global, or a region such as us-central1)', location), lab('Input price (US dollars per million tokens)', inP), lab('Output price (US dollars per million tokens, thinking included)', outP)));
         out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'Settings' }),
             h('dl', { class: 'kv' },
-                kvRow('Answers', s.on ? 'On: Gemini answers questions from the docs' : 'Off: the box searches the docs (nothing is sent to Gemini)'),
+                kvRow('Answers', s.on ? 'On: Gemini answers questions from the docs' : 'Off: no box in the menu (nothing is sent to Gemini); Help and Settings have their own search'),
                 kvRow('Cost limits', `${usd(s.monthlyLimit)} a month${s.dailyLimit ? `, ${usd(s.dailyLimit)} a day` : ', no daily limit'}`),
                 kvRow('Model', `${s.model} (${s.location}), $${s.inputPrice} / $${s.outputPrice} per million tokens in / out`),
                 s.by ? kvRow('Last changed', `${when(s.at)} by ${s.by}`) : null),

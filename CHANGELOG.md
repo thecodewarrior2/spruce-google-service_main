@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.276: the menu's Ask box is hidden while Ask the docs is off
+
+Dashboard only: judges nothing differently (checks level 162), no new permission (install level 15).
+
+- **Ask the docs off:** the box below the menu isn't shown (it searched the docs instead). Help and Settings have their own
+  search boxes (0.6.271). Turning it on in Settings → Ask the docs shows the box at once; turning it off hides it.
+
 ## 0.6.275: tricks the other checks let through (pages anyone can put up, the reader's address in a link, job offers…)
 
 Judges differently: **checks level 162**. No new permission (install level 15).

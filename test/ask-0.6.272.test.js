@@ -192,6 +192,7 @@ test('0.6.272: the panel in the menu: asks when on, searches when off; Settings 
     assert.match(panel, /role: 'log', 'aria-live': 'polite'/);
     assert.match(panel, /Don\\'t paste emails here/);
     assert.match(panel, /markdown\(t\.text\)/, 'the answer is rendered as text (never HTML)');
+    assert.match(panel, /if \(!askState\.on\) \{ panel\.hidden = true;/, '(0.6.276) off, the panel isn\'t shown');
     assert.match(js, /initAsk\(\);/);
     const page = js.slice(js.indexOf('async function askDocsPage'), js.indexOf('async function setupPage'));
     assert.match(page, /confirmForm\('Save', '\/api\/ask\/settings'/);

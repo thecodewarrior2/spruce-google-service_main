@@ -55,7 +55,7 @@ now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46)
 signal and rule, the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings
 reference, costs, the architecture deep dive) and **Credits & license**, with a Donate button (`DONATE_BUTTON=off` hides it).
 (0.6.272) Below the menu, **Ask the docs**: with Settings → Ask the docs on, Gemini answers questions from the docs (with
-its sources); off, the box searches them. Help also shows the AI models' own docs (phish-tiny, Adult pictures,
+its sources); off (0.6.276), the box isn't shown: Help and Settings have their own search. Help also shows the AI models' own docs (phish-tiny, Adult pictures,
 TinyPhishLLM, the model's changelog, Retraining), Scaling and the Changelog, in four groups.
 (0.6.271) **Search** in Help and Settings: a box above their menu. Help's finds every section of every Help doc holding
 all the words typed (a word in a section's heading ranks it higher), with a line of its text, and opens the doc at that
@@ -544,7 +544,7 @@ the first version with this page (0.3.9), which sets it up.
 one, and, folded, the model, its location and its prices per million tokens; changed with the project ID. **This
 month** shows the estimated cost against the limit, the questions this month and today, and the tokens. With it on, the
 box in the menu (below Settings, admins and moderators) answers questions with Gemini from this version's docs, naming
-the sections it used as links into Help; off, the same box searches the docs. **Wider** opens the box in a larger panel
+the sections it used as links into Help; off, the box isn't shown (0.6.276; before, it searched the docs). **Wider** opens the box in a larger panel
 beside the menu; **Clear** starts a new conversation (nothing of it is kept). How it works and what it costs:
 [INSTALL.md](INSTALL.md), "Ask the docs".
 
