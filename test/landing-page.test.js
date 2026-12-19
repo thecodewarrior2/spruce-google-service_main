@@ -262,7 +262,7 @@ test('the pipeline: aiFacts5 on the record (landing, route, link sites new to th
 test('aiFacts5: only known keys; the export replaces your domains and keeps a listed server only from a list that allows training', () => {
     const x = CF.cleanFacts5({ landing: [Object.assign({}, FAKE_PAGE, { title: 'Sign in', text: 'secret' }), { host: 'bad host!' }], route: { unrelatedServer: true, resentCopy: false, oldSignature: false, serverListed: true, listedTrainable: false },
         linkSitesNew: [{ site: `files.${ORG}`, first: false }, { site: 'x', first: 'yes' }], senderMx: 'maybe', extra: 1 });
-    assert.deepEqual(Object.keys(x), ['landing', 'route', 'linkSitesNew', 'senderMx', 'history', 'selfName']);
+    assert.deepEqual(Object.keys(x), ['landing', 'route', 'linkSitesNew', 'senderMx', 'history', 'selfName', 'dmarcUsual']);
     assert.equal(x.history, null, '(0.6.245) no history given: none');
     assert.equal(x.selfName, null);
     assert.deepEqual(x.landing, [FAKE_PAGE], 'no title or text, no bad host');

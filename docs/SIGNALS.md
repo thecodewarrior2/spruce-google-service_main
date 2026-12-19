@@ -39,7 +39,7 @@ a weight. Each email's own signs are on its page (Emails → the email → Why).
 | kind | weight | fires when | version |
 |---|---|---|---|
 | (no kind) DMARC fail, strict policy | 5; 3 when ARC passed or a real List-ID | Gmail's DMARC result is fail and the From domain publishes p=quarantine/reject | — |
-| (no kind) DMARC fail, p=none | 3; 2 with ARC pass / real list | DMARC fail where the owner only monitors | — |
+| (no kind) DMARC fail, p=none | 3; 2 with ARC pass / real list; **1** when it is the sender's usual failure (5 clean emails on 2 days failing the same way through the same, non-shared mail service; reset when DMARC is fixed, stricter or removed, after 60 quiet days, or on a Phishing answer: `src/standing.js` dmarcHabitFor) | DMARC fail where the owner only monitors | 0.6.273 (usual failure) |
 | `spoofed-inside` | 2 | From address is in the organization's domains but DMARC failed | — |
 | `inside-name-outside-address` | 3 | Display name shows an organization address (e.g. `it@maple-schools.example`) on an outside address | — |
 | `inside-name-mismatch` | 3 | Inside (verified) mail signed with another staff member's name than the account owner's (also for a share naming an inside person); admins can allow an account per name | 0.6.94 / 0.6.221 |

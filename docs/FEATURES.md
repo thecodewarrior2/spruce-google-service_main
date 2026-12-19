@@ -66,6 +66,8 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
 - **Review**: tabs for Moved, Suspicious, Promotional and Reported mail, with the same four answers everywhere
   (**Phishing**, **Spam**, **Safe (false alarm)**, **Not sure**), keyboard shortcuts, filters, Undo, and a campaign's copies
   answered together.
+- **A company's usual DMARC failure** (watch-only DMARC, sent through its mail service) is learned from its clean mail and
+  counts lightly; it resets when the company fixes, tightens or removes its DMARC.
 - **Answers teach the service**: a Safe answer remembers identical and near copies, gives the sender standing, and learns a
   company's toll-free number; a Spam answer can add the sender to Spam senders; Phishing moves the email out of the Inbox in
   enforce mode.

@@ -155,11 +155,7 @@ const spamMatchCovers = (e, verified) => { const m = spamMatchOf(e); return m ==
 // Every other check still runs (rules, AI, links, threat lists). A pin on a shared sending service (anyone with an account
 // there passes its DKIM or SPF) is marked shared: it still counts as verified for the checks, but never makes the sender
 // a Trusted sender (viaSharedException).
-const SHARED_SENDING = ['sendgrid.net', 'sendgrid.com', 'amazonses.com', 'mailgun.org', 'mailgun.net', 'mailgun.com', 'mcsv.net', 'mcdlv.net', 'rsgsv.net',
-    'mandrillapp.com', 'mailchimpapp.net', 'sparkpostmail.com', 'sparkpostmail1.com', 'mtasv.net', 'postmarkapp.com', 'hubspotemail.net', 'hubspotstarter.net',
-    'exacttarget.com', 'salesforce.com', 'constantcontact.com', 'ctctcdn.com', 'sendinblue.com', 'brevo.com', 'mailjet.com', 'zendesk.com', 'freshdesk.com',
-    'smtp.com', 'sendpulse.com', 'elasticemail.com', 'mailersend.net', 'mailerlite.com', 'klaviyomail.com', 'emarsys.net', 'createsend.com', 'cmail19.com',
-    'cmail20.com', 'outlook.com', 'hotmail.com', 'gmail.com', 'googlemail.com', 'yahoo.com', 'aol.com', 'icloud.com', 'me.com', 'zoho.com', 'gmx.com', 'mail.com'];
+const SHARED_SENDING = ST.SHARED_SENDING;   // (0.6.273) kept in src/standing.js, which the DMARC habit shares it with
 const sharedSending = (d) => { const x = String(d || '').toLowerCase(); return SHARED_SENDING.some(s => x === s || x.endsWith('.' + s)); };
 // The proof an email carries besides DMARC, kept on its record: the domains whose DKIM signature passed, and SPF's
 // envelope domain when SPF passed. (Domains of mail services, not people.)
@@ -686,6 +682,33 @@ class Service {
         this.standingBuf.set(id, d);
         if (!this.statFlushMs || this.standingBuf.size >= STANDING_BUF_MAX) await this.flushStanding();
     }
+    // (0.6.273) A sender's usual DMARC failure (src/standing.js dmarcSetupOf). An email failing that way, with nothing else
+    // against it (no other sign worth 2 or more, no flagged link, the AI below its suspicious line), adds to the sender's
+    // habit; an email that passes DMARC, or a stricter or removed DMARC record, drops it. Written at once: only mail from
+    // such senders (and the one email that ends a habit) writes. Whether or not Sender standing is on: it judges nothing else.
+    async learnDmarcHabit(facts, result, standingDoc, { relay = false, now, day }) {
+        if (relay || !result || result.inside) return;
+        const E = spruce.load();
+        const reg = ST.senderDomain(E, facts, this.cfg.orgDomains);
+        if (!reg) return;
+        const key = ST.keyOf(reg);
+        if (standingDoc && ST.dmarcHabitEnds(E, facts, standingDoc.dmarcHabit)) {
+            await this.store.updateStanding(key, (old) => ST.dropDmarcHabit(old));
+            this.standingCache.delete(key);
+            return;
+        }
+        const setup = ST.dmarcSetupOf(E, facts);
+        if (!setup) return;
+        if (standingDoc && standingDoc.phishAt && !(standingDoc.safe && standingDoc.safe.at > standingDoc.phishAt)) return;
+        const isDmarc = (x) => /^It failed its sender's verification \(DMARC\)/.test(String((x && x.text) || ''));
+        const other = (result.signals || []).filter(x => x && !isDmarc(x) && !['outside-org', 'first-time'].includes(x.kind)).reduce((a, x) => a + (x.weight || 0), 0);
+        const p = result.ai && typeof result.ai.probability === 'number' ? result.ai.probability : 0;
+        const st = result.strictSigns || {};
+        if (other >= 2 || (result.links || []).length || (result.confirmedBy || []).length || p >= (this.cfg.aiSuspicious || 0.65)
+            || (st.forgedHeaders || []).length || (st.spamHeaders || []).length || st.senderListed || result.spamSender) return;
+        await this.store.updateStanding(key, (old) => ST.addDmarcHabit(old, setup, { now, day }));
+        this.standingCache.delete(key);
+    }
     async flushStanding() {
         if (!this.standingBuf.size) return;
         const buf = [...this.standingBuf.values()];
@@ -781,7 +804,7 @@ class Service {
             const d = Object.assign({ first: now, last: now, lastDay: null, days: 0, count: 0, prof: {} }, old || {});
             prev = { safe: d.safe || null, phishAt: d.phishAt || null, phishBy: d.phishBy || null };
             if (kind === 'safe') { d.safe = { at: now, by, key: rec.key }; d.prof = ST.mergeProfile(d.prof, rec.standing.prof); }
-            else { d.phishAt = now; d.phishBy = by; }
+            else { d.phishAt = now; d.phishBy = by; delete d.dmarcHabit; }   // (0.6.273) a Phishing answer also ends its usual DMARC failure
             return d;
         });
         this.standingCache.delete(key);
@@ -1928,6 +1951,8 @@ class Service {
             if (learned) decision = learned.action === 'move' && await this.brakeOn(now) ? Object.assign({}, learned, { action: 'would-move', why: `${learned.why}; the brake is on, so it was left in the Inbox` }) : learned;
         }
         if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.learnStanding(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('sender standing:', e));
+        // (0.6.273) The sender's usual DMARC failure: learned from its clean mail, dropped once its DMARC is fixed (src/standing.js).
+        if (!alreadyMoved && !userPlaced) await this.learnDmarcHabit(facts, result, standingDoc, { relay: !!relay, now, day }).catch((e) => this.log.error('sender standing (DMARC habit):', e));
         // (0.6.267) Toll-free numbers in a company's own clean mail (learned after several days); a flagged email starts over.
         if ((decision.action === 'none' || decision.action === 'promo') && !alreadyMoved && !userPlaced) await this.notePhoneSightings(facts, result, { relay: !!relay, now, day }).catch((e) => this.log.error('phone numbers seen:', e));
         else if (!relay && decision.action !== 'none' && decision.action !== 'promo') await this.notePhoneFlag(facts).catch((e) => this.log.error('phone numbers seen:', e));

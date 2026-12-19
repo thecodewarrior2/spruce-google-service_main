@@ -35,6 +35,13 @@ way, as a compliance rule's "[EXTERNAL]" before the subject does), fails DMARC o
 then: only when the last forwarding was by one of your own domains and the sealed result just before is Google's own and
 says DMARC passed for the same From domain. The email's page says so, with what Gmail wrote on the copy.
 
+(0.6.273) **A company's usual DMARC failure:** a company whose DMARC only watches (`p=none`) and whose mail service signs
+for its own domain fails DMARC on every email, the same way. After 5 clean emails on 2 different days failing that way
+(SPF and DKIM passing for the same mail service, not a shared one such as SendGrid or Amazon SES), the failure counts 1
+instead of 3, and the sign says so. Anyone sending in its name from elsewhere still gets 3. It is dropped when the company
+fixes its DMARC (mail through that service passes), makes it stricter or removes it, after 60 days without such an email,
+or when an admin answers Phishing on one of its emails.
+
 ## What the rule checks look at
 
 Each check that finds something adds points, and the email's total decides as shown on the map. A few signs need

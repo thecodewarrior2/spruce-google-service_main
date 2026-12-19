@@ -32,8 +32,10 @@ function receiverAuth(rawHead, receiverHost = 'mx.google.com') {
         // a third party among them is the service that sent the email (0.5.19).
         const dkimDomains = [...new Set(ar.parts.filter(x => x.method === 'dkim' && x.result === 'pass').map(x => domainOf(x.props['header.i'] || x.props['header.d'])).filter(Boolean))];
         const hf = dm && dm.props['header.from'];
+        // (0.6.273) The From domain's own published policy, as Gmail reports it ("dmarc=fail (p=NONE …)"): '' when not said.
+        const dmarcPolicy = dm ? String((/\bp=([a-z]+)/i.exec(String(dm.comment || '')) || [])[1] || '').toLowerCase() : '';
         return { dmarc: get('dmarc'), spf: get('spf'), dkim: get('dkim'), arc: get('arc'), headerFrom: hf ? String(hf).toLowerCase() : null, dkimDomains,
-            spfDomain: sp ? domainOf(sp.props['smtp.mailfrom']) : null };
+            spfDomain: sp ? domainOf(sp.props['smtp.mailfrom']) : null, dmarcPolicy };
     }
     return null;
 }

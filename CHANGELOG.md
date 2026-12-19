@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.273: a sender's usual DMARC failure counts lightly; reset when its DMARC is fixed
+
+Judges differently: **checks level 160** (recent delivered mail is checked again after the update). No new permission
+(install level 15).
+
+- **A company's usual DMARC failure:** some companies publish DMARC with `p=none` (watch only) and send through a mail
+  service that signs for its own domain, not theirs, so every one of their emails fails DMARC the same way. That failure
+  counted 3 (with the outside sender's 1, enough to make the email suspicious) on every email. Now, once **5 clean
+  emails on 2 different days** have failed the same way (SPF and DKIM passing for the same mail service's domain), it
+  counts **1**, and the sign says why. A forger sending in the company's name from anywhere else doesn't match and still
+  gets 3; a stricter policy (quarantine, reject) still counts 5.
+- **Reset:** the learned failure is dropped when the company **fixes** its DMARC (an email through that same mail service
+  passes), makes it **stricter** (quarantine or reject) or **removes** it (no DMARC record); only the domain's owner can do
+  any of these. It also lapses after 60 days without such an email, and an admin's **Phishing** answer on any of the
+  company's emails ends it. A pass from another of the company's systems ends nothing (one company can mail from two places).
+- **Not learned:** through a shared sending service anyone can use (SendGrid, Amazon SES, Mailchimp…), from free-mail or the
+  organization's own domains, or from an email with anything else against it (another sign worth 2 or more, a flagged
+  link, the AI at or above its suspicious line). Only one-way hashes are kept, on the sender's standing record, whether or
+  not Sender standing is on.
+- **For the AI's next model:** whether the email failed DMARC in its sender's usual way is recorded with the email and given
+  to the retraining export (`aiFacts5.dmarcUsual`). The current model's input is unchanged (its input format is fixed until
+  a model trained on the new facts is synced).
+- Measured on a district's mailbox (locally, never committed): about a third of the emails flagged for a `p=none` DMARC
+  failure (from about ten vendors) would no longer be flagged.
+- `facts.auth.dmarcPolicy`: the From domain's policy as Gmail reports it (`src/engine/mime.js`). New:
+  `test/dmarc-habit-0.6.273.test.js`.
+
 ## 0.6.272: Ask the docs (Gemini, off by default, with a cost limit); the AI models' docs and the changelog in Help
 
 Dashboard and installation only: nothing judged differently (checks level 159). **New permission: install level 15**

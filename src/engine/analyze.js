@@ -750,6 +750,19 @@ async function analyzeOnce(facts, ctx = {}) {
     const safe = (f) => { try { return f() || []; } catch (e) { return []; } };
     const safeOne = (f) => { try { return f(); } catch (e) { return null; } };
     const headerSigns = safe(() => E.headerAnomalies(facts.rawForHeaders, mailbox, E.gmailReceiver));
+    // (0.6.273) The sender's usual DMARC failure (src/standing.js dmarcSetupOf): p=none, signed by the same mail service on
+    // HABIT.emails clean emails before. The failure then counts 1, not 3 (2 on a list or a forwarding chain).
+    const dmarcSetup = inside ? null : safeOne(() => require('../standing').dmarcSetupOf(E, facts));
+    const dmarcHabit = dmarcSetup ? safeOne(() => require('../standing').dmarcHabitFor(ctx.standingDoc, dmarcSetup, typeof ctx.now === 'number' ? ctx.now : Date.now())) : null;
+    if (dmarcHabit) {
+        for (let i = 0; i < headerSigns.length; i++) {
+            const x = headerSigns[i];
+            if (x && x.weight > 1 && /^It failed its sender's verification \(DMARC\), so it may not/.test(String(x.text || ''))) {
+                headerSigns[i] = Object.assign({}, x, { weight: 1, dmarcHabit: true,
+                    text: `${x.text} Counted lightly: its earlier mail (${dmarcHabit.n} clean emails on ${dmarcHabit.days} days) failed the same way, through the same mail service, so this is how its mail is set up, not a forgery.` });
+            }
+        }
+    }
     const subjectScam = safe(() => E.subjectScamSigns(kwSubject));
     const signals = [
         ...headerSigns,
@@ -1078,7 +1091,9 @@ async function analyzeOnce(facts, ctx = {}) {
         aiFacts5: safeOne(() => require('../context-facts').facts5Of({ landing, signals, routeServer: route.server, routeFound: routeLook.found, inside, senderMx: mailRecords && mailRecords.sender ? mailRecords.sender.mail : null,
             // (0.6.245) The sender's history when judged (given to the AI or not, and why not), and the reader's own name on it
             history: require('../context-facts').historyRecordOf(historyRecord, { inside, verified: !!(facts.auth && facts.auth.dmarc === 'pass') }),
-            selfName: inside || relay ? null : signals.some(x => x && x.kind === 'self-personal') })),
+            selfName: inside || relay ? null : signals.some(x => x && x.kind === 'self-personal'),
+            // (0.6.273) The sender's usual DMARC failure: true (matched, counted lightly), false (this kind of failure, no habit yet)
+            dmarcUsual: dmarcSetup ? !!dmarcHabit : null })),
         // (0.6.162) The sender's mail records as looked up (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
         mailRecords: mailRecords ? safeOne(() => require('../intel/mailrecords').cleanMailRecords(mailRecords)) : null,
         inside,

@@ -122,4 +122,71 @@ function mergeProfile(a = {}, b = {}) {
     return out;
 }
 
-module.exports = { DAY, ESTABLISHED, MODES, PARTS, hash, senderDomain, keyOf, profileOf, whyNotEligible, standingFor, effectOf, addTo, mergeProfile };
+// (0.6.273) A sender's usual DMARC failure. Some companies publish DMARC with p=none (watch only) and send through a service
+// that signs for its own domain, not theirs: every email they send fails DMARC the same way (SPF and DKIM pass, for one other
+// domain). Learned from its own clean mail: after HABIT.emails such emails on HABIT.days different days, all failing the same
+// way (the same signing domain and the same mail service, kept as hashes), the failure counts 1 instead of 3. A forger
+// sending in its name from anywhere else doesn't match, and still gets 3. Not learned through a shared sending service
+// (SHARED_SENDING: anyone can sign through it), nor while an admin's Phishing answer stands.
+// Reset (the record dropped) when the sender's DMARC is fixed (an email passes), made stricter (quarantine or reject) or
+// taken away (no DMARC record): only the domain's owner can do any of these, so a forger can't clear it. A habit with no
+// failing email for HABIT.quietDays no longer applies (a sender that fixed its setup stops failing).
+const HABIT = { emails: 5, days: 2, quietDays: 60 };
+const SHARED_SENDING = ['sendgrid.net', 'sendgrid.com', 'amazonses.com', 'mailgun.org', 'mailgun.net', 'mailgun.com', 'mcsv.net', 'mcdlv.net', 'rsgsv.net',
+    'mandrillapp.com', 'mailchimpapp.net', 'sparkpostmail.com', 'sparkpostmail1.com', 'mtasv.net', 'postmarkapp.com', 'hubspotemail.net', 'hubspotstarter.net',
+    'exacttarget.com', 'salesforce.com', 'constantcontact.com', 'ctctcdn.com', 'sendinblue.com', 'brevo.com', 'mailjet.com', 'zendesk.com', 'freshdesk.com',
+    'smtp.com', 'sendpulse.com', 'elasticemail.com', 'mailersend.net', 'mailerlite.com', 'klaviyomail.com', 'emarsys.net', 'createsend.com', 'cmail19.com',
+    'cmail20.com', 'outlook.com', 'hotmail.com', 'gmail.com', 'googlemail.com', 'yahoo.com', 'aol.com', 'icloud.com', 'me.com', 'zoho.com', 'gmx.com', 'mail.com'];
+const sharedSending = (d) => { const x = String(d || '').toLowerCase(); return SHARED_SENDING.some(s => x === s || x.endsWith('.' + s)); };
+
+// How the email fails DMARC, when it is the kind a habit is learned for: { via, dkim: [hash…] }, or null. Its sender's own
+// policy is p=none, SPF passes for the domain the mail service sends from, and DKIM passes for that same domain, which isn't
+// the sender's.
+function dmarcSetupOf(E, facts) {
+    const a = (facts && facts.auth) || {};
+    if (a.dmarc !== 'fail' || a.dmarcPolicy !== 'none' || a.spf !== 'pass' || !a.spfDomain) return null;
+    const from = regOf(E, String(facts.senderAddress || '').split('@')[1] || '');
+    const via = regOf(E, a.spfDomain);
+    const dkim = [...new Set((a.dkimDomains || []).map(d => regOf(E, d)))];
+    if (!from || !via || via === from || sharedSending(via) || !dkim.includes(via)) return null;
+    return { via: hash(via), dkim: dkim.map(hash).sort() };
+}
+// Whether this email ends the sender's learned habit (h: its dmarcHabit): DMARC passed for mail through that same mail service
+// (the setup fixed), or the policy is stricter now, or the domain has no DMARC record any more. A pass through another of
+// its systems (a company mailing from two places, one fixed and one not) ends nothing.
+function dmarcHabitEnds(E, facts, h) {
+    const a = (facts && facts.auth) || {};
+    if (!h) return false;
+    if (a.dmarc === 'none' || (a.dmarc === 'fail' && (a.dmarcPolicy === 'quarantine' || a.dmarcPolicy === 'reject'))) return true;
+    if (a.dmarc !== 'pass') return false;
+    const used = [a.spf === 'pass' ? a.spfDomain : '', ...(a.dkimDomains || [])].filter(Boolean).map(d => hash(regOf(E, d)));
+    return used.includes(h.via) || used.some(d => (h.dkim || []).includes(d));
+}
+const sameSetup = (h, s) => !!h && !!s && h.via === s.via && s.dkim.every(d => (h.dkim || []).includes(d));
+// The habit this email matches: { n, days, since }, or null (none, too young, another setup, a Phishing answer standing).
+function dmarcHabitFor(doc, setup, now) {
+    const h = doc && doc.dmarcHabit;
+    if (!h || !setup || !sameSetup(h, setup)) return null;
+    if (doc.phishAt && !(doc.safe && doc.safe.at > doc.phishAt)) return null;
+    if ((h.n || 0) < HABIT.emails || (h.days || 0) < HABIT.days) return null;
+    if (typeof now === 'number' && now - (h.last || 0) > HABIT.quietDays * DAY) return null;
+    return { n: h.n, days: h.days, since: h.first };
+}
+// One more clean email failing this way: a new record (or a fresh one, when the setup changed).
+function addDmarcHabit(doc, setup, { now, day }) {
+    const d = Object.assign({}, doc || {});
+    const h = sameSetup(d.dmarcHabit, setup) ? Object.assign({}, d.dmarcHabit) : { via: setup.via, dkim: setup.dkim, n: 0, days: 0, first: now, lastDay: null };
+    h.n = (h.n || 0) + 1;
+    if (day && h.lastDay !== day) { h.days = (h.days || 0) + 1; h.lastDay = day; }
+    h.last = now;
+    d.dmarcHabit = h;
+    return d;
+}
+function dropDmarcHabit(doc) {
+    if (!doc || !doc.dmarcHabit) return null;
+    const d = Object.assign({}, doc);
+    delete d.dmarcHabit;
+    return d;
+}
+
+module.exports = { HABIT, SHARED_SENDING, sharedSending, dmarcSetupOf, dmarcHabitEnds, dmarcHabitFor, addDmarcHabit, dropDmarcHabit, DAY, ESTABLISHED, MODES, PARTS, hash, senderDomain, keyOf, profileOf, whyNotEligible, standingFor, effectOf, addTo, mergeProfile };
