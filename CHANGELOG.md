@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.271: search in Help and Settings
+
+Dashboard only: nothing judged differently (checks level 159), no new permission (install level 14).
+
+- **Help → search:** a box above Help's menu searches every Help doc (the quickstart, how it works, every feature and
+  signal, the dashboard guide, alerts, privacy, install, the settings reference, costs, the architecture). Each result is
+  a section holding every word typed (one with the words in its heading first), with the doc's name and a line of its
+  text, and opens the doc at that heading, marked for a moment. Help's headings now have anchors (`?h=` in the address).
+- **Settings → search:** the same box above Settings' menu finds the Settings pages, each Policy group (by its settings'
+  names too), each threat feed, the folded parts of Staff reports & clicks and Backup & retraining, and the dashboard
+  guide's Settings sections and the Settings reference. A result opens its page with that row unfolded (`?part=` in the
+  address works for any folded row).
+- Results update as you type (after a short pause); Enter opens the first, the arrow keys move through them, Escape
+  clears the box, and the list stays while you open one after another. Moderators can search Help (`GET
+  /api/help/search`, added to what they may use). The service keeps nothing typed.
+- New: `src/help-search.js` (the docs split at their headings, and the search), `test/help-search-0.6.271.test.js`.
+
 ## 0.6.270: made-up examples instead of addresses and wording from real mail
 
 Nothing judged differently (checks level 159; code comments only in the judging files), no new permission (install level 14).

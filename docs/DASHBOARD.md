@@ -54,6 +54,12 @@ bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** se
 now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs ((0.6.269) a quickstart, how it works, every feature, how it decides, every
 signal and rule, the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings
 reference, costs, the architecture deep dive) and **Credits & license**, with a Donate button (`DONATE_BUTTON=off` hides it).
+(0.6.271) **Search** in Help and Settings: a box above their menu. Help's finds every section of every Help doc holding
+all the words typed (a word in a section's heading ranks it higher), with a line of its text, and opens the doc at that
+heading. Settings' finds the Settings pages, each Policy group (by its settings' names too: "follow links" finds Links &
+web pages), each threat feed and the folded parts of the joined pages, and this guide's Settings chapter and the
+Settings reference, and opens the page with that row unfolded. Results update as you type; Enter opens the first, the
+arrow keys move through them, Escape clears the box. The list stays while you open one after another.
 The classic tabs (before 0.6.0) are kept in `ui-classic/` and can be put back: `docs/DASHBOARD-ROLLBACK.md`.
 
 ## Today

@@ -38,6 +38,7 @@ const { createStore } = require('./store');
 const { Service, POLICY_KEYS, STAT_FLUSH_MS, BRAKE_OFF_DAYS } = require('./pipeline');
 const { verifyPush, verifyTask, verifyAdmin, adminGroupCheck } = require('./auth/verify');
 const { createDmarcCheck } = require('./dashboard/dmarc');
+const helpSearch = require('./help-search');
 const { createReputation } = require('./dashboard/reputation');
 const { RecordCache, EventCache } = require('./dashboard/cache');
 const VERSION = require('../package.json').version;
@@ -157,7 +158,7 @@ const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.le
 // to decide (Show the email); and confirming, dismissing or searching for a whole campaign. Never Health, Settings,
 // Look-alikes, the CSV export, the brake, or moving back an email nobody marked a false alarm.
 const MODERATOR_ROUTES = new Set(['GET /api/session', 'GET /api/overview', 'GET /api/pending', 'GET /api/review', 'GET /api/message', 'GET /api/messages',
-    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/moved-back', 'GET /api/help', 'GET /api/remembered',
+    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/moved-back', 'GET /api/help', 'GET /api/help/search', 'GET /api/remembered',
     'POST /api/mark', 'POST /api/unclear', 'POST /api/undo', 'POST /api/campaign/answer', 'POST /api/rescan', 'POST /api/check', 'POST /api/bulk',
     'POST /api/campaign/confirm', 'POST /api/campaign/release', 'POST /api/campaign/find', 'POST /api/message/context',
     // (0.6.206) A DMARC exception made from an email in Review (adding only: the handler refuses a moderator anything else).
@@ -216,6 +217,20 @@ function helpDoc(id) {
     const out = { id, title: d.title, source: d.file, markdown: text.trim() };
     helpCache.set(id, out);
     return out;
+}
+// (0.6.271) Search in Help and Settings (src/help-search.js): every Help doc, or only those named (doc=a,b), each split
+// at its headings once and kept with the doc.
+const helpSections = new Map();
+function searchHelp(q, only) {
+    const ids = Object.keys(HELP_DOCS).filter(id => !only || !only.length || only.includes(id));
+    const docs = [];
+    for (const id of ids) {
+        const d = helpDoc(id);
+        if (!d || d.error) continue;
+        if (!helpSections.has(id)) helpSections.set(id, helpSearch.sectionsOf(d.title, d.markdown));
+        docs.push({ id, title: d.title, sections: helpSections.get(id) });
+    }
+    return helpSearch.searchDocs(docs, q, { limit: 25 });
 }
 
 function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, onRampWaited = null, savedCache = null, warming = false, rampWaitMs = RAMP_WAIT_MS }) {
@@ -777,6 +792,11 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         },
         // Help (0.5.46): one of the docs above, as Markdown (the page renders it as text, never HTML).
         'GET /api/help': async (q) => helpDoc(String(q.get('doc') || 'howitworks')) || { error: 'There is no such help page.', status: 404 },
+        // (0.6.271) Search in Help and Settings: the sections of the Help docs holding every word of q (at most 25, best first).
+        'GET /api/help/search': async (q) => {
+            const text = String(q.get('q') || '').slice(0, 200), only = String(q.get('doc') || '').split(',').map(x => x.trim()).filter(Boolean);
+            return { q: text, results: searchHelp(text, only) };
+        },
         // Settings → Look-alikes (0.5.36): the watch's state and what it found; an admin's mark on one (with the
         // project ID: "ours" or "harmless" takes a sign away).
         'GET /api/lookalikes': async () => {

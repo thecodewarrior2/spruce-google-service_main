@@ -76,7 +76,8 @@ and every file's SHA-256 (`vendor/spruce/VENDOR.json`), and every build download
 | [Costs](docs/COSTS.md) | [Screenshots](docs/SCREENSHOTS.md) | [Features](docs/FEATURES.md) | [Changelog](CHANGELOG.md) |
 | [Privacy](docs/PRIVACY.md) | [Classic dashboard rollback](docs/DASHBOARD-ROLLBACK.md) | [Roadmap](docs/ROADMAP.md) | [Rules for contributors](CLAUDE.md) |
 
-The dashboard's **Help** shows the installed version's own copy of these docs.
+The dashboard's **Help** shows the installed version's own copy of these docs, with a search box that finds the section
+holding every word you type (Settings has one too).
 
 ## Install
 

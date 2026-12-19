@@ -4663,8 +4663,26 @@
         }
         return out;
     }
+    // (0.6.271) A heading's anchor, for Help's search to open the page at it: the same as the service's
+    // (src/help-search.js headingSlug and plain; test/help-search-0.6.271.test.js checks they agree).
+    // BEGIN heading-slug
+    function mdPlain(text) {
+        return String(text)
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/`([^`]*)`/g, '$1')
+            .replace(/\*\*|__/g, '')
+            .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
+            .replace(/<[^>]+>/g, '')
+            .replace(/^\s*(?:[-*]|\d+\.)\s+/, '')
+            .replace(/\s*\|\s*/g, ' · ').replace(/^ · | · $/g, '')
+            .replace(/\s+/g, ' ').trim();
+    }
+    function headingSlug(text) {
+        return mdPlain(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'section';
+    }
+    // END heading-slug
     function markdown(text) {
-        const root = h('div', { class: 'md' }), lines = joinWrapped(text);
+        const root = h('div', { class: 'md' }), lines = joinWrapped(text), slugs = new Map();
         let stack = [], para = null, i = 0;
         const lastLi = () => (stack.length ? stack[stack.length - 1].last : null);
         while (i < lines.length) {
@@ -4686,7 +4704,11 @@
             }
             // (0.5.46) headings: #… → h2 to h5 (the page's own h1 is the title)
             const hd = /^(#{1,4})\s+(.*)$/.exec(line);
-            if (hd && !indent) { stack = []; para = null; root.append(h(`h${Math.min(5, hd[1].length + 1)}`, { class: 'md-h' }, inlineMd(hd[2]))); i++; continue; }
+            if (hd && !indent) {
+                const base = headingSlug(hd[2]), n = (slugs.get(base) || 0) + 1;
+                slugs.set(base, n);
+                stack = []; para = null; root.append(h(`h${Math.min(5, hd[1].length + 1)}`, { class: 'md-h', id: `h-${n > 1 ? `${base}-${n}` : base}`, tabindex: '-1' }, inlineMd(hd[2]))); i++; continue;
+            }
             const li = /^( *)(- |\d+\. )(.*)$/.exec(line);
             if (li) {
                 const ordered = li[2] !== '- ';
@@ -6197,6 +6219,133 @@
         return String(text).split(/(?<=[@.+-])/).flatMap((part, i) => i ? [h('wbr'), part] : [part]);
     }
 
+    // (0.6.271) Search in Help and Settings: a box above the section's menu. Help searches every Help doc's sections
+    // (GET /api/help/search) and opens the doc at the heading found. Settings searches its own pages, the Policy
+    // groups and their settings, the parts of the joined pages (SETTINGS_INDEX, here), and the dashboard guide's
+    // Settings chapter and the Settings reference (the same search, two docs), and opens the page at that part.
+    const HELP_ROUTE = { howitworks: 'help' };
+    const helpRoute = (doc) => HELP_ROUTE[doc] || `help${doc}`;
+    // The Settings guide's sections (docs/DASHBOARD.md, "## Settings") → the page each is about.
+    const GUIDE_PAGES = { 'Policy': 'settings', 'Sender lists': 'allowlist', 'Look-alikes': 'lookalikes', 'Mailboxes': 'mailboxes', 'Weekly summary': 'summary',
+        'Retraining': 'backup?part=retraining', 'Backup': 'backup?part=backup', 'Spamhaus': 'feeds?part=spamhaus', 'Lumu': 'feeds?part=lumu',
+        'Human Risk Management': 'phishtraining', 'Link clicks': 'staffreports?part=clicks', 'Update': 'update', 'About': 'about' };
+    // Every setting a search can find: [route, title, where, words]. The Policy groups list their settings' names.
+    function settingsIndex() {
+        const TILES = { setup: 'Every setting area, at a glance', settings: 'What is moved to Spam, and when: the mode, the AI lines, the brake',
+            allowlist: 'Trusted senders, spam senders, DMARC exceptions and the other lists', lookalikes: 'Domains made to look like yours, and the ones that are really yours',
+            feeds: 'Spamhaus, abuse.ch, Lumu, reported numbers (FTC & FCC) and AlienVault OTX', classroom: 'Google Classroom\'s own notices, recognized as genuine',
+            staffreports: 'What your people report with Gmail, and the phishing links they click', safebrowsing: 'Google\'s list of dangerous sites, for the links in each email',
+            mailboxes: 'Whose mail is checked: the pilot, the default, or the whole domain', summary: 'The email the admins get each week',
+            phishtraining: 'Your phishing-training mail, let through and recognized', backup: 'Keep every setting in one file; help retrain the AI',
+            update: 'Install a newer version', about: 'The version, the lists, and the model' };
+        const out = [];
+        for (const [group, pages] of SECTIONS.settings.groups) for (const [p, label] of pages) out.push([`settings-page:${p}`, `#/${p}`, label, group || 'Settings', TILES[p] || '']);
+        const GROUP_WORDS = { skip: 'Skip review: signs sent straight to Spam without review (strict spam)', trash: 'Send to Trash: the AI\'s Trash line, the rules\' Trash score, kinds sent to the Trash',
+            labels: 'Gmail labels in readers\' mailboxes: Phishing, Spam, Adult content, Sextortion, Suspicious, Promotional, Moved, Moved back',
+            capacity: 'Worker capacity: emails per instance, the most instances (WORKER_CONCURRENCY, WORKER_MAX_INSTANCES)', decides: 'What is moved, what is only marked, and what is never moved',
+            brake: 'The brake: stops all moving when too much moves in an hour', mode: 'Monitor or Enforce' };
+        for (const [id, label, keys] of POLICY_GROUPS) {
+            const names = keys.map(k => (POLICY_ROWS.find(r => r.key === k) || {}).label).filter(Boolean);
+            out.push([`settings-pol:${id}`, `#/settings?part=pol-${id}`, label, 'Settings → Policy', [GROUP_WORDS[id], names.join(' · ')].filter(Boolean).join(' · ')]);
+        }
+        for (const [key, label, line] of FEEDS) out.push([`settings-feed:${key}`, `#/feeds?part=${key}`, label, 'Settings → Threat feeds', line]);
+        out.push(['settings-part:userreports', '#/staffreports?part=userreports', 'User reports', 'Settings → Staff reports & clicks', 'Gmail\'s "Report phishing", into Review → Reported'],
+            ['settings-part:clicks', '#/staffreports?part=clicks', 'Link clicks', 'Settings → Staff reports & clicks', 'Who clicked a link in mail found later to be phishing, from Gmail\'s logs'],
+            ['settings-part:backup', '#/backup?part=backup', 'Backup', 'Settings → Backup & retraining', 'Every setting in one file: export it to keep, import it to move or restore'],
+            ['settings-part:retraining', '#/backup?part=retraining', 'Retraining export', 'Settings → Backup & retraining', 'Whether the examples admins marked can be downloaded for retraining the AI']);
+        return out.map(([id, href, title, where, text]) => ({ id, href, title, where, text }));
+    }
+    // The same rule as the service's: every word in the title, the place or the text; a word in the title counts more.
+    function matchIndex(index, q) {
+        const words = [...new Set(String(q).toLowerCase().match(/[a-z0-9]+(?:[.\-_@][a-z0-9]+)*/g) || [])].slice(0, 8);
+        if (!words.length) return [];
+        return index.map(e => {
+            const title = e.title.toLowerCase(), rest = `${e.where} ${e.text}`.toLowerCase();
+            if (!words.every(w => title.includes(w) || rest.includes(w))) return null;
+            return Object.assign({ score: 30 + words.reduce((n, w) => n + (title.includes(w) ? 12 : 3), 0) }, e);
+        }).filter(Boolean).sort((a, b) => b.score - a.score);
+    }
+    const sideSearches = {};   // section → { q, results, error }: kept while the dashboard is open, so a result opened keeps the list
+    async function runSideSearch(section, q) {
+        if (section === 'help') {
+            const d = await api(`/api/help/search?q=${encodeURIComponent(q)}`);
+            return d.results.map(r => ({ href: `#/${helpRoute(r.doc)}${r.slug ? `?h=${encodeURIComponent(r.slug)}` : ''}`, title: r.heading, where: [r.docTitle].concat(r.path.slice(-1)).filter((x, i, a) => a.indexOf(x) === i).join(' → '), text: r.snippet }));
+        }
+        const own = matchIndex(settingsIndex(), q);
+        const d = await api(`/api/help/search?q=${encodeURIComponent(q)}&doc=dashboard,settings`).catch(() => ({ results: [] }));
+        const docs = d.results.filter(r => r.doc === 'settings' || r.path[0] === 'Settings' || r.heading === 'Settings').map(r => {
+            const page = r.doc === 'dashboard' && GUIDE_PAGES[r.heading];
+            return page ? { href: `#/${page}`, title: r.heading, where: 'Settings guide', text: r.snippet }
+                : { href: `#/${helpRoute(r.doc)}${r.slug ? `?h=${encodeURIComponent(r.slug)}` : ''}`, title: r.heading, where: `Help → ${r.docTitle}`, text: r.snippet };
+        });
+        const seen = new Set(own.map(r => r.href));
+        return own.concat(docs.filter(r => !seen.has(r.href) || r.where !== 'Settings guide')).slice(0, 25);
+    }
+    function sideSearchBox(section) {
+        const st = sideSearches[section] || (sideSearches[section] = { q: '', results: null, error: null });
+        const label = section === 'help' ? 'Search Help' : 'Search Settings';
+        const id = `side-search-${section}`;
+        const input = h('input', { type: 'search', id, value: st.q, placeholder: section === 'help' ? 'Search the help…' : 'Search settings…', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': `${id}-count` });
+        input.defaultValue = st.q;   // a query kept from before isn't a change in progress (live updates)
+        const count = h('div', { class: 'side-search-count small muted', id: `${id}-count`, role: 'status' });
+        const list = h('ul', { class: 'side-results' });
+        const show = () => {
+            list.replaceChildren();
+            if (!st.q.trim()) { count.textContent = ''; return; }
+            if (st.error) { count.textContent = `Couldn't search: ${st.error}`; return; }
+            if (!st.results) { count.textContent = 'Searching…'; return; }
+            count.textContent = st.results.length ? `${st.results.length} found` : 'Nothing found. Try fewer or other words.';
+            const here = currentHash();
+            list.append(...st.results.map(r => h('li', {}, h('a', { href: r.href, 'aria-current': r.href === here ? 'true' : null,
+                onclick: (e) => { if (r.href === currentHash()) { e.preventDefault(); render(); } } },
+                h('span', { class: 'side-result-title', text: r.title }), r.where ? h('span', { class: 'side-result-where small muted', text: r.where }) : null,
+                r.text ? h('span', { class: 'side-result-text small', text: r.text }) : null))));
+        };
+        let timer = null, seq = 0;
+        const go = () => {
+            clearTimeout(timer);
+            const q = input.value;
+            st.q = q; st.error = null; st.results = null;
+            input.defaultValue = q;
+            if (!q.trim()) { show(); return; }
+            show();
+            timer = setTimeout(async () => {
+                const mine = ++seq;
+                try { const res = await runSideSearch(section, q); if (mine === seq && st.q === q) { st.results = res; show(); } }
+                catch (e) { if (mine === seq) { st.error = e.message; show(); } }
+            }, 250);
+        };
+        input.addEventListener('input', go);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && input.value) { e.preventDefault(); input.value = ''; go(); }
+            else if (e.key === 'Enter') { e.preventDefault(); const a = list.querySelector('a'); if (a) a.click(); }
+            else if (e.key === 'ArrowDown') { const a = list.querySelector('a'); if (a) { e.preventDefault(); a.focus(); } }
+        });
+        list.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            const links = [...list.querySelectorAll('a')], i = links.indexOf(document.activeElement);
+            if (i < 0) return;
+            e.preventDefault();
+            if (e.key === 'ArrowUp' && i === 0) input.focus(); else (links[i + (e.key === 'ArrowDown' ? 1 : -1)] || links[i]).focus();
+        });
+        show();
+        return h('div', { class: 'side-search', role: 'search' }, h('label', { class: 'sr-only', for: id, text: label }),
+            h('span', { class: 'side-search-icon', 'aria-hidden': 'true', text: '⌕' }), input, count, list);
+    }
+    // (0.6.271) A page opened at a part (?part=…: a folded row, opened) or a Help heading (?h=…): there, briefly marked.
+    function showTarget(params) {
+        const part = params.get('part'), head = params.get('h');
+        const el = (part && document.getElementById(`part-${part}`)) || (head && document.getElementById(`h-${head}`));
+        if (!el) return;
+        if (el.tagName === 'DETAILS' && !el.open) el.open = true;
+        setTimeout(() => {
+            el.scrollIntoView({ block: 'start' });
+            el.classList.remove('found-here'); void el.offsetWidth; el.classList.add('found-here');
+            if (el.tabIndex >= 0 || el.getAttribute('tabindex') === '-1') el.focus({ preventScroll: true });
+            else { const s = el.querySelector('summary'); if (s) s.focus({ preventScroll: true }); }
+        }, 60);
+    }
+
     function withSideMenu(section, page, nodes) {
         const s = SECTIONS[section];
         const menu = h('nav', { class: 'side', 'aria-label': s.label },
@@ -6204,7 +6353,8 @@
                 pages.filter(([p]) => !(isModerator() && ADMIN_ONLY_PAGES.includes(p))).map(([p, label]) => (/^https:/.test(p)
                     ? h('a', { href: p, class: 'side-external', target: '_blank', rel: 'noopener noreferrer' }, label, h('span', { 'aria-hidden': 'true', text: ' ↗' }), h('span', { class: 'sr-only', text: ' (opens Google\'s Admin console in a new window)' }))
                     : h('a', { href: `#/${p}`, 'data-page': p, 'aria-current': p === page ? 'page' : null, text: label })))); }));
-        return h('div', { class: 'with-side' }, menu, h('div', { class: 'side-page' }, nodes));
+        const search = section === 'help' || section === 'settings' ? sideSearchBox(section) : null;
+        return h('div', { class: 'with-side' }, h('div', { class: 'side-col' }, search, menu), h('div', { class: 'side-page' }, nodes));
     }
     // The phone's menu: a drawer over the page (the menu button, or More in the tab bar), closed by a choice,
     // a tap outside or Escape.
@@ -6241,7 +6391,7 @@
             let nodes = isModerator() && adminOnly(place)
                 ? [h('h1', { text: 'For administrators' }), h('div', { class: 'alert warning', role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: '!' }),
                     h('div', { class: 'grow' }, h('b', { text: 'This page is for the service\'s administrators.' }), ' As a moderator you can review emails: ', h('a', { href: '#/review', text: 'go to Review' }), '.'))]
-                : [].concat(await ROUTES[name](new URLSearchParams(query || ''))).flat(Infinity).filter(Boolean);
+                : await (async () => { const params = new URLSearchParams(query || ''); if (params.get('part')) joinedOpen.add(params.get('part')); return [].concat(await ROUTES[name](params)).flat(Infinity).filter(Boolean); })();
             if (id !== rendering) return;
             if (place.section) nodes = [withSideMenu(place.section, place.page, nodes)];
             view().textContent = '';
@@ -6249,6 +6399,7 @@
             { const h1 = view().querySelector('h1'); pageName = h1 ? h1.textContent.trim() : ''; showTitle(); }
             foldIntro(view());
             if (quiet) window.scrollTo(0, scrollY);
+            else showTarget(new URLSearchParams(query || ''));
             liveDone(null);
         } catch (e) {
             if (id !== rendering) return;

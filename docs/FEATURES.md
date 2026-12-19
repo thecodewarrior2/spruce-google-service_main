@@ -101,6 +101,7 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
 
 ## Settings
 
+- **Search** (also in Help): type a few words to find a setting, a Policy group or a Help section, and open it there.
 - **Policy**: mode, AI move and suspicious lines, the AI on inside mail, the brake, time zone, record retention, picture
   checks, follow links, landing pages, sender standing, re-checking delivered mail, Skip review, Send to Trash, Gmail
   labels, ignore suspicious, worker capacity. Each change needs the project ID and is noted in Activity.
