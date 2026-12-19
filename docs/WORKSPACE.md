@@ -82,5 +82,5 @@ measures whether people spot phishing on their own.
 
 The service checks what Gmail delivered: links against security services and phishing lists, sender
 look-alikes and colleagues' names, the platforms' notifications (Docs, DocuSign, Classroom), the AI model, and
-more; and it moves or records what it finds (README). The two work together: Gmail's settings stop what is
+more; and it moves or records what it finds ([How it works](HOW-IT-WORKS.md)). The two work together: Gmail's settings stop what is
 clear before delivery; the service catches what got through and gives your admins the evidence.

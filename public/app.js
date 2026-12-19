@@ -4630,10 +4630,10 @@
     // indentation), tables, code blocks, **bold** and `code`.
     // (0.5.46) Links too: a web address opens in a new tab; a link to one of the docs the Help tab shows opens it
     // there; any other is its text.
-    const HELP_FILES = { 'README.md': 'help', 'ALERTS.md': 'helpalerts', 'PRIVACY.md': 'helpprivacy', 'WORKSPACE.md': 'helpworkspace', 'INSTALL.md': 'helpinstall', 'DEPLOY.md': 'helpsettings', 'COSTS.md': 'helpcosts', 'ARCHITECTURE.md': 'helparchitecture' };
+    const HELP_FILES = { 'README.md': 'help', 'HOW-IT-WORKS.md': 'help', 'DASHBOARD.md': 'helpdashboard', 'QUICKSTART.md': 'helpquickstart', 'FEATURES.md': 'helpfeatures', 'HOW-IT-DECIDES.md': 'helpdecides', 'SIGNALS.md': 'helpsignals', 'ALERTS.md': 'helpalerts', 'PRIVACY.md': 'helpprivacy', 'WORKSPACE.md': 'helpworkspace', 'INSTALL.md': 'helpinstall', 'DEPLOY.md': 'helpsettings', 'COSTS.md': 'helpcosts', 'ARCHITECTURE.md': 'helparchitecture' };
     function mdLink(label, href) {
         if (/^https:\/\/[^\s]+$/i.test(href)) return h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: label });
-        const file = (/([A-Z]+\.md)(#.*)?$/.exec(href) || [])[1];
+        const file = (/([A-Z][A-Z-]*\.md)(#.*)?$/.exec(href) || [])[1];
         if (file && HELP_FILES[file]) return h('a', { href: `#/${HELP_FILES[file]}`, text: label });
         return document.createTextNode(label);
     }
@@ -6003,11 +6003,11 @@
     }
 
     // --- Help (0.5.46) -------------------------------------------------------------------------------------
-    // The installed version's own docs (the server reads them from the image: /api/help), and About & credits.
+    // The installed version's own docs (the server reads them from the image: /api/help), and Credits & license.
     async function helpDocPage(id) {
         const d = await api(`/api/help?doc=${encodeURIComponent(id)}`);
         return [h('h1', { text: d.title }),
-            h('p', { class: 'sub' }, `This version's own ${d.source}. `, h('a', { href: '#/help', text: 'How it works' }), ' · ', h('a', { href: '#/helparchitecture', text: 'Architecture deep dive' }), ' · ', h('a', { href: '#/credits', text: 'About & credits' })),
+            h('p', { class: 'sub' }, `This version's own ${d.source}. `, h('a', { href: '#/help', text: 'How it works' }), ' · ', h('a', { href: '#/helparchitecture', text: 'Architecture deep dive' }), ' · ', h('a', { href: '#/credits', text: 'Credits & license' })),
             h('section', { class: 'card help-doc' }, markdown(d.markdown))];
     }
     const DONATE_URL = 'https://www.paypal.com/donate/?hosted_button_id=NA8SK5RBLWGW6';
@@ -6023,7 +6023,13 @@
                     h('b', { text: 'Design, code, review and security hardening of the service: ' }), 'Claude (Anthropic)', h('br'),
                     h('b', { text: 'The extension it grew from: ' }), 'AI assisted with Google Gemini; reviewed and redesigned with Claude (Anthropic); inspired by ', link('Trocker', 'https://github.com/trockerapp/trocker'), ' and the open-source privacy community.'),
                 h('p', { class: 'small muted', text: 'Provided as is, as a best-effort layer of protection, without any warranty. It works with your Google Workspace\'s own email security and your people\'s care, never instead of them.' }),
-                d.donateButton !== false ? h('p', { class: 'donate-row' }, link('♥ Donate', DONATE_URL), h('span', { class: 'small muted', text: ' S.P.R.U.C.E is free, with no ads and no tracking. Donations support its development.' })) : null),
+                d.donateButton !== false ? h('div', { class: 'donate-box' },
+                    // (0.6.269) The same PayPal link as a QR code (public/donate-qr.svg, made from DONATE_URL), to donate from a phone.
+                    h('a', { class: 'donate-qr', href: DONATE_URL, target: '_blank', rel: 'noopener noreferrer', title: 'Donate with PayPal' }, h('img', { src: 'donate-qr.svg', width: '132', height: '132', alt: 'QR code: donate to S.P.R.U.C.E with PayPal' })),
+                    h('div', {},
+                        h('p', { class: 'donate-row' }, link('♥ Donate', DONATE_URL)),
+                        h('p', { class: 'small muted', text: 'S.P.R.U.C.E is free, with no ads and no tracking. Donations support its development.' }),
+                        h('p', { class: 'small muted', text: 'Or scan the code with your phone\'s camera to donate with PayPal.' }))) : null),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Built on' }),
                 h('p', { class: 'small muted', text: 'Open-source libraries, used under their licenses (each package\'s own license file):' }),
                 h('ul', { class: 'plain-list' },
@@ -6140,7 +6146,8 @@
         // Help (0.5.46)
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
-        helparchitecture: () => helpDocPage('architecture'), credits: creditsPage };
+        helparchitecture: () => helpDocPage('architecture'), credits: creditsPage,
+        helpquickstart: () => helpDocPage('quickstart'), helpfeatures: () => helpDocPage('features'), helpdecides: () => helpDocPage('decides'), helpsignals: () => helpDocPage('signals') };
     // (0.6.205) The joined pages; the old addresses of their parts open them at that part.
     const ROUTES = Object.assign(ROUTES0, { setup: setupPage, feeds: (p) => feedsPage(p.get('open')),
         safebrowsing: safeBrowsingPage, spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'), otx: () => feedsPage('otx'),
@@ -6166,7 +6173,7 @@
             ['Google Services', [['classroom', 'Google Classroom'], ['staffreports', 'Staff reports & clicks'], ['safebrowsing', 'Google Safe Browsing']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['phishtraining', 'Human Risk Management']]],
             ['System', [['backup', 'Backup & retraining'], ['update', 'Update'], ['about', 'About']]]] },
-        help: { label: 'Help', groups: [[null, [['help', 'How it works'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
+        help: { label: 'Help', groups: [[null, [['helpquickstart', 'Quickstart'], ['help', 'How it works'], ['helpfeatures', 'Features'], ['helpdecides', 'How it decides'], ['helpsignals', 'Signals and rules'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
             ['helpinstall', 'Install, upgrade & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'Credits & license']]]] }
     };
     const pagesOf = (section) => SECTIONS[section].groups.flatMap(([, pages]) => pages);

@@ -543,9 +543,15 @@ test('0.5.46: Help shows this version\'s own docs (only those listed, only the s
     try {
         const how = await get('/api/help?doc=howitworks');
         assert.equal(how.body.title, 'How it works');
-        assert.match(how.body.markdown, /^S\.P\.R\.U\.C\.E Mail Protection Service checks every new email/);
-        assert.match(how.body.markdown, /## How it decides/);
-        assert.ok(!/Two repositories|## Try it|## Layout/.test(how.body.markdown), 'only the sections listed');
+        // (0.6.269) How it works and The dashboard are their own docs (docs/HOW-IT-WORKS.md, docs/DASHBOARD.md), no longer
+        // sections of the README, which is now the repository's front page.
+        assert.match(how.body.markdown, /^What the service does with each email/);
+        assert.match(how.body.markdown, /\nS\.P\.R\.U\.C\.E Mail Protection Service checks every new email/);
+        assert.match(how.body.markdown, /## Careful by default[\s\S]*## How it decides[\s\S]*## Deploying/);
+        assert.ok(!/Two repositories|## Try it|## Repository layout/.test(how.body.markdown), 'not the README\'s development parts');
+        const dash = await get('/api/help?doc=dashboard');
+        assert.equal(dash.body.title, 'The dashboard');
+        assert.match(dash.body.markdown, /## Today[\s\S]*## Review[\s\S]*## Mail[\s\S]*## Health[\s\S]*## Settings/);
         const arch = await get('/api/help?doc=architecture');
         assert.match(arch.body.markdown, /## An email, step by step[\s\S]*## The checks[\s\S]*## What is stored where[\s\S]*## Security/);
         assert.equal((await get('/api/help?doc=settings')).body.markdown.split('\n')[0], '## Settings (environment variables)');

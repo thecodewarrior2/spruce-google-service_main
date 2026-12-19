@@ -208,12 +208,12 @@ function loadConfig(env = process.env) {
         suspiciousLabelName: env.SUSPICIOUS_LABEL_NAME || 'SPRUCE/Suspicious',
         // (0.6.52) Promotional mail (src/promotional.js: Gmail's Promotions category, or a signed one-click unsubscribe) from a
         // verified outside sender the checks found nothing in: never moved for that, listed in Review → Promotional for an
-        // admin to answer per company (on by default; PROMOTIONAL=off stops it). In enforce mode it gets this Gmail label,
-        // so its reader sees it too ('' adds none).
+        // admin to answer per company (on by default; PROMOTIONAL=off stops it). While the promotional label is on (LABELS,
+        // 0.6.266) it gets this Gmail label, in monitor mode too, so its reader sees it ('' adds none).
         promotional: bool(env.PROMOTIONAL, true),
         promotionalLabelName: env.PROMOTIONAL_LABEL_NAME === undefined ? 'SPRUCE/Promotional' : env.PROMOTIONAL_LABEL_NAME,
-        // (0.6.158) Adult content and sextortion (src/adult.js): this Gmail label is added to such an email while the opt-in
-        // labels are on (the Suspicious label setting, Settings → Policy), in monitor mode too, moved or not ('' adds none).
+        // (0.6.158) Adult content and sextortion (src/adult.js): this Gmail label is added to such an email while the adult
+        // label is on (LABELS, Settings → Policy → Gmail labels, 0.6.266), in monitor mode too, moved or not ('' adds none).
         adultLabelName: env.ADULT_LABEL_NAME === undefined ? 'SPRUCE/Adult' : env.ADULT_LABEL_NAME,
         // Health → Activity (what admins did, alerts, errors) is kept this many days (0.5.29; the email records
         // RETENTION_DAYS). 30 to 1,825. It holds no email text: mailbox addresses, sender domains, admins.

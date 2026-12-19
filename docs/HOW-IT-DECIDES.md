@@ -222,7 +222,7 @@ nothing else: a link on a phishing list or an imitated brand is enough to move a
   numbers (`district214`, `usd259`, `ps1schools`, `k12`) don't count. A new such domain, or one Gmail couldn't confirm,
   counts 5; one Gmail confirmed 3 (1 when it is over two years old); 2 more (at most 5) when the email asks for a quote, an
   account, credit or payment details. As a Reply-To: 3 (5 with such an ask).
-- **Your Lumu incidents in the headers** (0.6.170, Settings → Lumu): a domain or server address of one of your own Lumu
+- **Your Lumu incidents in the headers** (0.6.170, Settings → Threat feeds → Lumu): a domain or server address of one of your own Lumu
   incidents (kept after the incident closes, until an admin removes it) anywhere in the headers: the Reply-To, Return-Path,
   Sender, a DKIM signature's domain, the Message-ID, any server the email passed through (Received lines), the address a
   webmail sender wrote from (X-Originating-IP), List-Unsubscribe. 5 points, enough to move it on its own.
@@ -356,9 +356,15 @@ each requires Gmail's DMARC check to pass, or applies only to moving.
   delivered mail still in the Inbox is checked again and moved if it should be.
   (0.6.133) A re-check that raises a suspicious email to "would move" or moved takes its Suspicious label off, so the
   email carries one verdict.
+- **Send to Trash** (0.6.264, Settings → Policy, every part off by default): changes only where moved mail goes, never what is
+  moved. Of the kinds an admin chose, a moved email goes to its reader's Trash instead of Spam (Gmail deletes it after 30
+  days): the AI from its own Trash line, which starts at the move line and can only be higher, for the kinds chosen
+  (phishing by the phishing score, spam by the spam score, adult content and sextortion by the higher of the two); a rules
+  score of 5 or more; threat lists and dangerous links; spam; sextortion and adult content. Mail from inside always goes to
+  Spam; monitor mode records "would be trashed"; if Gmail refuses the Trash, it goes to Spam.
 - **Staff mail:** mail from your own domains, with DMARC passing, is moved only by the rules (a staff account taken over),
   unless you change that setting.
-- **Readers' reports** (Settings → User reports): an email a reader reports with Gmail's own Report phishing is listed in
+- **Readers' reports** (Settings → Staff reports & clicks): an email a reader reports with Gmail's own Report phishing is listed in
   Review → Reported for an answer, even from a trusted sender.
 - **Spam learning** (Settings → Policy): for the days you choose, marketing the AI is all but sure is spam goes to Spam and
   its sender to Spam senders, until someone takes its mail back out.

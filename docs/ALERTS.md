@@ -149,11 +149,11 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What it means for mail:** links aren't looked up with Google until it works again ("not checked", never "safe";
   the other checks still run). For the quota, nothing is asked of Google until it resets (midnight Pacific time for
   the daily quota), and lookups start again by themselves.
-- **What to do:** a refused key: Settings → Safe Browsing shows what Google said, and lets you save a new key. The
+- **What to do:** a refused key: Settings → Google Safe Browsing shows what Google said, and lets you save a new key. The
   quota: nothing; to raise it, the Google Cloud console, APIs & Services → Safe Browsing API → Quotas.
 
 ### Gmail's logs couldn't be read (`click-logs`)
-- **When:** Settings → Link clicks is on (off by default), and Google refused the service's request for
+- **When:** Settings → Staff reports & clicks → Link clicks is on (off by default), and Google refused the service's request for
   Gmail's logs about re-checked mail.
 - **What it means for mail:** nothing for the checks. Mail → Found later can't say who clicked a link in
   mail found to be phishing after delivery; it still says who got it and whether it was opened.
@@ -161,11 +161,11 @@ Mail is still checked; one source of evidence is missing until it comes back.
   privilege (Google: "not authorized to read activity records"; tick Reports on its SPRUCE group reader role), the scope `https://www.googleapis.com/auth/admin.reports.audit.readonly` isn't on the service's
   domain-wide delegation entry, or the Workspace edition has no Gmail logs in the Reports API. The alert says
   which, and what to do.
-- **What to do:** Settings → Link clicks → Test says what Google answered. docs/INSTALL.md, "Link clicks".
+- **What to do:** Settings → Staff reports & clicks → Link clicks → Test says what Google answered. docs/INSTALL.md, "Link clicks".
   Emailed at most once a day.
 
 ### User reports couldn't be read (`user-reports`)
-- **When:** Settings → User reports is on (off by default; 0.6.60), and Google refused the service's request for the
+- **When:** Settings → Staff reports & clicks → User reports is on (off by default; 0.6.60), and Google refused the service's request for the
   Alert Center's "User reported phishing" alerts.
 - **What it means for mail:** nothing for the checks. Emails people report with Gmail's own "Report phishing" still go
   to their Spam folder and to Google, as always; they just don't reach Review → Reported until it works again (the
@@ -174,20 +174,20 @@ Mail is still checked; one source of evidence is missing until it comes back.
   entry, the Alert Center API isn't turned on in the project (install.sh 0.6.60 or later turns it on), or the directory
   admin (`DIRECTORY_ADMIN`) has no Alert Center privilege (tick Security → Alert Center → View access on its SPRUCE group
   reader role). The alert says which, and what to do.
-- **What to do:** Settings → User reports → Test says what Google answered. docs/INSTALL.md, "User reports".
+- **What to do:** Settings → Staff reports & clicks → User reports → Test says what Google answered. docs/INSTALL.md, "User reports".
   Emailed at most once a day.
 
 ### Spamhaus refused the key or the lookups (`spamhaus-key`)
-- **When:** Settings → Spamhaus is on (off by default) and Spamhaus answers the service's lookups with an
+- **When:** Settings → Threat feeds → Spamhaus is on (off by default) and Spamhaus answers the service's lookups with an
   error: its servers refusing the key (REFUSED: not active yet, disabled, replaced or mistyped), the key
   disabled, the key used in a way its terms don't allow, or a mistyped zone. Emailed at most once a day.
 - **What it means for mail:** domains aren't looked up with Spamhaus meanwhile (they are "not checked",
   never "clean"); every other check still runs.
-- **What to do:** Settings → Spamhaus shows Spamhaus's answer. Check the key in Spamhaus's portal (a free
+- **What to do:** Settings → Threat feeds → Spamhaus shows Spamhaus's answer. Check the key in Spamhaus's portal (a free
   account must stay within its fair use: non-commercial, under 100,000 lookups a day), or save a new one.
   abuse.ch refusing its key shows as a list that missed its download (`list-download`, above): URLhaus or
-  ThreatFox, with "the key was refused"; Settings → abuse.ch. Lumu likewise (0.6.132): "Lumu incidents" with HTTP 401
-  (the key was refused) or 403 (the Lumu plan doesn't include the Defender API); Settings → Lumu.
+  ThreatFox, with "the key was refused"; Settings → Threat feeds → abuse.ch. Lumu likewise (0.6.132): "Lumu incidents" with HTTP 401
+  (the key was refused) or 403 (the Lumu plan doesn't include the Defender API); Settings → Threat feeds → Lumu.
 
 ## Phishing that needs a decision
 
@@ -195,7 +195,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **When:** far more emails were moved within an hour than the limit (`BRAKE_PER_HOUR`, or automatic).
 - **What it means for mail:** nothing is moved in any mailbox until an admin resumes; emails that would be
   moved stay in the Inbox.
-- **What to do:** look at Mail → Messages, then on Today **Resume**, moving the held emails to Spam or
+- **What to do:** look at Mail → Emails, then on Today **Resume**, moving the held emails to Spam or
   leaving them (docs/INSTALL.md, "In enforce mode, the brakes").
 
 ### The brake was turned off (`brake-off`)
@@ -215,7 +215,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What it means for mail:** only spam stops: it stays in the Inbox until an admin resumes. Phishing is still moved as
   usual (spam isn't counted toward the domain-wide brake).
 - **What to do:** if a sender on Spam senders or Spam learning sent that much, it may be expected; if the AI's spam
-  answer did, look at what it moved first (Mail → Messages). Then on Today **Resume** spam, moving the held spam to Spam
+  answer did, look at what it moved first (Mail → Emails). Then on Today **Resume** spam, moving the held spam to Spam
   or leaving it.
 
 ### Moving a campaign is paused (`campaign-held`)
@@ -232,7 +232,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
   people within an hour (the usual sign of an account taken over elsewhere).
 - **What to do:** if it's phishing, Mail → Campaigns → open it → **Confirm phishing** moves every copy.
 
-### Re-checked mail (`recheck`)
+### Mail found later to be phishing (`recheck`)
 - **When:** an email already delivered to an Inbox is found to be phishing on a re-check: a phishing list
   added one of its link sites or its sender after it arrived, a second look an hour or a day after it
   arrived found more (a site Safe Browsing or a list has by then), or (0.5.51) the look-alike watch found a
@@ -244,12 +244,12 @@ Mail is still checked; one source of evidence is missing until it comes back.
   brakes), or recorded it as "would move" (monitor mode). A copy its reader had already archived or
   deleted is left where it is.
 - **What to do:** dashboard, **Mail → Found later**: every copy, who got it, when it was delivered,
-  whether it had been opened, and (Settings → Link clicks on) whether a link in it was clicked. Warn the
+  whether it had been opened, and (Settings → Staff reports & clicks → Link clicks on) whether a link in it was clicked. Warn the
   people who opened it; for anyone who may have typed a password, see "A link was clicked" below. "Mark as
   seen" on a card, or "Mark all as seen", takes it off that page and the banner on Today and Messages (0.6.17).
 
 ### A link was clicked (`recheck-click`)
-- **When:** Settings → Link clicks is on, and Gmail's logs show that someone clicked a link (in the email,
+- **When:** Settings → Staff reports & clicks → Link clicks is on, and Gmail's logs show that someone clicked a link (in the email,
   or in its attachment's preview) in an email found to be phishing after it was delivered.
 - **What it means:** that person may have given their password, or downloaded something, on the
   phishing site.
@@ -292,7 +292,18 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What to do:** ask the person by phone or in person, not by email. If it wasn't them: in Google Admin reset the
   password, sign the account out of all sessions, remove app access they didn't grant (Security → API controls → App
   access, or the user's Security page), check its mail forwarding and filters, and delete the email from the mailboxes that
-  got it (Google Admin's investigation tool, or Mail → Messages to find them). If it was them, nothing to do.
+  got it (Google Admin's investigation tool, or Mail → Emails to find them). If it was them, nothing to do.
+
+### A domain on your Sender lists needs review (`allowlist-review`)
+- **When:** (0.6.30) every domain on your Sender lists (the allowlist, allowed link domains and the other lists that let
+  mail or links through) is checked every 30 days. When its registration or reputation changed (it may have expired and
+  been registered by someone else, or been sold), it is flagged; the bigger changes also **suspend** it. Besides the alert,
+  every admin gets an email.
+- **What it means for mail:** while a domain is suspended (registered again, expired, gone, or now blocked or listed), its
+  list doesn't count for it: its mail is judged like any other sender's, and the emails it got while waiting are tagged so
+  you can find and release them. A domain only flagged keeps counting.
+- **What to do:** Settings → Sender lists: check the domain (who owns it now, its site), then **Keep it on the list** or
+  remove it.
 
 ## The service and its updates
 
@@ -338,7 +349,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 - **What it means:** a copy of the keys now exists outside Secret Manager, readable by whoever has both the file and
   the passphrase.
 - **What to do:** expected when someone in your team is backing up or moving the service. If nobody did it, replace
-  the keys (Settings → Safe Browsing, Spamhaus, abuse.ch, Lumu: save a new key, and delete the old one where it was made)
+  the keys (Settings → Google Safe Browsing, Spamhaus, abuse.ch, Lumu: save a new key, and delete the old one where it was made)
   and check who is in `ADMIN_GROUP` / `ADMIN_EMAILS`.
 
 ### Settings were imported (`settings-import`)

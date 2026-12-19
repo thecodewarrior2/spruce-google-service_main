@@ -2,7 +2,7 @@
 
 Every screen of the dashboard, in demo mode: **all made-up data** (the `maple-schools.example` district, its people and
 its email). The dashboard is open only to the admins in `ADMIN_EMAILS`, behind Identity-Aware Proxy; these show what they see.
-README.md and docs/HOW-IT-DECIDES.md explain what each part means.
+[DASHBOARD.md](DASHBOARD.md) and [HOW-IT-DECIDES.md](HOW-IT-DECIDES.md) explain what each part means.
 
 Taken at 1280 × 800 (the top of each page), the phone at 390 × 844. To take them again after a dashboard change:
 `npm run demo` in one terminal, then `node tools/screenshots.js` (it needs Playwright, which the service itself doesn't).

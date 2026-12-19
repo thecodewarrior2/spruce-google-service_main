@@ -162,16 +162,16 @@ retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount
 # Pub/Sub signs its push requests as spruce-invoker (needed explicitly in older projects).
 retry gcloud iam service-accounts add-iam-policy-binding "$SA_INVOKER" --member="serviceAccount:service-$NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com" --role=roles/iam.serviceAccountTokenCreator --quiet >/dev/null
 # Google Safe Browsing's API key (0.5.23): kept in Secret Manager, saved and removed by an admin on the
-# dashboard (Settings → Safe Browsing). The secret has no value until then. The services' account may read
+# dashboard (Settings → Google Safe Browsing). The secret has no value until then. The services' account may read
 # it, add a version and destroy old ones, on this secret only.
 # 0.5.37: the same for the two other optional services' keys, Spamhaus's Data Query Service and abuse.ch
-# (Settings → Spamhaus, Settings → abuse.ch; both off by default).
+# (Settings → Threat feeds → Spamhaus, Settings → Threat feeds → abuse.ch; both off by default).
 SB_SECRET=spruce-safe-browsing-key
 SH_SECRET=spruce-spamhaus-key
 AC_SECRET=spruce-abusech-key
-# 0.6.132: and Lumu Defender's company key (Settings → Lumu; off by default).
+# 0.6.132: and Lumu Defender's company key (Settings → Threat feeds → Lumu; off by default).
 LU_SECRET=spruce-lumu-key
-# 0.6.199: and the FTC's Do Not Call complaints (a free api.data.gov key; Settings → Sender lists → FTC reported numbers).
+# 0.6.199: and the FTC's Do Not Call complaints (a free api.data.gov key; Settings → Threat feeds → Reported numbers).
 FT_SECRET=spruce-ftc-key
 # 0.6.210: and AlienVault OTX's key (Settings → Threat feeds → OTX: known-malware lookups of a file's fingerprint).
 OT_SECRET=spruce-otx-key

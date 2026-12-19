@@ -27,7 +27,7 @@ Cloud Scheduler ──(OIDC)──▶ worker /tasks/renew-watches (daily; a watc
                                 TTL doesn't delete)
 
 worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
-       ··▶ safebrowsing.googleapis.com    OFF by default (Settings → Safe Browsing): link addresses, no #part;
+       ··▶ safebrowsing.googleapis.com    OFF by default (Settings → Google Safe Browsing): link addresses, no #part;
                                           its API key in Secret Manager (spruce-safe-browsing-key)
        ──▶ registries (RDAP, via IANA)    domain names, at most once a month each
        ──▶ cloudflare-dns.com             the look-alike watch: look-alike names of ORG_DOMAINS, a pass a day
@@ -37,9 +37,9 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
                                           and a confirmed sender's default._bimi. and _dmarc. TXT records, kept a day
        ──▶ cloudflare-dns.com, RDAP       brand ownership (0.5.64): a domain whose sender's name claims a brand,
                                           and the brand's domains (DMARC records, name servers, registration)
-       ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Spamhaus): domain and host names, with the DQS key
-       ··▶ urlhaus-api / threatfox-api    OFF by default (Settings → abuse.ch): the lists' downloads, with the key
-       ··▶ defender.lumu.io               OFF by default (Settings → Lumu): the district's open incidents, with the key
+       ··▶ *.dq.spamhaus.net (DNS)        OFF by default (Settings → Threat feeds → Spamhaus): domain and host names, with the DQS key
+       ··▶ urlhaus-api / threatfox-api    OFF by default (Settings → Threat feeds → abuse.ch): the lists' downloads, with the key
+       ··▶ defender.lumu.io               OFF by default (Settings → Threat feeds → Lumu): the district's open incidents, with the key
        ──▶ opendata.fcc.gov               Once a day, no key: the numbers in the last 30 days' unwanted-call complaints, counted
        ··▶ api.ftc.gov                    Only with a key (Settings → Reported numbers): past days' Do Not Call complaints
                                           (keys in Secret Manager: spruce-spamhaus-key, spruce-abusech-key, spruce-lumu-key,
@@ -109,7 +109,7 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
 6. **The checks** (`src/engine/analyze.js`, with the engine in `vendor/spruce/`) add up signs, each with a
    weight (below). The sum is the rules' score: 3 is amber (suspicious), 5 is flagged.
 7. **The AI model** (phish-tiny, `src/engine/model.js`) scores the email from 0 to 100%, unless the sender is
-   inside the organization (and "AI on inside mail" is off) or the email is clearly not in English.
+   inside the organization (and "AI reads staff email" is off) or the email is clearly not in English.
    It is given the email's facts (`aiFacts` in `src/engine/analyze.js`): subject, sender, DMARC, links and what
    the link checks found, layout, header findings, the text; and, for the model's input format 2 (since
    phish-tiny 0.16.0; formats 3, 4 and 5 have them too; format 4 adds the facts beyond the email (`src/context-facts.js`) and the words of documents and pictures, and format 5, which the current model, 0.33.0, reads (0.6.254), takes the service's own fact phrases out of what the sender writes; a format-1 model leaves them out), what the sender checks found: who the
@@ -504,7 +504,7 @@ passing). In `judge`, after the policy, Spam senders and the brake, an email who
 share, its company (`spamSenderKey`: the From's registrable domain, or the address at a personal provider) not on state
 `promoKept`, and not a sender this person or 3 people took back out of Spam (`spamKept`). Then the record is written with
 action `promo`, trigger `promotional` and `promotional: { company, signs }`, counted as `promotional`, never moved; in
-enforce mode it gets `PROMOTIONAL_LABEL_NAME`. Review's `promotional` queue (`GET /api/review?queue=promotional`) is
+0.6.266 it gets `PROMOTIONAL_LABEL_NAME` only while the `promotional` label is on (`LABELS`), in either mode. Review's `promotional` queue (`GET /api/review?queue=promotional`) is
 `promoUnreviewed` grouped by `aggregate.js promoGroups`. `POST /api/promotional` (admins): `spam` runs `bulk(keys, 'spam')`
 on the company's waiting emails (Undo: `/api/undo`), and with `addSender` (0.6.90) adds the company to state `promoSpam`
 (Undo: `undo: 'spam'`, `removePromoSpam`; `GET`/`POST /api/promotional-spam` list and remove): a later email `promotionalOf`
@@ -867,7 +867,7 @@ All off by default, each turned on on its own Settings page with a key kept in S
   adds (the first fetch too) is looked for in delivered mail, and the first re-checks run at once.
   (0.6.170) **History** (`src/intel/lumu-history.js`, state `lumuHistory`): every domain and server address an incident named
   (its `adversary` and `network-location` offenders; never a `network-endpoint`, the district's own device) is kept after
-  the incident closes, until an admin removes it (Settings → Lumu → History; `POST /api/lumu/history`, with the project ID);
+  the incident closes, until an admin removes it (Settings → Threat feeds → Lumu → History; `POST /api/lumu/history`, with the project ID);
   the lists are the history less what was removed. A removed entry comes back only with an incident it wasn't removed with
   (noted in Activity). Once, the last 175 days' incidents, open and closed, are asked for too (`POST
   /api/secops/incidents/all`, 30-day windows: Lumu answers at most 31 days per question and 180 days back), so what closed
@@ -1042,7 +1042,7 @@ Their data is never exported for retraining: their terms don't allow it to train
   of your own or of a personal mail provider; dates never later than now; each list's cap) and left out otherwise, the
   switches through their own setters. Then the instance's caches of saved settings are forgotten; the others read
   them again within a minute. Each import and each export with keys is an alert.
-- **The retraining export** (`src/training.js`; off until an admin allows it in Settings → Retraining). The emails an
+- **The retraining export** (`src/training.js`; off until an admin allows it in Settings → Backup & retraining). The emails an
   admin marked are read from Gmail when an admin downloads them: one per campaign, the newest copy still
   in a mailbox. Each is judged again as on arrival, with `analyze(..., { keepAiFacts: true })`, to get
   what the model read. It is then written in the model's training format (`{ name, label, note, facts }`,
@@ -1103,7 +1103,7 @@ Their data is never exported for retraining: their terms don't allow it to train
   (`array-contains-any`, 30 at a time, on Firestore's automatic single-field index), queues them
   (`state/recheckQueue`, at most 3,000), and checks them in full within its time (40 s; the rest the next
   hour), 24 at a time (0.6.82), through the same decision and brakes as on arrival. Suspicious records an hour and a
-  day old are queued the same way. With Settings → Link clicks on, the Admin SDK Reports API's Gmail log
+  day old are queued the same way. With Settings → Staff reports & clicks → Link clicks on, the Admin SDK Reports API's Gmail log
   events of each re-checked copy's recipient (opened, link clicked) are read as an admin with the Reports
   privilege, filtered by `event_info.mail_event_type`, and matched to the email by its Message-ID.
 
@@ -1124,7 +1124,7 @@ email linking a document, form or signature request) gets the colleague-name, si
 ## Throughput
 
 The model doesn't read mail from inside the organization (your domains, DMARC passing) unless
-`AI_SCANS_INSIDE` (Settings → Policy) is on, or `AI_MOVES_INSIDE` ("AI alone moves inside mail", which
+`AI_SCANS_INSIDE` (Settings → Policy) is on, or `AI_MOVES_INSIDE` ("Let the AI alone move staff email", which
 needs it): the rules alone judge it (`src/engine/analyze.js`). The model reads English only: `src/engine/language.js` finds an email clearly in another language (its
 writing system, or the commonest words of other languages), and then the model isn't run and the AI
 gives no score, saying why (the rules run as always). (0.6.22) Neither for a big mail provider's own delivery report

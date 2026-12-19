@@ -482,6 +482,11 @@ ul.plain-list li { margin: 2px 0; overflow-wrap: break-word; word-break: normal;
 .credits { line-height: 1.7; }
 .donate-row a { display: inline-block; padding: 5px 14px; border-radius: 14px; background: #0070ba; color: #fff; font-weight: 600; text-decoration: none; margin-right: 8px; }
 .donate-row a:hover, .donate-row a:focus-visible { background: #005ea6; }
+/* (0.6.269) The donate QR code beside the button; always black on white so any phone reads it, in dark mode too. */
+.donate-box { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+.donate-box p { margin: 4px 0; }
+.donate-qr { display: inline-block; padding: 6px; background: #fff; border: 1px solid #d0d7d4; border-radius: 10px; line-height: 0; }
+.donate-qr img { display: block; width: 132px; height: 132px; image-rendering: pixelated; }
 
 /* 0.5.53: Settings → Mailboxes */
 .mailbox-search { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--text); width: min(420px, 100%); margin: 8px 0; }

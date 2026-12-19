@@ -15,7 +15,7 @@
 //                                  MODERATOR_GROUP for the review routes only (MODERATOR_ROUTES). POSTs need the
 //                                  x-requested-with: spruce-dashboard header. By page (the `api` table below):
 //     Today, Review            GET overview, pending, review; POST mark, unclear, rescan, bulk, release, resume
-//     Campaigns, Re-checked    GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
+//     Campaigns, Found later GET campaigns, campaign, rechecked, lookalikes; POST campaign/confirm,
 //                              campaign/release, campaign/find, rechecked/seen, lookalikes/mark
 //     Mail                     GET messages, message, users, moved-back (0.6.268), export.csv; POST check, message/context, message/original
 //                              and message/inspect (0.6.209, admins only)
@@ -152,7 +152,7 @@ const countCompanies = (list) => { const seen = new Set(); for (const r of list)
 const itemCount = (Q) => ({ moved: countItems(Q.moved), suspicious: countItems(Q.suspicious), promotional: countCompanies(Q.promotional), reported: countItems(Q.reported) });
 const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.length, promotional: Q.promotional.length, reported: Q.reported.length });
 // (0.6.1) What a moderator (MODERATOR_GROUP) may use: Today, Review, Mail
-// (Messages, an email's page, Check an email, Campaigns, Re-checked, Users) and Help; the review answers: phishing, false alarm (which moves
+// (Emails, an email's page, Check an email, Campaigns, Found later, Moved back, People) and Help; the review answers: phishing, false alarm (which moves
 // one in Spam back to the Inbox), ignore and re-scan, one at a time or ticked together; reading an email from Gmail
 // to decide (Show the email); and confirming, dismissing or searching for a whole campaign. Never Health, Settings,
 // Look-alikes, the CSV export, the brake, or moving back an email nobody marked a false alarm.
@@ -185,8 +185,13 @@ function demoReleases({ manual = false } = {}) {
 // The Help tab (0.5.46): the installed version's own docs, from files in the image, only these, and only these
 // sections of them ('': what comes before the first section). Read once.
 const HELP_DOCS = {
-    howitworks: { title: 'How it works', file: 'README.md', sections: ['', 'How it decides'] },
-    dashboard: { title: 'The dashboard', file: 'README.md', sections: ['The dashboard'] },
+    howitworks: { title: 'How it works', file: 'docs/HOW-IT-WORKS.md' },
+    // (0.6.269) A quickstart, every feature, the decision in depth, and every sign the checks use.
+    quickstart: { title: 'Quickstart', file: 'docs/QUICKSTART.md' },
+    features: { title: 'Features', file: 'docs/FEATURES.md' },
+    decides: { title: 'How it decides', file: 'docs/HOW-IT-DECIDES.md' },
+    signals: { title: 'Signals and rules', file: 'docs/SIGNALS.md' },
+    dashboard: { title: 'The dashboard', file: 'docs/DASHBOARD.md' },
     alerts: { title: 'Alerts', file: 'docs/ALERTS.md' },
     privacy: { title: 'Your privacy', file: 'docs/PRIVACY.md' },
     workspace: { title: 'Google Workspace settings', file: 'docs/WORKSPACE.md' },

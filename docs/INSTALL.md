@@ -60,7 +60,7 @@ can only read groups. It never uses that account's password.
 ### The colleague-name check (optional, recommended)
 
 The service can also recognize **an outside sender using the name of someone in your directory** (counted
-when the email claims to be from inside: README, "The colleague-name check"), a
+when the email claims to be from inside: HOW-IT-WORKS.md, "The colleague-name check"), a
 common phishing trick, and the same names in the Reply-To, Cc and To lines (replies going to an outside
 address under a colleague's name; a colleague copied in at an outside or look-alike address). For that, the same directory admin reads the users' names (kept only as one-way
 hashes):
@@ -86,7 +86,7 @@ with). It needs the same two things as the colleague-name check above: **Users �
 them the switch says so and changes nothing. The directory is read again at once; a domain of 10,000 is
 watched over the next hours (each hourly run continues the renewal). Switching back to the pilot (the same
 three confirmations) stops the other mailboxes' watches the same way. Before switching, look at
-Health → Readiness and Help → Costs: everyone's mail is checked in the current mode.
+Health → Ready for Enforce? and Help → Costs: everyone's mail is checked in the current mode.
 
 ### Link clicks (optional, off by default)
 
@@ -108,7 +108,7 @@ email and whether it had been opened.
    page). Give its role the **Reports** privilege: Admin console → Account → Admin roles → **SPRUCE group reader** →
    Privileges → Admin console privileges → tick **Reports** → Save. Without it, Google answers "not authorized to read
    activity records", and Test says so. The service only reads with it.
-4. On the dashboard, **Settings → Link clicks**: **Test**, then **Turn on** with the project ID.
+4. On the dashboard, **Settings → Staff reports & clicks → Link clicks**: **Test**, then **Turn on** with the project ID.
 
 Logs can take a few hours to show a click: each re-checked email is looked at again every 3 hours, 4 times.
 A click found is an alert (docs/ALERTS.md, "A link was clicked").
@@ -133,7 +133,7 @@ No new button for anyone; nothing is moved by a report or its answer.
    nothing there) the Alert Center privilege: Admin console → Account → Admin roles → **SPRUCE group reader** →
    Privileges → Admin console privileges → **Security → Alert Center** → tick **View access** → Save. Without it,
    Test says the account isn't allowed to read the Alert Center.
-4. On the dashboard, **Settings → User reports**: **Test**, then **Turn on** with the project ID. The first run also
+4. On the dashboard, **Settings → Staff reports & clicks → User reports**: **Test**, then **Turn on** with the project ID. The first run also
    reads the last day's reports.
 
 ### Spamhaus and abuse.ch (optional, off by default)
@@ -141,7 +141,7 @@ No new button for anyone; nothing is moved by a report or its answer.
 Two more free services can add to the checks once the service runs; neither is needed (0.5.37). Each is
 turned on on its own Settings page with a key the district gets itself, kept in Secret Manager only:
 
-- **Spamhaus** (Settings → Spamhaus): its free Data Query Service looks up each email's sender domain and link
+- **Spamhaus** (Settings → Threat feeds → Spamhaus): its free Data Query Service looks up each email's sender domain and link
   sites in the Domain Blocklist and Zero Reputation Domains. Ask for a free DQS account at
   https://www.spamhaus.com/data-access/free-data-query-service/ (for non-commercial small organizations, at
   most 100,000 lookups a day; Spamhaus checks who you are: confirm the district qualifies, with its own key).
@@ -149,10 +149,10 @@ turned on on its own Settings page with a key the district gets itself, kept in 
   across Spamhaus's servers: until then Test may say "Spamhaus refused the lookup: its servers don't know this
   key yet", which is expected; wait and try again (a refused lookup is asked again a few times). Paste a key only
   into the dashboard, never into email or chat (if one was, make a new one in Spamhaus's portal).
-- **abuse.ch** (Settings → abuse.ch): URLhaus, ThreatFox and MalwareBazaar's recent files (0.6.217), downloaded once
+- **abuse.ch** (Settings → Threat feeds → abuse.ch): URLhaus, ThreatFox and MalwareBazaar's recent files (0.6.217), downloaded once
   a day (0.6.231: URLhaus's first download takes about half a day, in parts; then its newest addresses every hour, 0.6.240).
   Get a free Auth-Key at https://auth.abuse.ch/ (not-for-profit use).
-- **Lumu** (Settings → Lumu, 0.6.132): for a district with Lumu Defender, the domains and server addresses of its own Lumu
+- **Lumu** (Settings → Threat feeds → Lumu, 0.6.132): for a district with Lumu Defender, the domains and server addresses of its own Lumu
   incidents (phishing, malware, C2C, DGA, mining), fetched at most every 10 minutes, kept after an incident closes until an
   admin removes them (0.6.170), and matched against links, senders and every email's headers. Copy the company's Defender API key from the
   Lumu Portal (the Defender menu, or Integrations). It needs `install.sh` (or `deploy/upgrade.sh`) from 0.6.132 once:
@@ -259,7 +259,7 @@ When it finishes, it prints the **dashboard address**.
    - Mail you send from a watched mailbox to itself isn't checked: it's your own sent mail.
    - An email whose text includes the link `http://malware.testcategory.com/` should be recorded. That
      address is Cloudflare's own test site for its malware block. The email should show in
-     **Mail → Messages** as *Would be moved*, or at least *Suspicious*. In monitor mode it stays in the Inbox.
+     **Mail → Emails** as *Would be moved*, or at least *Suspicious*. In monitor mode it stays in the Inbox.
    - If Gmail puts the test email in Spam on its own, the service never sees it. It only reads mail
      that reaches the Inbox.
 4. **The worker's log:**
@@ -277,7 +277,7 @@ When it finishes, it prints the **dashboard address**.
   when the files are the same as last time (about a minute). `FORCE_BUILD=1 bash deploy/install.sh`
   rebuilds anyway.
 - **The policy settings** can also be changed on the dashboard: the mode, the AI move threshold and
-  suspicious line, the AI on inside mail and "AI alone moves inside mail", the brake, the time zone, how long
+  suspicious line, "AI reads staff email" and "Let the AI alone move staff email", the brake, the time zone, how long
   records are kept, the Suspicious label and re-checking delivered mail on **Settings → Policy → Change**; the
   allowlist and allowed link domains on **Settings → Sender lists**; Safe Browsing, Spamhaus and abuse.ch on their
   own Settings pages; who is checked on **Settings → Mailboxes** (`POLICY_KEYS` in `src/config.js`).
@@ -317,7 +317,7 @@ When it finishes, it prints the **dashboard address**.
     move rules miss. In enforce mode, **P** there moves the email to Spam. (Settings → Policy → **Ignore suspicious**,
     off by default, hides that tab when there are too many to go through; they are still recorded and looked at again.)
   - Watch **Health → Model health**.
-  - **Health → Readiness** turns these into checks; switch when they are all green.
+  - **Health → Ready for Enforce?** turns these into checks; switch when they are all green.
 - **To move mail for real**, either:
   - on the dashboard: **Settings → Policy → Mode → Change**, choose **Enforce**, tick **I agree**, type
     the project ID and **Save** (within 30 seconds, everywhere); or
@@ -325,14 +325,14 @@ When it finishes, it prints the **dashboard address**.
 
   Moved mail goes to Spam (with `SPRUCE/Moved` and its kind's label, such as `SPRUCE/Phishing`, if those Gmail labels are
   on). A user can always move it back, and the dashboard records that.
-- **In enforce mode, the brakes** (README, "Careful by default"):
+- **In enforce mode, the brakes** (HOW-IT-WORKS.md, "Careful by default"):
   - **Moving a campaign paused for your decision** (an alert, and a banner on Today). Many copies were
     moved on evidence nothing outside the email confirms, so the others are left in the Inbox, like any
     email not moved. Open it:
     - **Confirm phishing** moves every copy to Spam, optionally searching every watched mailbox for more;
     - **False alarm** moves the moved ones back to the Inbox, and later copies aren't moved.
   - **The domain-wide brake** (an alert, and a red banner). Far more moves in an hour than a campaign
-    makes: something may be wrong. Look at Mail → Messages, then:
+    makes: something may be wrong. Look at Mail → Emails, then:
     - **Resume, and move those to Spam** moves the emails left in the Inbox while it was on;
     - **Resume, and leave them in the Inbox** doesn't.
     - (0.6.222) Once the service has run 60 days in enforce mode (recommended, not required), an admin may turn the brake
@@ -344,7 +344,7 @@ When it finishes, it prints the **dashboard address**.
   what went wrong and since when; **Re-check the lists now** downloads it again at once. A list host that
   is down for a day is common and harmless; one failing for days usually means the list moved (its
   project's page says where), which needs a new version of the service.
-- **Optional: Google Safe Browsing** (Settings → Safe Browsing; off by default). The service works fully
+- **Optional: Google Safe Browsing** (Settings → Google Safe Browsing; off by default). The service works fully
   without it. Turned on, every link's address is also looked up in Google's list of phishing, malware and
   unwanted-software pages, which catches single bad pages on otherwise good sites and malware downloads;
   the page lists what it adds and what is sent to Google.
@@ -630,7 +630,7 @@ To turn the alert off, set `BUDGET_ALERT=off`.
 
 ## Investigating an email in Google Workspace
 
-Every recorded email shows its **Message-ID**, with a **Copy** button (Mail → Messages → open the email →
+Every recorded email shows its **Message-ID**, with a **Copy** button (Mail → Emails → open the email →
 Details).
 - In the Admin console, go to **Reporting → Email log search** and paste it into **Message ID**: you see
   every delivery of that email in the domain.
@@ -640,7 +640,7 @@ Details).
   pasting is yours; your admin role needs access to the tool.
 - In **Google Vault**, press **Copy for Vault** (next to Copy) and paste it into a Gmail search's terms: it
   copies `rfc822msgid:<Message-ID>`, which finds that email in every mailbox the search covers.
-- For an email someone reported but the service didn't record: **Mail → Messages → Check an email**. Paste its
+- For an email someone reported but the service didn't record: **Mail → Emails → Check an email**. Paste its
   original (in Gmail: ⋮ → Show original → Copy to clipboard). You see what the service would decide, and
   its Message-ID.
 

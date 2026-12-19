@@ -53,7 +53,7 @@ model, without any person's details reaching a repository or an outside service.
 
 ## 1. Allow the export, then download
 
-1. **Settings → Retraining → Allow the retraining export.** It is off by default. Activity
+1. **Settings → Backup & retraining → Allow the retraining export.** It is off by default. Activity
    notes who turned it on, and every download.
 2. **Health → Retraining examples.** Choose the period at the top (7, 30 or 90
    days).
@@ -106,7 +106,7 @@ one line, spread out (from the demo's made-up data):
 
 | Field | What it is |
 |---|---|
-| `name` | `spruce-` and the email's Gmail ID. To see the email's record, paste the ID into **Mail → Messages → Search**. That page also shows the email's Message-ID, for Google Workspace's Email log search. |
+| `name` | `spruce-` and the email's Gmail ID. To see the email's record, paste the ID into **Mail → Emails → Search**. That page also shows the email's Message-ID, for Google Workspace's Email log search. |
 | `label` | `1`: phishing or spam (an admin or moderator confirmed it). `0`: genuine (an admin or moderator marked it a false alarm). |
 | `note` | What the service did on arrival: what it did with the email, what triggered it, the rules score, the AI score. It is for you; training ignores it. |
 | `facts.subject`, `senderName`, `bodyText` | What the email said, with the people taken out (below). `bodyText` is the whole body (since 0.5.56) as the service reads it: all of it up to 20,000 characters, else its first 15,000 and its last 4,999 (since 0.5.57), so a later model that reads more of an email can be trained from the same file. A long body has more to review (step 2). |
@@ -405,7 +405,7 @@ With 30 held-out emails, one email is 3%, so a small set tells you about large c
   - delete the downloaded file and the in-between files (and the claude.ai conversation, if you used
     one);
   - keep only the final files, which have no personal data, somewhere private, for the next round;
-  - **Settings → Retraining → off.**
+  - **Settings → Backup & retraining → off.**
 
 ## When training goes wrong, it is usually one of these
 

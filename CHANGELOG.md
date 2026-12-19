@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.6.269: Quickstart, Features and Signals; the documentation brought up to date
+
+Documentation and the Help menu only: nothing judged differently (checks level 159), no new permission (install level 14).
+
+- **New:** `docs/QUICKSTART.md` (install to enforce mode, step by step), `docs/FEATURES.md` (everything the service
+  does, in one grouped list) and `docs/SIGNALS.md` (every sign the checks can give, with its weight and version, and how
+  the rules score, the AI score and the policy become a decision). Help → Quickstart, Features, How it decides and
+  Signals and rules show them (How it decides was not in Help before); README links them at the top, with the roadmap.
+- **The documentation reorganized:** README.md is now a short front page (what it does, the safety defaults, the
+  decision map, a table of every doc, install and development). Its two long sections became their own docs:
+  `docs/HOW-IT-WORKS.md` (the introduction, Careful by default, How it decides, Deploying; each check under its own
+  heading) and `docs/DASHBOARD.md` (each page under its own heading). Help → How it works and The dashboard show them;
+  `docs/README.md` indexes every doc by what you want to do. No text was dropped; links between the docs follow it.
+- **Donate QR code:** Help → Credits & license shows a QR code beside the Donate button (the same PayPal link, for a
+  phone's camera; `public/donate-qr.svg`, black on white in dark mode too), hidden with the button by
+  `DONATE_BUTTON=off`. The README has a Credits & license section with the button and the code.
+- **Help:** a link to a doc whose name has a hyphen (`HOW-IT-DECIDES.md`) now opens it in Help instead of showing only its
+  text; each Help page's own link to Credits & license had its old name (About & credits).
+- **Settings names as the dashboard shows them now:** the docs still used older page names in many places (User
+  reports, Link clicks, Safe Browsing, Spamhaus and the other feeds on their own pages, Retraining, Messages, Readiness,
+  About & credits, Allowlist, Re-checked mail, "AI on inside mail"). They now say Settings → Staff reports & clicks,
+  Settings → Google Safe Browsing, Settings → Threat feeds → …, Backup & retraining, Mail → Emails, Mail → Found later,
+  Ready for Enforce?, Credits & license, Sender lists, "AI reads staff email" and "Let the AI alone move staff email".
+- **DEPLOY.md:** the settings the dashboard can change now include `FOLLOW_LINKS`, `RECHECK_AFTER_UPDATE_HOURS`, `LUMU`,
+  `RELEASES_REPO` and `MODEL_REPO`; new rows for `PROMOTIONAL`, `PROMOTIONAL_LABEL_NAME`, `SSLBL_LISTS`,
+  `FIRESTORE_DATABASE`, `TASK_SERVICE_ACCOUNT`, `ATTACHMENTS_IN_WORKERS`, `DEMO`, `DEMO_ROLE`, `STORE` and `PORT`;
+  `ADULT_LABEL_NAME` no longer mentions `SPRUCE/Moved/Adult` (gone since 0.6.266). The promotional label is added only
+  while it is turned on, in either mode (ARCHITECTURE.md and two code comments said enforce mode).
+- **PRIVACY.md:** the admins' lists (Spam senders, promotional companies, brand senders, confirmed domains, allowed
+  staff-name senders, DMARC exceptions), the watch on staff accounts and Google Classroom's group counts are now listed
+  among what is kept; Send to Trash is in "What users notice"; monitor mode's labels described as of 0.6.266.
+- **ALERTS.md:** the Sender lists 30-day check (`allowlist-review`, 0.6.30) has its own section. **HOW-IT-DECIDES.md:**
+  Send to Trash. **ROADMAP.md:** short-link expansion (0.6.111) and Safe Browsing's local hash prefixes (0.6.140) are
+  marked done. **README:** the deploy scripts `repos.sh`, `worker-scale.sh` and `set-releases-token.sh` in Layout.
+
 ## 0.6.268: Mail → Moved back
 
 Includes 0.6.267 (below). Nothing judged differently by this part (checks level 159, from 0.6.267); no new permission
