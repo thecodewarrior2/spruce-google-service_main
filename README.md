@@ -77,7 +77,8 @@ and every file's SHA-256 (`vendor/spruce/VENDOR.json`), and every build download
 | [Privacy](docs/PRIVACY.md) | [Classic dashboard rollback](docs/DASHBOARD-ROLLBACK.md) | [Roadmap](docs/ROADMAP.md) | [Rules for contributors](CLAUDE.md) |
 
 The dashboard's **Help** shows the installed version's own copy of these docs, with a search box that finds the section
-holding every word you type (Settings has one too).
+holding every word you type (Settings has one too). (0.6.272) A box in the menu answers questions from these docs
+with Gemini, when an admin turns on Settings → Ask the docs (off by default, with a monthly cost limit).
 
 ## Install
 

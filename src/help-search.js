@@ -77,10 +77,66 @@ function searchDocs(docs, q, { limit = 20 } = {}) {
             else if (words.length > 1 && body.includes(phrase)) score += 6;
             if (words.every(w => head.includes(w))) score += 8;
             if (s.level >= 2) score += 1;   // a section of its own, more to the point than a whole chapter
-            found.push({ doc: d.id, docTitle: d.title, heading: s.heading, slug: s.slug, path: s.path, snippet: snippetOf(s.text, words), score });
+            found.push({ doc: d.id, docTitle: d.title, heading: s.heading, slug: s.slug, path: s.path, snippet: snippetOf(s.text, words), score: score * (d.weight || 1) });
         }
     }
     return found.sort((a, b) => b.score - a.score).slice(0, Math.max(1, Math.min(50, limit)));
 }
 
-module.exports = { headingSlug, plain, sectionsOf, queryWords, snippetOf, searchDocs };
+// (0.6.272) For Ask the docs (src/ask.js): a question in plain words, so not every word must be there. Common words
+// are left out, and each section is scored with BM25 (rarer words count more; a long section doesn't win only by
+// length), its heading's words counting three times and each word of the question in it adding a quarter; a doc's weight (d.weight, 1 if none) multiplies its sections' scores
+// (the changelog's: less than the guides').
+const STOP = new Set(('a an and are as at be been but by can could did do does doing for from had has have how i if in into is it its '
+    + 'me my no not of on or our so some than that the their them then there these they this those to too us was we were what when '
+    + 'where which while who whom why will with would you your yes about after again all also am any because before between both '
+    + 'each few further here just more most much only other out over own same should such under until up very via shall may might '
+    + 'get got gets make makes need needs want wants tell show use used using does doesnt dont isnt cant wont thing things way '
+    + 'turn turned switch set change happen happened mean means know work works go goes going please explain').split(' '));
+const stem = (w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w);
+function tokens(text) { return (String(text).toLowerCase().match(/[a-z0-9]+(?:[._-][a-z0-9]+)*/g) || []).filter(w => !STOP.has(w) && w.length > 1).map(stem); }
+const indexCache = new WeakMap();
+function indexOf(sections) {
+    if (indexCache.has(sections)) return indexCache.get(sections);
+    const idx = sections.map(s => { const tf = new Map(), body = tokens(s.text), head = tokens(s.heading); for (const w of body) tf.set(w, (tf.get(w) || 0) + 1); for (const w of head) tf.set(w, (tf.get(w) || 0) + 3); return { tf, head: new Set(head), len: body.length + head.length * 3 }; });
+    indexCache.set(sections, idx);
+    return idx;
+}
+// docs: [{ id, title, sections }] → [{ doc, docTitle, heading, slug, path, text, score }], best first.
+function rankSections(docs, q, { limit = 10 } = {}) {
+    const words = [...new Set(tokens(q))].slice(0, 30);
+    if (!words.length) return [];
+    const all = [];
+    for (const d of docs) { const sections = d.sections || sectionsOf(d.title, d.markdown), idx = indexOf(sections); sections.forEach((s, i) => all.push({ d, s, x: idx[i] })); }
+    const N = all.length, avg = all.reduce((n, e) => n + e.x.len, 0) / Math.max(1, N);
+    const df = new Map(words.map(w => [w, all.filter(e => e.x.tf.has(w)).length]));
+    const k1 = 1.2, b = 0.75;
+    return all.map(({ d, s, x }) => {
+        let score = 0, hit = 0, inHead = 0;
+        for (const w of words) {
+            const f = x.tf.get(w);
+            if (!f) continue;
+            hit++;
+            if (x.head.has(w)) inHead++;
+            const idf = Math.log(1 + (N - df.get(w) + 0.5) / (df.get(w) + 0.5));
+            score += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * x.len / avg));
+        }
+        return hit ? { doc: d.id, docTitle: d.title, heading: s.heading, slug: s.slug, path: s.path, text: s.text, score: score * (0.5 + hit / words.length) * (1 + 0.25 * inHead) * (d.weight || 1) } : null;
+    }).filter(Boolean).sort((a, b2) => b2.score - a.score).slice(0, limit);
+}
+// A long section cut to its paragraphs holding the question's words (in their order), up to max characters.
+function excerpt(text, q, max = 6000) {
+    if (text.length <= max) return text;
+    const words = new Set(tokens(q));
+    const paras = text.split(/\n\s*\n/);
+    const scored = paras.map((p, i) => ({ i, p, n: tokens(p).filter(w => words.has(w)).length })).filter(x => x.n);
+    scored.sort((a, b) => b.n - a.n);
+    const keep = new Set(), out = [];
+    let size = 0;
+    for (const x of scored) { if (size + x.p.length > max) continue; keep.add(x.i); size += x.p.length; }
+    if (!keep.size) return text.slice(0, max);
+    paras.forEach((p, i) => { if (keep.has(i)) out.push(p); });
+    return out.join('\n\n');
+}
+
+module.exports = { headingSlug, plain, sectionsOf, queryWords, snippetOf, searchDocs, rankSections, excerpt, tokens };

@@ -9,6 +9,8 @@ deploy
 *.md
 # …except the README, which the Help tab shows with docs/ (0.5.46).
 !README.md
+# (0.6.272) …and the changelog, which Help and Ask the docs read too.
+!CHANGELOG.md
 .env
 *.key.json
 service-account*.json

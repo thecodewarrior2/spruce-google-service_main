@@ -119,8 +119,9 @@ test('0.5.26: Cloud Build gets every file the Dockerfile copies (.gcloudignore),
         execFileSync('git', ['init', '-q'], { cwd: dir });
         const uploaded = execFileSync('git', ['ls-files', '-o', `--exclude-from=${path.join(ROOT, '.gcloudignore')}`], { cwd: dir }).toString().split('\n').filter(Boolean);
         for (const s of sources) assert.ok(uploaded.some(u => u === s || u.startsWith(`${s}/`)), `${s} is uploaded to Cloud Build`);
-        for (const left of ['tools/release.js', 'test/a.test.js', 'deploy/install.sh', 'CHANGELOG.md', 'CLAUDE.md']) assert.ok(!uploaded.includes(left), `${left} is left out`);
+        for (const left of ['tools/release.js', 'test/a.test.js', 'deploy/install.sh', 'CLAUDE.md']) assert.ok(!uploaded.includes(left), `${left} is left out`);
         // (0.5.46) the docs and the README go up: the Help tab shows them
-        for (const kept of ['docs/a.md', 'README.md']) assert.ok(uploaded.includes(kept), `${kept} is uploaded`);
+        for (const kept of ['docs/a.md', 'README.md', 'CHANGELOG.md'])   // (0.6.272) the changelog too: Help and Ask the docs
+        assert.ok(uploaded.includes(kept), `${kept} is uploaded`);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

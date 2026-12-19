@@ -806,7 +806,17 @@ Lumu do: their data is never exported for retraining). Nothing in it is content.
 
 ## Optional services
 
-All off by default, each turned on on its own Settings page with a key kept in Secret Manager:
+(0.6.272) **Ask the docs** (`src/ask.js`, off by default; no key: the service's own account with Vertex AI User): `POST
+/api/ask` ranks every section of the Help docs, the README, the roadmap and the changelog (`rankSections` in
+`src/help-search.js`: BM25 over the words of the question, common words left out, a heading's words counting more, the
+changelogs weighted less), sends the best (up to 8, about 32,000 characters, long sections cut to their matching
+paragraphs) with the question and the last 4 turns to `generateContent` of the model set (default `gemini-2.5-flash`,
+`global`), told to answer from them only and cite them as [n]. `state/askDocs`: the settings (on, model, location,
+monthly and daily limits, prices); `state/askUsage`: the month's and the day's questions, tokens and estimated cost
+(UTC), nothing of the questions. A question whose worst cost (its prompt and the longest answer allowed) would pass a
+limit is refused (HTTP 429). Moderators may ask (`GET /api/ask/state`, `POST /api/ask`); the settings are admins'.
+
+All the others are off by default, each turned on on its own Settings page with a key kept in Secret Manager:
 
 - **Google Safe Browsing, Update API v4** (0.6.140, `src/intel/sbupdate.js`): Google's lists for phishing, malware,
   unwanted software and harmful apps (each for any platform, of addresses), as hash prefixes, kept in the store

@@ -70,6 +70,9 @@ A month, at each size (`us-central1` / `us-east1` where the region matters):
   reads every email it read before.
 - **(0.6.191) Picture checks, Full** (Settings → Policy) costs more: every picture of every email is decoded in full, and up
   to 6 an email are read for words (a few seconds of computer time each). Quick, the default, is the cheaper one above.
+- **(0.6.272) Ask the docs** (off by default): each question answered by Gemini on Vertex AI, a fraction of a cent (about
+  8,000 tokens sent, a few hundred answered). The admins set a monthly limit in dollars (5 by default) and, if they want,
+  a daily one; the service refuses a question that could pass one (Settings → Ask the docs).
 - **(0.6.192) Adult pictures** (off by default): up to 6 pictures an email decoded and given to a small model (a fraction of a
   second each; each picture scored once an instance).
 

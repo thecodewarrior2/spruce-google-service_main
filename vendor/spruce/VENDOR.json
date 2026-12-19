@@ -13,7 +13,7 @@
   "modelSource": {
     "repository": "https://github.com/thecodewarrior2/tinyphishllm",
     "commit": "c9c1bb9b8687edfa3c0d12f982ca657414004c70",
-    "synced": "2026-12-17",
+    "synced": "2026-12-19",
     "note": "The files under vendor/ are downloaded from the repository at this commit when the image is built or the tests run (tools/fetch-model.js) and used only with these SHA-256; they are not in this repository. The test/fixtures references are copied here.",
     "files": {
       "vendor/spruce/models/phish-tiny/model.onnx": {
@@ -55,6 +55,14 @@
       "test/fixtures/adult-pictures-reference.json": {
         "from": "model/reference/adult-pictures-reference.json",
         "sha256": "ff24840ae521f0ac3cf6fc178a46a00187c55779ea5969e3ee531766c57e92f3"
+      },
+      "vendor/spruce/models/TINYPHISHLLM-README.md": {
+        "from": "README.md",
+        "sha256": "9676a73ffcf33c2f43d37e894dfba061b1876dda737dc909bd549397b2d59fab"
+      },
+      "vendor/spruce/models/TINYPHISHLLM-CHANGELOG.md": {
+        "from": "CHANGELOG.md",
+        "sha256": "8431012bec41193d986ece599b5e5bcb54a84e58ccf31f3b57dccccda676087e"
       }
     }
   }

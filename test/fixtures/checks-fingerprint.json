@@ -1,5 +1,5 @@
 {
   "checksLevel": 159,
-  "fingerprint": "84166c662c451b957cf41128bb36a06d5ad0329df0eb661efd391e513b73172d",
-  "note": "Recorded by tools/checks-level.js --cosmetic: comments only: generic examples instead of addresses and names from reported emails"
+  "fingerprint": "bc9c892dfae1423d3c007383d251cfca10766e2ec8d016b2cdba9d838ed29a8d",
+  "note": "Recorded by tools/checks-level.js --cosmetic: VENDOR.json: the model repository's README and changelog pinned beside the same model files (same commit, same model bytes)"
 }

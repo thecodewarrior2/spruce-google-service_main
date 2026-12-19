@@ -54,6 +54,9 @@ bottom has Today, Review, Mail, Health and More. (Until 0.6.201 a **Threats** se
 now in Mail, and Look-alikes, now in Settings → Protection.) **Help** (0.5.46) shows this version's own docs ((0.6.269) a quickstart, how it works, every feature, how it decides, every
 signal and rule, the dashboard, alerts, privacy, Google Workspace settings, install and troubleshooting, the settings
 reference, costs, the architecture deep dive) and **Credits & license**, with a Donate button (`DONATE_BUTTON=off` hides it).
+(0.6.272) Below the menu, **Ask the docs**: with Settings → Ask the docs on, Gemini answers questions from the docs (with
+its sources); off, the box searches them. Help also shows the AI models' own docs (phish-tiny, Adult pictures,
+TinyPhishLLM, the model's changelog, Retraining), Scaling and the Changelog, in four groups.
 (0.6.271) **Search** in Help and Settings: a box above their menu. Help's finds every section of every Help doc holding
 all the words typed (a word in a section's heading ranks it higher), with a line of its text, and opens the doc at that
 heading. Settings' finds the Settings pages, each Policy group (by its settings' names too: "follow links" finds Links &
@@ -534,6 +537,16 @@ admin (0.5.38). **Update to …** works like
 A version that changes the installation itself (new permissions, jobs or settings) is installed
 from Cloud Shell, `bash deploy/update.sh`: the page says so instead of offering the button. So is
 the first version with this page (0.3.9), which sets it up.
+
+### Ask the docs (Gemini)
+
+(0.6.272) Under Google Services. On or off (off by default), the monthly cost limit in US dollars and an optional daily
+one, and, folded, the model, its location and its prices per million tokens; changed with the project ID. **This
+month** shows the estimated cost against the limit, the questions this month and today, and the tokens. With it on, the
+box in the menu (below Settings, admins and moderators) answers questions with Gemini from this version's docs, naming
+the sections it used as links into Help; off, the same box searches the docs. **Wider** opens the box in a larger panel
+beside the menu; **Clear** starts a new conversation (nothing of it is kept). How it works and what it costs:
+[INSTALL.md](INSTALL.md), "Ask the docs".
 
 ### About
 

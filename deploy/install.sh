@@ -113,6 +113,10 @@ gcloud services enable gmail.googleapis.com admin.googleapis.com pubsub.googleap
 # Google doesn't offer it here: the page says so.
 gcloud services enable appoptimize.googleapis.com --quiet \
     || echo "  (The App Optimize API couldn't be enabled; Health → Cloud billing will say so. The rest of the install goes on.)"
+# (0.6.272) Settings → Ask the docs: Gemini on Vertex AI answers questions from the docs. Off until an admin turns it on
+# there, with a cost limit; enabling the API costs nothing by itself. Not stopping the install.
+gcloud services enable aiplatform.googleapis.com --quiet \
+    || echo "  (The Vertex AI API couldn't be enabled; Settings → Ask the docs will say so. The rest of the install goes on.)"
 
 # A budget alert: Google emails the billing account's admins as soon as this project is charged at all
 # (1% of the amount), and again at half and all of it. It warns; it doesn't stop the service.
@@ -199,6 +203,9 @@ for r in roles/appoptimize.admin roles/monitoring.viewer roles/cloudhub.operator
     retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_RUN" --role="$r" --condition=None --quiet >/dev/null \
         || echo "  (Couldn't grant $r to $SA_RUN; Health → Cloud billing will say what is missing.)"
 done
+# (0.6.272) Settings → Ask the docs: call Gemini on Vertex AI (Vertex AI User: use models, not manage the project).
+retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_RUN" --role=roles/aiplatform.user --condition=None --quiet >/dev/null \
+    || echo "  (Couldn't grant roles/aiplatform.user to $SA_RUN; Settings → Ask the docs will say Vertex AI refused.)"
 # What Cloud Build runs as when it builds the image (step 6), instead of a default account whose roles
 # differ from project to project.
 retry gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA_BUILD" --role=roles/cloudbuild.builds.builder --condition=None --quiet >/dev/null

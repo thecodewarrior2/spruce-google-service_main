@@ -11,7 +11,7 @@ const js = read('public/app.js');
 const css = read('public/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('0.6.211: Google Services holds Classroom, Staff reports & clicks and Safe Browsing; Human Risk Management is apart', () => {
-    assert.match(js, /\['Google Services', \[\['classroom', 'Google Classroom'\], \['staffreports', 'Staff reports & clicks'\], \['safebrowsing', 'Google Safe Browsing'\]\]\]/);
+    assert.match(js, /\['Google Services', \[\['classroom', 'Google Classroom'\], \['staffreports', 'Staff reports & clicks'\], \['safebrowsing', 'Google Safe Browsing'\], \['askdocs', 'Ask the docs \(Gemini\)'\]\]\]/);   // (0.6.272) and Ask the docs
     assert.match(js, /\['Organization', \[\['mailboxes', 'Mailboxes'\], \['summary', 'Weekly summary'\], \['phishtraining', 'Human Risk Management'\]\]\]/);
     assert.match(js, /\['Protection', \[\['settings', 'Policy'\], \['allowlist', 'Sender lists'\], \['lookalikes', 'Look-alikes'\], \['feeds', 'Threat feeds'\]\]\]/);
     assert.doesNotMatch(js, /trainingClassroomPage/, 'no joined Training & Classroom page');

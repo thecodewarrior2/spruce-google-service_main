@@ -44,7 +44,10 @@ const FILES = [
     ['model/adult-pictures/model.onnx', 'vendor/spruce/models/adult-pictures/model.onnx'],
     ['model/adult-pictures/model.json', 'vendor/spruce/models/adult-pictures/model.json'],
     ['model/adult-pictures/MODEL_CARD.md', 'vendor/spruce/models/adult-pictures/MODEL_CARD.md'],
-    ['model/reference/adult-pictures-reference.json', 'test/fixtures/adult-pictures-reference.json']
+    ['model/reference/adult-pictures-reference.json', 'test/fixtures/adult-pictures-reference.json'],
+    // (0.6.272) The model repository's own README and changelog, for Help and Ask the docs (the installed model's docs).
+    ['README.md', 'vendor/spruce/models/TINYPHISHLLM-README.md'],
+    ['CHANGELOG.md', 'vendor/spruce/models/TINYPHISHLLM-CHANGELOG.md']
 ];
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const fail = (msg) => { console.error(`Not synced: ${msg}`); process.exit(1); };

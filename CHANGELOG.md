@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.272: Ask the docs (Gemini, off by default, with a cost limit); the AI models' docs and the changelog in Help
+
+Dashboard and installation only: nothing judged differently (checks level 159). **New permission: install level 15**
+(`install.sh` enables the Vertex AI API and gives the service account the Vertex AI User role), so this version is
+installed from Cloud Shell (`bash deploy/update.sh`), not from Settings → Update.
+
+- **Ask the docs:** a box in the menu's free space, below Settings, for admins and moderators. With **Settings → Google
+  Services → Ask the docs (Gemini)** on, a question is answered by Gemini on Vertex AI in this project, from the sections
+  of this version's docs that best fit it (up to eight: the Help docs, the README, the roadmap, the changelog and the AI
+  model's docs), with those sections as links into Help. Follow-up questions keep the conversation's last four turns.
+  **Wider** opens it in a larger panel; **Clear** starts again. Off (the default), the same box searches the docs.
+- **Cost limits the admins set:** a monthly limit in US dollars (5 by default) and an optional daily one. Each question's
+  cost is estimated from the tokens Gemini reports and the prices on the page (editable, with the model and its
+  location); a question that could pass a limit is refused, and the box says so. The page shows this month's estimated
+  cost against the limit, the questions and the tokens. Changes need the project ID and are noted in Health → Activity.
+- **Privacy:** sent to Gemini are the question, the conversation's last turns and doc sections; never an email, a list or
+  a setting. Nothing of the questions or answers is kept, only the counts and estimated cost. The service calls Vertex AI
+  as itself (no key). docs/PRIVACY.md lists it under "What is sent elsewhere".
+- **Help** now also shows Scaling, Retraining, the Changelog and the AI models' own docs (phish-tiny's and the
+  adult-picture model's cards, TinyPhishLLM's README and changelog), in four groups. TinyPhishLLM's README and changelog
+  are downloaded with the model at the pinned commit, each checked against its SHA-256 (`tools/sync-model.js`,
+  `vendor/spruce/VENDOR.json`); the image now holds `CHANGELOG.md` too (Dockerfile, `.dockerignore`, `.gcloudignore`).
+- New: `src/ask.js`, `rankSections` and `excerpt` in `src/help-search.js`, `test/ask-0.6.272.test.js`.
+
 ## 0.6.271: search in Help and Settings
 
 Dashboard only: nothing judged differently (checks level 159), no new permission (install level 14).

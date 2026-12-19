@@ -161,6 +161,73 @@
             : [h('b', { text: 'Monitor mode' }), 'Nothing is moved: emails the policy would move are only recorded, so you can measure false alarms first.', isModerator() ? null : [h('br'), h('a', { href: '#/readiness', text: 'Ready for Enforce?' })]])].flat(Infinity).filter(Boolean));
     }
 
+    // (0.6.272) Ask the docs, in the menu's free space: with it on (Settings → Ask the docs), a question is answered by
+    // Gemini from the docs (POST /api/ask), with the sections it used as links into Help; off, the same box searches the
+    // docs (GET /api/help/search). The conversation stays while the dashboard is open (the last four turns go with a
+    // question, for follow-ups); nothing of it is kept anywhere. "Wider" opens it in a larger panel beside the menu.
+    const askState = { on: false, ready: false, turns: [], busy: false, wide: false };
+    function askSourceLink(x) {
+        const route = helpRoute(x.doc);
+        const label = `${x.docTitle} → ${x.heading}`;
+        // a source opened from the wider panel makes it small again, so the page it opens is in sight
+        return ROUTES[route] ? h('a', { href: `#/${route}${x.slug ? `?h=${encodeURIComponent(x.slug)}` : ''}`, text: label, onclick: () => { if (askState.wide) { askState.wide = false; showAskPanel(); } } }) : h('span', { text: label });
+    }
+    function askTurnNodes(t) {
+        if (t.role === 'user') return h('div', { class: 'ask-q' }, h('span', { class: 'sr-only', text: 'You asked: ' }), t.text);
+        if (t.error) return h('div', { class: 'ask-a ask-err', role: 'alert', text: t.error });
+        if (t.results) return h('div', { class: 'ask-a' }, t.results.length ? h('ul', { class: 'ask-results' }, t.results.map(r => h('li', {}, askSourceLink(r), r.snippet ? h('span', { class: 'small muted', text: ` ${r.snippet}` }) : null)))
+            : h('p', { class: 'small', text: 'Nothing found. Try fewer or other words.' }));
+        return h('div', { class: 'ask-a' }, h('span', { class: 'sr-only', text: 'Answer: ' }), markdown(t.text),
+            t.sources && t.sources.length ? h('div', { class: 'ask-sources small' }, h('b', { text: 'Sources' }), h('ol', {}, t.sources.map(x => h('li', { value: String(x.n) }, askSourceLink(x))))) : null);
+    }
+    function showAskPanel() {
+        const panel = $('#askPanel');
+        if (!panel || !askState.ready) return;
+        panel.hidden = false;
+        panel.classList.toggle('wide', askState.wide);
+        const on = askState.on;
+        const log = h('div', { class: 'ask-log', role: 'log', 'aria-live': 'polite' },
+            askState.turns.length ? askState.turns.map(askTurnNodes) : h('p', { class: 'ask-empty small muted', text: on ? 'Ask how the service works, what a setting does, or what an alert means. Answers come from this version\'s docs, with their sources.' : 'Search this version\'s docs, the changelog and the AI model\'s docs.' }),
+            askState.busy ? h('p', { class: 'ask-busy small muted', role: 'status', text: on ? 'Gemini is reading the docs…' : 'Searching…' }) : null);
+        const box = h('textarea', { id: 'askInput', rows: '2', maxlength: '1000', placeholder: on ? 'Ask about the service…' : 'Search the docs…', 'aria-label': on ? 'Your question' : 'Search the docs', disabled: askState.busy });
+        const go = h('button', { class: 'btn primary', type: 'submit', disabled: askState.busy }, on ? 'Ask' : 'Search');
+        const form = h('form', { class: 'ask-form' }, box, go);
+        form.addEventListener('submit', (e) => { e.preventDefault(); askSend(box.value); });
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); askSend(box.value); } });
+        panel.replaceChildren(
+            h('div', { class: 'ask-head' }, h('h2', { id: 'askTitle', text: on ? 'Ask the docs' : 'Search the docs' }),
+                askState.turns.length ? h('button', { class: 'linkbtn small', type: 'button', onclick: () => { askState.turns = []; showAskPanel(); $('#askInput').focus(); } }, 'Clear') : null,
+                h('button', { class: 'linkbtn small', type: 'button', 'aria-pressed': String(askState.wide), onclick: () => { askState.wide = !askState.wide; showAskPanel(); $('#askInput').focus(); } }, askState.wide ? 'Smaller' : 'Wider')),
+            log, form,
+            h('p', { class: 'ask-note small muted' }, on ? 'Gemini can be wrong: check the sources. Don\'t paste emails here.' : isModerator() ? '' : [h('a', { href: '#/askdocs', text: 'Answers by Gemini' }), ': off']));
+        // the newest question at the top of the log, its answer under it
+        requestAnimationFrame(() => { const q = [...log.querySelectorAll('.ask-q')].pop(); log.scrollTop = q ? q.offsetTop - 4 : log.scrollHeight; });
+    }
+    async function askSend(text) {
+        const q = String(text || '').trim();
+        if (!q || askState.busy) return;
+        const history = askState.turns.filter(t => !t.error && !t.results).slice(-4).map(t => ({ role: t.role, text: t.text }));
+        askState.turns.push({ role: 'user', text: q });
+        askState.busy = true; showAskPanel();
+        try {
+            if (askState.on) {
+                const d = await api('/api/ask', { method: 'POST', body: { question: q, history } });
+                askState.turns.push({ role: 'model', text: d.answer, sources: d.sources || [] });
+            } else {
+                const d = await api(`/api/help/search?q=${encodeURIComponent(q)}`);
+                askState.turns.push({ role: 'model', results: d.results.slice(0, 8).map(r => ({ doc: r.doc, docTitle: r.docTitle, heading: r.heading, slug: r.slug, snippet: r.snippet })) });
+            }
+        } catch (e) {
+            askState.turns.push({ role: 'model', error: e.message });
+            if (/is off\./.test(e.message)) askState.on = false;
+        } finally { askState.busy = false; askState.turns = askState.turns.slice(-20); showAskPanel(); const b = $('#askInput'); if (b) b.focus(); }
+    }
+    async function initAsk() {
+        try { const st = await api('/api/ask/state'); askState.on = !!st.on; } catch (e) { askState.on = false; }
+        askState.ready = true;
+        showAskPanel();
+    }
+
     // (0.6.5) The loading bar: anything the person started (an action, a page, a download) that takes more than
     // BUSY_AFTER_MS shows a bar across the top, and in the bottom corner what is happening, until it is done. The
     // live refresh in the background never shows it.
@@ -180,7 +247,7 @@
         '/api/message/context': 'Reading the email from Gmail…', '/api/message/original': 'Reading the original from Gmail…', '/api/message/inspect': 'Inspecting the attachments…', '/api/check': 'Checking the email…',
         '/api/campaign/confirm': 'Confirming the campaign as phishing…', '/api/campaign/release': 'Moving the campaign\'s copies back…',
         '/api/campaign/find': 'Searching the watched mailboxes for copies…', '/api/resume': 'Resuming moving…', '/api/rechecked/seen': 'Marking them as seen…',
-        '/api/policy': 'Saving the setting…', '/api/lookalikes/mark': 'Saving the mark…', '/api/digest': 'Saving the weekly summary setting…',
+        '/api/policy': 'Saving the setting…', '/api/ask': 'Asking Gemini…', '/api/ask/settings': 'Saving Ask the docs\' settings…', '/api/lookalikes/mark': 'Saving the mark…', '/api/digest': 'Saving the weekly summary setting…',
         '/api/digest/send': 'Sending the weekly summary…', '/api/renew-watches': 'Reading the directory again…', '/api/lists/recheck': 'Downloading the phishing lists again…',
         '/api/keys/save': 'Testing and saving the key…', '/api/keys/remove': 'Removing the key…', '/api/safe-browsing/key': 'Testing and saving the key…',
         '/api/safe-browsing/remove': 'Removing the key…', '/api/clicks': 'Saving the link-clicks setting…', '/api/clicks/test': 'Testing with Google…',
@@ -4630,10 +4697,12 @@
     // indentation), tables, code blocks, **bold** and `code`.
     // (0.5.46) Links too: a web address opens in a new tab; a link to one of the docs the Help tab shows opens it
     // there; any other is its text.
-    const HELP_FILES = { 'README.md': 'help', 'HOW-IT-WORKS.md': 'help', 'DASHBOARD.md': 'helpdashboard', 'QUICKSTART.md': 'helpquickstart', 'FEATURES.md': 'helpfeatures', 'HOW-IT-DECIDES.md': 'helpdecides', 'SIGNALS.md': 'helpsignals', 'ALERTS.md': 'helpalerts', 'PRIVACY.md': 'helpprivacy', 'WORKSPACE.md': 'helpworkspace', 'INSTALL.md': 'helpinstall', 'DEPLOY.md': 'helpsettings', 'COSTS.md': 'helpcosts', 'ARCHITECTURE.md': 'helparchitecture' };
+    const HELP_FILES = { 'README.md': 'help', 'HOW-IT-WORKS.md': 'help', 'DASHBOARD.md': 'helpdashboard', 'QUICKSTART.md': 'helpquickstart', 'FEATURES.md': 'helpfeatures', 'HOW-IT-DECIDES.md': 'helpdecides', 'SIGNALS.md': 'helpsignals', 'ALERTS.md': 'helpalerts', 'PRIVACY.md': 'helpprivacy', 'WORKSPACE.md': 'helpworkspace', 'INSTALL.md': 'helpinstall', 'DEPLOY.md': 'helpsettings', 'COSTS.md': 'helpcosts', 'ARCHITECTURE.md': 'helparchitecture',
+        // (0.6.272)
+        'SCALING.md': 'helpscaling', 'RETRAINING.md': 'helpretraining', 'CHANGELOG.md': 'helpchangelog', 'MODEL_CARD.md': 'helpmodel' };
     function mdLink(label, href) {
         if (/^https:\/\/[^\s]+$/i.test(href)) return h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: label });
-        const file = (/([A-Z][A-Z-]*\.md)(#.*)?$/.exec(href) || [])[1];
+        const file = (/([A-Z][A-Z_-]*\.md)(#.*)?$/.exec(href) || [])[1];
         if (file && HELP_FILES[file]) return h('a', { href: `#/${HELP_FILES[file]}`, text: label });
         return document.createTextNode(label);
     }
@@ -6133,6 +6202,55 @@
     const backupRetrainingPage = (show) => joinedPage('Backup & retraining', 'Every setting in one file to keep or move, and the examples that help retrain the AI.',
         [['backup', 'Backup', 'Every setting in one file: export it to keep, import it to move or restore.', backupPage],
          ['retraining', 'Retraining export', 'Whether the examples admins marked can be downloaded for retraining the AI.', retraining, (d) => (d.trainingExport && d.trainingExport.enabled ? 'info' : 'off')]], { fold: true, show });
+    // (0.6.272) Settings → Ask the docs (Gemini): on or off, the cost limits, the model and its prices, and this month's use
+    // (src/ask.js). Off until an admin turns it on with the project ID.
+    const usd = (n) => `$${(Number(n) || 0).toFixed((Number(n) || 0) < 1 && n ? 3 : 2)}`;
+    async function askDocsPage() {
+        const d = await api('/api/ask');
+        const s = d.settings, u = d.usage;
+        const share = s.monthlyLimit ? Math.min(1, u.monthCost / s.monthlyLimit) : 0;
+        const meter = h('div', { class: 'ask-meter', role: 'img', 'aria-label': `${Math.round(share * 100)}% of this month's limit used` }, h('span', { class: share >= 0.9 ? 'full' : '' }));
+        meter.firstChild.style.width = `${Math.max(share ? 2 : 0, Math.round(share * 100))}%`;
+        const out = [serviceTitle('Ask the docs (Gemini)', s.on ? 'on' : 'off', s.on ? 'questions in the menu are answered by Gemini' : 'the menu\'s box searches the docs instead'),
+            h('p', { class: 'sub', text: 'A box in the menu where admins and moderators ask about the service in their own words. Gemini, on Vertex AI in this Google Cloud project, answers from the sections of this version\'s docs that match the question (the Help docs, the changelog and the AI model\'s own docs), and names them. Each question costs a little; the limits below stop it before it costs more than you allow.' })];
+        if (d.demo) out.push(h('div', { class: 'alert info', role: 'status' }, h('span', { class: 'icon', 'aria-hidden': 'true', text: 'i' }), h('div', { class: 'grow', text: 'Demo mode: no AI is called. A question shows the docs that would be sent.' })));
+        out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'This month' }),
+            h('p', { class: 'sub', text: 'Estimated from the tokens Gemini reports and the prices below; Google\'s bill (Health → Cloud billing) is the real one. Months and days are UTC, as Google bills them.' }),
+            h('div', { class: 'ask-spend' }, h('b', { text: usd(u.monthCost) }), ` of ${usd(s.monthlyLimit)} this month`, meter),
+            h('dl', { class: 'kv' },
+                kvRow('Questions', `${num(u.monthQuestions)} this month, ${num(u.dayQuestions)} today`),
+                kvRow('Today', s.dailyLimit ? `${usd(u.dayCost)} of ${usd(s.dailyLimit)}` : `${usd(u.dayCost)} (no daily limit)`),
+                kvRow('Tokens', `${num(u.monthIn)} sent, ${num(u.monthOut)} answered`),
+                u.refused ? kvRow('Refused at a limit', num(u.refused)) : null)));
+        const on = h('input', { type: 'checkbox', checked: s.on });
+        const inp = (value, attrs = {}) => h('input', Object.assign({ type: 'text', value: String(value), autocomplete: 'off', spellcheck: 'false' }, attrs));
+        const monthly = inp(s.monthlyLimit, { inputmode: 'decimal' }), daily = inp(s.dailyLimit || '', { inputmode: 'decimal', placeholder: 'none' });
+        const model = inp(s.model), location = inp(s.location);
+        const inP = inp(s.inputPrice, { inputmode: 'decimal' }), outP = inp(s.outputPrice, { inputmode: 'decimal' });
+        const lab = (text, input) => h('label', { class: 'project' }, h('span', { text }), input);
+        const fields = h('div', {},
+            h('label', { class: 'choice' }, on, ' On: answer questions with Gemini (off: the menu\'s box only searches)'),
+            lab('Monthly limit (US dollars)', monthly), lab('Daily limit (US dollars; empty: none)', daily),
+            h('details', { class: 'ask-advanced' }, h('summary', { text: 'Model and prices' }),
+                h('p', { class: 'small muted', text: `Defaults: ${d.defaults.model} at ${d.defaults.location}, $${d.defaults.inputPrice} and $${d.defaults.outputPrice} per million tokens (Google's list when this version was made). Check Google's Vertex AI price list and change them here if they differ; when Google retires a model, choose its successor.` }),
+                lab('Model (Vertex AI)', model), lab('Location (global, or a region such as us-central1)', location), lab('Input price (US dollars per million tokens)', inP), lab('Output price (US dollars per million tokens, thinking included)', outP)));
+        out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'Settings' }),
+            h('dl', { class: 'kv' },
+                kvRow('Answers', s.on ? 'On: Gemini answers questions from the docs' : 'Off: the box searches the docs (nothing is sent to Gemini)'),
+                kvRow('Cost limits', `${usd(s.monthlyLimit)} a month${s.dailyLimit ? `, ${usd(s.dailyLimit)} a day` : ', no daily limit'}`),
+                kvRow('Model', `${s.model} (${s.location}), $${s.inputPrice} / $${s.outputPrice} per million tokens in / out`),
+                s.by ? kvRow('Last changed', `${when(s.at)} by ${s.by}`) : null),
+            isModerator() || !d.projectKnown ? null : confirmForm('Save', '/api/ask/settings', () => ({ on: on.checked, monthlyLimit: monthly.value.trim(), dailyLimit: daily.value.trim(), model: model.value.trim(), location: location.value.trim(), inputPrice: inP.value.trim(), outputPrice: outP.value.trim() }),
+                (o) => { askState.on = !!(o.settings && o.settings.on); showAskPanel(); return `Ask the docs: ${o.settings.on ? 'on' : 'off'}, ${usd(o.settings.monthlyLimit)} a month.`; }, fields, 'Change…')));
+        out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'What is sent, and what is kept' }),
+            h('ul', { class: 'ask-notes' },
+                h('li', { text: 'Sent to Gemini: the question, the last few questions and answers of the same conversation, and up to eight sections of the docs. Never an email, a list or any setting of yours.' }),
+                h('li', { text: 'Vertex AI runs in this Google Cloud project, under Google Cloud\'s terms: Google doesn\'t train its models on what is sent.' }),
+                h('li', { text: 'Kept: nothing of the questions or answers; only this month\'s and today\'s counts, tokens and estimated cost, for the limits.' }),
+                h('li', { text: 'Don\'t paste an email into the box: ask about the service, not about someone\'s message. Answers can be wrong; each names the sections it used, to check.' }),
+                h('li', { text: 'Needs the Vertex AI API and the Vertex AI User role for the service (deploy/install.sh from Cloud Shell, since 0.6.272).' }))));
+        return out;
+    }
     // (0.6.205) Settings → Overview: each setting area as a tile, in a line, with where to change it.
     async function setupPage() {
         const d = await settingsData();
@@ -6140,6 +6258,7 @@
         const trusted = ((P.allowDomains && P.allowDomains.value) || d.allowDomains || []).length;
         // (0.6.212) A tile whose area is on or off starts its line with the same chip as its page.
         const hrm = await api('/api/phish-training').catch(() => null);
+        const askOn = await api('/api/ask/state').then(x => x.on).catch(() => null);
         const tile = (href, title, line, chip) => h('a', { class: 'card setup-tile', href }, h('h2', { text: title }), h('p', { class: 'small' }, chip || null, chip ? ' ' : null, line));
         const stateChip = (state) => serviceChip(state);
         const group = (title, tiles) => h('section', { 'aria-label': title }, h('h2', { class: 'setup-group', text: title }), h('div', { class: 'setup-grid' }, tiles));
@@ -6153,7 +6272,8 @@
             group('Google Services', [
                 tile('#/classroom', 'Google Classroom', 'Google Classroom\'s own notices, recognized as genuine.', stateChip('on')),
                 tile('#/staffreports', 'Staff reports & clicks', 'What your people report with Gmail, and the phishing links they click.'),
-                tile('#/safebrowsing', 'Google Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', stateChip(safeBrowsingState(d)))]),
+                tile('#/safebrowsing', 'Google Safe Browsing', 'Google\'s list of dangerous sites, for the links in each email.', stateChip(safeBrowsingState(d))),
+                tile('#/askdocs', 'Ask the docs (Gemini)', 'Questions about the service answered from its docs, with a cost limit.', askOn === null ? null : stateChip(askOn ? 'on' : 'off'))]),
             group('Organization', [
                 tile('#/mailboxes', 'Mailboxes', 'Whose mail is checked.'),
                 tile('#/summary', 'Weekly summary', 'The email the admins get each week.', stateChip(d.digest && d.digest.enabled ? 'on' : 'off')),
@@ -6169,7 +6289,10 @@
         help: () => helpDocPage('howitworks'), helpdashboard: () => helpDocPage('dashboard'), helpalerts: () => helpDocPage('alerts'), helpprivacy: () => helpDocPage('privacy'),
         helpworkspace: () => helpDocPage('workspace'), helpinstall: () => helpDocPage('install'), helpsettings: () => helpDocPage('settings'), helpcosts: () => helpDocPage('costs'),
         helparchitecture: () => helpDocPage('architecture'), credits: creditsPage,
-        helpquickstart: () => helpDocPage('quickstart'), helpfeatures: () => helpDocPage('features'), helpdecides: () => helpDocPage('decides'), helpsignals: () => helpDocPage('signals') };
+        helpquickstart: () => helpDocPage('quickstart'), helpfeatures: () => helpDocPage('features'), helpdecides: () => helpDocPage('decides'), helpsignals: () => helpDocPage('signals'),
+        // (0.6.272)
+        helpscaling: () => helpDocPage('scaling'), helpmodel: () => helpDocPage('model'), helpadultmodel: () => helpDocPage('adultmodel'), helpmodelrepo: () => helpDocPage('modelrepo'),
+        helpmodelchanges: () => helpDocPage('modelchanges'), helpretraining: () => helpDocPage('retraining'), helpchangelog: () => helpDocPage('changelog'), askdocs: askDocsPage };
     // (0.6.205) The joined pages; the old addresses of their parts open them at that part.
     const ROUTES = Object.assign(ROUTES0, { setup: setupPage, feeds: (p) => feedsPage(p.get('open')),
         safebrowsing: safeBrowsingPage, spamhaus: () => feedsPage('spamhaus'), abusech: () => feedsPage('abusech'), lumu: () => feedsPage('lumu'), ftc: () => feedsPage('ftc'), otx: () => feedsPage('otx'),
@@ -6192,11 +6315,14 @@
         // (0.6.205) An overview first; the five threat feeds on one page; small pages that belong together, together.
         settings: { label: 'Settings', groups: [[null, [['setup', 'Overview']]],
             ['Protection', [['settings', 'Policy'], ['allowlist', 'Sender lists'], ['lookalikes', 'Look-alikes'], ['feeds', 'Threat feeds']]],
-            ['Google Services', [['classroom', 'Google Classroom'], ['staffreports', 'Staff reports & clicks'], ['safebrowsing', 'Google Safe Browsing']]],
+            ['Google Services', [['classroom', 'Google Classroom'], ['staffreports', 'Staff reports & clicks'], ['safebrowsing', 'Google Safe Browsing'], ['askdocs', 'Ask the docs (Gemini)']]],
             ['Organization', [['mailboxes', 'Mailboxes'], ['summary', 'Weekly summary'], ['phishtraining', 'Human Risk Management']]],
             ['System', [['backup', 'Backup & retraining'], ['update', 'Update'], ['about', 'About']]]] },
-        help: { label: 'Help', groups: [[null, [['helpquickstart', 'Quickstart'], ['help', 'How it works'], ['helpfeatures', 'Features'], ['helpdecides', 'How it decides'], ['helpsignals', 'Signals and rules'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts'], ['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'],
-            ['helpinstall', 'Install, upgrade & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helparchitecture', 'Architecture deep dive'], ['credits', 'Credits & license']]]] }
+        // (0.6.272) In four groups, with the AI models' own docs, scaling, retraining and the changelog.
+        help: { label: 'Help', groups: [[null, [['helpquickstart', 'Quickstart'], ['help', 'How it works'], ['helpfeatures', 'Features'], ['helpdecides', 'How it decides'], ['helpsignals', 'Signals and rules'], ['helpdashboard', 'The dashboard'], ['helpalerts', 'Alerts']]],
+            ['Running it', [['helpprivacy', 'Your privacy'], ['helpworkspace', 'Google Workspace settings'], ['helpinstall', 'Install, upgrade & troubleshooting'], ['helpsettings', 'Settings reference'], ['helpcosts', 'Costs'], ['helpscaling', 'Scaling'], ['helparchitecture', 'Architecture deep dive']]],
+            ['The AI models', [['helpmodel', 'phish-tiny'], ['helpadultmodel', 'Adult pictures'], ['helpmodelrepo', 'TinyPhishLLM'], ['helpmodelchanges', 'Model changelog'], ['helpretraining', 'Retraining']]],
+            ['About', [['helpchangelog', 'Changelog'], ['credits', 'Credits & license']]]] }
     };
     const pagesOf = (section) => SECTIONS[section].groups.flatMap(([, pages]) => pages);
     // (0.6.1) What a moderator doesn't see: Health and Settings, and Settings → Look-alikes (the service refuses them too).
@@ -6228,13 +6354,15 @@
     // The Settings guide's sections (docs/DASHBOARD.md, "## Settings") → the page each is about.
     const GUIDE_PAGES = { 'Policy': 'settings', 'Sender lists': 'allowlist', 'Look-alikes': 'lookalikes', 'Mailboxes': 'mailboxes', 'Weekly summary': 'summary',
         'Retraining': 'backup?part=retraining', 'Backup': 'backup?part=backup', 'Spamhaus': 'feeds?part=spamhaus', 'Lumu': 'feeds?part=lumu',
-        'Human Risk Management': 'phishtraining', 'Link clicks': 'staffreports?part=clicks', 'Update': 'update', 'About': 'about' };
+        'Human Risk Management': 'phishtraining', 'Link clicks': 'staffreports?part=clicks', 'Update': 'update', 'About': 'about',
+        'Ask the docs (Gemini)': 'askdocs' };
     // Every setting a search can find: [route, title, where, words]. The Policy groups list their settings' names.
     function settingsIndex() {
         const TILES = { setup: 'Every setting area, at a glance', settings: 'What is moved to Spam, and when: the mode, the AI lines, the brake',
             allowlist: 'Trusted senders, spam senders, DMARC exceptions and the other lists', lookalikes: 'Domains made to look like yours, and the ones that are really yours',
             feeds: 'Spamhaus, abuse.ch, Lumu, reported numbers (FTC & FCC) and AlienVault OTX', classroom: 'Google Classroom\'s own notices, recognized as genuine',
             staffreports: 'What your people report with Gmail, and the phishing links they click', safebrowsing: 'Google\'s list of dangerous sites, for the links in each email',
+            askdocs: 'Ask the docs: Gemini (Vertex AI) answers questions from the docs; on or off, monthly and daily cost limits, model, prices',
             mailboxes: 'Whose mail is checked: the pilot, the default, or the whole domain', summary: 'The email the admins get each week',
             phishtraining: 'Your phishing-training mail, let through and recognized', backup: 'Keep every setting in one file; help retrain the AI',
             update: 'Install a newer version', about: 'The version, the lists, and the model' };
@@ -6489,6 +6617,7 @@
             applyRole();
             $('#who').textContent = st.admin || '';
             showMode(st.mode);
+            initAsk();
             fitRanges(st.retentionDays);
             if (st.demo) $('.top-right').prepend(h('span', { class: 'demo-flag', text: 'DEMO · made-up data' }));
             $('#foot').textContent = `Checks and AI model from S.P.R.U.C.E+ (${st.model.name} ${st.model.version}). Records keep the sender, subject and the checks' findings, never email bodies, and are deleted after ${st.retentionDays} days.`;

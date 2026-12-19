@@ -463,6 +463,8 @@ and **Update to …** installs it like `update.sh` does, without Cloud Shell:
 
   From the folder you installed or last upgraded from. The admins get an alert once per such version (the
   hourly job notices it too). Once it is installed, the page installs updates again by itself.
+- **From before 0.6.272:** 0.6.272 raised `installLevel` to 15 (Ask the docs: `install.sh` enables the Vertex AI API
+  and gives the service the Vertex AI User role). From Cloud Shell, `bash deploy/update.sh` once it is approved.
 - **From before 0.6.1:** 0.6.1 raised `installLevel` to 6 (the moderator group: `install.sh` passes
   `MODERATOR_GROUP` to the dashboard and lets the group through Identity-Aware Proxy). Settings → Update can't
   install it: create the group first (step 1; it may stay empty), then from Cloud Shell `bash deploy/update.sh`
@@ -750,6 +752,30 @@ totals are kept.
 If Google doesn't offer the API or a role, the install goes on and the page says what is missing. The figures are gross
 (before committed-use and sustained-use discounts and credits, education credits too), so your invoice can be lower; they
 arrive within about a day. Exact net figures are in the Cloud console (Billing → Reports).
+
+## Ask the docs (Settings → Ask the docs, 0.6.272)
+
+A box in the dashboard's menu where admins and moderators ask about the service in their own words. Off by default:
+until an admin turns it on, the box searches the docs (no AI, nothing sent anywhere).
+
+- **How it answers:** the question's words find the sections of this version's docs that fit it best (the Help docs,
+  the changelog, the AI model's own docs); up to eight of them and the question go to **Gemini on Vertex AI, in your own
+  Google Cloud project**, told to answer from them only and to name the sections it used. The answer shows those as
+  links into Help. The service calls Vertex AI as itself: no key.
+- **Cost limits:** a monthly limit in US dollars (5 by default) and, if you want, a daily one. The cost of each question
+  is estimated from the tokens Gemini reports and the prices on the page (Gemini 2.5 Flash's when 0.6.272 was made: $0.30
+  per million tokens sent, $2.50 per million answered; check Google's Vertex AI price list and change them there if they
+  differ). A question that could pass a limit is refused, and the box says so. A typical question is about 8,000 tokens
+  sent and a few hundred answered: a fraction of a cent. Google's bill (Health → Cloud billing) is the real figure.
+- **Turning it on:** Settings → Google Services → Ask the docs (Gemini) → Change…: tick On, set the limits, confirm with
+  the project ID. Noted in Health → Activity.
+- **What it needs:** `install.sh` (from 0.6.272, `installLevel` 15) enables `aiplatform.googleapis.com` and grants the
+  service account `spruce-run` **Vertex AI User** (`roles/aiplatform.user`). Settings → Update can't install that: from
+  Cloud Shell, `bash deploy/update.sh` (or `bash deploy/upgrade.sh` from an unzipped copy). If Google refuses, the box
+  says why (a missing role, a model not offered in that location).
+- **Model:** `gemini-2.5-flash` at `global` by default; when Google retires a model, choose its successor on the page.
+- **What is kept:** nothing of the questions or answers; only the month's and the day's counts, tokens and estimated
+  cost. Nothing about any email is sent ([PRIVACY.md](PRIVACY.md), "What is sent elsewhere").
 
 ## Troubleshooting
 

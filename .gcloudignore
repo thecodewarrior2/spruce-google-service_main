@@ -11,6 +11,8 @@ deploy/
 # Markdown files at the top, except the README; docs/ goes up: the Help tab shows them (0.5.46).
 /*.md
 !/README.md
+# (0.6.272) …and the changelog: Help and Ask the docs read it.
+!/CHANGELOG.md
 .env
 *.key.json
 service-account*.json

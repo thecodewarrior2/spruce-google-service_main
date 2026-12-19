@@ -158,7 +158,7 @@ const emailCounts = (Q) => ({ moved: Q.moved.length, suspicious: Q.suspicious.le
 // to decide (Show the email); and confirming, dismissing or searching for a whole campaign. Never Health, Settings,
 // Look-alikes, the CSV export, the brake, or moving back an email nobody marked a false alarm.
 const MODERATOR_ROUTES = new Set(['GET /api/session', 'GET /api/overview', 'GET /api/pending', 'GET /api/review', 'GET /api/message', 'GET /api/messages',
-    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/moved-back', 'GET /api/help', 'GET /api/help/search', 'GET /api/remembered',
+    'GET /api/campaigns', 'GET /api/campaign', 'GET /api/users', 'GET /api/rechecked', 'GET /api/moved-back', 'GET /api/help', 'GET /api/help/search', 'GET /api/ask/state', 'POST /api/ask', 'GET /api/remembered',
     'POST /api/mark', 'POST /api/unclear', 'POST /api/undo', 'POST /api/campaign/answer', 'POST /api/rescan', 'POST /api/check', 'POST /api/bulk',
     'POST /api/campaign/confirm', 'POST /api/campaign/release', 'POST /api/campaign/find', 'POST /api/message/context',
     // (0.6.206) A DMARC exception made from an email in Review (adding only: the handler refuses a moderator anything else).
@@ -199,13 +199,28 @@ const HELP_DOCS = {
     install: { title: 'Install, upgrade and troubleshooting', file: 'docs/INSTALL.md' },
     settings: { title: 'Settings reference', file: 'docs/DEPLOY.md', sections: ['Settings (environment variables)'] },
     costs: { title: 'Costs', file: 'docs/COSTS.md' },
-    architecture: { title: 'Architecture deep dive', file: 'docs/ARCHITECTURE.md' }
+    architecture: { title: 'Architecture deep dive', file: 'docs/ARCHITECTURE.md' },
+    // (0.6.272) Scaling and retraining, the AI models' own docs (downloaded with the model at the pinned commit,
+    // tools/fetch-model.js) and the changelog: Help shows them, and Ask the docs reads them.
+    scaling: { title: 'Scaling', file: 'docs/SCALING.md' },
+    model: { title: 'The AI model (phish-tiny)', file: 'vendor/spruce/models/phish-tiny/MODEL_CARD.md' },
+    adultmodel: { title: 'The adult-picture model', file: 'vendor/spruce/models/adult-pictures/MODEL_CARD.md' },
+    modelrepo: { title: 'TinyPhishLLM, the model\'s repository', file: 'vendor/spruce/models/TINYPHISHLLM-README.md' },
+    modelchanges: { title: 'The model\'s changelog', file: 'vendor/spruce/models/TINYPHISHLLM-CHANGELOG.md', weight: 0.7 },
+    retraining: { title: 'Retraining the model', file: 'docs/RETRAINING.md' },
+    changelog: { title: 'Changelog', file: 'CHANGELOG.md', weight: 0.6 }
+};
+// (0.6.272) Docs Ask the docs reads besides Help's (no Help page of their own).
+const ASK_ONLY_DOCS = {
+    readme: { title: 'README', file: 'README.md', weight: 0.8 },
+    roadmap: { title: 'Roadmap', file: 'docs/ROADMAP.md', weight: 0.8 }
 };
 const helpCache = new Map();
-function helpDoc(id) {
-    const d = HELP_DOCS[id];
+function helpDoc(id, docs = HELP_DOCS) {
+    const d = Object.prototype.hasOwnProperty.call(docs, id) ? docs[id] : null;
     if (!d) return null;
-    if (helpCache.has(id)) return helpCache.get(id);
+    const key = docs === HELP_DOCS ? id : `ask:${id}`;
+    if (helpCache.has(key)) return helpCache.get(key);
     let text;
     try { text = fs.readFileSync(path.resolve(__dirname, '..', d.file), 'utf8'); }
     catch (e) { return { error: 'This installation\'s image doesn\'t have its docs (an image built before 0.5.46). They are in the repository: ' + d.file + '.', status: 404 }; }
@@ -215,7 +230,7 @@ function helpDoc(id) {
         text = d.sections.map(name => (name === '' ? head : (() => { const p = parts.slice(1).find(x => x.split('\n')[0].trim() === name); return p ? `## ${p}` : ''; })())).join('\n\n');
     } else text = text.replace(/^# .*\n/, '');
     const out = { id, title: d.title, source: d.file, markdown: text.trim() };
-    helpCache.set(id, out);
+    helpCache.set(key, out);
     return out;
 }
 // (0.6.271) Search in Help and Settings (src/help-search.js): every Help doc, or only those named (doc=a,b), each split
@@ -228,12 +243,26 @@ function searchHelp(q, only) {
         const d = helpDoc(id);
         if (!d || d.error) continue;
         if (!helpSections.has(id)) helpSections.set(id, helpSearch.sectionsOf(d.title, d.markdown));
-        docs.push({ id, title: d.title, sections: helpSections.get(id) });
+        docs.push({ id, title: d.title, weight: HELP_DOCS[id].weight || 1, sections: helpSections.get(id) });
     }
     return helpSearch.searchDocs(docs, q, { limit: 25 });
 }
+// (0.6.272) Every doc Ask the docs reads, split at its headings once: [{ id, title, sections, weight, help }].
+let askCorpus = null;
+function askDocs() {
+    if (askCorpus) return askCorpus;
+    const out = [];
+    for (const [list, help] of [[HELP_DOCS, true], [ASK_ONLY_DOCS, false]]) {
+        for (const id of Object.keys(list)) {
+            const d = helpDoc(id, list);
+            if (!d || d.error) continue;
+            out.push({ id, title: d.title, weight: list[id].weight || 1, help, sections: helpSearch.sectionsOf(d.title, d.markdown) });
+        }
+    }
+    return (askCorpus = out);
+}
 
-function createApp({ cfg, store, service, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, onRampWaited = null, savedCache = null, warming = false, rampWaitMs = RAMP_WAIT_MS }) {
+function createApp({ cfg, store, service, askGenerate = null, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, onRampWaited = null, savedCache = null, warming = false, rampWaitMs = RAMP_WAIT_MS }) {
     // (0.6.154) The startup ramp (cfg.pushRamp): how many Gmail notifications this instance takes at once, by its age.
     // (0.6.253) Its age counts from when it is ready (warming: not yet; handle.setReady), not from when it started.
     let startedAt = now(), ready = !warming;
@@ -675,6 +704,8 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         return Object.assign(await k.status(), { on: !!cfg.safeBrowsing, working: await safeBrowsingOn(), lists: L && cfg.safeBrowsing ? await L.status().catch(() => null) : null });
     };
     // The project ID typed in for a change (as for the policy): null when right, else the answer to give.
+    // (0.6.272) Ask the docs: Gemini on Vertex AI, from the docs only (src/ask.js); none called in demo mode.
+    const ask = require('./ask').createAsk({ cfg, store, docs: askDocs, generate: askGenerate, now });
     const projectCheck = async (admin, body, what) => {
         const expected = expectedProject(cfg);
         if (!expected) return { error: 'This dashboard doesn\'t know its Google Cloud project (GOOGLE_CLOUD_PROJECT). Upgrade from Cloud Shell once (bash deploy/update.sh (or, from an unzipped new version, bash deploy/upgrade.sh)), then try again.', status: 409 };
@@ -796,6 +827,16 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
         'GET /api/help/search': async (q) => {
             const text = String(q.get('q') || '').slice(0, 200), only = String(q.get('doc') || '').split(',').map(x => x.trim()).filter(Boolean);
             return { q: text, results: searchHelp(text, only) };
+        },
+        // (0.6.272) Ask the docs (src/ask.js): whether it is on, for the panel (moderators too); a question; and, for
+        // admins only, its settings and this month's use (Settings → Ask the docs), changed with the project ID.
+        'GET /api/ask/state': async () => { const s = await ask.settings(); return { on: s.on, demo: !!cfg.demo }; },
+        'POST /api/ask': async (q, body) => ask.ask({ question: body.question, history: body.history }),
+        'GET /api/ask': async () => ask.view(),
+        'POST /api/ask/settings': async (q, body, admin) => {
+            const bad = await projectCheck(admin, body, 'Ask the docs\' settings');
+            if (bad) return bad;
+            return ask.change(body, admin.email);
         },
         // Settings → Look-alikes (0.5.36): the watch's state and what it found; an admin's mark on one (with the
         // project ID: "ours" or "harmless" takes a sign away).
@@ -1709,7 +1750,7 @@ function createApp({ cfg, store, service, scheduler = null, cloudrun = null, rel
                 if (admin.role === 'moderator' && !moderatorMay(route, body && body.action)) return send(res, 403, forModerators);
                 const out = await api[route](url.searchParams, body, admin);
                 // (0.6.7) A change made on the dashboard: the records, events and short-lived answers are read again.
-                if (req.method === 'POST') { cache.stale(); events.stale(); statusCache = null; shortCache.clear(); pendingMemo.clear(); }
+                if (req.method === 'POST' && route !== 'POST /api/ask') { cache.stale(); events.stale(); statusCache = null; shortCache.clear(); pendingMemo.clear(); }   // (0.6.272) a question changes nothing shown
                 if (out && typeof out.csv === 'string') return send(res, 200, out.csv, 'text/csv; charset=utf-8', { 'content-disposition': `attachment; filename="${out.filename}"` });
                 if (out && out.download) return send(res, 200, out.download.body, out.download.type, Object.assign({ 'content-disposition': `attachment; filename="${out.download.filename}"` }, out.download.headers));
                 // A route's status is the HTTP status code only when it is one (a field of that name holding
