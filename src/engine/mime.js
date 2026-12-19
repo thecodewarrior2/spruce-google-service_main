@@ -95,8 +95,19 @@ function arcForwarded(auth, rawHead, senderAddress, ownDomains = []) {
     const own = (d) => (ownDomains || []).some(o => { o = String(o).toLowerCase(); return d === o || d.endsWith('.' + o); });
     const lines = String(rawHead || '').replace(/\r\n/g, '\n').replace(/\n[ \t]+/g, ' ').split('\n');
     const fwd = lines.map(l => /^x-forwarded-encrypted:\s*(.*)$/i.exec(l)).find(Boolean);
-    const by = fwd ? (/@([a-z0-9.-]+\.[a-z]{2,})\s*$/i.exec(fwd[1]) || [])[1] : null;
-    if (!by || !own(by.toLowerCase())) return auth;
+    let by = fwd ? (/@([a-z0-9.-]+\.[a-z]{2,})\s*$/i.exec(fwd[1]) || [])[1] : null;
+    if (by && !own(by.toLowerCase())) by = null;
+    // (0.6.274) Or a mailing list that re-sends the email (Google Groups: List-Id and Sender name the list). Re-sent, the email
+    // fails DMARC; the walk below still accepts only Google's own sealed result from before, saying DMARC passed for the same
+    // From domain, so a list run elsewhere, or one whose earlier result failed, changes nothing.
+    let list = false;
+    if (!by) {
+        const listId = lines.map(l => /^list-id:\s*(.*)$/i.exec(l)).find(Boolean);
+        const sender = lines.map(l => /^sender:\s*(.*)$/i.exec(l)).find(Boolean);
+        const sd = sender ? (/@([a-z0-9.-]+\.[a-z]{2,})\s*>?\s*$/i.exec(sender[1]) || [])[1] : null;
+        if (listId && /<[^<>\s]+\.[a-z]{2,}>/i.test(listId[1]) && sd) { by = sd; list = true; }
+    }
+    if (!by) return auth;
     const E = require('./spruce').load();
     const tags = (v) => { const t = {}; for (const part of String(v).split(';')) { const m = /^\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(part); if (m && !(m[1].toLowerCase() in t)) t[m[1].toLowerCase()] = m[2]; } return t; };
     const seals = lines.map(l => /^arc-seal:\s*(.*)$/i.exec(l)).filter(Boolean).map(m => tags(m[1]));
@@ -120,7 +131,7 @@ function arcForwarded(auth, rawHead, senderAddress, ownDomains = []) {
             dmarc: 'pass', spf: sp ? sp.result : null, dkim: first('dkim') ? first('dkim').result : null, headerFrom: fromDomain,
             dkimDomains: [...new Set(ar.parts.filter(x => x.method === 'dkim' && x.result === 'pass').map(x => domainOf(x.props['header.i'] || x.props['header.d'])).filter(Boolean))],
             spfDomain: sp ? domainOf(sp.props['smtp.mailfrom']) : null,
-            arcForward: { i, by: by.toLowerCase(), gmail: { dmarc: auth.dmarc, spf: auth.spf, dkim: auth.dkim } }
+            arcForward: { i, by: by.toLowerCase(), ...(list ? { list: true } : {}), gmail: { dmarc: auth.dmarc, spf: auth.spf, dkim: auth.dkim } }
         });
     }
     return auth;

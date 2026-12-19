@@ -64,6 +64,13 @@ async function judgeLinks(E, links) {
         let href = String(l.href || '').replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').slice(0, 8192);
         if (/^https?:/i.test(href) && !/^https?:\/\//i.test(href)) { try { href = new URL(href).href; } catch (e) { /* kept */ } }
         const scheme = (/^\s*([a-z][a-z0-9+.-]*):/i.exec(href) || [])[1];
+        // (0.6.274) A link that does nothing ("javascript:void(0)", "javascript:;", the template placeholder many newsletters
+        // carry): no code runs, nothing opens, so it isn't a dangerous link. Read as decoded; anything more is still danger.
+        if (scheme && /^javascript$/i.test(scheme)) {
+            let body = href.slice(href.indexOf(':') + 1);
+            try { body = decodeURIComponent(body); } catch (e) { /* kept */ }
+            if (/^\s*(void\s*\(\s*0\s*\)|void\s+0)?\s*;?\s*$/i.test(body)) continue;
+        }
         if (scheme && /^(javascript|vbscript|data|file)$/i.test(scheme)) {
             out.push({ text: l.text, url: href.slice(0, 200), finalUrl: '', severity: 'danger', reason: `link runs code or opens hidden content (${scheme.toLowerCase()}:)` });
             continue;
@@ -853,7 +860,7 @@ async function analyzeOnce(facts, ctx = {}) {
         ...((facts.hiddenText || '').length > HIDDEN_BULK ? [{ weight: 0, kind: 'hidden-text-bulk', text: `It carries ${(facts.hiddenText || '').length >= 20000 ? '20,000 or more' : (facts.hiddenText || '').length.toLocaleString('en-US')} characters of text a reader doesn't see (hidden by its own markup), as filler to mislead filters is. Measured, not counted yet.` }] : []),
         // "RE:" from outside or a new sender, answering nothing this mailbox has (0.5.33). Not a platform's
         // notification (a share is never a reply). ctx.threadSize: the Gmail thread's size (pipeline.js).
-        ...safe(() => (relay ? [] : fakeReplySigns(facts, { threadSize: ctx.threadSize == null ? null : Number(ctx.threadSize), outside: !inside, firstTime: !!ctx.firstTime }))),
+        ...safe(() => (relay ? [] : fakeReplySigns(facts, { threadSize: ctx.threadSize == null ? null : Number(ctx.threadSize), outside: !inside, firstTime: !!ctx.firstTime, verified }))),
         // Outside, and first time: for a notification, the person's (none when the notification doesn't say who).
         ...safe(() => (relay ? (relay.address ? E.senderContextSigns(relay.address, ownOf(relay.address), !!ctx.firstTime) : []) : E.senderContextSigns(facts.senderAddress, org, !!ctx.firstTime))),
         ...linkSignals(judged),
@@ -1502,6 +1509,9 @@ function providerBounce(E, facts, verified) {
     let reg = domain;
     try { reg = E.registrableDomain(domain) || domain; } catch (e) { reg = domain; }
     if (!/^(mailer-daemon|postmaster)$/.test(local) || !BOUNCE_PROVIDERS.has(reg)) return false;
+    // (0.6.274) Google's own notice that an admin quarantine held a message ("Message Quarantine Notification" from Google's
+    // mailer-daemon, DMARC passing): its "message blocked" wording read as a lure to the AI (92%). Only Google writes it.
+    if ((reg === 'googlemail.com' || reg === 'google.com') && /^\s*message quarantine notification\s*$/i.test(String(facts.subject || ''))) return true;
     const head = String(facts.rawHead || '').replace(/\r?\n[ \t]+/g, ' ');
     const type = (/^content-type:\s*([^\r\n]*)/mi.exec(head) || [])[1] || '';
     return /^\s*multipart\/report\b/i.test(type) && /report-type\s*=\s*"?delivery-status\b/i.test(type);

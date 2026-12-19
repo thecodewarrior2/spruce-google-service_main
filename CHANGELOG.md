@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.274: fewer false alarms (Zoom, help-desk replies, mailing lists, empty links, Google's quarantine notice)
+
+Judges differently: **checks level 161**. No new permission (install level 15).
+
+- **Zoom's own mail:** "Zoom" from zoom.com counted as a sender name claiming a company it isn't (5), because only zoom.us
+  was listed as Zoom's; zoom.com and zoomgov.com are now. Also Dropbox's dropboxmail.com and hellosign.com (Dropbox Sign),
+  and DocuSign's docusign.net.
+- **Help-desk ticket replies:** "RE: [#48213] …" or "Ticket #48213" from a sender Gmail confirmed counts 0 as a fake reply
+  (help desks write "RE:" on their updates without naming the email answered). Unconfirmed senders, and "RE:" without a
+  ticket number, count as before.
+- **Mailing lists:** an email a list re-sent (Google Groups) fails DMARC on the copy; Google's sealed result from before the
+  list (ARC), saying DMARC passed for the same From domain, now counts, as it already did for mail forwarded inside the
+  organization. The email's page says which list sent it on.
+- **Links that do nothing:** `javascript:void(0)` and `javascript:;` (a newsletter template's placeholder) were dangerous links
+  (5). They run nothing and open nothing; any other `javascript:` link is still dangerous.
+- **Google's quarantine notice** ("Message Quarantine Notification" from Google's mailer-daemon, DMARC passing) isn't scored
+  by the AI, like a provider's delivery report: its "blocked" wording read as a lure (92%). The rules still read it.
+- Measured on a district's mailbox (locally, never committed): of the 1,427 emails the rules flagged, 156 flags (ticket
+  replies) and 121 moves (Zoom; empty links) go away; the quarantine notices (about 30 moves by the AI) too.
+- New: `test/false-alarms-0.6.274.test.js`.
+
 ## 0.6.273: a sender's usual DMARC failure counts lightly; reset when its DMARC is fixed
 
 Judges differently: **checks level 160** (recent delivered mail is checked again after the update). No new permission

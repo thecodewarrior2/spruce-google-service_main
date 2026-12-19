@@ -691,8 +691,8 @@ const SENDER_NAME_BRANDS = [
     { name: 'Meta', tokens: ['facebook', 'instagram', 'whatsapp', 'meta'], ambiguousTokens: ['meta'], home: ['facebook.com'] },
     { name: 'LinkedIn', tokens: ['linkedin'], home: ['linkedin.com'] },
     { name: 'Netflix', tokens: ['netflix'], domains: ['netflix.com'] },
-    { name: 'DocuSign', tokens: ['docusign'], domains: ['docusign.com'] },
-    { name: 'Dropbox', tokens: ['dropbox'], domains: ['dropbox.com'] },
+    { name: 'DocuSign', tokens: ['docusign'], domains: ['docusign.com', 'docusign.net'] },   // (0.6.274) docusign.net sends its envelopes
+    { name: 'Dropbox', tokens: ['dropbox'], domains: ['dropbox.com', 'dropboxmail.com', 'hellosign.com'] },   // (0.6.274) its mail and Dropbox Sign (HelloSign)
     { name: 'Wells Fargo', tokens: ['wells fargo'], domains: ['wellsfargo.com'] },
     { name: 'Bank of America', tokens: ['bank of america'], domains: ['bankofamerica.com'] },
     { name: 'Chase', tokens: ['chase'], ambiguousTokens: ['chase'], domains: ['chase.com'] },
@@ -730,7 +730,7 @@ const SENDER_NAME_BRANDS = [
     { name: 'Spotify', tokens: ['spotify'], domains: ['spotify.com'] },
     { name: 'Steam', tokens: ['steam'], ambiguousTokens: ['steam'], domains: ['steampowered.com'] },
     { name: 'Intuit', tokens: ['intuit', 'quickbooks', 'turbotax'], domains: ['intuit.com'] },
-    { name: 'Zoom', tokens: ['zoom'], ambiguousTokens: ['zoom'], domains: ['zoom.us'] }
+    { name: 'Zoom', tokens: ['zoom'], ambiguousTokens: ['zoom'], domains: ['zoom.us', 'zoom.com', 'zoomgov.com'] }   // (0.6.274) zoom.com and zoomgov.com are Zoom's too
 ];
 const SENDER_CONTEXT_WORDS = /\b(support|security|account|accounts|billing|team|service|services|help|helpdesk|alert|alerts|notification|notifications|payment|payments|customer|verification|verify|notice|center|centre|id|online|store|delivery|shipping|refund|invoice|admin|no-?reply|official|protection|fraud|department)\b/;
 // (0.6.214) A school's or community group's own name around an ambiguous word ("STEAM Team",

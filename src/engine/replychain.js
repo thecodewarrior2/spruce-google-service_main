@@ -19,8 +19,16 @@ function looksLikeReply(subject) { return REPLY_RE.test(String(subject || '')); 
 
 // facts: mime.readMessage's (subject, inReplyTo, references); ctx: { threadSize, outside, firstTime }. Only for a
 // sender from outside or new; a thread of unknown size (null) counts only the headers.
-function fakeReplySigns(facts, { threadSize = null, outside = true, firstTime = false } = {}) {
+// (0.6.274) A help desk's ticket reply ("RE: [#48213] Printer setup", "Ticket #48213"), from a sender Gmail confirmed: help
+// desks (Zendesk, Freshdesk, Zoho Desk…) write "RE:" on their updates without naming the email answered. Counted 0.
+const TICKET_RE = /\[\s*(?:#|ticket\s*#?|case\s*#?|request\s*#?|##)\s*\d{3,}\s*#{0,2}\s*\]|\b(?:ticket|case|request)\s*(?:#|no\.?|number)?\s*:?\s*#?\d{4,}\b|##\s*\d{3,}\s*##/i;
+function fakeReplySigns(facts, { threadSize = null, outside = true, firstTime = false, verified = false } = {}) {
     if (!looksLikeReply(facts && facts.subject) || !(outside || firstTime)) return [];
+    if (verified && TICKET_RE.test(String(facts.subject || ''))) {
+        const names0 = [].concat(facts.inReplyTo || [], facts.references || []).filter(Boolean);
+        if (!names0.length || threadSize === 1) return [{ weight: 0, kind: 'fake-reply', text: 'Its subject says it is a reply ("RE:") to a support ticket the mailbox has no earlier email of. Help desks write their ticket updates this way; Gmail confirmed the sender, so it isn\'t counted.' }];
+        return [];
+    }
     const names = [].concat(facts.inReplyTo || [], facts.references || []).map(x => String(x || '').trim()).filter(Boolean);
     if (!names.length) {
         return [{ weight: 2, kind: 'fake-reply', text: 'Its subject says it is a reply ("RE:"), but it doesn\'t answer any email: none is named in its headers. A made-up conversation is a common invoice and payroll trick.' }];
@@ -33,4 +41,4 @@ function fakeReplySigns(facts, { threadSize = null, outside = true, firstTime = 
     return [];
 }
 
-module.exports = { fakeReplySigns, looksLikeReply, REPLY_RE };
+module.exports = { fakeReplySigns, looksLikeReply, REPLY_RE, TICKET_RE };

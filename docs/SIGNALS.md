@@ -68,7 +68,7 @@ a weight. Each email's own signs are on its page (Emails → the email → Why).
 | (no kind) misspelled Received | 2 | A "Recived"-type header | — |
 | (no kind) In-Reply-To holds an address | 2 | In-Reply-To has an address instead of a message ID | — |
 | (no kind) ≥ 3 sending services at once | 3 | Header markers of ≥ 3 unrelated email services | — |
-| `fake-reply` | 2 (no In-Reply-To/References); 1 (mailbox has no earlier message in thread) | Subject starts with "RE:" (and other-language forms) from an outside or new sender; not for platform notifications | 0.5.33 / 0.6.23 |
+| `fake-reply` | 2 (no In-Reply-To/References); 1 (mailbox has no earlier message in thread); 0 for a confirmed sender's help-desk ticket reply ("RE: [#48213]", "Ticket #48213", 0.6.274) | Subject starts with "RE:" (and other-language forms) from an outside or new sender; not for platform notifications | 0.5.33 / 0.6.23 |
 | `dkim-copied` | 3 | Two copies of one DKIM signature (one changed) and no other aligned signature passed; sender not counted as confirmed | 0.6.180 / 0.6.213 |
 | `dkim-appended` | 3 | DKIM l= covers only part of the body and more text follows (DMARC passed via DKIM alone) | 0.6.145 |
 | `dkim-unsigned-header` | 0 | Subject/Reply-To not covered by the signature and nothing else confirms the sender | 0.6.169 (2–3→0) |
@@ -178,7 +178,7 @@ landing pages, mail records are skipped for Trusted senders and (mostly) inside 
 
 Link reasons that make a link dangerous/caution (feed `dangerous-links`; `judgeLinks` analyze.js,
 `detectLinkProblem` shared.js, `lookalikeOf` shared.js, network checks network.js):
-danger — `javascript:`/`vbscript:`/`data:`/`file:` scheme; OS-program schemes that fetch/run files (`search-ms`, `ms-msdt`,
+danger — `javascript:` (not one that does nothing: `javascript:void(0)`, `javascript:;`, 0.6.274)/`vbscript:`/`data:`/`file:` scheme; OS-program schemes that fetch/run files (`search-ms`, `ms-msdt`,
 `ms-officecmd`, Office `ms-*`, `smb`, `ldap`… analyze.js.6.177); user/password prefix pretending to be a site or
 brand (0.6.224); brand look-alike domain (starts with brand, look-alike characters, one letter away, brand + credential
 word); sign-in redirect to another brand; text shows a protected brand's address but goes elsewhere; network findings

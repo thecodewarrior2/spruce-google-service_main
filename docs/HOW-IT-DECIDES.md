@@ -34,6 +34,9 @@ way, as a compliance rule's "[EXTERNAL]" before the subject does), fails DMARC o
 (SPF) and the change breaks its signature (DKIM). Gmail keeps the first result, sealed by Google (ARC), and that is what counts
 then: only when the last forwarding was by one of your own domains and the sealed result just before is Google's own and
 says DMARC passed for the same From domain. The email's page says so, with what Gmail wrote on the copy.
+(0.6.274) The same holds for an email a **mailing list** re-sent (Google Groups: it carries List-Id and Sender), for
+example a neighbouring district's announcements group: Google's sealed result from before the list, saying DMARC passed for
+the same From domain, counts. A list whose earlier result failed, or one sealed by anyone but Google, changes nothing.
 
 (0.6.273) **A company's usual DMARC failure:** a company whose DMARC only watches (`p=none`) and whose mail service signs
 for its own domain fails DMARC on every email, the same way. After 5 clean emails on 2 different days failing that way
