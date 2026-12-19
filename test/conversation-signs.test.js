@@ -9,7 +9,7 @@ const { readMessage } = require('../src/engine/mime');
 
 const ORG = 'maple-schools.example', READER = `rowan.testwood@${ORG}`;
 const padded = (r) => E.headerAnomalies(r, READER, E.gmailReceiver).filter(s => /padded|filler/.test(s.text));
-const raw = (subject, extra = []) => [...extra, 'From: "Jordan Exampleton" <jordan.exampleton.office@gmail.com>', `To: ${READER}`, `Subject: ${subject}`,
+const raw = (subject, extra = []) => [...extra, 'From: "Jordan Exampleton" <someone@gmail.com>', `To: ${READER}`, `Subject: ${subject}`,
     'Message-ID: <c1@mail.gmail.com>', 'In-Reply-To: <c0@maple-schools.example>', 'References: <c0@maple-schools.example>',
     'Authentication-Results: mx.google.com; spf=pass smtp.mailfrom=gmail.com; dkim=pass header.i=@gmail.com; dmarc=pass header.from=gmail.com',
     'Content-Type: text/plain', '', 'lol ok see you at practice tomorrow'].join('\r\n');

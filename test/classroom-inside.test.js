@@ -73,7 +73,7 @@ const invitation = (from, text) => Buffer.from([`From: "${from} (Classroom)" <no
 
 test('a class run from a personal Gmail (a student\'s, or a stranger\'s inviting staff) is flagged, never inside, and the AI reads it', async () => {
     const ctx = { mailbox: TEACHER, orgDomains: [ORG, STUDENTS], classroom, keepAiFacts: true };
-    for (const [who, address] of [['Sky Studentson', 'someone@gmail.com'], ['Prize Desk', 'jr.lab.help@gmail.com']]) {
+    for (const [who, address] of [['Sky Studentson', 'someone@gmail.com'], ['Prize Desk', 'someone@yahoo.com']]) {
         const r = await analyze(await readMessage(invitation(who, `${who} (${address}) invited you to the class Extra credit review.`)), ctx);
         assert.deepEqual(r.signals.filter(s => s.kind === 'classroom-personal').map(s => s.weight), [5], `${who}: ${JSON.stringify(r.signals.map(s => [s.kind, s.weight]))}`);
         assert.equal(r.status, 'flagged');

@@ -1,6 +1,6 @@
 'use strict';
-// (0.5.64) Does a sender's domain belong to the brand its name claims? ("Xoom, a PayPal Service" from
-// service.xoom.com.) The brand table in vendor/spruce/shared.js knows each brand's main domain(s); any other
+// (0.5.64) Does a sender's domain belong to the brand its name claims? ("Xoom by PayPal" from
+// mail.xoom.com.) The brand table in vendor/spruce/shared.js knows each brand's main domain(s); any other
 // domain is judged from public records, as the S.P.R.U.C.E+ extension does (brandOwnership in its
 // background.js), never from a hand-kept list:
 //   owned — proof that needs the brand's own DNS, or a registrar a forger can't use:

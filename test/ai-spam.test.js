@@ -147,7 +147,7 @@ test('(0.6.157) not for a person\'s own mailbox at a personal mail provider writ
     assert.equal(personalOneToOne(self, me), true);
     assert.equal(aiMarketingSign(ai, c, self, me), '', 'the AI\'s answer alone doesn\'t make it promotional');
     assert.equal(aiMarketingSign(ai, c, { ...self, category: null }, me), '', 'a mailbox without Gmail\'s tabs');
-    assert.equal(aiMarketingSign(ai, c, { ...self, history: null }, 'coach.pat.sample@outlook.com'), '');
+    assert.equal(aiMarketingSign(ai, c, { ...self, history: null }, 'someone@outlook.com'), '');
     // Each of these is still read as marketing.
     for (const [why, extra, from] of [['Gmail\'s Promotions tab', { ...self, category: 'promotions' }, me], ['Gmail\'s Updates tab', { ...self, category: 'updates' }, me],
         ['an unsubscribe header', { ...self, unsubscribe: 'listed' }, me],

@@ -204,11 +204,11 @@ test('0.5.14: the directory\'s names in Reply-To, Cc and To: replies to an outsi
     assert.deepEqual(signs(await judge(mail([`To: ${USER}`, 'Reply-To: Dana Madeup <dana.madeup@freemail.example>'], 'Dana Madeup <dana.madeup@freemail.example>'))), []);
     assert.deepEqual(signs(await judge(mail([`To: ${USER}`, 'Reply-To: Dana Madeup <dana.madeup.office@freemail.example>']), { colleagues: null })), []);
     // One sign per kind, the look-alike one first.
-    r = await judge(mail([`To: ${USER}`, 'Cc: Dana Madeup <dana.m@freemail.example>, Sam Testwood <sam.testwood@maple-schools.org>']));
+    r = await judge(mail([`To: ${USER}`, 'Cc: Dana Madeup <dana.m@freemail.example>, Sam Testwood <sam.testwood@maple-schools.test>']));
     assert.deepEqual(signs(r).map(s => s.kind), ['colleague-copied-lookalike']);
     // What imitates the organization's domain, and what doesn't.
     const copiedAt = (domain) => (E.colleagueLineSigns([{ line: 'cc', name: 'Dana Madeup', address: `dana@${domain}` }], [ORG], colleagues, '')[0] || {}).kind;
-    for (const d of ['maple-schools.org', 'mapleschools.example', 'maple-schools-k12.example', 'maple-schoo1s.example', 'mail.maple-school.example']) assert.equal(copiedAt(d), 'colleague-copied-lookalike', d);
+    for (const d of ['maple-schools.test', 'mapleschools.example', 'maple-schools-k12.example', 'maple-schoo1s.example', 'mail.maple-school.example']) assert.equal(copiedAt(d), 'colleague-copied-lookalike', d);
     for (const d of ['freemail.example', 'harbor-supply-invoices.example', 'maple.example']) assert.equal(copiedAt(d), 'colleague-copied-outside', d);
     assert.equal(copiedAt(`sub.${ORG}`), undefined, 'the organization\'s own (sub)domain');
     // The extension's form: a name's hash and a domain only (no address kept).

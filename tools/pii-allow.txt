@@ -20,7 +20,8 @@ noreply@anthropic.com
 @paypa1.com            # a look-alike of PayPal in the engine's examples
 no-reply@teams.mail.microsoft # Microsoft's own Teams notification address, no one's mailbox (0.6.165)
 azure-noreply@microsoft.com # Microsoft's own Azure notification address (its admin-consent requests), no one's mailbox (0.6.235)
-@mktg.t-mobile.com     # T-Mobile's own marketing domain (0.6.54: its mail isn't a look-alike of tmobile.com)
+@news.t-mobile.com     # T-Mobile's own domain in a test (0.6.54: its mail isn't a look-alike of tmobile.com)
+@mktg.t-mobile.com     # the same, in history only (before 0.6.270)
 @docusign.net
 adobesign@adobesign.com # Adobe Acrobat Sign's own sending mailbox, a service's address (0.6.21)
 no-reply@adobesign.com # Adobe Acrobat Sign's own no-reply address, a service's, no one's mailbox (0.6.214 test)
@@ -29,8 +30,6 @@ mailer-daemon@googlemail.com # Google's mail system's own address for delivery r
 @xoom.com
 @github.com
 @beehiiv.com
-@maple-schools-k12.org        # a made-up look-alike of the made-up district, in the look-alike tests
-@maple-schools.org            # the same
 @greenpath-example.my.id      # a made-up phishing sender in a test email
 @masterpiece.example-tv.org   # a made-up newsletter sender
 
@@ -43,22 +42,21 @@ mailer-daemon@googlemail.com # Google's mail system's own address for delivery r
 # The standard test payment card number (Visa's documented test number: no real card)
 4111 1111 1111 1111
 
-# Made-up addresses at personal mailbox providers, for the tests and docs about personal mailboxes (the checks need a
-# real provider's name, so the domain is real; the names are plainly made up: 0.6.15 replaced the realistic ones).
+# The documentation-style placeholder at personal mailbox providers, for the tests and docs about personal mailboxes (the
+# checks need a real provider's name, so the domain is real; 0.6.270 replaced every other invented address there with it).
 someone@gmail.com
-1jo.doe@gmail.com
-jr.lab.help@gmail.com
-jordan.exampleton.office@gmail.com
-misty.samplefield.1975@gmail.com
-dana.madeup.1985@gmail.com
-dana.madeup.payroll@gmail.com
-coach.pat.sample@gmail.com
-coach.pat.sample@outlook.com
-coach.pat.sample@yahoo.com
-# (0.6.28) TreviPay's own sending and support mailboxes (a payment company's, no person's), in test/brand-billing.test.js.
+someone@outlook.com
+someone@yahoo.com
+anyone@gmail.com
+# (0.6.28) Mailboxes at TreviPay's own domains (a payment company's role addresses, no person's), in test/brand-billing.test.js;
+# the .app ones in history only (before 0.6.270).
+notices@trevipay.com
+support@trevipay.com
 no-reply@trevipay.app
 walmartbusinesssupport@trevipay.app
-# (0.6.33) A made-up card-offers mailbox at a bank's own domain (a company's role address, no person's), in test/training-miss-and-lures.test.js.
+# (0.6.33) A made-up card-offers mailbox at a bank's own domain (a company's role address, no person's), in test/training-miss-and-lures.test.js
+# (card@cards… in history only, before 0.6.270).
+news@tdbank.com
 card@cards.tdbank.com
 # (0.6.44, kept for history) A made-up offers mailbox at Capital One's shopping service's own domain (a company's role address, no person's): in test/training-miss-and-lures.test.js in 0.6.44 only (commit 30c6ff8), which every push to main still checks.
 offers@capitaloneshopping.com
@@ -67,7 +65,8 @@ offers@capitaloneshopping.com
 0A1B2C3D-0000@icloud.com
 abc@SA1PR12MB0001.namprd12.prod.outlook.com
 0100018c.abc@email.amazonses.com
-statements@mail.synchronybank.com # Synchrony Bank's statement mailbox (the bank that issues PayPal Credit), a company's address, no person's (0.6.88)
+news@synchronybank.com # a role mailbox at Synchrony Bank's domain (the bank that issues PayPal Credit), a company's address, no person's (0.6.88)
+statements@mail.synchronybank.com # the same, in history only (before 0.6.270)
 
 # (0.6.93) Message-IDs in the mail providers' own formats, made up, in test/message-id.test.js: each names an email, not a
 # mailbox. Hosts that only ever appear in Message-IDs (no one's address is on them):

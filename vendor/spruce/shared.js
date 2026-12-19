@@ -746,7 +746,7 @@ function foldName(s) {
 // The brand a sender's display name claims, or null. A capital I (Latin, Greek or Cyrillic), "1" or "|"
 // standing in for an "l" counts too ("PayPaI", "ΑppІe"): in most fonts they can't be told apart.
 // (5.94.36 / 0.5.65) A personal account's own address (or its mail service's domain) written in its name
-// ("1jo.doe@gmail.com Jo" from 1jo.doe@gmail.com) claims nothing: gmail.com there is only where the account is. It is taken out
+// ("someone@gmail.com Jo" from someone@gmail.com) claims nothing: gmail.com there is only where the account is. It is taken out
 // before the name is read for a brand. An address of another domain in the name still counts ("security@google.com"
 // from a stranger's domain).
 function nameWithoutOwnAddress(displayName, address) {
@@ -864,8 +864,8 @@ function govMailService(brand, reg) {
     const homes = [...(brand.home || []), ...(brand.domains || [])];
     return GOV_MAIL_SERVICES.has(reg) && homes.length > 0 && homes.every(d => /\.(gov|mil)$/.test(d));
 }
-// (0.6.28) A brand's invoicing run by a payment company that sends its mail from its own domain: Walmart Business's
-// Pay By Invoice is run by TreviPay (no-reply@trevipay.app, "Walmart Business: Pay By Invoice Support"). Only the
+// (0.6.28) A brand's invoicing run by a payment company that sends its mail from its own domain: Walmart's invoice
+// accounts are run by TreviPay (mail from trevipay.com under Walmart's name). Only the
 // brands listed for each service, and only when Gmail's DMARC check passed for the service's domain; forged, or
 // any other brand's name on it, it is judged as before.
 // (0.6.88) And a brand's credit card or credit run by the bank that issues it, writing from the bank's own domain: PayPal
@@ -979,7 +979,7 @@ function nameAddressSigns(name, address, own, colleagues, ownership, context) {
 }
 
 // A domain that imitates the organization's own (asked only together with a colleague's name, in
-// colleagueLineSigns): its name under another ending (maple-schools.org for maple-schools.example), with
+// colleagueLineSigns): its name under another ending (maple-schools.test for maple-schools.example), with
 // a hyphen more or less, one letter away, written with look-alike characters, or with something added
 // (maple-schools-k12.example).
 function ownDomainLookalike(domain, own) {

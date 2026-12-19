@@ -32,7 +32,7 @@ test('Google\'s own delivery report, its DMARC passing: the AI doesn\'t score it
 test('forged, from another sender, or not a delivery report: the AI scores it as before', async () => {
     for (const [opts, why] of [[{ dmarc: 'fail' }, 'DMARC failing'],
         [{ from: 'Mail Delivery Subsystem <mailer-daemon@googlemail-delivery.example>', headerFrom: 'googlemail-delivery.example' }, 'a look-alike domain'],
-        [{ from: 'Mail Delivery Subsystem <dana.madeup.1985@gmail.com>', headerFrom: 'gmail.com' }, 'a person\'s mailbox at the provider'],
+        [{ from: 'Mail Delivery Subsystem <someone@gmail.com>', headerFrom: 'gmail.com' }, 'a person\'s mailbox at the provider'],
         [{ report: false }, 'not written as a delivery report']]) {
         const r = await judge(opts);
         assert.notEqual(r.ai.skipped, 'bounce', why);

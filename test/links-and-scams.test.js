@@ -88,7 +88,7 @@ test('0.6.113: Google Classroom invitations judged by the teacher and student gr
     assert.match(inv({ address: 'coach.pat@other-district.example', inside: false }, `sam.student@${ORG}`)[0].text, /isn't on the allowed Classroom domains .*, sent to a student/);
     assert.deepEqual(inv({ address: 'coach.pat@partner-school.example', inside: false }), []);
     assert.deepEqual(inv({ address: 'coach.pat@east.partner-school.example', inside: false }), []);
-    assert.deepEqual(inv({ address: 'coach.pat.sample@gmail.com', inside: false }), [], 'a personal account: relaySigns says it (5)');
+    assert.deepEqual(inv({ address: 'someone@gmail.com', inside: false }), [], 'a personal account: relaySigns says it (5)');
     // Only a name shown: a teacher group's names when set, else the directory's.
     assert.deepEqual(k(inv({ name: 'Riley Testcase' })), [['classroom-invite-unknown', 3]], 'in the directory, but not a teacher');
     assert.match(inv({ name: 'Riley Testcase' })[0].text, /isn't in your teacher groups/);

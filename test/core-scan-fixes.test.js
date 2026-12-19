@@ -53,10 +53,10 @@ test('F3: the sender\'s domain is the first host Cloudflare is asked about, what
 
 test('F4 and F5: a dismissal covers no platform notification, a free-mail account only by its address, and no copy whose link list isn\'t whole', () => {
     const s = svc();
-    const cs = { decision: 'released', linkDomains: ['bulletin-site.example'], senderAddresses: ['dana.madeup.1985@gmail.com'] };
+    const cs = { decision: 'released', linkDomains: ['bulletin-site.example'], senderAddresses: ['someone@gmail.com'] };
     const copy = (x) => Object.assign({ links: [], linkDomains: ['bulletin-site.example'], linkDomainsComplete: true }, x);
-    assert.equal(s.releasedCovers(cs, copy({ senderAddress: 'dana.madeup.1985@gmail.com' }), true), true);
-    assert.equal(s.releasedCovers(cs, copy({ senderAddress: 'someone@gmail.com' }), true), false, 'another account at the same provider');
+    assert.equal(s.releasedCovers(cs, copy({ senderAddress: 'someone@gmail.com' }), true), true);
+    assert.equal(s.releasedCovers(cs, copy({ senderAddress: 'anyone@gmail.com' }), true), false, 'another account at the same provider');
     assert.equal(s.releasedCovers(cs, copy({ senderAddress: 'drive-shares-noreply@google.com', platformNote: true }), true), false, 'a platform notification');
     assert.equal(s.releasedCovers({ decision: 'released', linkDomains: ['bulletin-site.example'] }, copy({ senderAddress: 'news@bulletin-site.example', linkDomainsComplete: false }), true), false, 'links left out');
     assert.equal(s.releasedCovers({ decision: 'released', linkDomains: ['bulletin-site.example'] }, copy({ senderAddress: 'news@bulletin-site.example' }), true), true);

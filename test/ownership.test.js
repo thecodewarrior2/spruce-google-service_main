@@ -41,8 +41,8 @@ const make = (world) => {
 const YEARS = (n) => Date.now() - n * 365 * 86400000;
 
 test('(0.6.105) name servers are a hint, never proof: a domain\'s own servers can list any brand\'s', async () => {
-    let { own } = make({ 'service.xoom.com|NS': [], 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'] });
-    assert.equal((await own.of('service.xoom.com', 'PayPal')).state, 'unknown');
+    let { own } = make({ 'mail.xoom.com|NS': [], 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'] });
+    assert.equal((await own.of('mail.xoom.com', 'PayPal')).state, 'unknown');
     ({ own } = make({ 'xoom.com|NS': ['ns1-pchnet.paypal.com', 'ns2-pchnet.paypal.com'], rdap: { 'xoom.com': { registrar: 'MarkMonitor Inc.' } } }));
     assert.deepEqual(await own.of('xoom.com', 'PayPal'), { state: 'likely', how: 'its name servers are PayPal\'s (ns1-pchnet.paypal.com); registered through MarkMonitor Inc., a corporate registrar' });
     // (0.6.104) One of the brand's servers beside another (here a shared provider's): a registrant can list any brand's
@@ -98,7 +98,7 @@ test('0.6.45: the same DMARC report mailbox as the brand\'s, through a corporate
 
 test('asked once: the answer is kept (also an unknown one, for a day); personal mail and unknown brands are never asked', async () => {
     const { http, own } = make({ 'xoom.com|NS': ['ns1-pchnet.paypal.com'] });
-    await own.of('service.xoom.com', 'PayPal');
+    await own.of('mail.xoom.com', 'PayPal');
     const n = http.asked.length;
     await own.of('other.xoom.com', 'PayPal');
     assert.equal(http.asked.length, n, 'the same registrable domain: not asked again');
@@ -107,23 +107,23 @@ test('asked once: the answer is kept (also an unknown one, for a day); personal 
     assert.equal(http.asked.length, n);
 });
 
-test('in the email\'s verdict: "Xoom, a PayPal Service" from a domain shown to be PayPal\'s is no sign; unproven, the sign stays', async () => {
-    const raw = (from, body = 'Your money transfer was delivered.') => Buffer.from([`From: "Xoom, a PayPal Service" <${from}>`, 'To: pat@maple-schools.example', 'Subject: Your transfer is complete', 'Message-ID: <x1@xoom.example>',
+test('in the email\'s verdict: "Xoom by PayPal" from a domain shown to be PayPal\'s is no sign; unproven, the sign stays', async () => {
+    const raw = (from, body = 'Your money transfer was delivered.') => Buffer.from([`From: "Xoom by PayPal" <${from}>`, 'To: pat@maple-schools.example', 'Subject: Your transfer is complete', 'Message-ID: <x1@xoom.example>',
         'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass', 'Content-Type: text/plain; charset=utf-8', '', body].join('\r\n'));
     const intelWith = (state, how = '') => ({ ownership: { of: async () => ({ state, how }) } });
     const judge = async (from, intel, body) => analyze(await readMessage(raw(from, body)), { mailbox: 'pat@maple-schools.example', orgDomains: ['maple-schools.example'], intel, readAttachments: false });
     const brandSign = (r) => r.signals.filter(s => /PayPal/.test(s.text || '')).map(s => s.weight);
-    assert.deepEqual(brandSign(await judge('noreply@service.xoom.com', intelWith('owned', 'its name servers are PayPal\'s (ns1-pchnet.paypal.com)'))), [0]);
+    assert.deepEqual(brandSign(await judge('news@mail.xoom.com', intelWith('owned', 'its name servers are PayPal\'s (ns1-pchnet.paypal.com)'))), [0]);
     const likely = intelWith('likely', 'registered through MarkMonitor Inc., a corporate registrar; registered 20 years ago');
     // (0.6.20) An established company's domain, its DMARC passing, no link anywhere else: no sign; (0.6.46) a link
     // elsewhere: half a point (the link is judged on its own).
-    assert.deepEqual(brandSign(await judge('noreply@service.xoom.com', likely)), [0]);
-    assert.deepEqual(brandSign(await judge('noreply@service.xoom.com', likely, 'Your money transfer was delivered. Review it: https://transfer-review.example/login')), [0.5]);
+    assert.deepEqual(brandSign(await judge('news@mail.xoom.com', likely)), [0]);
+    assert.deepEqual(brandSign(await judge('news@mail.xoom.com', likely, 'Your money transfer was delivered. Review it: https://transfer-review.example/login')), [0.5]);
     assert.deepEqual(brandSign(await judge('noreply@xoom-transfers.example', intelWith('unknown'))), [5]);
-    assert.deepEqual(brandSign(await judge('noreply@service.xoom.com', null)), [5], 'without the lookups: as before');
+    assert.deepEqual(brandSign(await judge('news@mail.xoom.com', null)), [5], 'without the lookups: as before');
 });
 
-// (0.5.65) A personal account's own address in its name ("1Jo.Doe@gmail.com 27jodoe" from that Gmail address, a
+// (0.5.65) A personal account's own address in its name ("Someone@gmail.com 27someone" from that Gmail address, a
 // parent writing to a teacher) claims nothing: it named Google before. A personal account calling itself Google
 // still counts. Made-up names and addresses.
 test('a personal account\'s own address in its name is no claim to be Google; "Google Security" from it still is', async () => {
@@ -131,8 +131,8 @@ test('a personal account\'s own address in its name is no claim to be Google; "G
         'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=gmail.com', 'Content-Type: text/plain; charset=utf-8', '', 'Hello, can you tell me where the field trip is tomorrow?'].join('\r\n'));
     const judge = async (name, from) => analyze(await readMessage(raw(name, from)), { mailbox: 'pat@maple-schools.example', orgDomains: ['maple-schools.example'], readAttachments: false });
     const google = (r) => r.signals.filter(s => /Google's/.test(s.text || '')).map(s => s.weight);
-    assert.deepEqual(google(await judge('1Jo.Doe@gmail.com 27jodoe', '1jo.doe@gmail.com')), []);
-    assert.deepEqual(google(await judge('Google Security', '1jo.doe@gmail.com')), [5]);
+    assert.deepEqual(google(await judge('Someone@gmail.com 27someone', 'someone@gmail.com')), []);
+    assert.deepEqual(google(await judge('Google Security', 'someone@gmail.com')), [5]);
 });
 
 // (0.5.70) Government agencies send through GovDelivery (Granicus): "IRS Newswire" <irs@service.govdelivery.com> with

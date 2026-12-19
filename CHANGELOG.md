@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.270: made-up examples instead of addresses and wording from real mail
+
+Nothing judged differently (checks level 159; code comments only in the judging files), no new permission (install level 14).
+After a security check of the public repositories: no secrets, district data or people's details were found in either,
+and these less certain cases are now made up.
+
+- **Invented addresses at real mail services** in the tests and docs (a made-up name at Gmail, Outlook or Yahoo, which
+  could still be someone's) are now the documentation-style placeholders `someone@gmail.com`, `someone@outlook.com`,
+  `someone@yahoo.com` and `anyone@gmail.com`.
+- **Look-alikes of the made-up district under real endings** (`.org`, `.com`) chosen as samples are now generated
+  look-alikes under `.example`, or the reserved `.test` ending where the test is about "the same name under another
+  ending". The look-alike watch's own list of what it generates still names its real-ending forms: that is what it tests.
+- **Company mail taken from reported emails:** exact sending addresses, display names, a message's wording and a
+  newsletter link's tracking code in the tests are now generic or made up; the changelog describes those fixes without
+  saying such an email arrived. The brand knowledge the checks use (which company sends for which brand) is unchanged.
+- `tools/pii-allow.txt`: the replaced personal-service addresses are no longer allowed; the company addresses still in
+  older commits stay, marked "in history only".
+
 ## 0.6.269: Quickstart, Features and Signals; the documentation brought up to date
 
 Documentation and the Help menu only: nothing judged differently (checks level 159), no new permission (install level 14).
@@ -3942,9 +3960,9 @@ Found by a security review; each let a phishing email through with fewer checks 
 
 ## 0.6.54: T-Mobile's own mail isn't a look-alike; Safe Browsing's answers kept across updates; two shortcuts
 
-- **T-Mobile's own domain isn't a look-alike any more:** its marketing (from mktg.t-mobile.com, links to www.t-mobile.com
-  and secure.t-mobile.com) was read as imitating tmobile.com "with look-alike characters", because hyphens are ignored when
-  names are compared: every link got a look-alike warning, and the AI's input said "the domain imitates a well-known brand".
+- **T-Mobile's own domain isn't a look-alike any more:** its mail (from t-mobile.com, links to www.t-mobile.com) could be
+  read as imitating tmobile.com "with look-alike characters", because hyphens are ignored when
+  names are compared: every link would get a look-alike warning, and the AI's input would say "the domain imitates a well-known brand".
   t-mobile.com is now T-Mobile's own, like tmobile.com; imitations of either spelling are still found (t-mobi1e.com,
   tmobile-login.com), and so, newly, is T-Mobile's hyphenated name with sign-in words (t-mobile-secure.com).
 - **Safe Browsing's daily quota lasts:** its answers were remembered only in each instance's memory, so every update or
@@ -4272,10 +4290,10 @@ Found by a security review; each let a phishing email through with fewer checks 
 
 ## 0.6.33: a store's card from the bank that issues it; a hidden decoy link is flagged on its own
 
-- **A store's co-branded card mail was suspicious:** a store card's offers come from the bank that issues the card
-  (here TD Bank's own domain, its sender check passing), with links whose text shows the store's address but which go
-  to the bank's site; three such "dangerous" links (2) and "from outside" (1) made it suspicious (3). TD Bank wasn't
-  in the brand list, so its site counted as anyone's. Now:
+- **A store's co-branded card mail could be suspicious:** a store card's offers come from the bank that issues the card
+  (the bank's own domain, its sender check passing), with links whose text shows the store's address but which go
+  to the bank's site; three such "dangerous" links (2) and "from outside" (1) would make it suspicious (3) when the
+  bank wasn't in the brand list, so its site counted as anyone's. Now:
   - the banks behind most stores' cards are in the brand list: TD Bank, Synchrony, Citi, U.S. Bank, Barclays, Bread
     Financial (Comenity), Capital One, American Express and Discover (`vendor/spruce/shared.js`);
   - a link whose text shows one well-known brand's address and which goes to another well-known company's own site
@@ -4367,11 +4385,11 @@ Found by a security review; each let a phishing email through with fewer checks 
 - **Checks level 28:** delivered mail of the last hours is checked again after this update.
 
 
-## 0.6.28: Walmart Business's invoices from TreviPay aren't an imitation of Walmart
+## 0.6.28: a brand's invoices sent by the company that runs them aren't an imitation of the brand
 
-- **"Walmart Business: Pay By Invoice Support" from no-reply@trevipay.app was moved:** the sender's name says
-  Walmart and the address isn't Walmart's (5), and the AI, told the same, scored a made-up payment receipt 99.9%.
-  Walmart Business's Pay By Invoice is run by TreviPay, which sends its mail from its own domains. A short list of
+- **A brand's invoicing service, sending under the brand's name from its own domain, could be moved:** the sender's
+  name says the brand and the address isn't the brand's (5), and the AI, told the same, scored a made-up payment receipt
+  99.9%. Walmart's invoice accounts, for example, are run by TreviPay, which sends its mail from its own domains. A short list of
   such invoicing services and the brands each is known to send for (`BRAND_BILLING_SERVICES` in
   `vendor/spruce/shared.js`; TreviPay for Walmart) makes it a note of no weight when Gmail's DMARC check passed for
   the service's domain, and tells the AI the sender is the brand's own (identity owner "yes"). The made-up receipt now
@@ -5024,7 +5042,7 @@ brought up to date with 0.5.59 to 0.6.7.
 
 ## 0.5.65: a personal account's own address in its name is no claim to be Google
 
-- **False alarm:** a parent writing from a Gmail account whose name shows its own address ("1Jo.Doe@gmail.com 27jodoe")
+- **False alarm:** a parent writing from a Gmail account whose name shows its own address ("Someone@gmail.com 27someone")
   got "The sender's name says … but … isn't Google's address" (5): the word "gmail" in the name read as a claim to be
   Google. A personal mail service's own address (or its domain) written in the sender's name is now taken out before
   the name is read for a brand (`nameWithoutOwnAddress` in `vendor/spruce/shared.js`, as in the S.P.R.U.C.E+
@@ -5034,7 +5052,7 @@ brought up to date with 0.5.59 to 0.6.7.
 
 ## 0.5.64: whose a sender's domain is, from public records
 
-- **False alarm:** "The sender's name says "Xoom, a PayPal Service", but noreply@service.xoom.com isn't PayPal's
+- **A false alarm it could give:** "The sender's name says "Xoom by PayPal", but news@mail.xoom.com isn't PayPal's
   address" (5). The brand table knows only each brand's main domains, and the service had no other way to tell.
   Now, when a sender's name claims a brand whose known domains don't include the sender's, whose the domain is
   comes from public records (`src/intel/ownership.js`), as in the S.P.R.U.C.E+ extension (its `brandOwnership`),
@@ -5894,9 +5912,9 @@ No change in how mail is judged (every test, and the AI model's reference answer
 
 ## 0.5.18: A reputation check before a newsletter's link is called dangerous
 
-- **A newsletter sent through beehiiv was moved to Spam**: its "Listen on open.spotify.com" link goes
-  through beehiiv's click tracker (link.mail.beehiiv.com/v2/c/…), so "link text shows a well-known
-  brand but goes elsewhere" made it dangerous (5, with "from outside" 6: moved).
+- **A newsletter sent through a mail service could be moved to Spam**: a "Listen on open.spotify.com" link that goes
+  through the service's click tracker (link.mail.beehiiv.com/v2/c/… for beehiiv) made "link text shows a well-known
+  brand but goes elsewhere" call it dangerous (5, with "from outside" 6: moved).
 - **Now such a link gets a reputation check first** (`src/engine/network.js`): when it goes through a
   known marketing mail service's click tracker (`src/engine/mailers.js`: beehiiv, Substack, MailerLite,
   HubSpot, Mailjet, Campaign Monitor, GetResponse, EmailOctopus, Customer.io, Emma, Benchmark, Zoho
@@ -6084,7 +6102,7 @@ No change in how mail is judged (every test, and the AI model's reference answer
   phone numbers and long numbers replaced), nothing stored, and Activity notes who looked.
 - **The colleague-name check.** The directory's full names (read by `DIRECTORY_ADMIN` every 12 hours,
   kept only as one-way hashes, in memory) against outside senders' display names: "Jordan Exampleton"
-  <jordan.exampleton.office@gmail.com> gets a sign (3: amber; staff sometimes write from a personal
+  <someone@gmail.com> gets a sign (3: amber; staff sometimes write from a personal
   address, so it moves mail only with other signs). It is the extension's own check, which the service
   had no names for. Optional: it needs the **Users → Read** privilege and the
   `admin.directory.user.readonly` scope (docs/INSTALL.md); without them it is off and **Status** says how

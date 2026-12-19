@@ -324,7 +324,7 @@ async function buildDemo({ now = Date.now(), cfg }) {
         // (0.6.162) Found in the certificate logs (Settings → Policy → Certificate logs), not one of the DNS watch's names (made up).
         'maple-schools-benefits.example': { domain: 'maple-schools-benefits.example', first: now - 9 * DAY, last: now - 9 * DAY, mx: false, web: true, ageDays: 140, status: 'baseline', gone: null, source: 'ct',
             ct: { first: now - 9 * DAY, issued: now - 70 * DAY, names: ['portal.maple-schools-benefits.example'] } },
-        'maple-schools.org': { domain: 'maple-schools.org', first: now - 20 * DAY, last: now - 3 * H, mx: true, web: true, ageDays: 2900, status: 'ours', firstStatus: 'baseline', by: `it.director@${ORG}`, at: now - 19 * DAY, gone: null },
+        'maple-schools.test': { domain: 'maple-schools.test', first: now - 20 * DAY, last: now - 3 * H, mx: true, web: true, ageDays: 2900, status: 'ours', firstStatus: 'baseline', by: `it.director@${ORG}`, at: now - 19 * DAY, gone: null },
         'maple-school.com': { domain: 'maple-school.com', first: now - 20 * DAY, last: now - 3 * H, mx: false, web: true, ageDays: 1400, status: 'baseline', gone: null },
         'mapleschools.net': { domain: 'mapleschools.net', first: now - 20 * DAY, last: now - 3 * H, mx: true, web: true, ageDays: 3650, status: 'harmless', firstStatus: 'baseline', by: `it.director@${ORG}`, at: now - 19 * DAY, gone: null } } });
     await store.setState('certWatch', { cursor: 1, roundStartedAt: now - 5 * H, lastRoundAt: now - 5 * H, lastAt: now - 5 * H, lastTryAt: now - 5 * H, error: null, runs: 12, found: 2, labels: ['maple-schools', 'mapleschools'] });

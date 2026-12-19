@@ -12,7 +12,7 @@ const spruce = require('../src/engine/spruce');
 
 const ORG = 'maple-schools.example', USER = `sam.testwood@${ORG}`;
 const E = spruce.load();
-const TRACK = (n) => `https://link.mail.beehiiv.com/v2/c/8fc57a42b025b2bb544dbdbdd47c18a0e2f4829e1f61c342ee37686df9c2a4e0063e3b314${n}`;
+const TRACK = (n) => `https://link.mail.beehiiv.com/v2/c/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345678${n}`;
 const AUTH = 'Authentication-Results: mx.google.com; dkim=pass header.i=@mail.beehiiv.com header.s=s1; spf=pass; dmarc=pass (p=NONE) header.from=mail.techleaders-podcast.example';
 const newsletter = (links) => Buffer.from(['From: "Tech Leaders Podcast" <podcast@mail.techleaders-podcast.example>', `To: ${USER}`,
     'Subject: New episode: zero trust in K-12', 'Message-ID: <b219@mail.beehiiv.com>', AUTH, 'Content-Type: text/html; charset=utf-8', '',

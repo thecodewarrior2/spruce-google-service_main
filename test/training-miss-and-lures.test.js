@@ -74,11 +74,11 @@ test('Xero\'s name from another domain is an imitation', async () => {
 });
 
 test('0.6.33: a store\'s co-branded card from the bank that issues it: its links to the bank behind the store\'s address aren\'t dangerous', async () => {
-    const html = '<p>Stack your savings.</p>' + [0, 1, 2].map(i => `<a href="https://cards.tdbank.com/r?${i}">https://www.target.com/deals</a>`).join(' ') + '<a href="https://cards.tdbank.com/s">Shop Deals</a>';
-    const r = await judge({ from: '"Store Circle Card" <card@cards.tdbank.com>', html });
+    const html = '<p>Stack your savings.</p>' + [0, 1, 2].map(i => `<a href="https://www.tdbank.com/r?${i}">https://www.target.com/deals</a>`).join(' ') + '<a href="https://www.tdbank.com/s">Shop Deals</a>';
+    const r = await judge({ from: '"Store Circle Card" <news@tdbank.com>', html });
     assert.equal(r.status, 'clean', JSON.stringify(r.signals.map(s => [s.kind, s.weight])));
     assert.ok(!r.signals.some(s => /dangerous/.test(s.text)), 'no dangerous links');
-    const unknown = await judge({ from: '"Store Circle Card" <card@cards.circle-rewards.example>', html: html.replace(/cards\.tdbank\.com/g, 'cards.circle-rewards.example') });
+    const unknown = await judge({ from: '"Store Circle Card" <card@cards.circle-rewards.example>', html: html.replace(/www\.tdbank\.com/g, 'cards.circle-rewards.example') });
     assert.ok(unknown.signals.some(s => /dangerous/.test(s.text)), 'the same links to an unknown site: still dangerous');
     assert.equal(sign(await judge({ from: 'TD Bank <alerts@td-bank-secure.example>' }), 'brand-name-other').weight, 5, 'TD Bank is a known brand now');
 });

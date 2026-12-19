@@ -50,7 +50,7 @@ test('an outside account under a colleague\'s name: at another organization flag
     assert.match(r.signals.find(s => s.kind === 'first-time').text, /dana\.madeup\.office@lakeside-isd\.example/, 'first seen by the person, not by Google\'s address');
     assert.equal(r.status, 'flagged');
     assert.equal(decide(r, enforce, {}).action, 'move');
-    const personal = await judge(driveShare({ name: 'Dana Madeup', replyTo: 'dana.madeup.1985@gmail.com' }));
+    const personal = await judge(driveShare({ name: 'Dana Madeup', replyTo: 'someone@gmail.com' }));
     assert.deepEqual(kinds(personal).filter(([k]) => /relay/.test(k)), [['relay-colleague-personal', 3]]);
     // DocuSign: "Name via Docusign", the sender's address in the Reply-To.
     const ds = (replyTo) => mail([`From: "Dana Madeup via Docusign" <dse_na4@docusign.net>`, `Reply-To: "Dana Madeup" <${replyTo}>`, `To: ${USER}`,
@@ -90,7 +90,7 @@ test('a colleague\'s name doesn\'t count as a greeting, the reader\'s own name, 
     assert.equal(named('Sam Testwood, please review the file.', { selfHash: E.colleagueNameHash('Sam Testwood') }), 0, 'the reader\'s own name');
     assert.equal(named(`On Monday, Dana Madeup <dana.madeup@${ORG}> wrote: here are the notes.`), 0, 'a quotation of the colleague\'s own email');
     assert.equal(named('From: Dana Madeup <dana.madeup@maple-schools.example>\nSubject: notes'), 0);
-    assert.equal(named('From: Dana Madeup <dana.madeup.payroll@gmail.com>\nPlease sign in.'), 1, 'her name on someone else\'s address is no quotation');
+    assert.equal(named('From: Dana Madeup <someone@gmail.com>\nPlease sign in.'), 1, 'her name on someone else\'s address is no quotation');
     assert.equal(named('Dana Madeup asked me to share this.', { exclude: ['Dana Madeup'] }), 0, 'the sender\'s own name: judged by the From checks');
     assert.equal(N.colleagueMentionSigns(E, { text: 'Dana Madeup asked me', colleagues: null }).length, 0, 'no directory, no check');
 });
@@ -133,22 +133,22 @@ test('0.5.17: Google Classroom from a personal account (gmail.com…) is flagged
         `X-Notifications: ${kind}:1:2-3`, GOOGLE], body);
     const join = '<p><a href="https://classroom.google.com/c/MTIzNDU2?cjc=abc123">Join</a></p>';
     // The inviting account shown next to its name: a personal one.
-    let r = await judge(classroom({ body: `<p>Coach Pat (coach.pat.sample@gmail.com) invited you to the class SEO Masters.</p>${join}` }));
+    let r = await judge(classroom({ body: `<p>Coach Pat (someone@gmail.com) invited you to the class SEO Masters.</p>${join}` }));
     assert.deepEqual(kinds(r).filter(([k]) => k === 'classroom-personal'), [['classroom-personal', 5]]);
-    assert.equal(r.signals.find(s => s.kind === 'classroom-personal').text, 'A Google Classroom invitation from a personal account (coach.pat.sample@gmail.com), not a school\'s: classes run from personal accounts are a known way to send scams through Classroom.');
+    assert.equal(r.signals.find(s => s.kind === 'classroom-personal').text, 'A Google Classroom invitation from a personal account (someone@gmail.com), not a school\'s: classes run from personal accounts are a known way to send scams through Classroom.');
     assert.equal(r.status, 'flagged');
     assert.equal(decide(r, enforce, {}).action, 'move');
     // Shown elsewhere in an invitation's text.
-    r = await judge(classroom({ subject: 'You were invited to a class', kind: 'OTHER', body: `<p>Coach Pat invited you to the class SEO Masters.</p>${join}<p>This invitation was sent by coach.pat.sample@outlook.com.</p>` }));
+    r = await judge(classroom({ subject: 'You were invited to a class', kind: 'OTHER', body: `<p>Coach Pat invited you to the class SEO Masters.</p>${join}<p>This invitation was sent by someone@outlook.com.</p>` }));
     assert.ok(r.signals.some(s => s.kind === 'classroom-personal'), JSON.stringify(kinds(r)));
     // A personal address the platform writes next to the name, in a post (not an invitation): flagged too.
-    r = await judge(classroom({ name: 'Coach Pat', subject: 'New assignment: "Week 1"', kind: 'NEW_ASSIGNMENT', body: `<p>Coach Pat (coach.pat.sample@yahoo.com) posted a new assignment.</p>${join}` }));
+    r = await judge(classroom({ name: 'Coach Pat', subject: 'New assignment: "Week 1"', kind: 'NEW_ASSIGNMENT', body: `<p>Coach Pat (someone@yahoo.com) posted a new assignment.</p>${join}` }));
     assert.ok(r.signals.some(s => s.kind === 'classroom-personal'));
     // Not flagged: another school's class; a post whose text only quotes someone's personal address; an
     // invitation that shows no account at all (unknown: the links and the AI still judge it).
     r = await judge(classroom({ body: `<p>Coach Pat (coach.pat@${OTHER}) invited you to the class Regional Robotics.</p>${join}` }));
     assert.ok(!r.signals.some(s => s.kind === 'classroom-personal'));
-    r = await judge(classroom({ name: 'Jordan Placeholder', subject: 'New comment on "Lab report"', kind: 'NEW_COMMENT', body: `<p>Jordan Placeholder replied: email me at jr.lab.help@gmail.com if the form doesn't work.</p>${join}` }));
+    r = await judge(classroom({ name: 'Jordan Placeholder', subject: 'New comment on "Lab report"', kind: 'NEW_COMMENT', body: `<p>Jordan Placeholder replied: email me at someone@gmail.com if the form doesn't work.</p>${join}` }));
     assert.ok(!r.signals.some(s => s.kind === 'classroom-personal'), 'a post, and the address isn\'t the poster\'s');
     r = await judge(classroom({ body: `<p>Coach Pat invited you to the class SEO Masters.</p>${join}` }));
     assert.ok(!r.signals.some(s => s.kind === 'classroom-personal'));

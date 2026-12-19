@@ -650,8 +650,8 @@ async function analyzeOnce(facts, ctx = {}) {
     let adultText;
     const adultTextOf = () => (adultText !== undefined ? adultText : (adultText = safeOne(() => require('../adult').adultOf({ subject: facts.subject, text: bodyText, pictureText: att.pictureText || '', links: facts.links || [] })) || null));
     // Attachments and pictures (0.5.34): QR codes and links in them are checked like the email's own links.
-    // (0.5.64) A sender's name claiming a brand whose domain list doesn't have the sender's domain ("Xoom, a PayPal
-    // Service" from service.xoom.com): whose the domain is comes from public records (src/intel/ownership.js), as in
+    // (0.5.64) A sender's name claiming a brand whose domain list doesn't have the sender's domain ("Xoom by
+    // PayPal" from mail.xoom.com): whose the domain is comes from public records (src/intel/ownership.js), as in
     // the extension; at most OWNERSHIP_WAIT_MS, else judged as before. (0.6.7) Started now, beside the other lookups
     // (it needs only the sender): it waited for them first, up to 6 s more for an email whose name claims a brand.
     const ownershipP = relay ? Promise.resolve(null) : senderOwnership(E, facts, ctx.trusted ? null : (ctx.intel || null)).catch(() => null);

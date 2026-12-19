@@ -29,7 +29,7 @@ test('a security-software bill with a number to call, from a free mail account: 
 test('not the scam: the same bill from a company\'s own domain, a free-mail bill naming no such brand, or no number', () => {
     const none = (subject, text, from) => assert.deepEqual(E.freeMailBillSigns(subject, text, from, E.isPersonalMailDomain), [], `${from}: ${text.slice(0, 40)}`);
     none('Renewal receipt', BILL, 'billing@geeksquad-plans.example');
-    none('Field trip money', 'The field trip costs $25.00 per student, invoice attached. Call me at (555) 014-7781 with questions.', 'coach.pat.sample@gmail.com');
+    none('Field trip money', 'The field trip costs $25.00 per student, invoice attached. Call me at (555) 014-7781 with questions.', 'someone@gmail.com');
     none('Renewal receipt', BILL.replace(/our help desk is at.*$/, 'reply to this email.'), 'someone@gmail.com');
 });
 

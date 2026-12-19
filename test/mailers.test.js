@@ -16,7 +16,7 @@ const spruce = require('../src/engine/spruce');
 
 const ORG = 'maple-schools.example', USER = `sam.testwood@${ORG}`;
 const E = spruce.load();
-const TRACKED = 'https://link.mail.beehiiv.com/v2/c/8fc57a42b025b2bb544dbdbdd47c18a0e2f4829e1f61c342ee37686df9c2a4e0063e3b3143eb1aae2688e3fc757bc6928c8fe2c855edc5';
+const TRACKED = 'https://link.mail.beehiiv.com/v2/c/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd';
 const BEEHIIV = 'Authentication-Results: mx.google.com; dkim=pass header.i=@mail.beehiiv.com header.s=s1; spf=pass; dmarc=pass (p=NONE) header.from=mail.techleaders-podcast.example';
 const newsletter = ({ href = TRACKED, text = 'open.spotify.com', body = 'This week\'s episode is out.', extra = '', from = 'podcast@mail.techleaders-podcast.example', auth = BEEHIIV } = {}) => Buffer.from([`From: "Tech Leaders Podcast" <${from}>`,
     `To: ${USER}`, 'Subject: New episode: zero trust in K-12', 'Message-ID: <b1@mail.beehiiv.com>', auth,
@@ -63,7 +63,7 @@ test('a reputable mail service\'s click tracker behind a brand\'s text: a warnin
 test('low reputation or unknown reputation: still dangerous; other signs still add up', async () => {
     const dangerous = async (intel, raw = newsletter()) => (await judge(raw, intel)).links.find(l => /beehiiv|example/.test(l.url)).severity;
     assert.equal(await dangerous(intelOf({ blocked: ['beehiiv.com'] })), 'danger', 'blocked by Cloudflare');
-    assert.equal(await dangerous(intelOf({ listed: ['beehiiv.com/v2/c/8fc57a42'] })), 'danger', 'on a phishing list');
+    assert.equal(await dangerous(intelOf({ listed: ['beehiiv.com/v2/c/01234567'] })), 'danger', 'on a phishing list');
     assert.equal(await dangerous(intelOf({ down: true })), 'danger', 'the lookup didn\'t answer: not checked, so not softened');
     assert.equal(await dangerous(intelOf({ ages: { 'beehiiv.com': 40 } })), 'danger', 'a domain registered recently is no established mail service');
     assert.equal(await dangerous(null), 'danger', 'no lookups at all');

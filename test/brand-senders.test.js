@@ -13,7 +13,7 @@ const { analyze } = require('../src/engine/analyze');
 const ORG = 'maple-schools.example';
 const [PAT, SAM] = ['pat.fakewell', 'sam.testwood'].map(u => `${u}@${ORG}`);
 const ADMIN = `it.madeup@${ORG}`;
-const raw = (to, { dmarc = 'pass', from = 'no-reply@payco-invoicing.example', name = 'Walmart Business: Pay By Invoice Support', subject = 'We received your payment on Pay By Invoice' } = {}) => Buffer.from([
+const raw = (to, { dmarc = 'pass', from = 'no-reply@payco-invoicing.example', name = 'Walmart Invoicing', subject = 'Your invoice payment was received' } = {}) => Buffer.from([
     `From: "${name}" <${from}>`, `To: ${to}`, `Subject: ${subject}`, `Message-ID: <m${Math.random().toString(36).slice(2)}@payco-invoicing.example>`,
     `Authentication-Results: mx.google.com; dkim=${dmarc === 'pass' ? 'pass' : 'none'}; spf=${dmarc === 'pass' ? 'pass' : 'softfail'}; dmarc=${dmarc} header.from=${from.split('@')[1]}`,
     'Content-Type: text/plain; charset=utf-8', '', 'Thank you for your payment. The amount has been posted to your account. Account: Maple Example Middle School.'].join('\r\n'));
@@ -23,7 +23,7 @@ let n = 0;
 const judge = async (svc, user, opts) => svc.judge(user, { id: `m${++n}`, threadId: `t${n}`, internalDate: Date.now() }, await readMessage(raw(user, opts)));
 // The signs of an email as the service now reads it (judge returns only the verdict of an email it leaves alone).
 const signsNow = async (svc, user, opts) => analyze(await readMessage(raw(user, opts)), { mailbox: user, orgDomains: [ORG], firstTime: true, brandSenders: await svc.brandSenderSet() });
-const brandSign = (r) => (r.signals || []).find(s => /^The sender's name says “Walmart Business/.test(s.text));
+const brandSign = (r) => (r.signals || []).find(s => /^The sender's name says “Walmart Invoicing/.test(s.text));
 
 test('a false alarm on a brand\'s name from another verified domain teaches it; later verified mail isn\'t counted for it', async () => {
     const svc = make();

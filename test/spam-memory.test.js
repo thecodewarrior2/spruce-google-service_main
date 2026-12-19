@@ -34,7 +34,7 @@ const judge = async (svc, user, opts) => svc.judge(user, { id: `m${++n}`, thread
 test('spam someone took back is remembered for them only; a sender is its organization\'s domain, or a personal address', async () => {
     const svc = make();
     assert.equal(svc.spamSenderKey('news@mail.lakeviewgardens.example'), 'lakeviewgardens.example');
-    assert.equal(svc.spamSenderKey('dana.madeup.1985@gmail.com'), 'dana.madeup.1985@gmail.com', 'a personal account is one person, not everyone at gmail.com');
+    assert.equal(svc.spamSenderKey('someone@gmail.com'), 'someone@gmail.com', 'a personal account is one person, not everyone at gmail.com');
     const first = await judge(svc, PAT);
     assert.deepEqual([first.action, first.trigger], ['would-move', 'spam']);
     await svc.rememberSpamRescue(PAT, 'news@mail.lakeviewgardens.example');

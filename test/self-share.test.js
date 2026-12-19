@@ -13,7 +13,7 @@ const E = require('../src/engine/spruce').load();
 
 const ORG = 'maple-schools.example', USER = `dana.madeup@${ORG}`, OTHER = 'lakeside-isd.example';
 const GOOGLE = 'Authentication-Results: mx.google.com; dkim=pass header.i=@google.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=google.com';
-const share = ({ name = 'Dana Madeup', account = 'dana.madeup.1985@gmail.com', via = 'Google Drive' } = {}) => readMessage(Buffer.from([
+const share = ({ name = 'Dana Madeup', account = 'someone@gmail.com', via = 'Google Drive' } = {}) => readMessage(Buffer.from([
     `From: "${name} (via ${via})" <drive-shares-dm-noreply@google.com>`, `Reply-To: "${name}" <${account}>`, `To: ${USER}`,
     'Subject: Item shared with you: "Survey-Results.pdf"', 'Message-ID: <s1@google.com>', GOOGLE, 'Content-Type: text/html; charset=utf-8', '',
     `<p>${name} shared an item</p><p>${name} (<a href="mailto:${account}">${account}</a>) has shared the following item:</p><p><a href="https://drive.google.com/file/d/1abcDEFghi/view?usp=sharing_eil">Survey-Results.pdf</a></p><p>${name} is outside your organization.</p><p><a href="https://drive.google.com/file/d/1abcDEFghi/view?usp=sharing_eip">Open</a></p>`].join('\r\n')));
@@ -29,7 +29,7 @@ test('a Drive share under the reader\'s own name from a personal account: not co
     for (const name of ['Dana Samplefield Madeup', 'Dana Madeup']) {   // the full name, and with the second surname left out
         const r = await judge({ name });
         assert.equal(sign(r, 'self-personal').weight, 0, JSON.stringify(r.signals));
-        assert.match(sign(r, 'self-personal').text, /^Google Drive sent it for someone with the reader's own name, from a personal account \(dana\.madeup\.1985@gmail\.com\)/);
+        assert.match(sign(r, 'self-personal').text, /^Google Drive sent it for someone with the reader's own name, from a personal account \(someone@gmail\.com\)/);
         assert.ok(!sign(r, 'relay-colleague-personal'));
         assert.equal(r.selfPersonal, true);
         const d = decide(withAi(r, 0.99), enforce, {});
@@ -38,7 +38,7 @@ test('a Drive share under the reader\'s own name from a personal account: not co
 });
 
 test('a colleague\'s name on a personal account\'s share still counts 3; the reader\'s name at another organization or in Classroom still 5', async () => {
-    assert.equal(sign(await judge({ name: 'Misty Samplefield', account: 'misty.samplefield.1975@gmail.com' }), 'relay-colleague-personal').weight, 3);
+    assert.equal(sign(await judge({ name: 'Misty Samplefield', account: 'someone@gmail.com' }), 'relay-colleague-personal').weight, 3);
     const other = await judge({ account: `dana.madeup@${OTHER}` });
     assert.equal(sign(other, 'relay-colleague-outside').weight, 5);
     assert.ok(!other.selfPersonal);
@@ -47,7 +47,7 @@ test('a colleague\'s name on a personal account\'s share still counts 3; the rea
 });
 
 test('the reader emailing themselves under a shorter form of their name (no colleague sign): the same note', async () => {
-    const raw = Buffer.from([`From: "Dana Madeup" <dana.madeup.1985@gmail.com>`, `To: ${USER}`, 'Subject: photos from the trip', 'Message-ID: <p1@mail.gmail.com>',
+    const raw = Buffer.from([`From: "Dana Madeup" <someone@gmail.com>`, `To: ${USER}`, 'Subject: photos from the trip', 'Message-ID: <p1@mail.gmail.com>',
         'Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=gmail.com', 'Content-Type: text/plain; charset=utf-8', '', 'The photos from the trip.'].join('\r\n'));
     const ctx = { mailbox: USER, orgDomains: [ORG], colleagues: new Set(people.map(p => E.colleagueNameHash(p.name))), staff, firstTime: true, selfNameHash: E.colleagueNameHash('Dana Samplefield Madeup') };
     const r = await analyze(await readMessage(raw), ctx);
@@ -59,7 +59,7 @@ test('the reader emailing themselves under a shorter form of their name (no coll
 test('0.6.128: only a file shared counts as sharing with yourself: a signature request or a calendar invitation doesn\'t', async () => {
     for (const via of ['Google Docs', 'Google Sheets']) assert.equal((await judge({ via })).selfPersonal, true, via);
     const DOCUSIGN = 'Authentication-Results: mx.google.com; dkim=pass header.i=@docusign.net; spf=pass; dmarc=pass (p=REJECT) header.from=docusign.net';
-    const envelope = await analyze(await readMessage(Buffer.from([`From: "Dana Madeup via Docusign" <dse@docusign.net>`, `Reply-To: "Dana Madeup" <dana.madeup.1985@gmail.com>`, `To: ${USER}`,
+    const envelope = await analyze(await readMessage(Buffer.from([`From: "Dana Madeup via Docusign" <dse@docusign.net>`, `Reply-To: "Dana Madeup" <someone@gmail.com>`, `To: ${USER}`,
         'Subject: Please DocuSign: Contract.pdf', 'Message-ID: <d1@docusign.net>', DOCUSIGN, 'Content-Type: text/html; charset=utf-8', '',
         '<p>Dana Madeup sent you a document to review and sign.</p><p><a href="https://na3.docusign.net/Signing/EmailStart.aspx?a=1">REVIEW DOCUMENT</a></p>'].join('\r\n'))),
         { mailbox: USER, orgDomains: [ORG], colleagues, staff, firstTime: true, selfNameHash: E.colleagueNameHash('Dana Samplefield Madeup') });
@@ -88,9 +88,9 @@ test('0.6.128: the proof is the reader\'s own Sent mail, asked of their mailbox 
     const asked = [];
     const gmail = { searchCount: async (user, q) => { asked.push([user, q]); return { any: user === USER, estimate: 1 }; } };
     const h = new MailboxHistory({ gmail, store: new MemoryStore(), log: { warn() {} } });
-    assert.equal(await h.readerWrote(USER, 'dana.madeup.1985@gmail.com', 'k1', 'box-dana'), true);
-    assert.deepEqual(asked[0], [USER, 'in:sent to:dana.madeup.1985@gmail.com']);
-    assert.equal(await h.readerWrote(USER, 'dana.madeup.1985@gmail.com', 'k1', 'box-dana'), true);
+    assert.equal(await h.readerWrote(USER, 'someone@gmail.com', 'k1', 'box-dana'), true);
+    assert.deepEqual(asked[0], [USER, 'in:sent to:someone@gmail.com']);
+    assert.equal(await h.readerWrote(USER, 'someone@gmail.com', 'k1', 'box-dana'), true);
     assert.equal(asked.length, 1, 'kept');
-    assert.equal(await h.readerWrote(`misty@${ORG}`, 'dana.madeup.1985@gmail.com', 'k1', 'box-misty'), false, 'another mailbox\'s answer is its own');
+    assert.equal(await h.readerWrote(`misty@${ORG}`, 'someone@gmail.com', 'k1', 'box-misty'), false, 'another mailbox\'s answer is its own');
 });
