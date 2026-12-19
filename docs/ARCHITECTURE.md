@@ -810,7 +810,7 @@ Lumu do: their data is never exported for retraining). Nothing in it is content.
 /api/ask` ranks every section of the Help docs, the README, the roadmap and the changelog (`rankSections` in
 `src/help-search.js`: BM25 over the words of the question, common words left out, a heading's words counting more, the
 changelogs weighted less), sends the best (up to 8, about 32,000 characters, long sections cut to their matching
-paragraphs) with the question and the last 4 turns to `generateContent` of the model set (default `gemini-2.5-flash`,
+paragraphs) with the question and the last 4 turns to `generateContent` of the model set (default `gemini-3.5-flash-lite`,
 `global`), told to answer from them only and cite them as [n]. `state/askDocs`: the settings (on, model, location,
 monthly and daily limits, prices); `state/askUsage`: the month's and the day's questions, tokens and estimated cost
 (UTC), nothing of the questions. A question whose worst cost (its prompt and the longest answer allowed) would pass a

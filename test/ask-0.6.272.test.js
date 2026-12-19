@@ -80,7 +80,7 @@ test('0.6.272: a question sends only the question, the last turns and doc sectio
     assert.equal(out.answer, 'Use Settings → Policy → Mode [1].');
     assert.deepStrictEqual(out.sources.map(x => [x.n, x.heading, x.slug]), [[1, 'Enforce mode', 'enforce-mode']], 'only the cited sections');
     assert.equal(sent[0].project, 'madeup-proj');
-    assert.equal(sent[0].model, 'gemini-2.5-flash');
+    assert.equal(sent[0].model, 'gemini-3.5-flash-lite');
     assert.equal(sent[0].location, 'global');
     const body = sent[0].body;
     assert.match(body.systemInstruction.parts[0].text, /Answer only from the numbered documentation sections/);
@@ -118,18 +118,18 @@ test('0.6.272: at the limit nothing is sent; Google\'s refusals say what to do',
     assert.equal((await ask.usage()).refused, 1);
     const g404 = A.createAsk({ cfg: { project: 'p' }, store: new MemoryStore(), docs, generate: async () => { const e = new Error('not found'); e.status = 404; throw e; } });
     await g404.change({ on: true }, 'a');
-    assert.match((await g404.ask({ question: 'brake?' })).error, /no model gemini-2\.5-flash at global/);
+    assert.match((await g404.ask({ question: 'brake?' })).error, /no model gemini-3\.5-flash-lite at global .*retired it.*successor/);
 });
 
 test('0.6.272: the Vertex AI call: the model\'s generateContent, as the service, in the location set', async () => {
     const urls = [];
     const gen = A.createVertex({ googleAuth: { getClient: async () => ({ getAccessToken: async () => ({ token: 'tok' }) }) },
         fetch: async (url, o) => { urls.push([url, o.headers.authorization]); return { ok: true, status: 200, text: async () => '{"candidates":[]}' }; } });
-    await gen({ project: 'madeup-proj', location: 'global', model: 'gemini-2.5-flash', body: {} });
-    await gen({ project: 'madeup-proj', location: 'us-central1', model: 'gemini-2.5-flash', body: {} });
+    await gen({ project: 'madeup-proj', location: 'global', model: 'gemini-3.5-flash-lite', body: {} });
+    await gen({ project: 'madeup-proj', location: 'us-central1', model: 'gemini-3.5-flash-lite', body: {} });
     assert.deepStrictEqual(urls, [
-        ['https://aiplatform.googleapis.com/v1/projects/madeup-proj/locations/global/publishers/google/models/gemini-2.5-flash:generateContent', 'Bearer tok'],
-        ['https://us-central1-aiplatform.googleapis.com/v1/projects/madeup-proj/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent', 'Bearer tok']]);
+        ['https://aiplatform.googleapis.com/v1/projects/madeup-proj/locations/global/publishers/google/models/gemini-3.5-flash-lite:generateContent', 'Bearer tok'],
+        ['https://us-central1-aiplatform.googleapis.com/v1/projects/madeup-proj/locations/us-central1/publishers/google/models/gemini-3.5-flash-lite:generateContent', 'Bearer tok']]);
 });
 
 test('0.6.272: the routes: moderators may ask, only admins change it (with the project ID); demo mode calls no AI', async () => {

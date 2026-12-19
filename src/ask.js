@@ -19,12 +19,14 @@ const hs = require('./help-search');
 
 const DEFAULTS = Object.freeze({
     on: false,
-    model: 'gemini-2.5-flash',
-    location: 'global',
+    // Gemini 3.5 Flash-Lite: generally available (July 2026; Google keeps it until July 2027 or later), and enough for
+    // answers from given text. Gemini 2.5 Flash, Google's earlier choice, was retired on October 20, 2026.
+    model: 'gemini-3.5-flash-lite',
+    location: 'global',     // the global endpoint: Gemini 3 and later cost about 10% more at a regional one
     monthlyLimit: 5,        // US dollars a month; never above MAX_LIMIT
     dailyLimit: 0,          // US dollars a day; 0: none (only the monthly one)
-    inputPrice: 0.30,       // US dollars per million input tokens (Gemini 2.5 Flash, text, Google's list when this was written)
-    outputPrice: 2.50       // US dollars per million output tokens (thinking included)
+    inputPrice: 0.30,       // US dollars per million input tokens (3.5 Flash-Lite, global, standard: Google's list, December 2026)
+    outputPrice: 2.50       // US dollars per million output tokens, the answer and its reasoning (the same list)
 });
 const MAX_LIMIT = 1000;
 const MAX_QUESTION = 1000;          // characters
@@ -48,7 +50,7 @@ function changed(current, body) {
     };
     try {
         if (body.on !== undefined) out.on = body.on === true || body.on === 'true';
-        if (body.model !== undefined) { const m = String(body.model).trim(); if (!MODEL_RE.test(m)) throw new Error('Model: a Vertex AI model ID such as gemini-2.5-flash.'); out.model = m; }
+        if (body.model !== undefined) { const m = String(body.model).trim(); if (!MODEL_RE.test(m)) throw new Error('Model: a Vertex AI model ID such as gemini-3.5-flash-lite.'); out.model = m; }
         if (body.location !== undefined) { const l = String(body.location).trim(); if (!LOCATION_RE.test(l)) throw new Error('Location: global, or a Vertex AI region such as us-central1.'); out.location = l; }
         if (body.monthlyLimit !== undefined) out.monthlyLimit = num(body.monthlyLimit, 'Monthly limit', 0.01, MAX_LIMIT);
         if (body.dailyLimit !== undefined) out.dailyLimit = body.dailyLimit === '' || body.dailyLimit === null ? 0 : num(body.dailyLimit, 'Daily limit', 0, MAX_LIMIT);
@@ -137,7 +139,7 @@ function createVertex({ fetch: f = fetch, googleAuth = null } = {}) {
 function explain(e, s) {
     const st = e.status;
     if (st === 403) return `Vertex AI refused the service (HTTP 403: ${e.message}). Run deploy/install.sh from Cloud Shell once more (0.6.272 turns on the Vertex AI API and gives the service the Vertex AI User role).`;
-    if (st === 404) return `Vertex AI has no model ${s.model} at ${s.location} for this project (HTTP 404). Choose another model or location in Settings → Ask the docs (Google retires older models).`;
+    if (st === 404) return `Vertex AI has no model ${s.model} at ${s.location} for this project (HTTP 404): Google may have retired it. Choose its successor in Settings → Ask the docs → Model and prices (Google's "Model versions and lifecycle" page lists them), and its prices.`;
     if (st === 429) return 'Vertex AI is busy or this project\'s quota is used up for now (HTTP 429). Try again in a minute.';
     return `Vertex AI didn't answer (${st ? `HTTP ${st}: ` : ''}${e.message}).`;
 }

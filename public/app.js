@@ -6232,7 +6232,10 @@
             h('label', { class: 'choice' }, on, ' On: answer questions with Gemini (off: the menu\'s box only searches)'),
             lab('Monthly limit (US dollars)', monthly), lab('Daily limit (US dollars; empty: none)', daily),
             h('details', { class: 'ask-advanced' }, h('summary', { text: 'Model and prices' }),
-                h('p', { class: 'small muted', text: `Defaults: ${d.defaults.model} at ${d.defaults.location}, $${d.defaults.inputPrice} and $${d.defaults.outputPrice} per million tokens (Google's list when this version was made). Check Google's Vertex AI price list and change them here if they differ; when Google retires a model, choose its successor.` }),
+                h('p', { class: 'small muted' }, `Defaults: ${d.defaults.model} at ${d.defaults.location}, $${d.defaults.inputPrice} sent and $${d.defaults.outputPrice} answered per million tokens (Google's list in December 2026; about $0.003 to $0.004 a question). A regional location costs about 10% more than global. Prices change and Google retires each model about a year after its release: check `,
+                    h('a', { href: 'https://cloud.google.com/vertex-ai/generative-ai/pricing', target: '_blank', rel: 'noopener noreferrer', text: 'Google\'s price list' }), ' and ',
+                    h('a', { href: 'https://cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions', target: '_blank', rel: 'noopener noreferrer', text: 'the models\' retirement dates' }),
+                    ', and set the prices of the model you choose here, or the limits are measured wrongly.'),
                 lab('Model (Vertex AI)', model), lab('Location (global, or a region such as us-central1)', location), lab('Input price (US dollars per million tokens)', inP), lab('Output price (US dollars per million tokens, thinking included)', outP)));
         out.push(h('section', { class: 'card spaced' }, h('h2', { text: 'Settings' }),
             h('dl', { class: 'kv' },

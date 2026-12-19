@@ -13,7 +13,8 @@ installed from Cloud Shell (`bash deploy/update.sh`), not from Settings → Upda
   **Wider** opens it in a larger panel; **Clear** starts again. Off (the default), the same box searches the docs.
 - **Cost limits the admins set:** a monthly limit in US dollars (5 by default) and an optional daily one. Each question's
   cost is estimated from the tokens Gemini reports and the prices on the page (editable, with the model and its
-  location); a question that could pass a limit is refused, and the box says so. The page shows this month's estimated
+  location; by default Gemini 3.5 Flash-Lite at the global endpoint, $0.30 / $2.50 per million tokens sent / answered,
+  about $0.003 to $0.004 a question); a question that could pass a limit is refused, and the box says so. The page shows this month's estimated
   cost against the limit, the questions and the tokens. Changes need the project ID and are noted in Health → Activity.
 - **Privacy:** sent to Gemini are the question, the conversation's last turns and doc sections; never an email, a list or
   a setting. Nothing of the questions or answers is kept, only the counts and estimated cost. The service calls Vertex AI

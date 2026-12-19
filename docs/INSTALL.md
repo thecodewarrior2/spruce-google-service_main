@@ -763,17 +763,29 @@ until an admin turns it on, the box searches the docs (no AI, nothing sent anywh
   Google Cloud project**, told to answer from them only and to name the sections it used. The answer shows those as
   links into Help. The service calls Vertex AI as itself: no key.
 - **Cost limits:** a monthly limit in US dollars (5 by default) and, if you want, a daily one. The cost of each question
-  is estimated from the tokens Gemini reports and the prices on the page (Gemini 2.5 Flash's when 0.6.272 was made: $0.30
-  per million tokens sent, $2.50 per million answered; check Google's Vertex AI price list and change them there if they
-  differ). A question that could pass a limit is refused, and the box says so. A typical question is about 8,000 tokens
-  sent and a few hundred answered: a fraction of a cent. Google's bill (Health → Cloud billing) is the real figure.
+  is estimated from the tokens Gemini reports and the prices on the page. A question that could pass a limit is refused,
+  and the box says so. Google's bill (Health → Cloud billing) is the real figure.
+- **What a question costs:** about 8,000 tokens sent (the question and the doc sections) and a few hundred answered,
+  reasoning included. With the default model, Gemini 3.5 Flash-Lite at the global endpoint ($0.30 per million tokens
+  sent, $2.50 per million answered, Google's Vertex AI price list in December 2026, standard tier), that is about
+  $0.003 to $0.004 a question: the $5 default monthly limit is roughly 1,200 to 1,600 questions. There is no free
+  allowance for Gemini tokens on Vertex AI. Other choices, same list (sent / answered per million tokens): Gemini 3.1
+  Flash-Lite $0.25 / $1.50 (a little cheaper, kept until May 2027 or later); Gemini 3.8 Flash $0.75 / $3.75 until
+  December 31, 2026, then $1.50 / $7.50 (better answers, about three times the cost); Gemini 3.5 Flash $1.50 / $9.00. A
+  regional location instead of `global` costs about 10% more for Gemini 3 and later. Google changes these: check
+  [its price list](https://cloud.google.com/vertex-ai/generative-ai/pricing) and set the page's prices to the model you
+  choose, or the limits are measured wrongly.
 - **Turning it on:** Settings → Google Services → Ask the docs (Gemini) → Change…: tick On, set the limits, confirm with
   the project ID. Noted in Health → Activity.
 - **What it needs:** `install.sh` (from 0.6.272, `installLevel` 15) enables `aiplatform.googleapis.com` and grants the
   service account `spruce-run` **Vertex AI User** (`roles/aiplatform.user`). Settings → Update can't install that: from
   Cloud Shell, `bash deploy/update.sh` (or `bash deploy/upgrade.sh` from an unzipped copy). If Google refuses, the box
   says why (a missing role, a model not offered in that location).
-- **Model:** `gemini-2.5-flash` at `global` by default; when Google retires a model, choose its successor on the page.
+- **Model:** `gemini-3.5-flash-lite` at `global` by default (generally available since July 2026; Google keeps it until
+  July 2027 or later). Google retires each model about a year after its release (Gemini 2.5 Flash on October 20, 2026):
+  when the box says the model isn't found, choose the successor Google's
+  [model lifecycle page](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) names, with its
+  prices.
 - **What is kept:** nothing of the questions or answers; only the month's and the day's counts, tokens and estimated
   cost. Nothing about any email is sent ([PRIVACY.md](PRIVACY.md), "What is sent elsewhere").
 
