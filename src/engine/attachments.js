@@ -92,7 +92,7 @@ function memoSet(k, calls) { if (readMemo.size >= READ_MEMO_MAX) readMemo.delete
 async function decodeFile(kind, f, deadline) {
     const calls = [];
     const rec = { link: (...a) => calls.push(['link', a]), qr: (...a) => calls.push(['qr', a]), sign: (...a) => calls.push(['sign', a]), text: (x) => calls.push(['text', [String(x || '').slice(0, TEXT_MAX)]]) };
-    if (kind === 'png' || kind === 'jpeg') {
+    if (kind === 'png' || kind === 'jpeg' || kind === 'gif') {
         const code = qrInImage(kind, f.content, { quick: !!f.quick });
         if (code) rec.qr(code, f.inline ? 'a QR code in a picture in the email' : `a QR code in ${f.name}`);
         else if (f.quick) calls.push(['glanced', []]);   // (0.6.189) only the quick look: read in full if the email turns out to need it
@@ -203,6 +203,7 @@ function kindOf(f) {
     if (b.length >= 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
     if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
     if (b.slice(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+    if (b.length >= 6 && /^GIF8[79]a$/.test(b.slice(0, 6).toString('latin1'))) return 'gif';   // (0.6.275) read for QR codes
     // A Windows program: MZ, confirmed by its PE record or the DOS stub's words (a text that merely starts "MZ" isn't one).
     if (b.length >= 64 && b[0] === 0x4d && b[1] === 0x5a) {
         const pe = b.readUInt32LE(60);
@@ -216,6 +217,8 @@ function kindOf(f) {
     if (type === 'image/svg+xml' || ext === 'svg' || startsAsSvg(head)) return 'svg';
     if (type === 'text/html' || PAGE_EXT.has(ext) || /^(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]|<form[\s>])/.test(head)) return 'html';
     if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
+    // (0.6.275) A calendar invitation (.ics, text/calendar): its description, location and links are read.
+    if (type === 'text/calendar' || type === 'application/ics' || ext === 'ics' || ext === 'ical' || /^begin:vcalendar\b/.test(head)) return 'calendar';
     return 'other';
 }
 
@@ -364,6 +367,7 @@ function decodeImage(kind, buf) {
         return { width: p.width, height: p.height, data: p.data };
     }
     if (kind === 'jpeg') return require('jpeg-js').decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: LIMITS.imagePixels / 1e6, maxMemoryUsageInMB: LIMITS.jpegMemoryMb });
+    if (kind === 'gif') return require('./gif').decodeGif(buf, LIMITS.imagePixels);   // (0.6.275) its first frame
     return null;
 }
 function qrInImage(kind, buf, { quick = false } = {}) {
@@ -549,6 +553,8 @@ function readPage(f, out, svg) {
             if ((n === 'iframe' || n === 'embed' || n === 'object') && /^https?:/i.test(attrs.src || attrs.data || '')) out.link(attrs.src || attrs.data, `a frame in ${f.name}`);
             if (n === 'meta' && /refresh/i.test(attrs['http-equiv'] || '')) { const u = (/url\s*=\s*['"]?([^'";\s]+)/i.exec(attrs.content || '') || [])[1]; if (u) { redirect = u; out.link(u, `the redirect in ${f.name}`); } }
             if (svg && (n === 'script' || n === 'foreignobject' || Object.keys(attrs).some(a => /^on[a-z]+$/i.test(a)))) active = true;
+            // (0.6.275) A link in an SVG that runs code or opens hidden content (javascript:, data:): as active as a script.
+            if (svg && /^\s*(?:javascript|data|vbscript):/i.test(String(href).replace(/[\t\n\r]/g, ''))) active = true;
         },
         ontext(t) { if (inScript && script.length < 400000) script += t.slice(0, 200000); },
         onopentagname(name) { inScript = name.toLowerCase() === 'script'; },
@@ -567,6 +573,29 @@ function readPage(f, out, svg) {
     } else if (builds || sends || redirect) {
         out.sign('attachment-script', 4, `The attached web page ${name} ${builds ? 'builds itself from hidden data when opened' : 'sends whoever opens it to another site'}: a way to sneak a phishing page past filters.`);
     } else out.sign('html-attachment', 1, `A web page sent as a file (${name}): unusual in real mail.`);
+}
+
+// (0.6.275) A calendar invitation (RFC 5545): the event's summary, description and location are read as the attachment's
+// text, and every web address in them (and its URL, ATTACH and the HTML description's links) as its links. An invitation's
+// description is where QR-code and sign-in lures now hide: before, an .ics file was never read.
+function readCalendar(f, out) {
+    const text = f.content.slice(0, LIMITS.htmlBytes).toString('utf8').replace(/\r?\n[ \t]/g, '');
+    const unescape = (v) => String(v || '').replace(/\\[nN]/g, '\n').replace(/\\([,;\\])/g, '$1');
+    const words = [];
+    for (const line of text.split(/\r?\n/)) {
+        const m = /^([A-Z-]+)(?:;[^:]*)?:(.*)$/i.exec(line);
+        if (!m) continue;
+        const prop = m[1].toUpperCase(), value = unescape(m[2]);
+        if (prop === 'SUMMARY' || prop === 'DESCRIPTION' || prop === 'LOCATION' || prop === 'COMMENT') {
+            words.push(value.slice(0, 4000));
+            for (const u of value.match(URL_IN_TEXT) || []) out.link(u, `the invitation ${f.name}`);
+        } else if (prop === 'URL' || prop === 'ATTACH' || prop === 'CONFERENCE') {
+            if (/^https?:/i.test(value.trim())) out.link(value.trim(), `the invitation ${f.name}`);
+        } else if (prop === 'X-ALT-DESC') {
+            for (const h of value.match(/href\s*=\s*["']?(https?:[^"'\s>]+)/gi) || []) out.link(h.replace(/^href\s*=\s*["']?/i, ''), `the invitation ${f.name}`);
+        }
+    }
+    if (words.length) out.text(words.join('\n').replace(/<[^>]+>/g, ' ').slice(0, 6000));
 }
 
 // A plain zip: entries that need a password, and what is inside (no unpacking). The bytes are scanned for the
@@ -671,6 +700,10 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         const parts = String(f.name || '').toLowerCase().split('.');
         if (parts.length >= 3 && DOC_EXT.has(parts[parts.length - 2]) && (RISKY_EXT.has(ext) || PAGE_EXT.has(ext) || ext === 'svg'))
             out.sign('double-extension', 3, `The attachment ${name} pretends to be a ${parts[parts.length - 2].toUpperCase()} but is a ${ext.toUpperCase()} file.`);
+        // (0.6.275) A file name with an invisible direction mark ("Scan_\u202Efdp.html" shows as "Scan_lmth.pdf"): it shows another
+        // ending than the one it has. Nothing genuine needs one.
+        if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(String(f.name || '')))
+            out.sign('rtlo-filename', 4, `The attachment's name holds an invisible character that reverses how it is shown, so it seems to end in something it doesn't (it really ends in .${ext || '?'}): a way to dress up a program or web page as a document.`);
         else if (RISKY_EXT.has(ext)) out.sign('risky-attachment', 3, `The attachment ${name} is a program, script, shortcut or disk image (.${ext}): real mail rarely sends one.`);
         const buf = f.content;
         if (!buf || !buf.length) continue;
@@ -694,7 +727,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         // (src/file-inspect.js). Before, an old-format macro document was never seen by the scanning.
         if (kind === 'ole' && (buf.indexOf('_VBA_PROJECT') >= 0 || buf.indexOf(Buffer.from('_VBA_PROJECT', 'utf16le')) >= 0 || buf.indexOf(Buffer.from('Macros', 'utf16le')) >= 0))
             out.sign('macro-document', 2, `The file ${name} has macros (programs inside a document): a common way to deliver malware.`);
-        const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg') && !sliceFiles.has(f);
+        const quick = !inlinePictures && !!f.inline && (kind === 'png' || kind === 'jpeg' || kind === 'gif') && !sliceFiles.has(f);
         // (0.6.192) The adult-picture check (off by default): up to LIMITS.adultPictures pictures an email, shown or attached,
         // whatever Picture checks is set to; only the largest score is kept.
         if (adultPictures && (kind === 'png' || kind === 'jpeg') && adultRead < LIMITS.adultPictures && deadline - Date.now() > 1000 && adultWorthReading(kind, buf)) {
@@ -714,7 +747,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             if (ocrRead <= LIMITS.ocrPictures) pictureTextAi = addText(pictureTextAi, words);
         }
         try {
-            const decoded = kind === 'png' || kind === 'jpeg' || kind === 'pdf' || kind === 'office';
+            const decoded = kind === 'png' || kind === 'jpeg' || kind === 'gif' || kind === 'pdf' || kind === 'office';
             const key = decoded ? memoKey(kind, `${name}|${f.inline ? 1 : 0}${quick ? '|q' : ''}`, buf) : '';
             const hit = decoded ? memoGet(key) : null;
             if (hit) { for (const [m, a] of hit) out[m](...a); continue; }
@@ -735,6 +768,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             else if (kind === 'html') readPage(Object.assign({}, f, { name }), out, false);
             else if (kind === 'svg') readPage(Object.assign({}, f, { name }), out, true);
             else if (kind === 'zip') readZip(Object.assign({}, f, { name }), out);
+            else if (kind === 'calendar') readCalendar(Object.assign({}, f, { name }), out);
         } catch (e) { skipped++; }
     }
     // A QR code from outside is a sign on its own (small): its link is judged like the others. From inside, a web

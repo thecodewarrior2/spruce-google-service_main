@@ -239,6 +239,11 @@ cloud-storage/user page, a decoder-only destination claim, community-report list
 
 Links found in documents, pages and QR codes are judged like the email's own links (count toward `dangerous-links` etc.).
 
+Also (0.6.275): `rtlo-filename` **4**, a file name with an invisible direction mark (it shows another ending than it has);
+`svg-active` now also for a `javascript:` or `data:` link in an SVG; calendar invitations (`.ics`, `text/calendar`) are read
+(summary, description, location and their links, URL, ATTACH and the HTML description's links); GIF pictures are read for
+QR codes (their first frame, `src/engine/gif.js`).
+
 ## 6. Content and lures
 
 | kind | weight | fires when | version |
@@ -260,6 +265,24 @@ Links found in documents, pages and QR codes are judged like the email's own lin
 | `new-storefront` | 0.5 | Link to a shop < 90 days old (shop TLD or shop path) with sale wording, not in Tranco top list | 0.6.237 |
 | `delivery-mismatch` | 0.5 | Delivery wording in a carrier's/store's name from elsewhere, asking a fee or "package you didn't order" | 0.6.237 |
 | `tracking-number-invalid` | 0.5 | UPS/USPS tracking number with wrong check digit | 0.6.237 |
+
+### Tricks the other checks let through (0.6.275, `src/engine/gap-signs.js`)
+
+None counts for mail from inside or a platform's notification. Each one that fires is recorded with the email for the AI's
+next input format (`aiFacts5.gapSigns`); the current model's input is unchanged.
+
+| kind | weight | fires when | version |
+|---|---|---|---|
+| `user-page-lure` | 3 unconfirmed sender; 2 confirmed but first-time, or with no DMARC record and SPF passing | A link to a page anyone can put up (site builders, Pages/Workers/Firebase/Netlify/Vercel, cloud storage, Canva, Notion, Google Sites and Forms, Microsoft Forms, published Google Docs), not the sender's own, with document, sign-in or payment wording; not on a sharing service's own notice (`share-lure` counts that) | 0.6.275 |
+| `high-risk-request` (raised) | 3 (from 1) | The request for money, bank details, payroll or a password comes from a free-mail account and isn't a reply to the reader | 0.6.275 |
+| `sender-pattern-break` | 2 | A sender with standing writes unlike its usual mail (new Reply-To, link site, signing domain or mail service, attachment) and asks for something, links to a page anyone can put up or to a young site | 0.6.275 |
+| `link-carries-reader` | 3 unconfirmed; 1 confirmed | A link holds the reader's address (plain, %-encoded or base64); not a mailing service's tracker, an unsubscribe link, a shared sending service or the confirmed sender's own site | 0.6.275 |
+| `reply-to-personal` | 3 | A company's address with replies going to a free-mail account, and a request (not when `colleague-reply-to` fired) | 0.6.275 |
+| `role-name-outside` | 2 | The sender's name is a department's ("Payroll Department", "IT Help Desk", "Superintendent") or the organization's own, on free mail or an unconfirmed sender | 0.6.275 |
+| `it-notice-outside` | 2 | IT-notice wording (voicemail, fax, mailbox or storage full, password expiring, MFA to set up again, a document shared or waiting for a signature, held messages) from an unconfirmed, first-time or free-mail sender, linking away from its own site | 0.6.275 |
+| `job-scam` | 2; 3 with three of the marks | A job offer with two of: weekly pay, a move to WhatsApp/Telegram/text, a check, gift cards or purchases, a free-mail account | 0.6.275 |
+| `unverified-urgent-ask` | 1 | DMARC missing or failed, urgency, and an account or payment action | 0.6.275 |
+| `qr-code` (lure) | 3 (from 1) | A QR code whose link isn't known to be safe, with sign-in, MFA, password, payroll or document wording, from an unconfirmed or first-time sender | 0.6.275 |
 
 ## 7. Callback ("call this number") scams
 

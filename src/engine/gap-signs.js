@@ -1,0 +1,188 @@
+'use strict';
+// (0.6.275) Signs for tricks the other checks let through, found by measuring the checks on a district's own mail and on
+// published phishing, and by comparing them with what phishing looked like in 2025-2026:
+//   user-page-lure        a link to a page anyone can put up (a site builder, cloud storage, a form service), from a sender
+//                         Gmail didn't confirm or writing for the first time, with document or sign-in wording;
+//   high-risk-request     (raised) money, bank details, payroll or a password asked for from a free-mail account, not
+//                         as a reply to the reader;
+//   sender-pattern-break  a sender with standing writing unlike its usual mail (a new Reply-To, a link site it never used,
+//                         another signing domain) and asking for something or linking to a page anyone can put up: how a
+//                         vendor's or a neighbouring district's account taken over looks;
+//   link-carries-reader   a link with the reader's own address in it (plain, %-encoded or base64): phishing kits fill in
+//                         the sign-in page with it (Tycoon 2FA, EvilProxy). Not a mailing service's tracker, an
+//                         unsubscribe link, nor the confirmed sender's own site;
+//   reply-to-personal     a company's address whose replies go to a free-mail account, with a request;
+//   role-name-outside     "Payroll Department", "IT Help Desk", "Superintendent" or the organization's own name as the
+//                         sender's name on a free-mail account or a sender Gmail didn't confirm;
+//   (0.6.275) it-notice-outside   an IT notice (voicemail, fax, mailbox full, password expiring, MFA to set up again, a
+//                         document shared or waiting for a signature) from outside, linking away from the sender's own site,
+//                         from a sender Gmail couldn't confirm, writing for the first time or on free mail;
+//   job-scam              a job offer with weekly pay, a move to WhatsApp, Telegram or text, or a check to cash (the scams
+//                         sent to students and staff from taken-over school accounts);
+//   unverified-urgent-ask an email Gmail couldn't confirm (DMARC missing or failed) pressing for an account or payment
+//                         action now: 1, enough to tip an email that has something else.
+// Each is recorded for the AI's next input format (aiFacts5.gapSigns): the current model's input is unchanged.
+const ST = require('../standing');
+
+// Sites where anyone can put up a page (src/pipeline.js refuses them as allowed link domains too).
+const OPEN_HOSTING = new Set(['github.io', 'gitlab.io', 'blogspot.com', 'wordpress.com', 'wixsite.com', 'weebly.com', 'squarespace.com', 'square.site',
+    'godaddysites.com', 'webflow.io', 'netlify.app', 'vercel.app', 'herokuapp.com', 'glitch.me', 'onrender.com', 'workers.dev', 'pages.dev', 'web.app',
+    'firebaseapp.com', 'r2.dev', 'notion.site', 'gitbook.io', 'framer.app', 'carrd.co', 'mystrikingly.com', 'jimdosite.com', 'surge.sh', 'replit.app',
+    'repl.co', 'ngrok.io', 'ngrok-free.app', 'trycloudflare.com', 'azurewebsites.net', 'cloudfront.net', 'amplifyapp.com', 'appspot.com', 'blob.core.windows.net',
+    'typeform.com', 'jotform.com', 'formstack.com', 'wufoo.com', 'canva.site', 'my.canva.site', 'linktr.ee', 'ipfs.io', 'dweb.link']);
+// Pages on big platforms anyone can make: Google Sites and Forms, Microsoft Forms, published Google Docs.
+const USER_PAGE_PATHS = [
+    (h, p) => h === 'sites.google.com',
+    (h, p) => h === 'docs.google.com' && /^\/(forms\/|document\/d\/e\/|presentation\/d\/e\/|drawings\/)/.test(p),
+    (h, p) => h === 'forms.gle',
+    (h, p) => h === 'forms.office.com' || h === 'forms.microsoft.com'
+];
+const LURE_WORDS = /\b(sign[ -]?in|log[ -]?in|verify|verification|password|credentials?|(?:view|open|review|access|download)(?:\s+the)?\s+(?:document|file|attachment|invoice|statement|proposal|agreement|contract|message|pdf)|shared (?:a |the )?(?:file|document|folder)|secure (?:message|document|file)|voice ?mail|e-?sign(?:ature)?|docusign|invoice|remittance|payment (?:details|advice)|direct deposit|payroll|w-?2|benefits enrollment|mailbox (?:is )?full|storage (?:is )?full|account (?:will be )?(?:suspended|deactivated|closed))\b/i;
+const ROLE_NAME = /^\s*(?:the\s+)?(?:payroll|human resources|hr|benefits|finance|accounts payable|accounting|it|technology|tech|information technology|help ?desk|service ?desk|it support|tech support)(?:\s+(?:department|dept\.?|office|team|services|support|help ?desk|service ?desk|admin(?:istrator)?|notifications?))*\s*$|^\s*(?:the\s+)?(?:office of the\s+)?superintendent(?:'s office)?\s*$|^\s*(?:district|school)\s+(?:payroll|hr|it|technology|administration|admin)\b/i;
+const IT_NOTICE = /\b(voice ?mail (?:message|received|waiting)|new voice ?mail|missed (?:call|voice ?mail)|(?:incoming|new) fax|fax (?:message|received|document)|mailbox (?:is )?(?:full|almost full|over (?:its )?quota)|storage (?:is )?(?:full|almost full)|(?:over|exceeded) (?:your |the )?(?:storage |mailbox )?quota|password (?:will )?expir(?:es|ing|ed|y)|(?:keep|retain) (?:your |the )?(?:current |same )?password|(?:re-?enroll|re-?register|set up|reset|update)(?: your)? (?:mfa|2fa|two[- ]factor|multi[- ]factor|authenticator)|(?:mfa|2fa|two[- ]factor|multi[- ]factor) (?:will be )?(?:expir|disabled|reset|re-?enroll|update)|shared (?:a |the )?(?:document|file|folder) with you|documents? (?:pending|awaiting|waiting for) (?:your )?(?:signature|review|approval)|(?:pending|undelivered|held|quarantined) (?:messages?|emails?)|release (?:your )?(?:pending |held )?(?:messages?|emails?))\b/i;
+const JOB_WORDS = /\b(job offer|(?:remote|part[- ]time|online|flexible) (?:job|work|position|role|opportunit(?:y|ies))|personal assistant|(?:secret|mystery) shopper|(?:we are |now |currently )?hiring|work from home|position (?:is )?(?:available|open)|job (?:opportunity|opening|position)|(?:earn|pay(?:ing)?|salary of)\s*\$\s?\d{2,4}(?:\.\d\d)?\s*(?:per|a|\/)\s*(?:week|wk|hour|hr|day))\b/i;
+const WEEKLY_PAY = /\$\s?\d{2,4}(?:,\d{3})?(?:\.\d\d)?\s*(?:per|a|\/|each)\s*(?:week|wk)\b|\bweekly (?:pay|salary|wage)/i;
+const OFF_CHANNEL = /\b(whats ?app|telegram|signal app|text (?:me|my cell|my number)|(?:cell|mobile|personal) (?:phone )?(?:number|no\.?)|google voice|reach me (?:at|on))\b/i;
+const CHECK_SCAM = /\b(?:cash(?:ier'?s)? (?:a |the )?che(?:ck|que)|mobile deposit|deposit (?:the |this )?che(?:ck|que)|send (?:you )?a che(?:ck|que)|purchase (?:the |some )?(?:equipment|supplies|gift cards?)|gift cards?|bitcoin|zelle (?:the |me )?)\b/i;
+const URGENT = /\b(urgent(?:ly)?|immediately|within (?:24|48|12) hours|act now|right away|as soon as possible|asap|final (?:notice|warning|reminder)|(?:expires?|expiring|suspended|deactivated|terminated|locked) (?:today|soon|now|within)|last (?:chance|warning)|failure to (?:comply|respond|act))\b/i;
+const ACCOUNT_ASK = /\b((?:verify|confirm|update|validate|re-?activate|unlock|restore) (?:your |the )?(?:account|payment|billing|password|credentials|information|details|email|mailbox|identity)|payment (?:is )?(?:overdue|past due|failed|declined)|invoice (?:is )?(?:overdue|past due)|(?:account|mailbox) (?:has been |will be )?(?:suspended|locked|disabled|deactivated|terminated))\b/i;
+const UNSUBSCRIBE_PATH = /unsub|opt-?out|optout|preferences|manage[-_]?(?:subscription|email|preferences)|email-?settings|subscription/i;
+
+const regOf = (E, h) => { const x = String(h || '').toLowerCase().replace(/\.$/, ''); try { return E.registrableDomain(x) || x; } catch (e) { return x; } };
+const urlOf = (u) => { try { return new URL(u); } catch (e) { return null; } };
+const domOf = (a) => String(a || '').toLowerCase().split('@').pop();
+const ownLink = (j) => j && !j.hidden && !j.quoted && !j.mention;
+
+// The page anyone can put up a link goes to (its host), or ''.
+function userPageOf(E, url) {
+    const u = urlOf(url);
+    if (!u || !/^https?:$/.test(u.protocol)) return '';
+    const h = u.hostname.toLowerCase(), reg = regOf(E, h);
+    if (OPEN_HOSTING.has(h) || OPEN_HOSTING.has(reg)) return h;
+    if (USER_PAGE_PATHS.some(f => f(h, u.pathname))) return h;
+    try { if (E.cloudStoragePage(u.href)) return h; } catch (e) { /* not one */ }
+    return '';
+}
+
+// Whether a link's address holds the reader's address (plain, %-encoded, base64 in any of its three alignments).
+function carriesAddress(url, address) {
+    const a = String(address || '').toLowerCase();
+    if (!a || !a.includes('@')) return false;
+    let s = String(url || '');
+    for (let i = 0; i < 2; i++) { try { const d = decodeURIComponent(s); if (d === s) break; s = d; } catch (e) { break; } }
+    if (s.toLowerCase().includes(a)) return true;
+    // base64 (and base64url) of the address, wherever it starts: the middle of each alignment's encoding is stable.
+    for (let k = 0; k < 3; k++) {
+        const enc = Buffer.from('xx'.slice(0, k) + a).toString('base64').replace(/=+$/, '');
+        const mid = enc.slice(k ? 4 : 0, enc.length - 4);
+        if (mid.length < 8) continue;
+        const url64 = mid.replace(/\+/g, '-').replace(/\//g, '_');
+        if (s.includes(mid) || s.includes(url64)) return true;
+    }
+    return false;
+}
+
+// o: { ctx, inside, verified, relay, bodyText, subject, signals (to adjust), impersonator (RegExp) }. Returns signs to add.
+function gapSigns(E, facts, judged, o) {
+    const { ctx = {}, inside, verified, relay, bodyText = '', subject = '', attachmentText = '', signals = [], impersonator = null } = o;
+    if (inside || relay) return [];
+    const out = [];
+    const sender = String(facts.senderAddress || '').toLowerCase();
+    const senderReg = regOf(E, domOf(sender));
+    const personal = (() => { try { return E.isPersonalMailDomain(domOf(sender)); } catch (e) { return false; } })();
+    const text = `${subject}\n${bodyText}\n${String(attachmentText).slice(0, 4000)}`;
+    const realReply = !!(facts.inReplyTo || (facts.references || []).length) && !(ctx.threadSize === 1);
+    const asks = signals.some(x => x && x.kind === 'high-risk-request') || (impersonator ? impersonator.test(text) : false);
+    const links = (judged || []).filter(ownLink);
+
+    // user-page-lure
+    const pages = [...new Set(links.map(j => userPageOf(E, j.finalUrl || j.url) || userPageOf(E, j.url)).filter(h => h && regOf(E, h) !== senderReg))];
+    const fresh = !verified || !!ctx.firstTime;
+    const lureWords = LURE_WORDS.test(text) || links.some(j => LURE_WORDS.test(String(j.text || '')));
+    // A sharing service's own notice (share-lure) already counts the shared page: the same trick isn't counted twice.
+    const shareNotice = signals.some(x => x && x.kind === 'share-lure');
+    if (pages.length && fresh && lureWords && !shareNotice) {
+        // A sender with no DMARC record whose mail server SPF confirmed (some school districts publish none): 2, as for a
+        // confirmed first-time sender; a failed or missing check otherwise: 3.
+        const a = facts.auth || {};
+        const spfOnly = !verified && (!a.dmarc || a.dmarc === 'none') && a.spf === 'pass';
+        out.push({ weight: verified || spfOnly ? 2 : 3, kind: 'user-page-lure', text: `It links to a page anyone can put up (${pages.slice(0, 2).join(', ')}) and talks about ${/password|sign[ -]?in|log[ -]?in|verify|credential/i.test(text) ? 'signing in' : 'a document or a payment'}, from ${verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}: how phishing pages are hosted, out of reach of the lists of bad sites.` });
+    }
+
+    // high-risk-request from a free-mail account, not a reply: raised from 1 to 3
+    if (personal && !realReply) {
+        for (let i = 0; i < signals.length; i++) {
+            const x = signals[i];
+            if (x && x.kind === 'high-risk-request' && x.weight < 3) {
+                signals[i] = Object.assign({}, x, { weight: 3, raisedFrom: x.weight, text: `${x.text} It comes from a free-mail account and doesn't answer anything the reader wrote, as payroll, gift-card and bank-change fraud does.` });
+            }
+        }
+    }
+
+    // sender-pattern-break
+    if (verified && ctx.standingDoc && !personal) {
+        const linkUrls = [...new Set(links.flatMap(j => [j.url, j.finalUrl]).filter(Boolean))];
+        let s = null;
+        try { s = ST.standingFor(ctx.standingDoc, ST.profileOf(E, facts, { linkUrls }), typeof ctx.now === 'number' ? ctx.now : Date.now()); } catch (e) { s = null; }
+        const young = signals.some(x => x && /^young-link/.test(String(x.kind || '')) && x.weight > 0);
+        if (s && s.kind && s.breaks && s.breaks.length && (asks || pages.length || young)) {
+            const words = { dkim: 'another signing domain', via: 'another mail service', reply: 'a new Reply-To', links: 'links to a site it hasn\'t used', attach: 'an attachment it doesn\'t usually send' };
+            out.push({ weight: 2, kind: 'sender-pattern-break', text: `A sender that mails you regularly, but this email differs from its usual mail (${s.breaks.map(b => words[b]).filter(Boolean).join(', ')}) and ${asks ? 'asks for something' : pages.length ? 'links to a page anyone can put up' : 'links to a new site'}: how a vendor's account taken over looks.` });
+        }
+    }
+
+    // link-carries-reader
+    const reader = String(ctx.mailbox || '').toLowerCase();
+    if (reader) {
+        const hit = links.find(j => {
+            const u = String(j.url || '');
+            const host = (urlOf(u) || {}).hostname || '';
+            if (!host) return false;
+            try { if (E.emailTrackerProvider(u)) return false; } catch (e) { /* no */ }
+            if (verified && regOf(E, host) === senderReg) return false;
+            if (ST.sharedSending(regOf(E, host))) return false;
+            if (UNSUBSCRIBE_PATH.test(u)) return false;
+            return carriesAddress(u, reader) || (j.finalUrl && carriesAddress(j.finalUrl, reader));
+        });
+        if (hit) {
+            const host = ((urlOf(hit.url) || {}).hostname || '').toLowerCase();
+            out.push({ weight: verified ? 1 : 3, kind: 'link-carries-reader', text: `A link (to ${host}) carries the reader's own email address${verified ? '' : ', from a sender Gmail couldn\'t confirm'}: phishing kits use it to fill in a fake sign-in page.` });
+        }
+    }
+
+    // reply-to-personal
+    if (!personal && sender) {
+        const pr = (facts.replyTo || []).map(a => String(a || '').toLowerCase()).find(a => a && a !== sender && (() => { try { return E.isPersonalMailDomain(domOf(a)); } catch (e) { return false; } })());
+        if (pr && asks && !signals.some(x => x && x.kind === 'colleague-reply-to')) {
+            out.push({ weight: 3, kind: 'reply-to-personal', text: `It comes from ${domOf(sender)}, but replies go to a free-mail account (${domOf(pr)}), and it asks for something: a real company answers from its own address.` });
+        }
+    }
+
+    // role-name-outside
+    const name = String(facts.senderName || '').replace(/["']/g, '').trim();
+    const orgNames = (ctx.orgDomains || []).map(d => String(d).toLowerCase().split('.')[0].replace(/[-_]+/g, ' ')).filter(n => n.length >= 5);
+    const lower = name.toLowerCase().replace(/[-_]+/g, ' ');
+    const claimsOrg = orgNames.some(n => lower.includes(n));
+    if (name && (personal || !verified) && (ROLE_NAME.test(name) || claimsOrg)) {
+        out.push({ weight: 2, kind: 'role-name-outside', text: `The sender calls itself "${name.slice(0, 60)}"${claimsOrg ? ', your organization\'s name,' : ', a department\'s name,'} but writes from ${personal ? 'a free-mail account' : 'an address Gmail couldn\'t confirm'}: your own departments write from your domain.` });
+    }
+    // (0.6.275) it-notice-outside
+    const offSite = links.some(j => { const h = (urlOf(j.finalUrl || j.url) || {}).hostname; return h && regOf(E, h) !== senderReg; });
+    if (IT_NOTICE.test(text) && offSite && (!verified || personal || !!ctx.firstTime)) {
+        out.push({ weight: 2, kind: 'it-notice-outside', text: `It is written as an IT notice (${(IT_NOTICE.exec(text) || [''])[0].slice(0, 40)}) but comes from outside, from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}, and links elsewhere: your own IT and Google send these from their own addresses.` });
+    }
+    // (0.6.275) job-scam
+    const job = JOB_WORDS.test(text) || WEEKLY_PAY.test(text);
+    const jobHow = [WEEKLY_PAY.test(text) && 'weekly pay', OFF_CHANNEL.test(text) && 'a move to WhatsApp, Telegram or text', CHECK_SCAM.test(text) && 'a check, gift cards or purchases', personal && 'a free-mail account'].filter(Boolean);
+    if (job && jobHow.length >= 2 && (personal || !verified || !!ctx.firstTime || OFF_CHANNEL.test(text))) {
+        out.push({ weight: jobHow.length >= 3 ? 3 : 2, kind: 'job-scam', text: `It offers a job with ${jobHow.join(', ')}: the job and check scam sent to students and staff, often from taken-over school accounts.` });
+    }
+    // (0.6.275) unverified-urgent-ask
+    const dm = facts.auth && facts.auth.dmarc;
+    if (dm !== 'pass' && URGENT.test(text) && ACCOUNT_ASK.test(text)) {
+        out.push({ weight: 1, kind: 'unverified-urgent-ask', text: `Gmail couldn't confirm the sender (DMARC ${dm || 'missing'}), and it presses for an account or payment action now: genuine notices rarely do both.` });
+    }
+    return out;
+}
+
+module.exports = { gapSigns, userPageOf, carriesAddress, OPEN_HOSTING, LURE_WORDS, ROLE_NAME, IT_NOTICE, JOB_WORDS, URGENT, ACCOUNT_ASK };

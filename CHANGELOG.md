@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.275: tricks the other checks let through (pages anyone can put up, the reader's address in a link, job offers…)
+
+Judges differently: **checks level 162**. No new permission (install level 15).
+
+Found by measuring the checks on a district's mailbox (locally, never committed) and on published phishing, and by
+comparing them with what phishing looked like in 2025-2026. New signs (`src/engine/gap-signs.js`), none for mail from
+inside or a platform's own notification:
+
+- **`user-page-lure`** (3; 2 from a confirmed first-time sender or one with no DMARC record and SPF passing): a link to a
+  page anyone can put up (site builders, Pages/Workers/Netlify/Vercel/Firebase, cloud storage, Canva, Notion, Google Sites
+  and Forms, Microsoft Forms, published Google Docs) with sign-in, document or payment wording. Not on a sharing service's
+  own notice, which `share-lure` already counts.
+- **`link-carries-reader`** (3; 1 confirmed): the link holds the reader's address, plain, %-encoded or base64, so the page
+  greets them by name. Not a mailing service's tracker, an unsubscribe link or the confirmed sender's own site.
+- **`reply-to-personal`** (3): a company's address whose replies go to a free-mail account, with a request.
+- **`high-risk-request`** raised from 1 to 3 when a request for money, bank details, payroll or a password comes from a
+  free-mail account and isn't a reply.
+- **`sender-pattern-break`** (2): a sender with standing writes unlike its usual mail (new Reply-To, link site, signing
+  domain, mail service, attachment) and asks for something or links to a page anyone can put up or a young site.
+- **`role-name-outside`** (2): a department's or the organization's name on free mail or an unconfirmed sender.
+- **`it-notice-outside`** (2): voicemail, fax, mailbox-full, password-expiry or MFA wording from an unconfirmed, first-time
+  or free-mail sender, linking off its own site.
+- **`job-scam`** (2; 3 with three marks): a job offer with weekly pay, a move to WhatsApp/Telegram/text, a check, gift cards
+  or a free-mail account.
+- **`unverified-urgent-ask`** (1): DMARC missing or failed, urgency and an account or payment action.
+- **QR codes:** an unknown link in a QR code with sign-in, MFA, payroll or document wording, from an unconfirmed or
+  first-time sender, counts 3 (was 1).
+- **Attachments:** calendar invitations (`.ics`) are read (their text and links judged like the email's); GIF pictures are
+  read for QR codes (`src/engine/gif.js`); a file name with an invisible direction mark counts 4 (`rtlo-filename`); an SVG
+  with a `javascript:` or `data:` link is active content.
+- **For the AI:** which of these fired is recorded with the email (`aiFacts5.gapSigns`) for the next model's input; the
+  current model's input is unchanged.
+- Measured with the rules alone on rebuilt emails: published real-world phishing suspicious 39.3% → 43.1%, moved 25.5% →
+  28.2%; the new signs fired on none of 1,434 genuine emails. On the district's 37,877 outside emails they fire about 30
+  times, mostly on phishing and simulated phishing.
+- New: `test/gap-signs-0.6.275.test.js`, `test/scams-qr-0.6.275.test.js`.
+
 ## 0.6.274: fewer false alarms (Zoom, help-desk replies, mailing lists, empty links, Google's quarantine notice)
 
 Judges differently: **checks level 161**. No new permission (install level 15).

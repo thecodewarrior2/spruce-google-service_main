@@ -45,6 +45,13 @@ instead of 3, and the sign says so. Anyone sending in its name from elsewhere st
 fixes its DMARC (mail through that service passes), makes it stricter or removes it, after 60 days without such an email,
 or when an admin answers Phishing on one of its emails.
 
+(0.6.275) **Tricks the other checks let through:** measured on a district's mailbox and on published phishing, the checks
+missed phishing that links to a page anyone can put up (a site builder, cloud storage, a form service) with sign-in or
+document wording, carries the reader's own address in its link, sends replies to a free-mail account, puts a department's
+name ("Payroll Department") on a personal account, or reads like an IT notice or a job offer from outside. Each now counts
+2 or 3 (see SIGNALS.md), never for mail from inside or a platform's own notification. Which of them fired is recorded for
+the AI's next input format; the current model's input is unchanged.
+
 ## What the rule checks look at
 
 Each check that finds something adds points, and the email's total decides as shown on the map. A few signs need

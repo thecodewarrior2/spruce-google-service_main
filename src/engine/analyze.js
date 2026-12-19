@@ -357,12 +357,17 @@ function qrCodeSign(E, qrs, judged, o = {}) {
     if (bad) return { weight: 1, text: `It has ${codes}, whose link (to ${bad.h}) is dangerous: a QR code hides its link from the reader until a phone opens it.` };
     const unk = r.find(x => x.state === 'unknown');
     if (unk && unk.form) return { weight: 1, text: `It has ${codes}, whose link leads to a Google Form (${unk.h}): ${unk.why}, so it isn't known to be safe. A QR code hides its link from the reader until a phone opens it.` };
+    // (0.6.275) With sign-in, MFA, password, payroll or document wording, from a sender Gmail couldn't confirm or writing for the
+    // first time: 3 (the quishing lure: "scan to re-enable two-factor authentication").
+    if (unk && o.lure && o.fresh) return { weight: 3, qrLure: true, text: `It has ${codes}, whose link leads to ${unk.h || 'a site'}${unk.why ? ` (${unk.why})` : ''}, not known to be safe, and asks the reader to sign in, verify an account or open a document, from ${o.verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}: the QR-code phishing lure, which hides its link from the computer and sends the reader to a phone.` };
     if (unk) return { weight: 1, text: `It has ${codes}, whose link leads to ${unk.h || 'a site'}${unk.why ? ` (${unk.why})` : ''}, not known to be safe: a QR code hides its link from the reader until a phone opens it.` };
     const hosts = [...new Set(r.map(x => `${x.h} (${x.why})`))].slice(0, 2).join('; ');
     return { weight: 0, text: `It has ${codes}, whose link${r.length === 1 ? ' leads' : 's lead'} to ${hosts}: known to be safe, not counted.` };
 }
 // (0.6.227) The Google Forms the links lead to, read at once (at most 2 an email): Map(url → { asks }). (0.6.229) Every link and
 // written web address, not only a QR code's: a QR code's first, then the email's own links, then the rest.
+// (0.6.275) The wording of a QR-code lure.
+const QR_LURE_WORDS = /\b(two[- ]factor|2fa|mfa|multi[- ]factor|authenticat(?:e|or|ion)|sign[ -]?in|log[ -]?in|password|verify|verification|re-?activate|re-?enable|account (?:will be )?(?:suspended|locked|disabled|deactivated)|payroll|direct deposit|w-?2|benefits|voice ?mail|shared (?:a |the )?(?:file|document)|(?:view|open|review|access) (?:the )?(?:document|file|invoice|message))\b/i;
 const isFormUrl = (u) => /^https:\/\/(forms\.gle\/|docs\.google\.com\/forms\/)/i.test(String(u || ''));
 async function readForms(judged, landing) {
     const out = new Map(), jobs = [];
@@ -747,7 +752,8 @@ async function analyzeOnce(facts, ctx = {}) {
     const tranco = ctx.trusted || !ctx.intel || !ctx.intel.tranco ? null : await ctx.intel.tranco.lookupFn().catch(() => null);
     const qrForms = await qrFormsP;
     // (0.6.227) The QR code sign, now that its links are judged: counted only when where a link leads isn't known to be safe.
-    for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms, formsOn }), s));
+    for (const s of att.signals) if (s.kind === 'qr-code') Object.assign(s, safeQr(() => qrCodeSign(E, att.qrs, judged, { orgDomains: ctx.orgDomains || [], allowLinkDomains: ctx.allowLinkDomains || [], senderDomain, verified, forms: qrForms, formsOn,
+        lure: QR_LURE_WORDS.test(`${facts.subject}\n${bodyText}\n${String(att.attachmentText || '').slice(0, 4000)}`), fresh: !inside && (!verified || !!ctx.firstTime) }), s));
     const mailRecords = await mailRecordsP;
     const allText = `${facts.subject}\n${bodyText}\n${facts.hiddenText}`;
     // (0.6.220) The keyword rules read the text with invisible characters taken out and words mixing alphabets folded to
@@ -920,6 +926,9 @@ async function analyzeOnce(facts, ctx = {}) {
     safe(() => require('./phones').phoneContext(signals, { subject: facts.subject, bodyText, attachmentText: att.attachmentText || '', pictureText: att.pictureText || '',
         known: ctx.knownPhones || null, reported: ctx.reportedPhone || null, learned: ctx.learnedPhones || null, verified,
         senderDomain: ctx.learnedPhones ? require('../standing').senderDomain(E, facts, ctx.orgDomains || []) : null }));
+    // (0.6.275) Signs for tricks the other checks let through (src/engine/gap-signs.js); raises a free-mail account's request.
+    const gapSigns = safe(() => require('./gap-signs').gapSigns(E, facts, judged, { ctx, inside, verified, relay, bodyText: kwBody, subject: kwSubject, attachmentText: att.attachmentText || '', signals, impersonator: IMPERSONATOR_RE }));
+    signals.push(...gapSigns);
     const spam = safeOne(() => signsNeedingCompany(signals, facts, inside, { verified, senderAge: net.senderAge }));
     const base = { status: ctx.trusted ? 'trusted' : 'clean', reasons: [], move: false };
     const verdict = E.applyEmailSignals(base, signals) || base;
@@ -1100,7 +1109,9 @@ async function analyzeOnce(facts, ctx = {}) {
             history: require('../context-facts').historyRecordOf(historyRecord, { inside, verified: !!(facts.auth && facts.auth.dmarc === 'pass') }),
             selfName: inside || relay ? null : signals.some(x => x && x.kind === 'self-personal'),
             // (0.6.273) The sender's usual DMARC failure: true (matched, counted lightly), false (this kind of failure, no habit yet)
-            dmarcUsual: dmarcSetup ? !!dmarcHabit : null })),
+            dmarcUsual: dmarcSetup ? !!dmarcHabit : null,
+            // (0.6.275) The newer signs that fired, by kind (with the raised free-mail request), for the next format
+            gapSigns: [...new Set(signals.filter(x => x && x.weight > 0 && (GAP_KINDS.has(x.kind) || x.qrLure || (x.kind === 'high-risk-request' && x.raisedFrom !== undefined))).map(x => x.qrLure ? 'qr-lure' : x.kind === 'high-risk-request' ? 'free-mail-request' : x.kind))].sort() })),
         // (0.6.162) The sender's mail records as looked up (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
         mailRecords: mailRecords ? safeOne(() => require('../intel/mailrecords').cleanMailRecords(mailRecords)) : null,
         inside,
@@ -1440,6 +1451,9 @@ function hiddenDecoyLinkSigns(E, judged, facts = {}, verified = false) {
 // comes from a long-held domain that passes the sender check; the email is then left alone, saying why.
 const NEEDS_COMPANY = new Set(['hidden-filler', 'colleague-copied-lookalike', 'colleague-copied-outside']);
 const CONTEXT_ONLY = new Set(['outside-org', 'first-time']);
+// (0.6.275) The signs recorded for the AI's next input format (aiFacts5.gapSigns).
+const GAP_KINDS = new Set(['user-page-lure', 'sender-pattern-break', 'link-carries-reader', 'reply-to-personal', 'role-name-outside', 'rtlo-filename', 'calendar-links',
+    'it-notice-outside', 'job-scam', 'unverified-urgent-ask', 'qr-lure']);
 const ALONE_NOTE = ' Alone it isn\'t counted: nothing else in the email is suspicious.';
 const ESTABLISHED_SENDER_DAYS = 365;
 const ESTABLISHED_NOTE = ' Not moved as spam either: Gmail verified the sender, and its domain is more than a year old (newsletters do this too).';

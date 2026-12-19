@@ -220,7 +220,8 @@ test('the API: the demo shows a proposal, kept in state for a day, worked out ag
         assert.equal(p.enough, true, p.why);
         assert.ok(p.phishing >= 30 && p.safe >= 30);
         assert.ok(p.signs.length >= 3);
-        assert.ok(p.signs.some(s => s.key === 'high-risk-request'), 'a 1-point sign, from the cache\'s answered signs');
+        // (0.6.275) high-risk-request has two levels (1, or 3 from free mail), so its key names the level, as dangerous-links@5.
+        assert.ok(p.signs.some(s => /^high-risk-request(@1)?$/.test(s.key)), 'a 1-point sign, from the cache\'s answered signs');
         assert.ok(p.left.spam >= 1, 'spam answers are counted, not fitted');
         const kept = await store.getState('weightsProposal');
         assert.equal(kept.at, p.at, 'kept in state');

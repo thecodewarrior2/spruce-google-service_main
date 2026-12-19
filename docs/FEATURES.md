@@ -68,6 +68,9 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
   answered together.
 - **A company's usual DMARC failure** (watch-only DMARC, sent through its mail service) is learned from its clean mail and
   counts lightly; it resets when the company fixes, tightens or removes its DMARC.
+- **Tricks the other checks let through** (0.6.275): phishing pages on sites anyone can put up, links carrying the reader's
+  address, replies sent to a free-mail account, a department's name on a personal account, IT notices and job offers from
+  outside, QR codes with sign-in wording, calendar invitations and GIF pictures read like other attachments.
 - **Answers teach the service**: a Safe answer remembers identical and near copies, gives the sender standing, and learns a
   company's toll-free number; a Spam answer can add the sender to Spam senders; Phishing moves the email out of the Inbox in
   enforce mode.

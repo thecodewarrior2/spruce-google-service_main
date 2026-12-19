@@ -363,11 +363,7 @@ const sameSetting = (a, b) => (Array.isArray(a) || Array.isArray(b) ? asList(a).
 // behind them), and suffixes under which anyone registers (co.uk). The big brands' own domains (google.com) and
 // personal mail services are never listed whole anyway (feeds.js sanitize), and cloud-storage hosts only page by
 // page (vendor/spruce/shared.js cloudStoragePage). This guards what an admin types; it judges no email.
-const OPEN_HOSTING = new Set(['github.io', 'gitlab.io', 'blogspot.com', 'wordpress.com', 'wixsite.com', 'weebly.com', 'squarespace.com', 'square.site',
-    'godaddysites.com', 'webflow.io', 'netlify.app', 'vercel.app', 'herokuapp.com', 'glitch.me', 'onrender.com', 'workers.dev', 'pages.dev', 'web.app',
-    'firebaseapp.com', 'r2.dev', 'notion.site', 'gitbook.io', 'framer.app', 'carrd.co', 'mystrikingly.com', 'jimdosite.com', 'surge.sh', 'replit.app',
-    'repl.co', 'ngrok.io', 'ngrok-free.app', 'trycloudflare.com', 'azurewebsites.net', 'cloudfront.net', 'amplifyapp.com', 'appspot.com', 'blob.core.windows.net',
-    'typeform.com', 'jotform.com', 'formstack.com', 'wufoo.com', 'canva.site', 'my.canva.site', 'linktr.ee', 'ipfs.io', 'dweb.link']);
+const OPEN_HOSTING = require('./engine/gap-signs').OPEN_HOSTING;   // (0.6.275) kept with the user-page-lure sign
 function linkDomainRefused(x, E) {
     const reg = E.registrableDomain(x) || x;
     if (OPEN_HOSTING.has(x) || OPEN_HOSTING.has(reg)) return x === reg || OPEN_HOSTING.has(x) ? `${x} hosts other people's sites: a phishing page there is listed by its own address, and allowing ${x} would hide all of them.`

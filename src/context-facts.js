@@ -222,7 +222,7 @@ const ROUTE_KINDS = ['route-unrelated-server', 'route-resent-copy', 'route-old-s
 //                 not looked up (mail from inside, Trusted senders) or the lookup failed.
 const LANDING_FACTS = 3, LINK_SITES = 5;
 const NO_TRAINING_LISTS = /URLhaus|ThreatFox|abuse\.ch|Spamhaus|Lumu/i;
-function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false, senderMx = null, history = null, selfName = null, dmarcUsual = null } = {}) {
+function facts5Of({ landing = null, signals = [], routeServer = null, routeFound = [], inside = false, senderMx = null, history = null, selfName = null, dmarcUsual = null, gapSigns = null } = {}) {
     const kinds = new Set((signals || []).map(s => s && s.kind).filter(Boolean));
     const found = Array.isArray(routeFound) ? routeFound : [];
     return cleanFacts5({
@@ -233,7 +233,7 @@ function facts5Of({ landing = null, signals = [], routeServer = null, routeFound
         },
         linkSitesNew: null,
         senderMx: inside || typeof senderMx !== 'boolean' ? null : senderMx,
-        history, selfName, dmarcUsual
+        history, selfName, dmarcUsual, gapSigns
     });
 }
 // Only the known keys, each of its kind. forExport: as the retraining export gives them (sites and hosts with the organization's
@@ -265,7 +265,9 @@ function cleanFacts5(x, { forExport = false, mapHost = (h) => h } = {}) {
         // own (a verified personal account under the reader's name: analyze.js self-personal; null when not looked at).
         history: cleanHistoryRecord(x.history), selfName: typeof x.selfName === 'boolean' ? x.selfName : null,
         // (0.6.273) The sender's usual DMARC failure (src/standing.js): true, false, or null (not that kind of failure).
-        dmarcUsual: typeof x.dmarcUsual === 'boolean' ? x.dmarcUsual : null };
+        dmarcUsual: typeof x.dmarcUsual === 'boolean' ? x.dmarcUsual : null,
+        // (0.6.275) The newer rule signs that fired, by kind (src/engine/gap-signs.js and others), or null when none.
+        gapSigns: Array.isArray(x.gapSigns) && x.gapSigns.length ? x.gapSigns.filter(k => typeof k === 'string' && /^[a-z-]{3,40}$/.test(k)).slice(0, 12) : null };
 }
 
 module.exports = { CATEGORIES, categoryOf, unsubscribeOf, mailerOf, historyOf, threadOf, arrivalFacts, checkFacts, cleanContext, facts5Of, cleanFacts5, historyRecordOf, cleanHistoryRecord, HISTORY_MISSING, LANDING_FACTS, LINK_SITES };
