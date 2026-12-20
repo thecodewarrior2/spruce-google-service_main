@@ -266,7 +266,9 @@ function detectLinkProblem(visibleText, originalUrl, finalUrl, trackerDomains, f
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) {
         return 'link points to a raw IP address instead of a domain name';
     }
-    { const la = lookalikeOf(host); if (la) return `look-alike domain: ${host} ${la}`; }   // imitates a well-known brand
+    // imitates a well-known brand. (0.6.278) facts.lookalikeOk(host): the service's allowed link domains (an admin's, or added
+    // by Mark safe on an email flagged for this look-alike): not a look-alike there; the other link checks still apply.
+    { const la = lookalikeOf(host); if (la && !(facts && typeof facts.lookalikeOk === 'function' && facts.lookalikeOk(host))) return `look-alike domain: ${host} ${la}`; }
     { const sr = signInRedirectProblem(finalUrl); if (sr) return sr; }
     if (host.split('.').some(label => label.startsWith('xn--'))) {
         return 'link uses an internationalized (punycode) domain that can imitate a trusted site';
@@ -513,7 +515,9 @@ const PROTECTED_BRANDS = ['paypal.com', 'microsoft.com', 'office.com', 'office36
 // (0.6.54) A protected brand's other real domains, whose names the checks would otherwise read as the brand's look-alike:
 // T-Mobile mails and links from t-mobile.com (tmobile.com, without the hyphen, is its too), and hyphens are ignored when
 // names are compared. The real thing, like the brands above; never compared as brands themselves.
-const BRAND_OWN_DOMAINS = ['t-mobile.com'];
+// (0.6.278) Walmart's wal-mart.com (its older name, still its own and still in its mail): "wal-mart" read without the
+// hyphen is "walmart", and was called a look-alike of walmart.com.
+const BRAND_OWN_DOMAINS = ['t-mobile.com', 'wal-mart.com'];
 // Closed ".brand" top-level domains, each run by the brand itself (IANA's root zone database, checked
 // November 2026): only the brand registers names under them, so nothing there imitates anyone. Microsoft
 // 365 uses cloud.microsoft for Forms, Bookings, Teams and Outlook, which read as "cloud" one letter from
@@ -613,7 +617,8 @@ function lookalikeOf(host) {
         const bl = brand.split('.')[0];
         if (host.startsWith(brand + '.')) return `starts with "${brand}" but is really ${reg}`;
         if (bl.length < 4) continue;
-        if (uLabel !== bl && skeleton === bl) return `imitates ${brand} with look-alike characters`;
+        // (0.6.278) A name that differs only by hyphens ("pay-pal") is said as such: a hyphen isn't a look-alike character.
+        if (uLabel !== bl && skeleton === bl) return uLabel.replace(/-/g, '') === bl ? `is ${brand}'s name with a hyphen added` : `imitates ${brand} with look-alike characters`;
         if (bl.length >= 6 && label !== bl && !(NOT_BRAND_TYPOS[bl] && NOT_BRAND_TYPOS[bl].has(label)) && editDistanceAtMost1(label, bl)) return `is one letter away from ${brand}`;
         if (tokens.length > 1 && tokenSkeletons.some((k, i) => k === bl && tokens[i] !== bl)) return `imitates ${brand} with look-alike characters`;
         if (tokens.length > 1 && tokens.includes(bl) && tokens.some(t => CREDENTIAL_WORDS.has(t))) return `uses the name "${bl}" but isn't ${brand}`;

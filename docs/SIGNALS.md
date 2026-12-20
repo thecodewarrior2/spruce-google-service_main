@@ -181,7 +181,8 @@ Link reasons that make a link dangerous/caution (feed `dangerous-links`; `judgeL
 danger — `javascript:` (not one that does nothing: `javascript:void(0)`, `javascript:;`, 0.6.274)/`vbscript:`/`data:`/`file:` scheme; OS-program schemes that fetch/run files (`search-ms`, `ms-msdt`,
 `ms-officecmd`, Office `ms-*`, `smb`, `ldap`… analyze.js.6.177); user/password prefix pretending to be a site or
 brand (0.6.224); brand look-alike domain (starts with brand, look-alike characters, one letter away, brand + credential
-word); sign-in redirect to another brand; text shows a protected brand's address but goes elsewhere; network findings
+word; a brand's own other domains such as t-mobile.com and wal-mart.com never; 0.6.278: not for an allowed link domain, which
+a Safe answer on a look-alike link adds); sign-in redirect to another brand; text shows a protected brand's address but goes elsewhere; network findings
 (Cloudflare unsafe, Safe Browsing, phishing lists, Spamhaus DBL danger, SSL-blacklist certificate, botnet C2 address).
 caution — raw IP, punycode, text shows another site, unproven company name under another ending, single-company ending,
 cloud-storage/user page, a decoder-only destination claim, community-report listing, other non-web schemes.

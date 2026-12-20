@@ -890,7 +890,7 @@ class Service {
             const added = now.filter(x => !was.includes(x)), removed = was.filter(x => !now.includes(x));
             const part = (verb, l) => (l.length ? `${verb} ${l.length > 10 ? `${l.length} entries` : l.join(', ')}` : '');
             const changes = [part('added', added), part('removed', removed)].filter(Boolean).join('; ');
-            if (key === 'allowLinkDomains') return `${by} changed the allowed link domains on the dashboard (${how}): ${changes}. A phishing list's listing of their whole domain no longer flags links to them, in anyone's mail (a listing of the exact page or of another of their subdomains still does; the other link checks still apply).`;
+            if (key === 'allowLinkDomains') return `${by} changed the allowed link domains on the dashboard (${how}): ${changes}. A phishing list's listing of their whole domain no longer flags links to them, nor are they called a brand's look-alike, in anyone's mail (a listing of the exact page or of another of their subdomains still does; the other link checks still apply).`;
             return `${by} changed Trusted senders (${key === 'allowDomains' ? 'domains' : 'addresses'}) on the dashboard (${how}): ${changes}. Mail from them is never moved when Gmail's DMARC check passes for it.`;
         };
         const text = LIST_KEYS.includes(key) ? listChange()
@@ -1511,6 +1511,51 @@ class Service {
     // mail signed with that name isn't counted as posing as a colleague; another name still is. At most STAFF_SENDER_NAMES
     // names an account. An allowance from before 0.6.221 (no names) covers every name and is left as it is.
     // Returns { address, name, created } when something was added, else null.
+    // (0.6.278) Mark safe on an email one of whose links was called a brand's look-alike (wal-mart.com, Walmart's own): that
+    // link's domain goes on the allowed link domains (Settings → Sender lists), where the look-alike check passes it over in
+    // everyone's mail from now on (the other link checks still apply). An admin's answer only (not a moderator's, nor one the
+    // service gave itself); never the organization's own domains or a domain the list refuses (linkDomainRefused). Undo takes
+    // off what it added. Returns the domains added.
+    // One at a time (a bulk answer marks ten at once): each reads the list the one before wrote.
+    allowLookalikeLinks(rec, by) { return this.linksInTurn(() => this.allowLookalikeLinks0(rec, by)); }
+    unallowLookalikeLinks(domains, by) { return this.linksInTurn(() => this.unallowLookalikeLinks0(domains, by)); }
+    linksInTurn(fn) { const p = (this._linksTurn || Promise.resolve()).then(fn, fn); this._linksTurn = p.catch(() => {}); return p; }
+    async allowLookalikeLinks0(rec, by) {
+        const E = spruce.load();
+        const found = new Set();
+        for (const l of rec.links || []) {
+            const m = /^look-alike domain: (\S+) /.exec(String((l && l.reason) || ''));
+            if (!m) continue;
+            const host = m[1].toLowerCase().replace(/\.+$/, '');
+            const reg = E.registrableDomain(host) || host;
+            if (reg && DOMAIN_RE.test(reg)) found.add(reg);
+        }
+        if (!found.size) return [];
+        await this.refreshPolicy({ force: true });
+        const before = asList(this.cfg.allowLinkDomains || []);
+        const have = require('./link-sites').linkSiteDomains(before);
+        const org = (this.cfg.orgDomains || []).map(d => String(d).toLowerCase());
+        const add = [...found].filter(d => !have.some(h => d === h || d.endsWith(`.${h}`))
+            && !org.some(o => d === o || d.endsWith(`.${o}`) || o.endsWith(`.${d}`)) && !linkDomainRefused(d, E)).slice(0, 5);
+        if (!add.length || before.length + add.length > MAX_ALLOWED) return [];
+        const value = before.concat(add);
+        const row = { value, env: this.cfg.envPolicy.allowLinkDomains, before, by, at: this.now() };
+        await this.store.setState('policy-allowLinkDomains', row);
+        this.policyState.allowLinkDomains = row; this.applyPolicy();
+        await this.store.addEvent({ kind: 'policy', by, text: `${by} marked an email from ${rec.sender && rec.sender.address} to ${rec.user} safe, whose link${add.length === 1 ? '' : 's'} to ${add.join(', ')} ${add.length === 1 ? 'was' : 'were'} called a look-alike of a well-known brand: added to the allowed link domains (Settings → Sender lists), so ${add.length === 1 ? 'it isn\'t' : 'they aren\'t'} called a look-alike again in anyone's mail. The other link checks still apply. Undo on the email, or remove ${add.length === 1 ? 'it' : 'them'} there, takes ${add.length === 1 ? 'it' : 'them'} off.` });
+        return add;
+    }
+    // (0.6.278) Undo: off the allowed link domains again (only those still there).
+    async unallowLookalikeLinks0(domains, by) {
+        await this.refreshPolicy({ force: true });
+        const before = asList(this.cfg.allowLinkDomains || []);
+        const value = before.filter(x => !domains.includes(x));
+        if (value.length === before.length) return;
+        const row = { value, env: this.cfg.envPolicy.allowLinkDomains, before, by, at: this.now() };
+        await this.store.setState('policy-allowLinkDomains', row);
+        this.policyState.allowLinkDomains = row; this.applyPolicy();
+        await this.store.addEvent({ kind: 'policy', by, text: `${by} undid a Mark safe answer: ${domains.join(', ')} taken off the allowed link domains.` });
+    }
     async addStaffNameSender(address, by, nameHash = '') {
         const a = String(address || '').toLowerCase(), n = /^[0-9a-f]{16}$/.test(String(nameHash || '')) ? String(nameHash) : '';
         const all = Object.assign({}, (await this.store.getState('staffNameSenders')) || {});
@@ -3770,7 +3815,7 @@ class Service {
     // retraining export's class.
     // (0.6.198) takeover: with Phishing, the sender is real and its account was taken over (a neighboring school's, a staff
     // member's): the record says so (takeover: true), for Health → Combined score; the answer is Phishing in every other way.
-    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, addUnverified = false, noRemember = false, takeover = false } = {}) {
+    async mark(key, falseAlarm, by, { move = false, quiet = false, spam = false, addSender = false, addUnverified = false, noRemember = false, takeover = false, allowLinks = false } = {}) {
         const rec = await this.store.getRecord(key);
         if (!rec) return { error: 'not found' };
         this.forgetAnsweredCopies(rec.campaign);   // (0.6.92) the re-checks' lookup reads the answer again
@@ -3793,6 +3838,9 @@ class Service {
         if (falseAlarm && !noRemember) phonesLearned = await this.learnPhones(rec, by).catch(e => { this.log.error('learned phones:', e); return []; });
         if (!falseAlarm) await this.unlearnPhonesOf(rec, by).catch(e => this.log.error('learned phones:', e));
         if (!falseAlarm) await this.blockPhonesOf(rec, by).catch(e => this.log.error('learned phones:', e));   // (0.6.267)
+        // (0.6.278) A link called a brand's look-alike: its domain on the allowed link domains (an admin's answer only).
+        let linkDomainsAdded = [];
+        if (falseAlarm && !noRemember && allowLinks) linkDomainsAdded = await this.allowLookalikeLinks(rec, by).catch(e => { this.log.error('allowed link domains:', e); return []; });
         let staffSenderAdded = null;
         if (falseAlarm && !noRemember) {
             const sn = (rec.signals || []).find(x => x && x.kind === 'inside-name-mismatch' && x.address);
@@ -3821,8 +3869,8 @@ class Service {
         // (0.6.39) Undo takes back what this answer added to a list too. (0.6.129) An entry this answer only widened (verified to
         // both, or unverified to both) goes back to what it matched.
         const newSpamSender = spamSenderAdded && !spamSenderWidened && !(await this.spamSenderWas(spamSenderAdded, rec));
-        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near || phonesLearned.length)
-            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded.address, ...(staffSenderAdded.name && !staffSenderAdded.created ? { staffSenderName: staffSenderAdded.name } : {}) } : {}, phonesLearned.length ? { phones: phonesLearned } : {}) });
+        if (newSpamSender || spamSenderWidened || (learned && learned.added) || (remembered && remembered.added) || standing || staffSenderAdded || near || phonesLearned.length || linkDomainsAdded.length)
+            out = await this.store.updateRecord(key, { undo: Object.assign({}, out.undo, near ? { near: near.id } : {}, newSpamSender ? { spamSender: spamSenderAdded } : {}, spamSenderWidened ? { spamSenderMatch: { key: spamSenderAdded, match: spamSenderWidened } } : {}, learned && learned.added ? { brandSender: learned.key } : {}, remembered && remembered.added ? { remembered: rec.fingerprint } : {}, standing ? { standing } : {}, staffSenderAdded ? { staffSender: staffSenderAdded.address, ...(staffSenderAdded.name && !staffSenderAdded.created ? { staffSenderName: staffSenderAdded.name } : {}) } : {}, phonesLearned.length ? { phones: phonesLearned } : {}, linkDomainsAdded.length ? { linkDomains: linkDomainsAdded } : {}) });
         // (0.6.266) Its kind label becomes the answer's (Settings → Policy → Gmail labels): Phishing, Spam, Adult or Sextortion;
         // Safe takes it off (0.5.33: the Suspicious label; 0.6.158: the Adult label).
         if (!(falseAlarm && rec.state === 'moved')) {
@@ -3854,7 +3902,7 @@ class Service {
                 if (!quiet) await this.store.addEvent({ kind: 'mark', user: rec.user, text: `${by} confirmed an email from ${rec.sender.address} to ${rec.user} as ${as}${out.takeover ? ' (from a real account that was taken over)' : ''} and moved it to Spam.` });
             }
         }
-        return Object.assign({ record: out, moved, released, spamSenderAdded }, spamSenderNotAdded ? { spamSenderNotAdded } : {}, spamSenderUnverified ? { spamSenderUnverified } : {});
+        return Object.assign({ record: out, moved, released, spamSenderAdded }, linkDomainsAdded.length ? { linkDomainsAdded } : {}, spamSenderNotAdded ? { spamSenderNotAdded } : {}, spamSenderUnverified ? { spamSenderUnverified } : {});
     }
 
     // (0.6.39) Undo an answer (Review, Mail, an email's page, a campaign's copies): within UNDO_MS, the answer it had before
@@ -3885,6 +3933,7 @@ class Service {
         if (u.spamSenderMatch) await this.restoreSpamSenderMatch(u.spamSenderMatch.key, u.spamSenderMatch.match).catch(() => {});   // (0.6.129)
         if (u.staffSender) await this.removeStaffNameSender(u.staffSender, by, { quiet: true, name: u.staffSenderName || '' }).catch(() => {});   // (0.6.94; 0.6.221: only the name it added)
         if (u.phones) await this.forgetLearnedPhones(u.phones, by).catch(() => {});   // (0.6.199)
+        if (u.linkDomains) await this.unallowLookalikeLinks(u.linkDomains, by).catch(() => {});   // (0.6.278)
         if (u.remembered) await this.forgetAnswer(u.remembered, by, { quiet: true }).catch(() => {});
         if (u.near) await this.forgetNear(u.near, by, { quiet: true }).catch(() => {});   // (0.6.159)
         if (u.standing) await this.standingUndo(u.standing).catch(() => {});
@@ -5489,7 +5538,7 @@ class Service {
     // action: release | false-alarm | phishing | unclear (set aside). { done, skipped, failed }. Each works as
     // for one email: phishing still in the Inbox is moved to Spam too (enforce mode; moved says how many), a
     // false alarm in Spam goes back to the Inbox (released says how many). One Activity line for all of them.
-    async bulk(keys, action, by, { addSender = false, addUnverified = false, takeover = false } = {}) {
+    async bulk(keys, action, by, { addSender = false, addUnverified = false, takeover = false, allowLinks = false } = {}) {
         const out = { done: 0, skipped: 0, failed: 0, spamSendersAdded: [] };
         if (action === 'phishing' || action === 'spam') out.moved = 0;
         if (action === 'false-alarm') out.released = 0;
@@ -5502,8 +5551,9 @@ class Service {
             const t0 = Date.now();
             try {
                 const r = await limit(action === 'release' ? this.release(key, by, { quiet: true }) : action === 'unclear' ? this.setAside(key, by, { quiet: true })
-                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender, addUnverified: action === 'spam' && addUnverified, takeover: action === 'phishing' && takeover }));
+                    : this.mark(key, action === 'false-alarm', by, { move: action === 'phishing' || action === 'spam', quiet: true, spam: action === 'spam', addSender: action === 'spam' && addSender, addUnverified: action === 'spam' && addUnverified, takeover: action === 'phishing' && takeover, allowLinks: action === 'false-alarm' && allowLinks }));
                 if (r && r.record) out.done++; else out.skipped++;
+                if (r && r.linkDomainsAdded) out.linkDomainsAdded = (out.linkDomainsAdded || []).concat(r.linkDomainsAdded);   // (0.6.278)
                 if (r && r.moved === 'moved') out.moved++;
                 if (r && r.released) out.released++;
                 if (r && r.spamSenderAdded && !out.spamSendersAdded.includes(r.spamSenderAdded)) out.spamSendersAdded.push(r.spamSenderAdded);

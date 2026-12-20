@@ -64,6 +64,9 @@ mode).
   `site.example` passes over a listing of `site.example` or `www.site.example`, not of `login.site.example`,
   unless its "Also pass over listings of its subdomains" box is ticked, stored as `*.site.example`). Cloudflare, Safe Browsing and where each link leads
   are checked as before. Sites where anyone can put up a page, link shorteners and your own domains can't be added.
+  (0.6.278) Their links aren't called a well-known brand's look-alike either (the other link checks still apply), and an
+  admin's **Safe (false alarm)** answer on an email with a link called a look-alike adds that link's domain here by itself (Undo on the
+  email takes it off).
 - **Both need DMARC to pass.** The allowlist and "inside the organization" go by the From address,
   which anyone can write. They count only when Gmail's own DMARC check passed for its domain. A
   forged allowlisted or staff address is judged like any mail from outside, and the record says so.

@@ -54,7 +54,9 @@ function openPageKey(E, url) {
 // (0.6.177) Link schemes that open a program instead of a web page (judgeLinks).
 const OS_DANGER_SCHEMES = /^(search-ms|search|ms-msdt|ms-officecmd|ms-appinstaller|ms-cxh|ms-cxh-full|ms-word|ms-excel|ms-powerpoint|ms-access|ms-visio|ms-project|ms-publisher|ms-infopath|ms-spd|ms-officeapp|jar|smb|nfs|ldap|res|its|mk|mhtml|ms-its|hcp|vnd\.ms-[a-z0-9.-]*)$/i;
 const OS_EVERYDAY_SCHEMES = /^(mailto|tel|sms|callto|webcal|cid|mid|about|geo|maps|facetime|facetime-audio|skype|zoommtg|zoomus|msteams|whatsapp|tg|sip|sips|x-apple-data-detectors|itms-apps|market)$/i;
-async function judgeLinks(E, links) {
+// (0.6.278) opts.lookalikeOk(host): a host on the allowed link domains, not called a brand's look-alike (shared.js).
+async function judgeLinks(E, links, opts = {}) {
+    const lf = () => (opts.lookalikeOk ? { lookalikeOk: opts.lookalikeOk } : {});
     const out = [];
     for (const l of links.slice(0, MAX_LINKS)) {
         // (0.6.104) A web link a browser follows however it is written ("https:evil.example/x", "https:\\evil.example"):
@@ -93,14 +95,14 @@ async function judgeLinks(E, links) {
         let finalUrl = href;
         try { finalUrl = dotless((await E.unwrapNestedUrl(href, false, { redirectorSet: new Set() })).unwrappedUrl || href); } catch (e) { /* kept as it is */ }
         let reason = null;
-        try { reason = E.detectLinkProblem(l.text || '', href, finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
+        try { reason = E.detectLinkProblem(l.text || '', href, finalUrl, E.builtinTrackers, lf()); } catch (e) { reason = null; }
         let severity = reason ? E.linkProblemSeverity(reason) : null;
         // (0.6.103) The link's own host too, when a decoder read another destination out of it: a host shaped like a
         // redirector (go., click., l.) is the attacker's to choose, and the destination it names is only a claim.
         // Only what the host is on its own (a look-alike, an IP address, a name before "@", punycode) counts, not its text.
         if (finalUrl !== href && severity !== 'danger') {
             let own = null;
-            try { own = E.detectLinkProblem('', href, href, E.builtinTrackers, {}); } catch (e) { own = null; }
+            try { own = E.detectLinkProblem('', href, href, E.builtinTrackers, lf()); } catch (e) { own = null; }
             if (own && (!reason || E.linkProblemSeverity(own) === 'danger')) { reason = own; severity = E.linkProblemSeverity(own); }
         }
         // (0.6.174) A destination read only by a generic decoder (a go., click. or ?url= host the sender chose) is a claim:
@@ -117,7 +119,7 @@ async function judgeLinks(E, links) {
                 || (E.PROTECTED_DOMAINS && E.PROTECTED_DOMAINS.has(viaReg)));
             if (strict !== finalUrl && !known) {
                 let claim = null;
-                try { claim = E.detectLinkProblem(l.text || '', strict, strict, E.builtinTrackers, {}); } catch (e) { claim = null; }
+                try { claim = E.detectLinkProblem(l.text || '', strict, strict, E.builtinTrackers, lf()); } catch (e) { claim = null; }
                 if (claim) { reason = `${claim} (it goes through ${hostOf(strict)}, which only says it leads to ${hostOf(finalUrl)})`; severity = 'caution'; }
             }
         }
@@ -209,7 +211,7 @@ function trackerMismatch(E, j, facts) {
         return !!(facts && sendingService(h, facts, E.registrableDomain));
     } catch (e) { return false; }
 }
-async function followLinks(E, judged, follower, who = {}, facts = null) {
+async function followLinks(E, judged, follower, who = {}, facts = null, lookalikeOk = null) {
     const out = [];
     let tried = 0, trackers = 0;
     const until = Date.now() + FOLLOW_EMAIL_MS;
@@ -245,7 +247,7 @@ async function followLinks(E, judged, follower, who = {}, facts = null) {
         // (0.6.219) A tracker link is judged again from scratch by where it ends: its text against the destination.
         if (j.viaTracker) { j.severity = null; j.reason = null; }
         let reason = null;
-        try { reason = E.detectLinkProblem(j.text || '', j.url, j.finalUrl, E.builtinTrackers, {}); } catch (e) { reason = null; }
+        try { reason = E.detectLinkProblem(j.text || '', j.url, j.finalUrl, E.builtinTrackers, lookalikeOk ? { lookalikeOk } : {}); } catch (e) { reason = null; }
         if (reason) { const sev = E.linkProblemSeverity(reason); if (!j.severity || sev === 'danger') { j.reason = reason; j.severity = sev; } }
         if (!j.severity) { const cloud = E.cloudStoragePage(j.finalUrl); if (cloud) { j.reason = cloud.reason; j.severity = 'caution'; } }
         const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
@@ -698,14 +700,16 @@ async function analyzeOnce(facts, ctx = {}) {
         .map((l, i) => [l, i]).sort((a, b) => ((a[0] && (a[0].hidden || a[0].quoted)) ? 1 : 0) - ((b[0] && (b[0].hidden || b[0].quoted)) ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
     // (0.6.106) The links found in attachments and pictures have room of their own: an email of MAX_LINKS links left
     // none for its QR code or attached page.
-    const judged = [...await judgeLinks(E, ownLinks), ...await judgeLinks(E, att.links)];
+    const okLinks = require('../link-sites').linkSiteDomains(ctx.allowLinkDomains);
+    const lookalikeOk = okLinks.length ? (h) => { h = String(h || '').toLowerCase().replace(/\.+$/, ''); return okLinks.some(d => h === d || h.endsWith(`.${d}`)); } : null;
+    const judged = [...await judgeLinks(E, ownLinks, { lookalikeOk }), ...await judgeLinks(E, att.links, { lookalikeOk })];
     // (0.6.228) The web addresses written in the email but not linked (src/engine/mentions.js), checked like links: room of
     // their own, marked mention (not given to the AI as links, nor counted as the email's links).
-    judged.push(...(await judgeLinks(E, mentionLinks(facts, att, judged))).map(j => Object.assign(j, { mention: true })));
+    judged.push(...(await judgeLinks(E, mentionLinks(facts, att, judged), { lookalikeOk })).map(j => Object.assign(j, { mention: true })));
     // (0.6.111) Settings → Policy → Follow links (off by default; src/intel/follow.js): where a link leads, followed through its
     // redirects by the service itself, so the lookups below judge the destination. Never for Trusted senders or mail from inside.
     const followWho = { senderDomain: String(facts.senderAddress || '').split('@')[1] || '', verified, fresh: !!ctx.followFresh };
-    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho, facts).catch(() => []) : [];
+    const followed = ctx.follow && !ctx.trusted && !inside ? await followLinks(E, judged, ctx.follow, followWho, facts, lookalikeOk).catch(() => []) : [];
     // (0.6.161) Settings → Policy → Landing page: the followed links' landing pages, read beside the lookups below (weight 0).
     const landingP = ctx.follow && ctx.follow.landing && !ctx.trusted && !inside ? readLandings(judged, ctx.follow, followWho).catch(() => []) : Promise.resolve(null);
     // (0.6.227) A Google Form a link leads to (0.6.229: any link or written address, not only a QR code's): what its questions

@@ -2631,7 +2631,7 @@
         trusted: ['Never moved', 'trusted', 'Its mail is never moved or marked suspicious, whatever the checks find, as long as Gmail confirms the sender is real (DMARC) for it (a forged address is judged like any other).'],
         spam: ['Always to Spam', 'spam', 'Its verified mail goes straight to Spam, as spam, whatever the other checks find (monitor mode: recorded as "would move"). A forged copy, mail from inside, and a person who took its spam back are judged as usual.'],
         brand: ['Brand\'s own sender', 'brand', 'Its verified mail under the brand\'s name isn\'t counted as an imitation; every other check still applies.'],
-        link: ['Link site allowed', 'link', 'Not a sender: a phishing list\'s listing of the whole domain doesn\'t flag links to it (the other link checks still apply).'],
+        link: ['Link site allowed', 'link', 'Not a sender: a phishing list\'s listing of the whole domain doesn\'t flag links to it, nor is it called a brand\'s look-alike (the other link checks still apply).'],
         kept: ['Not moved for some people', 'kept', 'People took its spam back out of Spam: not moved as spam for them (for anyone once 3 did).'],
         staffNames: ['Sends under staff names', 'kept', 'Its mail signed with another staff member\'s name isn\'t counted as posing as a colleague; every other check still applies.'],
         promoSpam: ['Promotional, to Spam', 'spam', 'An admin answered Spam in Review → Promotional: its promotional mail goes straight to Spam, from any of its addresses (monitor mode: recorded as "would move"). Its other mail, a forged copy, and a person who took its spam back are judged as usual.'],
@@ -2919,7 +2919,7 @@
         if (staffSenders) staffSenders.insertBefore(listHead('staffNames'), staffSenders.children[1]);
         const trusted = policyCard(d, TRUSTED_ROWS, 'Trusted senders', 'A change needs the Google Cloud project ID, applies within 30 seconds and is noted in Health → Activity. When deploy/settings.env (ALLOW_DOMAINS, ALLOW_ADDRESSES) says something else, deploy/install.sh asks which to keep, and writes the answer into settings.env.');
         const linkPrev = pageBusy;
-        const links = policyCard(d, LINK_ROWS, 'Link sites', 'For a link site a phishing list flagged by mistake (a newsletter\'s click tracker, a big site listed whole). A list naming the exact page, or another of its subdomains, still flags it. Emails already checked keep their verdict: Use Check again on one to judge it again. ALLOW_LINK_DOMAINS only in the services\' environment.');
+        const links = policyCard(d, LINK_ROWS, 'Link sites', 'For a link site a phishing list flagged by mistake (a newsletter\'s click tracker, a big site listed whole). A list naming the exact page, or another of its subdomains, still flags it. Its links aren\'t called a well-known brand\'s look-alike either: a Safe (false alarm) answer on an email with a link called one adds that link\'s domain here (Undo on the email takes it off). Emails already checked keep their verdict: Use Check again on one to judge it again. ALLOW_LINK_DOMAINS only in the services\' environment.');
         const linkBusy = pageBusy; pageBusy = () => linkPrev() || linkBusy();
         for (const [card, k] of [[trusted, 'trusted'], [links, 'link']]) { const h2 = card.querySelector('h2'); if (h2) h2.after(listHead(k)); }
         const spam = await spamSendersCard();
@@ -2947,7 +2947,7 @@
     // needs someone (Needs review) stays open.
     const FOLD_LINES = { 'Trusted senders': 'Never moved', 'Spam senders': 'Always sent to Spam', 'Spam learning': 'Promotional mail learned as spam',
         'Brand senders': 'The real senders behind a brand\'s name', 'Company domains': 'One company\'s several domains', 'DMARC exceptions': 'Senders whose failed DMARC check is forgiven',
-        'Link sites': 'Link sites a phishing list flagged by mistake', 'Accounts that send under staff names': 'Staff accounts that sign with other staff names', 'Known phone numbers': 'Numbers whose owner you know',
+        'Link sites': 'Link sites a phishing list or the look-alike check flagged by mistake', 'Accounts that send under staff names': 'Staff accounts that sign with other staff names', 'Known phone numbers': 'Numbers whose owner you know',
         'Promotional senders sent to Spam': 'Companies whose promotions go to Spam', 'Spam people took back': 'Senders whose spam people moved back to their Inbox', 'Remembered answers': 'Emails marked safe, remembered for their copies', 'Promotional senders kept': 'Companies whose promotions are kept' };
     function foldCards(page, cards) {
         return cards.filter(Boolean).map(card => {
@@ -3491,6 +3491,9 @@
         const unv = one ? (o.spamSenderUnverified ? 1 : 0) : (o.spamSendersUnverified || []).length;
         if (added.length === 1 && unv) t += ` ${added[0]} is now on Spam senders for mail Gmail can't confirm: that mail goes straight to the Spam folder; mail from it that Gmail confirms is still checked as usual.`;
         else if (added.length) t += ` ${added.join(', ')} ${added.length === 1 ? 'is' : 'are'} now on Spam senders: future mail goes straight to the Spam folder.${unv ? ` (${num(unv)} of them for mail Gmail can't confirm only, as "Add it anyway" was ticked.)` : ''}`;
+        // (0.6.278) A link that was called a brand's look-alike: its domain now on the allowed link domains.
+        const okLinks = o.linkDomainsAdded || [];
+        if (action === 'false-alarm' && okLinks.length) t += ` ${okLinks.join(', ')} ${okLinks.length === 1 ? 'is' : 'are'} now on the allowed link domains (Settings → Sender lists), so ${okLinks.length === 1 ? 'it isn\'t' : 'they aren\'t'} called a look-alike of a well-known brand again. Undo takes ${okLinks.length === 1 ? 'it' : 'them'} off.`;
         // (0.6.109) Why a sender wasn't put on Spam senders (before, nothing was said, however often it was answered Spam).
         const notAdded = one ? (o.spamSenderNotAdded ? { [o.spamSenderNotAdded]: 1 } : {}) : (o.spamSendersNotAdded || {});
         const sendersNot = (k) => (one ? 'The sender wasn\'t' : `${num(notAdded[k])} sender${notAdded[k] === 1 ? ' wasn\'t' : 's weren\'t'}`);
@@ -5157,7 +5160,7 @@
             if (!(value || []).length) addRow();
             read = () => [...box.querySelectorAll('.link-site-row')].map(r => r._entry()).filter(Boolean);
             extra = [box, h('button', { type: 'button', class: 'btn sm', text: 'Add a site', onclick: () => addRow().focus() }),
-                h('div', { class: 'small muted', text: 'One link site a row, as narrow as you can (l.vendor.example rather than vendor.example). A phishing list\'s listing of the site itself, its www. or the domain above it then doesn\'t flag its links, in anyone\'s mail. A listing of an exact page on it always still does, and so does a listing of another of its subdomains (login.site.example) unless "Also pass over listings of its subdomains" is ticked: tick it only for a site whose subdomains are all its own (a mail service\'s click trackers), never for a big site where a lure can live on a subdomain. Not sites where anyone can put up a page, link shorteners or your own domains.' })];
+                h('div', { class: 'small muted', text: 'One link site a row, as narrow as you can (l.vendor.example rather than vendor.example). A phishing list\'s listing of the site itself, its www. or the domain above it then doesn\'t flag its links, in anyone\'s mail. A listing of an exact page on it always still does, and so does a listing of another of its subdomains (login.site.example) unless "Also pass over listings of its subdomains" is ticked: tick it only for a site whose subdomains are all its own (a mail service\'s click trackers), never for a big site where a lure can live on a subdomain. Not sites where anyone can put up a page, link shorteners or your own domains. Their links aren\'t called a well-known brand\'s look-alike either; a Safe (false alarm) answer on an email with a link called one adds its domain here.' })];
         } else if (key === 'allowDomains' || key === 'allowAddresses') {
             const ta = h('textarea', { rows: 8, spellcheck: 'false', autocapitalize: 'off', 'aria-label': key === 'allowDomains' ? 'Trusted senders: domains, one per line' : key === 'allowLinkDomains' ? 'Allowed link domains, one per line' : 'Trusted senders: addresses, one per line' });
             ta.value = (value || []).join('\n');

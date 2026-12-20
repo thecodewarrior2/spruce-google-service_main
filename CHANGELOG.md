@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.278: wal-mart.com is Walmart's own; a Safe answer on a look-alike link allows its domain
+
+Judges differently: **checks level 163**. No new permission (install level 15).
+
+- **wal-mart.com** (Walmart's older name, still its own) was called a look-alike of walmart.com "with look-alike
+  characters": the check reads names without their hyphens. It is now one of Walmart's own domains, as t-mobile.com is
+  T-Mobile's; its look-alikes (wal-mart-login.com, wa1mart.com) still are.
+- A name that differs from a brand's only by a hyphen (pay-pal.com) is said as "paypal.com's name with a hyphen added",
+  not "look-alike characters". It is still a look-alike.
+- **Allowed link domains** (Settings → Sender lists) now also pass over the brand look-alike check for their links. The
+  other link checks (link text naming another site, a sign-in redirect, punycode, the lookups) still apply.
+- **Safe (false alarm) on a look-alike link:** an admin's Safe answer (Review, Mail, an email's page, a batch) on an email with a link
+  called a brand's look-alike puts that link's domain on the allowed link domains, so it isn't called one again in
+  anyone's mail. The answer's message and Activity say so; Undo on the email takes it off again. Not a moderator's
+  answer, nor one the service gives itself (copies of an answered email), and never your own domains or a domain the list
+  refuses (sites anyone can put a page on, link shorteners).
+
 ## 0.6.277: the menu's mode card, theme switch and Help back in the bottom corner
 
 Dashboard only: judges nothing differently (checks level 162), no new permission (install level 15).

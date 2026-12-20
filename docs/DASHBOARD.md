@@ -433,7 +433,9 @@ suspicious line is never above the move threshold.
 
 (called Allowlist before 0.6.201): the allowlist, the domains and addresses never moved (when Gmail's DMARC check passes for them), and the
 link domains a phishing list's listing of the whole domain doesn't flag (0.5.73), changed the same way, one
-per line. Your own domains can't be added; single addresses in them can.
+per line. Your own domains can't be added; single addresses in them can. (0.6.278) A link domain here isn't called a
+well-known brand's look-alike either, and an admin's Safe (false alarm) answer on an email with a link called a look-alike adds that
+link's domain here (the answer's message and Activity say so; Undo on the email takes it off; a moderator's answer doesn't).
 
 ### Look-alikes
 

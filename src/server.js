@@ -1115,7 +1115,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
         // (0.6.35) addSender: "Also send future mail from this sender straight to Spam" (admins only: it skips the checks).
         // (0.6.129) addUnverified: "Add it anyway" for a sender Gmail couldn't verify (admins only): an entry for its unverified mail.
         'POST /api/mark': async (q, body, admin) => {
-            const out = await service.mark(String(body.key || ''), body.falseAlarm === true, admin.email, { takeover: body.takeover === true, move: body.move === true, spam: body.spam === true, addSender: body.addSender === true && admin.role !== 'moderator', addUnverified: body.addUnverified === true && admin.role !== 'moderator' });
+            const out = await service.mark(String(body.key || ''), body.falseAlarm === true, admin.email, { takeover: body.takeover === true, move: body.move === true, spam: body.spam === true, addSender: body.addSender === true && admin.role !== 'moderator', addUnverified: body.addUnverified === true && admin.role !== 'moderator', allowLinks: admin.role !== 'moderator' });
             // (0.6.40) Spam: the same sender's other emails waiting for review are answered Spam too.
             if (out && out.record && body.spam === true && body.falseAlarm !== true) { out.sameSender = await service.answerSameSender([String(body.key)], admin.email, await cache.list(Date.now() - 35 * A.DAY)); cache.stale(); }
             return out;
@@ -1362,7 +1362,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
         'POST /api/bulk': async (q, body, admin) => {
             const keys = Array.isArray(body.keys) ? [...new Set(body.keys.map(String))].slice(0, 500) : [];
             if (!['release', 'false-alarm', 'phishing', 'spam', 'unclear'].includes(body.action) || !keys.length) return { error: 'Choose emails and what to do with them.', status: 400 };
-            const out = await service.bulk(keys, body.action, admin.email, { takeover: body.takeover === true, addSender: body.addSender === true && admin.role !== 'moderator', addUnverified: body.addUnverified === true && admin.role !== 'moderator' });
+            const out = await service.bulk(keys, body.action, admin.email, { takeover: body.takeover === true, addSender: body.addSender === true && admin.role !== 'moderator', addUnverified: body.addUnverified === true && admin.role !== 'moderator', allowLinks: admin.role !== 'moderator' });
             if (body.action === 'spam' && out.done) { out.sameSender = await service.answerSameSender(keys, admin.email, await cache.list(Date.now() - 35 * A.DAY)); cache.stale(); }
             return out;
         },
