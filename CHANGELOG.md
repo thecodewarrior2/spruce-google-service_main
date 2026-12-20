@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.279: pictures in a font-size:0 cell are seen; their links aren't hidden links
+
+Judges differently: **checks level 164**. No new permission (install level 15).
+
+- Email templates put a logo, social icons and store buttons in table cells set to font-size:0 (it removes the gaps
+  around pictures). Font size hides text, not pictures, but the service read those links as hidden. A rewards email with
+  9 links a reader sees was described to the AI with 2, one of them a link service's address, and the AI scored it 94 to
+  99% phishing; with its links as the reader sees them, under 1%. Such a picture, and a link made of one, now count as
+  seen (visible links, pictures).
+- Text in a font-size:0 cell is still hidden, and so is a picture hidden by its own markup or a wrapper's (display:none,
+  visibility, zero opacity or height) or a tracking pixel.
+
 ## 0.6.278: wal-mart.com is Walmart's own; a Safe answer on a look-alike link allows its domain
 
 Judges differently: **checks level 163**. No new permission (install level 15).

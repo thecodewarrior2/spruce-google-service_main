@@ -76,7 +76,8 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
    the sender chose and Gmail echoes in the line is never read as a result.
    (0.6.103) The HTML (`src/engine/html.js`) is read to 2 MB, nesting past 400 levels flattened (links and pictures
    kept); font-size and visibility are inherited and can be set back by a child (only display:none, the hidden
-   attribute, opacity and a zero height hide a whole subtree); quote markup counts only in a reply (In-Reply-To or
+   attribute, opacity and a zero height hide a whole subtree; since 0.6.279 a tiny font-size hides text, never a
+   picture: a picture, and a link made of one, in a font-size:0 cell is seen); quote markup counts only in a reply (In-Reply-To or
    References); hidden and quoted links are looked up like the others but count only for what the lookups find. The
    sender's name and the subject are read to 300 and 1,000 characters.
    (0.6.104) A link whose host a decoder read another destination out of is also judged by its own host (look-alike,

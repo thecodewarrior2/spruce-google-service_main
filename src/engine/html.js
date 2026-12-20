@@ -167,6 +167,21 @@ const textOf = (node) => {
 };
 const MEDIA_TAGS = new Set(['img', 'video', 'svg', 'canvas', 'iframe', 'picture', 'object', 'embed']);
 const hasMedia = (node) => !!node.children && node.children.some(c => (c.type === 'tag' && MEDIA_TAGS.has(c.name)) || hasMedia(c));
+// (0.6.279) A picture a reader sees inside text set to a tiny size: font-size hides text, never pictures. Email templates
+// set font-size:0 on the cells that hold a logo, icons or store buttons (it removes the gaps around them); those links
+// read as hidden, so the AI was told an email had 2 links where the reader saw 9. A picture shows unless its own
+// markup or a wrapper's hides it (display:none, zero opacity or height, visibility) or it is a tracking pixel.
+const isPixel = (img) => { const w = widthPx(img), h = px(img.attribs && img.attribs.height); return (Number.isFinite(w) && w <= 3) || (Number.isFinite(h) && h <= 3); };
+function seenPicture(node, markup) {
+    for (const c of node.children || []) {
+        if (c.type !== 'tag') continue;
+        const ms = markupState(c, markup);
+        if (ms.hard || ms.invisible) continue;
+        if (c.name === 'img' && !isPixel(c)) return true;
+        if (seenPicture(c, ms)) return true;
+    }
+    return false;
+}
 // (non-breaking spaces as plain spaces)
 const decode = (s) => String(s || '').replace(/ /g, ' ');
 
@@ -205,7 +220,9 @@ function readHtml(html, { reply = true } = {}) {
         const ms = markupState(node, state.markup);
         let base = state.base;
         if (reply && base === 'visible' && (name === 'blockquote' || QUOTE_CLASSES.test((node.attribs && node.attribs.class) || ''))) base = 'quoted';
-        const where = ms.hard || ms.tiny || ms.invisible ? 'hidden' : base;
+        // (0.6.279) Only too-small text hides a picture or a link made of one? Then it is seen (seenPicture).
+        const shown = ms.tiny && !ms.hard && !ms.invisible && (name === 'img' ? !isPixel(node) : name === 'a' && seenPicture(node, ms));
+        const where = ms.hard || (ms.tiny && !shown) || ms.invisible ? 'hidden' : base;
         if (where === 'hidden' && state.where === 'visible') {
             const t = textOf(node).replace(/\s+/g, ' ').trim();
             // The preheader: the first hidden text (10 to 300 characters) before any visible text, the line an

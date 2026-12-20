@@ -117,7 +117,8 @@ For each new Inbox message:
    - the text a person sees, plus how the email hides text: filler after a large blank gap, or a body
      that is only pictures;
      (0.6.103) Hiding is judged as a browser shows it: a font size or visibility a parent sets can be set back by
-     its children; quote markup sets text apart only in a reply (0.6.106: one whose earlier message Gmail's thread really
+     its children, and (0.6.279) a tiny font size hides text, never a picture (a logo or store button in a font-size:0
+     cell, and its link, is seen); quote markup sets text apart only in a reply (0.6.106: one whose earlier message Gmail's thread really
      holds; 0.6.176: and the reader wrote in that conversation, else the quote is read like the rest), and links in a quote or in hidden text are still
      looked up (security services, phishing lists, site age). HTML over 2 MB is read to 2 MB, and nesting past 400
      levels is flattened;
