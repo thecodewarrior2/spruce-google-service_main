@@ -494,6 +494,23 @@ const OWN_EVIDENCE_RE = /^look-alike domain|username\/password|^link runs code/;
 // its own text isn't the email's.
 // (0.6.228) Not a web address only written in the text (mention): those are checked like links, but aren't the email's links.
 const ownLink = (j) => !j.hidden && !j.quoted && !j.mention;
+// (0.6.280) The links the AI is told about (at most AI_LINKS), kept in the email's order: those a link check flagged
+// first, then the first link to each site not yet listed, then the rest. Before, the first AI_LINKS in order: a template's
+// logo, social icons and "view in browser" filled the list, and the AI never saw the link the email was about (on the
+// held-out phishing given such a header, 851 of 954 caught instead of 873). An email of AI_LINKS links or fewer is told
+// the same as before.
+const AI_LINKS = 8;
+function aiLinkChoice(list) {
+    if (list.length <= AI_LINKS) return list;
+    const seen = new Set();
+    const rank = list.map((j) => {
+        if (j.severity) return 0;
+        const h = hostOf(j.finalUrl || j.url);
+        if (!seen.has(h)) { seen.add(h); return 1; }
+        return 2;
+    });
+    return list.map((j, i) => i).sort((a, b) => rank[a] - rank[b] || a - b).slice(0, AI_LINKS).sort((a, b) => a - b).map(i => list[i]);
+}
 function linkSignals(judged) {
     const web = judged.filter(j => ownLink(j) || (j.mention && !j.hidden) || j.network || j.lowRep);
     const danger = web.filter(j => j.severity === 'danger');
@@ -1000,7 +1017,7 @@ async function analyzeOnce(facts, ctx = {}) {
         identity: safeOne(() => { const id = E.aiSenderIdentity(facts.senderName, facts.senderAddress, { own: ctx.orgDomains || [], colleagues: ctx.colleagues || null, ownership, dmarcPassFor: facts.auth && facts.auth.dmarc === 'pass' ? (facts.auth.headerFrom || '') : '', brandSenders: ctx.brandSenders || null }); return id && notifInside && id.colleague ? Object.assign({}, id, { colleague: false }) : id; }),
         replyTo: safeOne(() => E.aiReplyToDomains(facts.replyTo || [], facts.senderAddress)) || [],
         attachments: safeOne(() => E.aiAttachmentFacts((facts.attachmentFiles || facts.attachments || []).filter(a => !a.inline))) || [],
-        links: judged.filter(ownLink).slice(0, 8).map(j => ({ text: NZ(j.text), host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
+        links: aiLinkChoice(judged.filter(ownLink)).map(j => ({ text: NZ(j.text), host: hostOf(j.url), destHost: j.finalUrl && hostOf(j.finalUrl) !== hostOf(j.url) ? hostOf(j.finalUrl) : '', finding: j.severity ? j.reason : '' })),
         // (0.5.55) At most 8,000 characters: a longer text keeps its first 6,000 and its last 2,000, since the model
         // (since phish-tiny 0.20.0) reads a long email's start and its end.
         bodyText: (t => t.length > 8000 ? `${t.slice(0, 6000)}\n${t.slice(-2000)}` : t)(String(bodyText || '')),

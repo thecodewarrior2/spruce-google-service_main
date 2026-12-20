@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.280: the AI is told about the link the email is about, not only a template's header links
+
+Judges differently: **checks level 165**. No new permission (install level 15).
+
+- The AI reads at most 8 of an email's links. They were the first 8 in the email's order, so a template's logo, social
+  icons, "view in browser" and footer links filled the list, and the AI never saw the link the email was about. Of an
+  email with more than 8 links, the AI is now told the ones a link check flagged first, then the first link to each site
+  not yet listed, then the rest, still in the email's order. An email of 8 links or fewer is told exactly as before.
+- Tried on the held-out real emails with such a header put before their own links: phishing caught 873 of 954 (851
+  before; 936 without the header), 850 at the move line (816 before); genuine emails flagged 4 of 834 (6 before).
+
 ## 0.6.279: pictures in a font-size:0 cell are seen; their links aren't hidden links
 
 Judges differently: **checks level 164**. No new permission (install level 15).

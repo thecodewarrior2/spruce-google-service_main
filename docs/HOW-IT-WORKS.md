@@ -118,7 +118,9 @@ For each new Inbox message:
      that is only pictures;
      (0.6.103) Hiding is judged as a browser shows it: a font size or visibility a parent sets can be set back by
      its children, and (0.6.279) a tiny font size hides text, never a picture (a logo or store button in a font-size:0
-     cell, and its link, is seen); quote markup sets text apart only in a reply (0.6.106: one whose earlier message Gmail's thread really
+     cell, and its link, is seen; 0.6.280: of an email with more than 8 links, the AI is told the flagged ones first, then
+     each site not yet listed, in the email's order, so a template's header links don't crowd out the one the email is
+     about); quote markup sets text apart only in a reply (0.6.106: one whose earlier message Gmail's thread really
      holds; 0.6.176: and the reader wrote in that conversation, else the quote is read like the rest), and links in a quote or in hidden text are still
      looked up (security services, phishing lists, site age). HTML over 2 MB is read to 2 MB, and nesting past 400
      levels is flattened;
