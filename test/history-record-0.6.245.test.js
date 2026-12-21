@@ -21,16 +21,37 @@ test('a sender first seen after the learning period: its history is given to the
     assert.equal(r.missing, null);
 });
 
-test('first seen in the learning period: the AI is given none (as before), the record keeps it, marked as only as old as the install', () => {
+test('first seen in the learning period: (0.6.285) a confirmed sender\'s record since the install is given when Gmail can\'t tell; an unconfirmed one\'s never', () => {
     const out = CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: DOC, firstSeenAt: NOW - 200 * DAY, now: NOW, historySince: NOW - 100 * DAY });
-    assert.equal(out.history, null, 'what the AI reads is unchanged');
-    assert.equal(out.historyRecord.given, null);
+    assert.equal(out.history.emails, 12, 'the service\'s own record, a lower bound (it counts since the install)');
+    assert.equal(out.historyRecord.source, 'service');
     assert.equal(out.historyRecord.service.emails, 12);
     assert.equal(out.historyRecord.sinceInstall, true);
-    assert.equal(CF.historyRecordOf(out.historyRecord, { verified: true }).missing, 'learning');
-    assert.equal(CF.historyRecordOf(out.historyRecord, { verified: false }).missing, 'unverified');
+    assert.equal(CF.historyRecordOf(out.historyRecord, { verified: true }).missing, null);
+    // Not confirmed by Gmail (DMARC): as before, none (a forged address never borrows the real sender's record)
+    const forged = CF.checkFacts(E, Object.assign({}, FACTS, { auth: { dmarc: 'fail' } }), { linkUrls: [] }, { standingDoc: DOC, firstSeenAt: NOW - 200 * DAY, now: NOW, historySince: NOW - 100 * DAY });
+    assert.equal(forged.history, null);
+    assert.equal(forged.historyRecord.sinceInstall, true);
+    assert.equal(CF.historyRecordOf(forged.historyRecord, { verified: false }).missing, 'unverified');
+    // Gmail's answer, when it tells, still wins (it goes back further than the install)
+    const gm = CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: DOC, firstSeenAt: NOW - 200 * DAY, now: NOW, historySince: NOW - 100 * DAY, gmailHistory: { received: 40, ageDays: 365, wrote: false, deep: true } });
+    assert.deepEqual(gm.history, { days: 365, emails: 40 });
+    assert.equal(gm.historyRecord.source, 'gmail');
+    // Never "first" from the learning period: every sender is new to the service then
+    const early = CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: null, firstSeenAt: NOW - 3600000, now: NOW, historySince: NOW + 5 * DAY });
+    assert.equal(early.history, null);
     // the cleaned context the AI reads holds no record
     assert.equal(CF.cleanContext(out).historyRecord, undefined);
+});
+
+test('0.6.285: a mailbox too new for Gmail to tell no longer takes away the service\'s own "first email"', () => {
+    const young = { received: 0, wrote: false, ageDays: 0, deep: false };
+    const out = CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: null, firstSeenAt: NOW - 3600000, now: NOW, historySince: NOW - 100 * DAY, gmailHistory: young });
+    assert.deepEqual(out.history, { first: true }, 'new to the whole organization, after the learning period');
+    assert.equal(out.historyRecord.source, 'service');
+    // Gmail saying "nothing" from a mailbox old enough to know: first too; and found: Gmail's
+    assert.deepEqual(CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: null, firstSeenAt: NOW - 3600000, now: NOW, historySince: NOW - 100 * DAY, gmailHistory: Object.assign({}, young, { deep: true }) }).history, { first: true });
+    assert.deepEqual(CF.checkFacts(E, FACTS, { linkUrls: [] }, { standingDoc: null, firstSeenAt: NOW - 3600000, now: NOW, historySince: NOW - 100 * DAY, gmailHistory: { received: 3, ageDays: 30, wrote: false, deep: true } }).history, { days: 30, emails: 3 });
 });
 
 test('Gmail\'s history of the sender, when the service has none: given, with its source and whether the reader wrote', () => {
@@ -70,7 +91,7 @@ test('Health → Performance: how often the AI was given a history, and why not'
     assert.equal(P.performanceView({ stats: [], days }).history.emails, 0);
 });
 
-test('analyze: a history recorded for the AI\'s training changes no verdict and nothing the AI reads', async () => {
+test('analyze: a history recorded for the AI\'s training changes no rule\'s verdict (0.6.285: a confirmed learning-period sender\'s record is given to the AI)', async () => {
     const { readMessage } = require('../src/engine/mime');
     const { analyze } = require('../src/engine/analyze');
     const ORG = 'maple-schools.example', PAT = `pat.madeup@${ORG}`;
@@ -83,9 +104,11 @@ test('analyze: a history recorded for the AI\'s training changes no verdict and 
     const none = await analyze(facts, ctx);
     const learned = await analyze(facts, Object.assign({}, ctx, { standingDoc: DOC, firstSeenAt: NOW - 200 * DAY }));
     assert.deepEqual([learned.status, learned.score, learned.signals], [none.status, none.score, none.signals], 'the same verdict');
-    assert.equal(learned.aiFacts.extra.history, null, 'the AI is given no history from the learning period, as before');
-    assert.equal(learned.aiFacts5.history.service.emails, 12, 'but the record keeps it');
-    assert.equal(learned.aiFacts5.history.missing, 'learning');
+    // (0.6.285) A confirmed sender first seen in the learning period: its record since the install, Gmail not asked here
+    assert.equal(learned.aiFacts.extra.history.emails, 12, 'the AI is given the service\'s record since the install');
+    assert.equal(learned.aiFacts5.history.service.emails, 12, 'and the record keeps it');
+    assert.equal(learned.aiFacts5.history.sinceInstall, true);
+    assert.equal(learned.aiFacts5.history.missing, null);
     assert.equal(learned.aiFacts5.selfName, false);
     assert.equal(none.aiFacts5.history.missing, 'no-sender');
 });

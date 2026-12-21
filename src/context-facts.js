@@ -108,15 +108,25 @@ function checkFacts(E, facts, result, { standingDoc, firstSeenAt, now, senderAge
         history = historyOf(standingDoc, prof, now, firstSeenAt);
     }
     // (0.6.98) Gmail's own history of the sender (mailbox-history.js), where the service's is missing, too new to tell, or
-    // says "first": the mailbox goes back further than the service.
-    const own = history;
-    if (gmailHistory && (!history || history.first)) history = MH.historyFromGmail(gmailHistory);
+    // says "first": the mailbox goes back further than the service. (0.6.285) Only when Gmail can tell: an answer that says
+    // nothing (a mailbox too new for "nothing found" to mean anything) left the AI no history at all where the service's
+    // own said "first email from this sender" (new to the whole organization, after the learning period).
+    let own = history;
+    const fromGmail = gmailHistory && (!history || history.first) ? MH.historyFromGmail(gmailHistory) : null;
+    if (fromGmail) history = fromGmail;
     // (0.6.245) What the service knew of the sender when it judged, whether or not the AI was given it (historyRecordOf).
     let recorded = own;
     if (!recorded && tooEarly && standingDoc !== undefined) {
         const prof = (() => { try { return ST.profileOf(E, facts, result); } catch (e) { return null; } })();
         recorded = historyOf(standingDoc, prof, now, firstSeenAt);
     }
+    // (0.6.285) A sender first seen in the learning period, Gmail confirmed (DMARC), whose mailbox history couldn't be had (the
+    // lookup timed out or failed): the service's own record, which counts since the install only, so it is a lower bound
+    // ("known for 3 months" of a sender of many years), never "first" (in the learning period, every sender is new to it).
+    // Only for a confirmed sender, as Gmail's: a forged address never borrows the real sender's record. Before, the AI got
+    // no history at all.
+    const confirmed = !!(facts && facts.auth && facts.auth.dmarc === 'pass');
+    if (!history && tooEarly && confirmed && recorded && !recorded.first && !(gmailHistory && MH.historyFromGmail(gmailHistory))) { history = recorded; own = recorded; }
     return {
         mailer: mailerOf(E, facts, result.linkUrls),
         history,

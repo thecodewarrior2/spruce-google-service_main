@@ -5542,7 +5542,11 @@ class Service {
             try {
                 const got = await readOne(copies);
                 if (!got) { counts.gone++; return; }
-                const { rec, msg } = got;
+                // (0.6.285) The whole record: the dashboard's copy (records: given) is slimmed (src/dashboard/cache.js) and has
+                // none of the facts kept on arrival (aiContext: the sender's history, the conversation, the copies; aiFacts5;
+                // route), so every exported row had them unknown from 0.6.123 to 0.6.284.
+                const { msg } = got;
+                const rec = Array.isArray(given) ? (await this.store.getRecord(got.rec.key).catch(() => null)) || got.rec : got.rec;
                 const facts = await this.withDmarcException(await readMessage(msg.raw, { ownDomains: this.cfg.orgDomains }));
                 const allowlisted = (await this.allowedNow(facts.senderAddress)).allowed && !viaSharedException(facts), verified = senderVerified(facts);
                 // (0.6.85) The facts beyond the email as they were on arrival (the record's aiContext; an email recorded before

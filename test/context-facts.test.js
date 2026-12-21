@@ -152,6 +152,16 @@ test('the pipeline: recorded on the email (aiContext), copies counted across the
     assert.equal(x.category, 'updates');
     assert.equal(x.thread.reply, true);
     assert.ok(!training.problems(out.rows[0]).some(p => /address|phone/.test(p)), 'nothing personal in it');
+    // (0.6.285) As the server runs it: given the dashboard's records, which are slimmed (src/dashboard/cache.js) and hold none
+    // of the facts kept on arrival. The export reads each exported email's whole record, so its row is the same.
+    const slim = require('../src/dashboard/cache').slimmer();
+    const viaCache = await svc.trainingExport({ by: `it.madeup@${ORG}`, records: (await store.listRecords({ sinceMs: 0 })).map(r => slim(r)) });
+    assert.equal(viaCache.rows.length, 1);
+    assert.deepEqual(viaCache.rows[0].facts.extra, x, 'the facts as on arrival, not unknown');
+    assert.equal(viaCache.rows[0].facts.extra.thread.size, 1, 'the conversation as on arrival');
+    assert.ok(typeof viaCache.rows[0].facts.extra.recipients === 'number', 'the copies as on arrival');
+    assert.deepEqual(viaCache.rows[0].facts.aiFacts5, out.rows[0].facts.aiFacts5);
+    assert.ok(viaCache.rows[0].facts.aiFacts5, 'aiFacts5 as recorded on arrival');
 });
 
 // 0.6.86: input format 4 (TinyPhishLLM_Private_Training's training/model-input.js, copied unchanged into vendor/spruce/ai.js).

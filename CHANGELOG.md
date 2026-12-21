@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.285: the retraining export keeps each email's facts from its arrival; the AI gets a sender history more often
+
+Judges email differently (checks level 169: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+- **The retraining export lost the facts recorded on arrival** (`src/pipeline.js trainingExport`). Since 0.6.123 it reads the
+  dashboard's copy of the records, which is slimmed for memory (`src/dashboard/cache.js`) and holds none of them. So every
+  exported email had the sender's history, the conversation's size and the day's copies as unknown, and no `aiFacts5`
+  (`facts.extra.history`, `facts.extra.thread.size`, `facts.extra.recipients`, `facts.aiFacts5`). The model was trained
+  on your district's emails as if none of them had a history. Each exported email's whole record is read now (one read per
+  email, at most 100). Download the examples again after updating: the rows now carry what the service knew.
+- **A mailbox too new to tell no longer takes away "first email from this sender"** (`src/context-facts.js checkFacts`).
+  For a sender new to your whole organization (after the learning period), the reader's mailbox is asked too. When that
+  mailbox is too new for "nothing found" to mean anything (a new hire's), its empty answer replaced the service's own
+  "first email". The AI then got no history at all. Now Gmail's answer counts only when it tells something.
+- **A sender first seen in the learning period, when Gmail doesn't answer** (the lookup failed or took over 2.5 seconds):
+  for a sender Gmail confirmed (DMARC), the AI is given the service's own record. It counts since the install only, so it
+  is a lower bound ("known for 3 months" of a sender of many years), and never "first email". Before, it got no history.
+  A sender Gmail didn't confirm still gets none, as with Gmail's history: a forged address never borrows the real
+  sender's.
+
+Measured with phish-tiny 0.34.0 on held-out emails from confirmed outside senders with no history: a short history
+since the install lowers the scores of genuine mail (district false alarms at 70%: 12 to 8 and 5 to 2 in two sets).
+Published phishing goes from 394 to 389 of 406 at 70% when every phishing email is given one. In real mail only a
+sender with clean, confirmed mail counted since the install gets it, and "unlike its usual mail" still raises the score
+(a new link site: 396). "First email" restored changes little (phishing 394 to 396, district false alarms 12 to 10).
+
 ## 0.6.284: RAR and 7-Zip attachments, scareware, cloned notices, calendar-invite links, macro lures, Microsoft sign-in look-alikes
 
 Judges email differently (checks level 168: after the update, recent delivered mail is checked again); no new permission
