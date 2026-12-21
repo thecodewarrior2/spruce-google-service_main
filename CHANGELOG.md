@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.281: quiet mailboxes no longer fall behind; a list can't flag a whole link shortener
+
+Judges differently: **checks level 166**. No new permission (install level 15).
+
+- **Quiet mailboxes.** Gmail keeps a mailbox's list of changes about a week. A mailbox whose Inbox didn't change for that
+  long (a holiday, a leave) "fell behind" on its next email: the service started again and checked the Inbox mail since.
+  The hourly job now reads forward the position of each watched mailbox without a Gmail notification for 3 days (one
+  small history read each, the mailboxes read at most once a day), so it no longer happens. An Inbox email found there that
+  Gmail hadn't notified about is checked as usual, and Activity says so.
+- **Phishing lists and link services.** Phishing Army listed hubs.ly, HubSpot's link shortener, as a whole domain, so every
+  HubSpot short link a vendor sent counted as a listed phishing link. A list's entry for a link shortener's or a mailing
+  service's click tracker's whole domain (hubs.ly, bit.ly, sendgrid.net…) is now left out, as the email-security link
+  wrappers' already were. An exact listed page on one still counts, and a listed subdomain of a site builder (weebly.com,
+  pages.dev…) still does. hubs.ly and hubs.la are followed like bit.ly (Follow links), and HubSpot's per-reader click
+  tracking (hubspotlinks.com) counts as a tracker.
+- Phishing Army's "extended" list now has the same entries as its standard one: nothing to change there.
+
 ## 0.6.280: the AI is told about the link the email is about, not only a template's header links
 
 Judges differently: **checks level 165**. No new permission (install level 15).

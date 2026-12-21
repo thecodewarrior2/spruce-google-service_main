@@ -55,7 +55,9 @@ These matter most: while one lasts, some mail isn't checked.
 - **What it means for mail:** new mail reached those Inboxes **before** it was checked. Mail still in the
   Inbox is checked now, and moved if it is phishing (in enforce mode; recorded in monitor mode). Mail the user already deleted or moved out of the Inbox
   meanwhile isn't checked.
-- **Why:** once in a while is normal, after an outage. Ten in a day usually means Gmail's notifications
+- **Why:** once in a while is normal, after an outage. (Before 0.6.281 a mailbox whose Inbox didn't change for a week,
+  over a holiday or a leave, fell behind on its next email; since then the hourly job reads a mailbox's position forward
+  after 3 days without a notification, so a quiet mailbox no longer does.) Ten in a day usually means Gmail's notifications
   weren't being processed for days (the worker stopped or kept failing, Pub/Sub backed up), or a bug.
 - **What to do:**
   1. Health → Service status: are the worker, the jobs and the notifications all right now?

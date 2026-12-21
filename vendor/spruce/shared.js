@@ -31,6 +31,8 @@ const publicShorteners = [
     'qr.ae', 'snip.ly', 'adf.ly', 'shorte.st', 't2m.io', 'kurzelinks.de',
     'goo.gl', 'share.google', 'search.app', 'wp.me', 'short.io', 'x.co', 'tiny.cc', 'clk.im', 'b.link',
     'flyn.im', 'flyn.to', 'dub.sh',
+    // (service 0.6.281) HubSpot's short links (hubs.ly/…, hubs.la/…): one per campaign link, not per reader
+    'hubs.ly', 'hubs.la',
     // Big brands' own short-link domains (looked up like any shortener)
     'c.gle', 'g.co', 'goo.gle', 'youtu.be', 'aka.ms', 'msft.it', 'amzn.to', 'amzn.eu', 'a.co', 'fb.me', 'apple.co', 'spoti.fi', 'adobe.ly', 'ebay.to'
 ];
@@ -48,7 +50,9 @@ const espTrackers = [
     'click.pstmrk.it', 'mandrillapp.com', 'mailgun.net',
     'pardot.com', 'iterable.com', 'braze.com', 'sendinblue.com',
     // (service 0.6.24) Adobe Campaign's hosted tracking (<client>-mid-prod1-…-t.adobe-campaign.com; Neolane, its earlier name)
-    'adobe-campaign.com', 'neolane.net'
+    'adobe-campaign.com', 'neolane.net',
+    // (service 0.6.281) HubSpot's per-reader click tracking (<id>.<region>.hubspotlinks.com)
+    'hubspotlinks.com'
 ];
 
 // Exact host or a real subdomain of it. Never a substring match: "evilgoogle.com" does not

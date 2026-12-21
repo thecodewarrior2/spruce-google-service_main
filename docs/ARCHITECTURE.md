@@ -56,6 +56,8 @@ worker ──▶ security.cloudflare-dns.com    host names (blocked = 0.0.0.0)
 2. **What is new in that mailbox.** `handleNotification` reads the mailbox's history since its last position
    (`history.list`, `src/gmail/client.js`): messages added to the Inbox, and messages that got the Inbox label
    back (a user taking one out of Spam). The position only moves forward, once every message is done.
+   (0.6.281) A watched mailbox without a notification for 3 days has its position read forward by the hourly job
+   (`refreshQuietMailboxes`; `historyRefreshedAt`, state `quietRefresh`), before Gmail's week of history runs out.
 3. **One instance claims each message** (`seen/{user|id}` in Firestore, `store.claim`), reads it raw
    (`messages.get`, format raw) and skips what isn't new Inbox mail: sent mail, drafts, what Gmail already put
    in Spam, the service's own weekly summary. A mailbox owner's own sent copy (Gmail's SENT label, or from the

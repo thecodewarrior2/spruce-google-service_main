@@ -114,6 +114,10 @@ const STAT_FLUSH_MS = 5000;
 // new mailboxes and the watches renewed longest ago first. Those left are continued by the hourly job
 // (syncFeeds, 0.5.53). One renewed less than RENEW_FRESH_MS ago waits; WATCH_MS is how long a watch lasts.
 // (0.6.56) 25 at a time (was 10): 2,500 quota units a second at most, a sixth of the project's per-minute allowance.
+// (0.6.281) A watched mailbox with no Gmail notification for QUIET_MS has its sync position read forward (refreshQuietMailboxes):
+// Gmail keeps a mailbox's list of changes about a week, and a mailbox whose Inbox didn't change for that long (a holiday, a
+// leave) "fell behind" on its next email. Looked for at most once every QUIET_PASS_MS, continued each hour until done.
+const QUIET_MS = 3 * 24 * 60 * 60 * 1000, QUIET_PASS_MS = 20 * 60 * 60 * 1000, QUIET_PARALLEL = 10;
 const RENEW_PARALLEL = 25, RENEW_BUDGET_MS = 95 * 1000, RENEW_FRESH_MS = 12 * 60 * 60 * 1000, WATCH_MS = 7 * 24 * 60 * 60 * 1000;
 // (0.6.56) The mailboxes a run didn't get to are saved (state watchQueue), so the hourly runs continue them without reading
 // the directory and every mailbox's record again (a district of 12,000: about 25 directory pages and 12,000 records,
@@ -4073,6 +4077,44 @@ class Service {
         }
     }
 
+    // (0.6.281) The quiet mailboxes' sync position, read forward before Gmail forgets it (QUIET_MS). One history read per
+    // mailbox (the Inbox changes since its position, 2 quota units); nothing new moves the position forward and notes when
+    // (historyRefreshedAt, never lastNotification, which says when Gmail last notified); an Inbox email that arrived without a
+    // notification is checked as a notification would have it checked. A mailbox Gmail has already forgotten is left to the
+    // next notification, which catches up as before. The mailboxes are read once per pass (QUIET_PASS_MS), the ones left
+    // when the time runs out continued the next hour.
+    async refreshQuietMailboxes({ budgetMs = 20 * 1000, parallel = QUIET_PARALLEL } = {}) {
+        const started = Date.now();
+        const st = await this.store.getState('quietRefresh');
+        const now = this.now();
+        if (st && !st.left && now - (Number(st.at) || 0) < QUIET_PASS_MS) return null;
+        if (await this.store.getState('stopped')) return null;
+        const since = (u) => Math.max(Number(u.lastNotification) || 0, Number(u.historyRefreshedAt) || 0);
+        const quiet = (await this.store.listUsers()).filter(u => u.watched && u.historyId && now - since(u) >= QUIET_MS).sort((a, b) => since(a) - since(b));
+        let done = 0, refreshed = 0, caught = 0, failed = 0;
+        await pool(quiet, parallel, async (u) => {
+            try {
+                const added = await this.gmail.addedSince(u.email, u.historyId);
+                if ((added.ids || []).length || (added.inboxed || []).length || added.more) {
+                    await this.handleNotification({ emailAddress: u.email, historyId: String(added.historyId || u.historyId) });
+                    caught++;
+                } else if (added.historyId && movesForward(String(added.historyId), u.historyId)) {
+                    await this.store.raiseHistoryId(u.email, String(added.historyId), { historyRefreshedAt: now });
+                } else await this.store.putUser(u.email, { historyRefreshedAt: now });
+                refreshed++;
+            } catch (e) {
+                // Already forgotten (404) or not reachable now: the next notification handles it as before.
+                failed++;
+                await this.store.putUser(u.email, { historyRefreshedAt: now }).catch(() => {});
+            }
+            done++;
+        }, () => Date.now() - started > budgetMs);
+        const out = { at: now, quiet: quiet.length, refreshed, caught, failed, left: quiet.length - done };
+        await this.store.setState('quietRefresh', out);
+        if (caught) await this.store.addEvent({ kind: 'watch', text: `Quiet mailboxes: ${caught} had Inbox mail Gmail hadn't notified about; it was checked now.` });
+        return out;
+    }
+
     // (0.6.56) The hourly continuation from the saved queue (renewWatches fromQueue): the mailboxes left by the last run are
     // watched and the watches left to stop are stopped, RENEW_PARALLEL at a time within budgetMs, with no directory read;
     // the watched count goes up by the new mailboxes watched; what is still left is saved again.
@@ -4328,6 +4370,11 @@ class Service {
             if (off) { if (off.left && budget >= 15 * 1000) out.stopping = await this.finishStopping({ budgetMs: budget }); }   // (0.6.7) switched off: never renewed here
             else if (wl && wl.left > 0 && budget >= 15 * 1000) out.watches = await this.renewWatches({ budgetMs: budget, fromQueue: true });
         } catch (e) { out.watches = { error: String(e.message || e).slice(0, 200) }; this.log.error('watches, continued:', e); }
+        // (0.6.281) The quiet mailboxes' sync position, before Gmail forgets it (refreshQuietMailboxes).
+        try {
+            const budget = Math.min(20 * 1000, 95 * 1000 - (Date.now() - started));
+            if (budget >= 5 * 1000) { const q = await this.refreshQuietMailboxes({ budgetMs: budget }); if (q) out.quietMailboxes = q; }
+        } catch (e) { this.log.error('quiet mailboxes:', e); }
         // (0.6.30) The allow lists' 30-day reputation check (src/allowwatch.js): the domains due.
         try {
             const budget = Math.min(15 * 1000, 98 * 1000 - (Date.now() - started));

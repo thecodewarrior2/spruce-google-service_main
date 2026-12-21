@@ -52,6 +52,11 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
     const LINK_WRAPPERS = ['emailprotection.link', 'urldefense.com', 'urldefense.proofpoint.com', 'safelinks.protection.outlook.com', 'mimecastprotect.com',
         'protect-us.mimecast.com', 'protect-eu.mimecast.com', 'protect-au.mimecast.com', 'linkprotect.cudasvc.com', 'secure-web.cisco.com', 'clicktime.symantec.com', 'scanner.topsec.com'];
     const wrapperHost = (d) => LINK_WRAPPERS.some(w => d === w || d.endsWith(`.${w}`));
+    // (0.6.281) A link shortener's or a bulk-mail click tracker's whole domain (E.builtinTrackers: bit.ly, hubs.ly, sendgrid.net…),
+    // listed as a domain: every link of every company that uses the service matched it (a phishing list listing hubs.ly whole
+    // flagged every HubSpot short link a vendor sent). Left out, as the link wrappers are: a shortener's link is followed and
+    // its destination matched against every list, and an exact URL entry on it still counts.
+    const trackerWhole = (d) => { const T = E.builtinTrackers; if (!T || !T.has) return false; const r = E.registrableDomain(d); return T.has(d) || ((d === r || d === `www.${r}`) && T.has(r)); };
     function sanitize(feed, text) {
         const out = new Set();
         for (const raw of linesOf(feed, text)) {
@@ -68,11 +73,11 @@ function createFeeds({ http, store, engine, now = () => Date.now(), log = consol
                 // host alone would flag every link to the platform, so that is still refused for protected domains,
                 // and now for the link-wrapper hosts too.
                 const hostOnly = !/[/?]/.test(n);
-                if (hostOnly && (E.PROTECTED_DOMAINS.has(E.registrableDomain(h)) || wrapperHost(h))) continue;
+                if (hostOnly && (E.PROTECTED_DOMAINS.has(E.registrableDomain(h)) || wrapperHost(h) || trackerWhole(h))) continue;
                 out.add(n);
             } else if (feed.kind === 'domain') {
                 const d = line.split(/\s+/).pop().toLowerCase().replace(/^\*\./, '');
-                if (!E.SENDER_DOMAIN_RE.test(d) || E.PROTECTED_DOMAINS.has(E.registrableDomain(d)) || E.cloudStoragePage(`https://${d}/x.html`) || wrapperHost(d)) continue;
+                if (!E.SENDER_DOMAIN_RE.test(d) || E.PROTECTED_DOMAINS.has(E.registrableDomain(d)) || E.cloudStoragePage(`https://${d}/x.html`) || wrapperHost(d) || trackerWhole(d)) continue;
                 out.add(d);
             } else if (feed.kind === 'ip') {
                 // (0.6.145) A server's address (ThreatFox's "ip:port", Lumu's endpoints): the address alone, never a private one.
