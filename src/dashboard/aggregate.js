@@ -280,7 +280,9 @@
         const zone = rs.filter(r => !isInside(r) && typeof r.score === 'number' && r.score >= 3 && r.score < 5 && r.ai.probability >= lo && r.ai.probability < hi);
         const together = { count: zone.length, phishing: zone.filter(r => r.falseAlarm === false).length, falseAlarms: zone.filter(r => r.falseAlarm === true).length,
                            unreviewed: zone.filter(r => r.falseAlarm !== true && r.falseAlarm !== false).length, ai: [lo, hi], rules: [3, 5] };
-        return { buckets, byTrigger, userReleased, reviewed: reviewed.length, confirmed: reviewed.filter(r => r.falseAlarm === false).length, falseAlarms: reviewed.filter(r => r.falseAlarm === true).length,
+        // (0.6.282) confirmed: answered Phishing only; a Spam answer (falseAlarm false too, spam true) is counted apart. Before, the
+        // AI model card's "(N phishing)" counted every Spam answer as phishing.
+        return { buckets, byTrigger, userReleased, reviewed: reviewed.length, confirmed: reviewed.filter(r => r.falseAlarm === false && !r.spam).length, spam: reviewed.filter(r => r.falseAlarm === false && r.spam).length, falseAlarms: reviewed.filter(r => r.falseAlarm === true).length,
                  model: (rs[0] && rs[0].ai.model) || '', models, together, signs: signsOnReviewed(reviewed.filter(r => !isPromo(r))) };
     }
 

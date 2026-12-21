@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.282: the AI model card counts Spam answers apart from phishing
+
+Dashboard only: judges nothing differently (checks level 166), no new permission (install level 15).
+
+- Health's AI model card said "Reviewed N (M phishing)", and Model health's "Confirmed phishing", counting every email
+  answered Spam as phishing too (both are "not a false alarm"). Phishing answers are counted alone now, with the Spam
+  answers beside them ("N spam", "N more answered Spam").
+
 ## 0.6.281: quiet mailboxes no longer fall behind; a list can't flag a whole link shortener
 
 Judges differently: **checks level 166**. No new permission (install level 15).

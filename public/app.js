@@ -1730,7 +1730,7 @@
         const d = await api(`/api/health?days=${days}`);
         const reviewedRate = d.reviewed ? d.falseAlarms / d.reviewed : 0;
         return [h('h1', { text: 'Model health' }), h('p', { class: 'sub', text: 'Whether the move rules are right: how often each kind of move had to be undone. Use this to choose the AI move level (Settings → Policy).' }),
-            h('div', { class: 'grid kpis' }, kpi('Moved back by users', num(d.userReleased || 0), 'Not spam, or dragged to the Inbox'), kpi('Reviewed', num(d.reviewed), 'moved back, marked or confirmed'), kpi('Confirmed phishing', num(d.confirmed), ''), kpi('False alarms', num(d.falseAlarms), d.reviewed ? `${pct(reviewedRate, 1)} of reviewed` : ''), kpi('AI move level', pct(d.threshold), 'Settings → Policy')),
+            h('div', { class: 'grid kpis' }, kpi('Moved back by users', num(d.userReleased || 0), 'Not spam, or dragged to the Inbox'), kpi('Reviewed', num(d.reviewed), 'moved back, marked or confirmed'), kpi('Confirmed phishing', num(d.confirmed), d.spam != null ? `${num(d.spam)} more answered Spam` : ''), kpi('False alarms', num(d.falseAlarms), d.reviewed ? `${pct(reviewedRate, 1)} of reviewed` : ''), kpi('AI move level', pct(d.threshold), 'Settings → Policy')),
             h('div', { class: 'grid' },
                 h('section', { class: 'card' }, h('h2', { text: 'Recorded emails by AI score' }), h('div', { class: 'sub', text: 'Each column is a 10-point range of the model\'s score; hover for how many were moved back.' }), h('div', { class: 'chart' }, histogram(d.buckets, d.threshold))),
                 h('section', { class: 'card' }, h('h2', { text: 'Moves taken back, by what moved them' }), h('div', { class: 'sub', text: 'Moved back ÷ moved. A high rate for "AI score" alone means the AI move level is too low (Settings → Policy).' }),
@@ -4083,7 +4083,7 @@
                         h('a', { class: 'btn', href: '#/readiness' }, 'Readiness in full')) : null,
                     md ? h('section', { class: 'card' }, h('h2', { text: 'AI model' }), h('dl', { class: 'kv' },
                         kvRow('In use', md.current || md.model || 'unknown'),
-                        kvRow('Reviewed', `${num(md.reviewed)} (${num(md.confirmed)} phishing)`),
+                        kvRow('Reviewed', `${num(md.reviewed)} (${num(md.confirmed)} phishing${md.spam != null ? `, ${num(md.spam)} spam` : ''})`),
                         kvRow('AI false alarms', md.reviewed ? `${num(md.falseAlarms)}, ${pct(md.falseAlarms / md.reviewed, 1)} of reviewed` : num(md.falseAlarms)),
                         kvRow('Moves at', pct(md.threshold))),
                         // (0.6.203) Not the readiness figure beside it ("Moves that were false alarms"): every reviewed email, moved or not.

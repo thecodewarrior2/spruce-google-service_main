@@ -281,7 +281,7 @@ learning period): each email's history is recorded either way, for training a la
 
 (a status page since 0.6.0): one line on how it is, then whether the service works end to
 end, with what to do for each problem, and beside them the Readiness checks and the AI model in use, its
-reviews and false alarms:
+reviews (since 0.6.282 split into Phishing and Spam answers; before, Spam answers counted as phishing) and false alarms:
 - Identity-Aware Proxy off on the worker, and who may call it;
 - both services on the same build, and the jobs reaching the worker;
 - notifications arriving and watches renewed;
