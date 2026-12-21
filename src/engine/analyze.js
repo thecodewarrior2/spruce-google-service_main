@@ -1058,6 +1058,16 @@ async function analyzeOnce(facts, ctx = {}) {
         return CF.cleanContext(out);
     });
     aiFacts.extra = Object.assign({}, extraFacts || {}, ctx.keepAiFacts || modelFormat >= 4 ? { attachmentText: NZ(att.attachmentText || ''), pictureText: NZ(aiPictures ? (att.pictureTextAi != null ? att.pictureTextAi : att.pictureText) || '' : '') } : {});
+    // (0.6.283) Input format 6 (phish-tiny 0.34.0) reads two facts the service has recorded since 0.6.273-0.6.275 (aiFacts5),
+    // in its "found:" line (vendor/spruce/ai.js foundLine): whether a DMARC failure is the sender's usual one, and which of
+    // the newer signs fired. The same values as aiFacts5 below, the ones the model was trained on; an older model never
+    // gets them.
+    const dmarcUsual = dmarcSetup ? !!dmarcHabit : null;
+    const gapKinds = [...new Set(signals.filter(x => x && x.weight > 0 && (GAP_KINDS.has(x.kind) || x.qrLure || (x.kind === 'high-risk-request' && x.raisedFrom !== undefined))).map(x => x.qrLure ? 'qr-lure' : x.kind === 'high-risk-request' ? 'free-mail-request' : x.kind))].sort();
+    if (modelFormat >= 6) {
+        if (typeof dmarcUsual === 'boolean') aiFacts.extra.dmarcUsual = dmarcUsual;
+        if (gapKinds.length) aiFacts.extra.gapSigns = gapKinds;
+    }
     // (0.6.88) A platform's notification proven by Gmail (DMARC passing for the platform's own domain: notifications.js), whose
     // name claims the platform's company ("Adobe Acrobat Sign" from adobesign.com): the domain is that company's, for the AI.
     if (relay && aiFacts.identity && aiFacts.identity.brand && aiFacts.identity.owner !== 'yes') {
@@ -1130,9 +1140,9 @@ async function analyzeOnce(facts, ctx = {}) {
             history: require('../context-facts').historyRecordOf(historyRecord, { inside, verified: !!(facts.auth && facts.auth.dmarc === 'pass') }),
             selfName: inside || relay ? null : signals.some(x => x && x.kind === 'self-personal'),
             // (0.6.273) The sender's usual DMARC failure: true (matched, counted lightly), false (this kind of failure, no habit yet)
-            dmarcUsual: dmarcSetup ? !!dmarcHabit : null,
+            dmarcUsual,
             // (0.6.275) The newer signs that fired, by kind (with the raised free-mail request), for the next format
-            gapSigns: [...new Set(signals.filter(x => x && x.weight > 0 && (GAP_KINDS.has(x.kind) || x.qrLure || (x.kind === 'high-risk-request' && x.raisedFrom !== undefined))).map(x => x.qrLure ? 'qr-lure' : x.kind === 'high-risk-request' ? 'free-mail-request' : x.kind))].sort() })),
+            gapSigns: gapKinds })),
         // (0.6.162) The sender's mail records as looked up (src/intel/mailrecords.js cleanMailRecords): domains and yes/no answers.
         mailRecords: mailRecords ? safeOne(() => require('../intel/mailrecords').cleanMailRecords(mailRecords)) : null,
         inside,

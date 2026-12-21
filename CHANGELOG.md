@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.283: AI model phish-tiny 0.34.0: app links and short links no longer read as phishing; input format 6
+
+Judges email differently (checks level 167: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+- **The AI model is phish-tiny 0.34.0** (TinyPhishLLM `5512735`), trained from 0.33.0 with made-up genuine, spam and
+  phishing emails that link to app links (`*.app.link`, `onelink.me`) and to link shorteners and file-sending sites. 0.33.0
+  scored a genuine email at 99-100% when its link went to an app link or bit.ly (a store's rewards receipt, before 0.6.279's
+  fix, at 99.8%); 0.34.0 gives such made-up emails 4-17%, and the same emails made into phishing still 100%. The 38 held-out
+  phishing emails with shortener or file-sending links are all still caught (99.8% or more). Every safety check passes.
+- **Elsewhere about the same as 0.33.0** (the differences are within the training runs' spread): a district's held-out
+  genuine mail called phishing 25 → 24 of 2,338 at 65% (21 → 20 at 90%); the research collections' phishing missed at 90%
+  183 → 173 of 12,079. **Cost:** one of the district's phishing emails, with no links, falls from 69% to 34% (the AI's 70%
+  line didn't flag it before either); a few more genuine emails get the spam answer at 50%, which only lists them for an
+  admin.
+- **Input format 6** (`vendor/spruce/ai.js`, copied from the model's): the model also reads a `found:` line, what the service
+  has recorded since 0.6.273-0.6.275 for the next format: whether a DMARC failure is the sender's usual one, and which of the
+  newer signs fired (a page anyone can put up, the reader's address in a link, replies to a personal mailbox, an IT notice
+  from outside...). `src/engine/analyze.js` gives the model the same values it records (`aiFacts5.dmarcUsual`, `gapSigns`).
+  A sender can't write the line's phrases into its own texts. An email with none of those facts reads as in format 5.
+
 ## 0.6.282: the AI model card counts Spam answers apart from phishing
 
 Dashboard only: judges nothing differently (checks level 166), no new permission (install level 15).

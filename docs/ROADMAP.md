@@ -10,7 +10,7 @@ What the service doesn't do yet, roughly in the order it would help.
    and **Safe Browsing's Update API** with local hash prefixes (0.6.140), so most link addresses are never sent.
 2. **Retraining from real mail.** In since 0.3.2: the retraining export (Health → Retraining examples) and
    `docs/RETRAINING.md`. Training with the district's examples is done: its retraining exports were used for
-   phish-tiny 0.19.0 and later (the latest, phish-tiny 0.33.0 (input format 5, in 0.6.254; format 4, the facts beyond the email, since 0.30.0 in 0.6.89); a spam answer since 0.26.0). Still to do: a held-out set that
+   phish-tiny 0.19.0 and later (the latest, phish-tiny 0.34.0 (input format 6, in 0.6.283; format 5 in 0.6.254; format 4, the facts beyond the email, since 0.30.0 in 0.6.89); a spam answer since 0.26.0). Still to do: a held-out set that
    grows with each round.
 3. **Campaign actions** are in (0.3.0). Still out: a campaign search over more than the last 7 days.
 4. **Notifications.** Email alerts to IT are in (0.3.0: brakes, paused campaigns, large campaigns, Gmail

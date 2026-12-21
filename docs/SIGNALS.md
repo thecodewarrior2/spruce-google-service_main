@@ -270,7 +270,7 @@ QR codes (their first frame, `src/engine/gif.js`).
 ### Tricks the other checks let through (0.6.275, `src/engine/gap-signs.js`)
 
 None counts for mail from inside or a platform's notification. Each one that fires is recorded with the email for the AI's
-next input format (`aiFacts5.gapSigns`); the current model's input is unchanged.
+next input format (`aiFacts5.gapSigns`); (0.6.283) input format 6 (phish-tiny 0.34.0) reads them, in its `found:` line.
 
 | kind | weight | fires when | version |
 |---|---|---|---|

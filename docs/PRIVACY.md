@@ -81,7 +81,7 @@ For emails the policy moved, would have moved, or found suspicious, it keeps:
 - Gmail's DMARC, SPF and DKIM results ((0.6.200) for an email forwarded inside your organization, the results Gmail kept from
   its first arrival, with which of your domains forwarded it and what Gmail wrote on the forwarded copy);
 - (0.6.145) the server that delivered it to Gmail (its name and IP address, from Gmail's own record) and the lists it is on;
-- (0.6.161) the facts recorded for a future AI input format (`aiFacts5`, read by no model today): for each landing page read
+- (0.6.161) the facts recorded for a future AI input format (`aiFacts5`; since 0.6.283 the model reads two of them, `dmarcUsual` and `gapSigns`): for each landing page read
   (Settings → Policy → Landing page) its host, HTTP status, yes/no answers (a password field, a sign-in look, a form sending
   elsewhere, a parked page, a redirect) and the brand it names, never its text (0.6.163: and, on the record only, a redirect's
   target host and whether the page was read as a sign-in address); the route checks' yes/no answers; whether

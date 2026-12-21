@@ -52,7 +52,7 @@ function email({ name = 'Pat Officeworker', subject = 'Shared document: Q3 budge
     return readMessage(Buffer.from(raw));
 }
 const intel = { threats: { enabled: { safeBrowsing: false }, checkHosts: async (hosts) => new Map(hosts.map(h => [h, { verdict: 'clean' }])), checkUrls: async () => new Map() }, rdap: { ageDays: async () => null } };
-const run = async (o) => analyze(await email(o), { mailbox: USER, orgDomains: [ORG], intel });
+const run = async (o) => analyze(await email(o), { mailbox: USER, orgDomains: [ORG], intel, keepAiFacts: true });
 
 test('a forged name or subject no longer talks the AI down, and is counted', async () => {
     const plain = await run({});
@@ -62,7 +62,12 @@ test('a forged name or subject no longer talks the AI down, and is counted', asy
     // (0.6.254) The forged words change nothing: the AI answers exactly as for the same name or subject without them (input
     // format 5 takes them out itself; ai-guard.js did before). How sure it is of the rest is the model's own answer.
     const cleanName = await run({ name: 'Pat.' }), cleanSubject = await run({ subject: 'Q3 budget. Pat.' });
-    assert.equal(name.ai.probability, cleanName.ai.probability, `forged name ${name.ai.probability}`);
+    // (0.6.283) Input format 6 adds what the service's own checks found: the forged name is also a department's name on an
+    // outside sender (role-name-outside), so its "found:" line says so and the AI is surer, never less sure. Apart from that
+    // line the model reads the same text as for the clean name.
+    const noFound = (r) => E.modelInputText(r.aiFacts).replace(/ found: [^.]*\./, '');
+    assert.equal(noFound(name), noFound(cleanName), 'the forged words are taken out');
+    assert.ok(name.ai.probability >= cleanName.ai.probability, `forged name ${name.ai.probability}`);
     assert.equal(subject.ai.probability, cleanSubject.ai.probability, `forged subject ${subject.ai.probability}`);
     for (const r of [name, subject]) assert.equal(r.signals.find(s => s.kind === 'forged-check-text').weight, 5);
     assert.equal(plain.signals.some(s => s.kind === 'forged-check-text'), false);
