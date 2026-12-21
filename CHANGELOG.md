@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.6.284: RAR and 7-Zip attachments, scareware, cloned notices, calendar-invite links, macro lures, Microsoft sign-in look-alikes
+
+Judges email differently (checks level 168: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+Made-up emails of each kind of phishing seen in 2025-2026 were put through the checks; six kinds were let through or only
+caught by the AI. Each is a new or wider sign now (docs/SIGNALS.md):
+
+- **Archives other than zip** (`src/engine/attachments.js`): a RAR, 7-Zip, cabinet, ACE, ARJ or LZH file scored nothing,
+  though malware is sent that way because filters read zip files. Each is recognised by its first bytes and counts 2
+  (`odd-archive`), 3 when its name says something else (a RAR named `.pdf`), and by name alone when it can't be read. The
+  names inside RAR 4 and 5, cabinet, gzip and tar files are read from their headers (never unpacked): a program, script or
+  page inside counts 3 (`archive-risky-file`, as for zip), an encrypted RAR 2 (`encrypted-archive`). gzip and tar alone
+  count nothing: DMARC reports come as `.xml.gz`. Checked against a published library's 51 real RAR test files: 45 read exactly (the others are pieces of
+  multi-part archives or names in other scripts, their endings still right), and every encrypted one is noticed.
+- **Scareware** (`scareware`, `src/engine/gap-signs.js`): "5 viruses detected on your computer", "your protection has
+  expired" with a link, from a sender writing for the first time, unconfirmed or on free mail: 2, or 3 when it presses to
+  renew, pay or call. With DMARC passing, such an email had 2.5 points and the AI gave it 26%.
+- **A cloned internal notice** (`role-name-outside`, widened): the organization's own name ("Maple Schools Payroll") on a
+  confirmed outside domain writing for the first time, with a link or a request, counts 2 (before, only on free mail or an
+  unconfirmed sender). A payroll company that has written before is left alone. The AI reads it too (its format 6 phrase "a
+  department's name on an outside sender"): a made-up cloned pay-statement notice goes from 2.5 points and 35% to 4.5 and
+  54% (suspicious).
+- **Links in a calendar invitation** (`calendar-links`): an invitation's links to another site than the sender's (not a
+  meeting or scheduling service, nor its help pages), with sign-in, document or account words, from a sender writing for the
+  first time, unconfirmed or on free mail: 2. A meeting's own password ("Meeting password: …") and the lines carrying the
+  meeting service's links ("use the login site to view host information") don't count as sign-in words. Input format 6 had a
+  phrase for it ("links in a calendar invite") but nothing gave the sign; now the AI reads it.
+- **A macro document asking to be enabled** (`macro-lure`): `macro-document` and "enable editing", "enable content" or
+  "enable macros" in the email or the file, from a sender writing for the first time, unconfirmed or on free mail: 2. A
+  first-time sender's price list in an `.xlsm` with that wording goes from 4.5 points (suspicious) to 6.5 (moved).
+- **Look-alikes of Microsoft's sign-in and file domains** (`lookalikeOf`, `vendor/spruce/shared.js`):
+  `login.rnicrosoftonline.com`, `micros0ftonline`, `microsoftonline-auth`, `sharepolnt`, `onedrlve` weren't recognised
+  (only microsoft.com's own look-alikes were). microsoftonline.com, sharepoint.com and onedrive.com are checked like a
+  protected brand, by look-alike letters only (i/l, rn/m, vv/w, 0/o: `shareprint` is a print shop's name), and any brand's
+  name one letter off next to a sign-in word (`offlce365-login`) now counts as for the exact name.
+- **Measured:** a district's 44,851 emails replayed through the checks (without the AI): one email got a new sign
+  (`scareware`, already flagged), no verdict changed, also with every sender treated as writing for the first time. The
+  replay keeps no attachment's content, so for its 369 emails with an invitation the invitation was rebuilt from the email's
+  own text (where Google and Outlook repeat it): with every sender treated as first-time, a first version of
+  `calendar-links` fired on 17 (webinars' meeting passwords, a scheduling service, Webex's help pages), the one released on
+  none. Only one email of the 44,851 asks to enable editing, with no Office file. The published phishing and genuine
+  held-out sets (4,388 emails): three phishing emails got `scareware`, no genuine email any new sign, no verdict changed.
+
 ## 0.6.283: AI model phish-tiny 0.34.0: app links and short links no longer read as phishing; input format 6
 
 Judges email differently (checks level 167: after the update, recent delivered mail is checked again); no new permission

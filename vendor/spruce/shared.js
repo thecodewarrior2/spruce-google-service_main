@@ -522,6 +522,9 @@ const PROTECTED_BRANDS = ['paypal.com', 'microsoft.com', 'office.com', 'office36
 // (0.6.278) Walmart's wal-mart.com (its older name, still its own and still in its mail): "wal-mart" read without the
 // hyphen is "walmart", and was called a look-alike of walmart.com.
 const BRAND_OWN_DOMAINS = ['t-mobile.com', 'wal-mart.com'];
+// (0.6.284) Microsoft's sign-in and file-sharing domains, which phishing imitates as often as microsoft.com itself
+// ("rnicrosoftonline", "micros0ftonline", "sharepolnt"): checked for look-alikes like a protected brand, and real themselves.
+const BRAND_SIGN_IN_DOMAINS = ['microsoftonline.com', 'sharepoint.com', 'onedrive.com'];
 // Closed ".brand" top-level domains, each run by the brand itself (IANA's root zone database, checked
 // November 2026): only the brand registers names under them, so nothing there imitates anyone. Microsoft
 // 365 uses cloud.microsoft for Forms, Bookings, Teams and Outlook, which read as "cloud" one letter from
@@ -605,11 +608,13 @@ function editDistanceAtMost1(a, b) {
 }
 
 // Returns a description if `host` imitates a protected brand, else null.
+// (0.6.284) Letters that look alike in most fonts, folded together: i and l, rn and m, vv and w.
+function visualSkeleton(x) { return String(x || '').replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/i/g, 'l'); }
 function lookalikeOf(host) {
     host = String(host || '').toLowerCase().replace(/\.$/, '');
     const reg = registrableDomain(host);
     if (!reg) return null;
-    for (const brand of PROTECTED_BRANDS.concat(BRAND_OWN_DOMAINS)) if (hostMatches(host, brand)) return null;   // the real thing
+    for (const brand of PROTECTED_BRANDS.concat(BRAND_OWN_DOMAINS, BRAND_SIGN_IN_DOMAINS)) if (hostMatches(host, brand)) return null;   // the real thing
     if (BRAND_TLDS.has(host.split('.').pop())) return null;                           // a brand's own top-level domain
     const label = reg.split('.')[0];
     const uLabel = unicodeLabel(label);
@@ -617,15 +622,22 @@ function lookalikeOf(host) {
     const tokens = uLabel.split('-');
     // Each part of a hyphenated name read through its look-alike characters too ("pаypal-secure").
     const tokenSkeletons = tokens.map(t => confusableSkeleton(t));
-    for (const brand of PROTECTED_BRANDS) {
+    for (const brand of PROTECTED_BRANDS.concat(BRAND_SIGN_IN_DOMAINS)) {
         const bl = brand.split('.')[0];
         if (host.startsWith(brand + '.')) return `starts with "${brand}" but is really ${reg}`;
         if (bl.length < 4) continue;
         // (0.6.278) A name that differs only by hyphens ("pay-pal") is said as such: a hyphen isn't a look-alike character.
         if (uLabel !== bl && skeleton === bl) return uLabel.replace(/-/g, '') === bl ? `is ${brand}'s name with a hyphen added` : `imitates ${brand} with look-alike characters`;
-        if (bl.length >= 6 && label !== bl && !(NOT_BRAND_TYPOS[bl] && NOT_BRAND_TYPOS[bl].has(label)) && editDistanceAtMost1(label, bl)) return `is one letter away from ${brand}`;
+        // (0.6.284) Microsoft's sign-in domains only by letters that look alike (i/l, rn/m, vv/w), not any one letter:
+        // "shareprint" is a print shop's name, "sharepolnt" an imitation.
+        const signIn = BRAND_SIGN_IN_DOMAINS.includes(brand);
+        if (signIn && label !== bl && visualSkeleton(skeleton) === visualSkeleton(bl)) return `imitates ${brand} with look-alike characters`;
+        if (!signIn && bl.length >= 6 && label !== bl && !(NOT_BRAND_TYPOS[bl] && NOT_BRAND_TYPOS[bl].has(label)) && editDistanceAtMost1(label, bl)) return `is one letter away from ${brand}`;
         if (tokens.length > 1 && tokenSkeletons.some((k, i) => k === bl && tokens[i] !== bl)) return `imitates ${brand} with look-alike characters`;
         if (tokens.length > 1 && tokens.includes(bl) && tokens.some(t => CREDENTIAL_WORDS.has(t))) return `uses the name "${bl}" but isn't ${brand}`;
+        // (0.6.284) One part a letter away from the brand's name, with sign-in words around it ("offlce365-login"); not a
+        // shorter part, which is a piece of a hyphenated name ("mobile" in "t-mobile-secure", said below).
+        if (tokens.length > 1 && bl.length >= 6 && tokens.some(t => CREDENTIAL_WORDS.has(t)) && tokens.some(t => t !== bl && t.length >= bl.length && !CREDENTIAL_WORDS.has(t) && !(NOT_BRAND_TYPOS[bl] && NOT_BRAND_TYPOS[bl].has(t)) && (signIn ? visualSkeleton(confusableSkeleton(t)) === visualSkeleton(bl) : editDistanceAtMost1(t, bl)))) return `is one letter away from ${brand}`;
     }
     // (0.6.54) A brand's own hyphenated name with sign-in words around it ("t-mobile-secure").
     for (const own of BRAND_OWN_DOMAINS) {

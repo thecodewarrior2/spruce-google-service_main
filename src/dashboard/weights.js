@@ -95,8 +95,8 @@ const BASELINE_SIGNS = new Set(['outside-org']);
 const ENGINE_LEVELS = new Set(['adult-picture', 'app-consent', 'attachment-otx', 'brand-name-likely', 'callback-bill-other', 'callback-number-reported',
     'classroom-invite-outside', 'dangerous-links', 'device-code', 'fake-reply', 'file-named-for-reader', 'forged-check-text', 'forged-received',
     'hidden-decoy-link', 'paste-command', 'safety-claim', 'sender-colleague-name', 'sender-domain-spam', 'sliced-picture-body', 'young-link-domain',
-    // (0.6.275) the newer signs with several levels, and two raised by what else the email holds
-    'user-page-lure', 'link-carries-reader', 'job-scam', 'high-risk-request', 'qr-code']);
+    // (0.6.275) the newer signs with several levels, and two raised by what else the email holds; (0.6.284) scareware, odd-archive
+    'user-page-lure', 'link-carries-reader', 'job-scam', 'high-risk-request', 'qr-code', 'scareware', 'odd-archive']);
 const severalLevels = (k) => ENGINE_LEVELS.has(k) || /^other:/.test(k);
 const KIND_WORDS = { company: 'A company Gmail confirmed (DMARC passed)', personal: 'A personal free-mail account', unconfirmed: 'A sender Gmail couldn\'t confirm', inside: 'Inside the organization' };
 

@@ -214,6 +214,10 @@ function kindOf(f) {
     if (b.length >= 8 && b.slice(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) return 'ole';
     const head = b.slice(0, 2048).toString('utf8').replace(/^﻿/, '').trimStart().toLowerCase();
     if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return OFFICE_ZIP_EXT.includes(ext) ? 'office' : 'zip';
+    // (0.6.284) The other archives, by their first bytes: RAR (4 and 5), 7-Zip, Windows cabinet, ACE, ARJ, LZH; gzip and tar
+    // only for the name of what they hold (DMARC reports come as .gz).
+    const odd = archiveKind(b);
+    if (odd) return odd;
     if (type === 'image/svg+xml' || ext === 'svg' || startsAsSvg(head)) return 'svg';
     if (type === 'text/html' || PAGE_EXT.has(ext) || /^(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]|<form[\s>])/.test(head)) return 'html';
     if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
@@ -618,6 +622,131 @@ function readZip(f, out) {
     if (risky) out.sign('archive-risky-file', 3, `The archive ${f.name} holds ${risky}, a program, script or web page.`);
 }
 
+// (0.6.284) Archives other than zip. RAR, 7-Zip, cabinet, ACE, ARJ and LZH files are what malware campaigns send when zip
+// files are read by filters: none came in the district's 44,851 emails replayed (2026-12-21), gzip files (DMARC reports)
+// did. Their first bytes say which (archiveKind); the names inside are read where the format keeps them plain (RAR 4 and 5
+// unless the headers are encrypted, cabinet, gzip's stored name, tar), never unpacked.
+const ODD_ARCHIVES = new Set(['rar', '7z', 'cab', 'ace', 'arj', 'lzh']);
+const ODD_ARCHIVE_EXT = new Set(['rar', '7z', 'cab', 'ace', 'arj', 'lzh', 'lha', 'alz', 'egg', 'r00', 'r01', 'uue', 'xxe']);
+const ARCHIVE_NAMES = { rar: 'RAR', '7z': '7-Zip', cab: 'cabinet', ace: 'ACE', arj: 'ARJ', lzh: 'LZH', gzip: 'gzip', tar: 'tar' };
+function archiveKind(b) {
+    const at = (o, s) => b.length >= o + s.length && b.slice(o, o + s.length).toString('latin1') === s;
+    if (at(0, 'Rar!\x1a\x07')) return 'rar';
+    if (b.length >= 6 && [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c].every((x, i) => b[i] === x)) return '7z';
+    if (at(0, 'MSCF') && b.length >= 36 && b.readUInt32LE(4) === 0) return 'cab';
+    if (at(7, '**ACE**')) return 'ace';
+    if (b.length >= 10 && b[0] === 0x60 && b[1] === 0xea && b.readUInt16LE(2) > 0 && b.readUInt16LE(2) <= 2600) return 'arj';
+    if (b.length >= 7 && /^-lh[0-7d]-$/.test(b.slice(2, 7).toString('latin1'))) return 'lzh';
+    if (b.length >= 10 && b[0] === 0x1f && b[1] === 0x8b && b[2] === 8) return 'gzip';
+    if (at(257, 'ustar')) return 'tar';
+    return null;
+}
+// RAR 5's numbers: 7 bits a byte, the high bit saying another byte follows. [value, next offset] or null.
+function vint(b, i) {
+    let v = 0, mul = 1;
+    for (let k = 0; k < 10 && i < b.length; k++, i++) {
+        v += (b[i] & 0x7f) * mul; mul *= 128;
+        if (!(b[i] & 0x80)) return [v, i + 1];
+    }
+    return null;
+}
+// The names an archive's headers give, as far as they can be read: { names, encrypted }.
+function archiveNames(b, kind) {
+    const names = [], max = LIMITS.zipEntries;
+    let encrypted = false;
+    try {
+        if (kind === 'rar' && b[6] === 0x01 && b[7] === 0x00) {
+            // RAR 5: blocks of CRC32, header size, type, flags, [extra size], [data size], then the type's fields.
+            let i = 8;
+            while (i + 7 < b.length && names.length < max) {
+                const hs = vint(b, i + 4); if (!hs) break;
+                const start = hs[1], end = start + hs[0];
+                let t = vint(b, start); if (!t) break;
+                const type = t[0];
+                let fl = vint(b, t[1]); if (!fl) break;
+                let j = fl[1], data = 0, extra = 0;
+                if (fl[0] & 1) { const x = vint(b, j); if (!x) break; extra = x[0]; j = x[1]; }
+                if (fl[0] & 2) { const x = vint(b, j); if (!x) break; data = x[0]; j = x[1]; }
+                if (type === 4) { encrypted = true; break; }   // the archive's headers are encrypted: no names
+                if (type === 2) {
+                    const ff = vint(b, j); if (!ff) break; j = ff[1];
+                    for (let k = 0; k < 2; k++) { const x = vint(b, j); if (!x) break; j = x[1]; }   // size, attributes
+                    if (ff[0] & 2) j += 4;
+                    if (ff[0] & 4) j += 4;
+                    for (let k = 0; k < 2; k++) { const x = vint(b, j); if (!x) break; j = x[1]; }   // compression, host
+                    const nl = vint(b, j); if (!nl) break;
+                    names.push(b.slice(nl[1], Math.min(nl[1] + nl[0], b.length)).toString('utf8'));
+                    // The extra area's records (size, type, ...): type 1 says the file is encrypted.
+                    for (let r = end - extra; extra && r < end; ) {
+                        const rs = vint(b, r); if (!rs || !rs[0]) break;
+                        const rt = vint(b, rs[1]); if (!rt) break;
+                        if (rt[0] === 1) { encrypted = true; break; }
+                        r = rs[1] + rs[0];
+                    }
+                }
+                if (end + data <= i) break;
+                i = end + data;
+            }
+        } else if (kind === 'rar') {
+            // RAR 4: blocks of CRC (2), type (1), flags (2), size (2); a file block (0x74) gives its packed size and name.
+            let i = 7;
+            while (i + 7 <= b.length && names.length < max) {
+                const type = b[i + 2], flags = b.readUInt16LE(i + 3), size = b.readUInt16LE(i + 5);
+                if (size < 7) break;
+                let add = 0;
+                if (type === 0x73 && (flags & 0x80)) { encrypted = true; break; }   // headers encrypted
+                if ((flags & 0x8000) && i + 11 <= b.length) add = b.readUInt32LE(i + 7);
+                if (type === 0x74 && i + 32 <= b.length) {
+                    if (flags & 0x04) encrypted = true;
+                    const nl = b.readUInt16LE(i + 26), off = i + 32 + ((flags & 0x100) ? 8 : 0);
+                    const raw = b.slice(off, Math.min(off + nl, b.length));
+                    // (flag 0x200: a Unicode name; when it holds no NUL it is UTF-8, else an ASCII name comes first)
+                    names.push((flags & 0x200) && raw.indexOf(0) < 0 ? raw.toString('utf8') : raw.toString('latin1').split('\0')[0]);
+                }
+                i += size + add;
+            }
+        } else if (kind === 'cab') {
+            // Cabinet: the file entries start where the header says; each ends in its NUL-ended name.
+            let i = b.readUInt32LE(16);
+            const count = b.readUInt16LE(28);
+            for (let k = 0; k < count && k < max && i + 16 < b.length; k++) {
+                const z = b.indexOf(0, i + 16);
+                if (z < 0) break;
+                names.push(b.slice(i + 16, z).toString('latin1'));
+                i = z + 1;
+            }
+        } else if (kind === 'gzip') {
+            if (b[3] & 8) {   // FNAME: the original file's name, after the optional extra field
+                let i = 10;
+                if (b[3] & 4) i += 2 + b.readUInt16LE(10);
+                const z = b.indexOf(0, i);
+                if (z > i) names.push(b.slice(i, Math.min(z, i + 255)).toString('latin1'));
+            }
+        } else if (kind === 'tar') {
+            for (let i = 0; i + 512 <= b.length && names.length < max; ) {
+                const name = b.slice(i, i + 100).toString('latin1').split('\0')[0];
+                if (!name) break;
+                names.push(name);
+                const size = parseInt(b.slice(i + 124, i + 136).toString('latin1').replace(/\0.*$/, '').trim(), 8) || 0;
+                i += 512 + Math.ceil(size / 512) * 512;
+            }
+        }
+    } catch (e) { /* a broken header: what was read stands */ }
+    return { names, encrypted };
+}
+function readArchive(f, kind, ext, out) {
+    const { names, encrypted } = archiveNames(f.content, kind);
+    const risky = names.map(n => String(n).split(/[\\/]/).pop()).find(n => { const e = extOf(n); return RISKY_EXT.has(e) || PAGE_EXT.has(e); });
+    const what = ARCHIVE_NAMES[kind] || kind;
+    if (risky) out.sign('archive-risky-file', 3, `The ${what} archive ${f.name} holds ${risky}, a program, script or web page.`);
+    if (!ODD_ARCHIVES.has(kind)) return;
+    if (encrypted) out.sign('encrypted-archive', 2, `The ${what} archive ${f.name} is encrypted, so what is inside it can't be checked: a common way to get malware past filters.`);
+    const named = ODD_ARCHIVE_EXT.has(ext) || (kind === 'lzh' && ext === 'lha');
+    out.sign('odd-archive', named ? 2 : 3, named
+        ? `The attachment ${f.name} is a ${what} archive: real mail rarely sends one, and malware is often sent that way because filters read zip files.`
+        : `The attachment ${f.name} is a ${what} archive though its name ends in .${ext || '?'}: a disguised archive is a common way to deliver malware.`);
+}
+
 // files: [{ name, type, size, content: Buffer, inline }]. Options: { outside (an outside sender; a forged inside
 // address counts as outside), budgetMs }. Returns { links: [{ href, text, from }] (at most 60), signals (each kind
 // once), found: [{ name, what }] (at most 20), skipped (too big, past the time budget, or unreadable), skippedPictures (of
@@ -705,6 +834,9 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
         if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(String(f.name || '')))
             out.sign('rtlo-filename', 4, `The attachment's name holds an invisible character that reverses how it is shown, so it seems to end in something it doesn't (it really ends in .${ext || '?'}): a way to dress up a program or web page as a document.`);
         else if (RISKY_EXT.has(ext)) out.sign('risky-attachment', 3, `The attachment ${name} is a program, script, shortcut or disk image (.${ext}): real mail rarely sends one.`);
+        // (0.6.284) An archive other than zip, by its name, whether or not its content can be read (too big, past the first
+        // files): the content, when read below, adds what is inside it and a disguised one (an archive under another name).
+        else if (ODD_ARCHIVE_EXT.has(ext)) out.sign('odd-archive', 2, `The attachment ${name} is a .${ext} archive: real mail rarely sends one, and malware is often sent that way because filters read zip files.`);
         const buf = f.content;
         if (!buf || !buf.length) continue;
         if (index >= LIMITS.files || buf.length > LIMITS.fileBytes || Date.now() > deadline) {
@@ -768,6 +900,7 @@ async function readAttachments(files, { outside = true, budgetMs = LIMITS.budget
             else if (kind === 'html') readPage(Object.assign({}, f, { name }), out, false);
             else if (kind === 'svg') readPage(Object.assign({}, f, { name }), out, true);
             else if (kind === 'zip') readZip(Object.assign({}, f, { name }), out);
+            else if (ODD_ARCHIVES.has(kind) || kind === 'gzip' || kind === 'tar') readArchive(Object.assign({}, f, { name }), kind, ext, out);
             else if (kind === 'calendar') readCalendar(Object.assign({}, f, { name }), out);
         } catch (e) { skipped++; }
     }
@@ -915,4 +1048,4 @@ function pngInfo(b) {
 // (0.6.154) Registered as this module loads (0.6.153 waited for the first reader: an instance that only read pictures with
 // the picture reader reported nothing).
 try { require('../resources').setThreadSource(threadMemory); } catch (e) { /* (no monitor) */ }
-module.exports = { qrLikely, threadMemory, readAttachments, sliceGroup, stitch, pngInfo, pictureSize, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };
+module.exports = { archiveKind, archiveNames, qrLikely, threadMemory, readAttachments, sliceGroup, stitch, pngInfo, pictureSize, kindOf, memoryHigh, heavy, MEMORY_HIGH, setMemoryLimit, qrIn, LIMITS, decodeFile, xmlText, relsLinks, zipDirectoryOk, startsAsSvg, workerGrowthMb };

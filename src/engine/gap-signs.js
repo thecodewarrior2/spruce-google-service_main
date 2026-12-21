@@ -21,6 +21,18 @@
 //                         sent to students and staff from taken-over school accounts);
 //   unverified-urgent-ask an email Gmail couldn't confirm (DMARC missing or failed) pressing for an account or payment
 //                         action now: 1, enough to tip an email that has something else.
+// (0.6.284) Four more, from checking the service against the kinds of phishing seen in 2025-2026 (made-up emails of each):
+//   scareware             "your computer is infected", "viruses detected", "your protection expired" with a link, from a
+//                         sender writing for the first time, unconfirmed or on free mail; 3 when it also asks to renew, pay
+//                         or call;
+//   role-name-outside     (widened) the organization's own name ("Maple Schools Payroll") on a confirmed outside domain
+//                         writing for the first time, with a link or a request: a cloned internal notice;
+//   calendar-links        a calendar invitation's links to another site than the sender's, with sign-in, document or
+//                         account words, from a sender writing for the first time, unconfirmed or on free mail (the name was
+//                         in the AI's format 6 since 0.6.283, but nothing gave it);
+//   macro-lure            a document with macros whose email or file says to enable editing, content or macros, from a
+//                         sender writing for the first time, unconfirmed or on free mail.
+// scareware and macro-lure are not given to the AI (its format 6 has no words for them); calendar-links and role-name-outside are.
 // Each is recorded for the AI's next input format (aiFacts5.gapSigns): the current model's input is unchanged.
 const ST = require('../standing');
 
@@ -46,6 +58,14 @@ const OFF_CHANNEL = /\b(whats ?app|telegram|signal app|text (?:me|my cell|my num
 const CHECK_SCAM = /\b(?:cash(?:ier'?s)? (?:a |the )?che(?:ck|que)|mobile deposit|deposit (?:the |this )?che(?:ck|que)|send (?:you )?a che(?:ck|que)|purchase (?:the |some )?(?:equipment|supplies|gift cards?)|gift cards?|bitcoin|zelle (?:the |me )?)\b/i;
 const URGENT = /\b(urgent(?:ly)?|immediately|within (?:24|48|12) hours|act now|right away|as soon as possible|asap|final (?:notice|warning|reminder)|(?:expires?|expiring|suspended|deactivated|terminated|locked) (?:today|soon|now|within)|last (?:chance|warning)|failure to (?:comply|respond|act))\b/i;
 const ACCOUNT_ASK = /\b((?:verify|confirm|update|validate|re-?activate|unlock|restore) (?:your |the )?(?:account|payment|billing|password|credentials|information|details|email|mailbox|identity)|payment (?:is )?(?:overdue|past due|failed|declined)|invoice (?:is )?(?:overdue|past due)|(?:account|mailbox) (?:has been |will be )?(?:suspended|locked|disabled|deactivated|terminated))\b/i;
+// (0.6.284) Scareware's words, and the purchase or call it presses for.
+const SCARE = /\b((?:\d+|several|multiple) (?:viruses|threats|trojans|infections|malware (?:files|items)) (?:were |have been )?(?:detected|found)|(?:virus(?:es)?|malware|trojans?|spyware|threats?) (?:were |was |has been |have been )?detected on your (?:computer|device|pc|laptop|phone|mac|system)|your (?:computer|device|pc|laptop|phone|mac|system) (?:is|has been|may be) (?:infected|hacked|compromised|at risk)|your (?:antivirus|anti-virus|virus protection|security protection|security subscription|protection|norton|mcafee) (?:subscription |plan |license )?(?:has )?(?:expired|expires today|is expiring|will expire)|(?:files|photos) (?:will be|are being) (?:damaged|deleted|lost|encrypted))\b/i;
+const SCARE_ASK = /\b(renew|subscription|license|call (?:us|our|the|now|support|toll)|support (?:line|number)|toll[- ]free|pay (?:now|today)|order now|activate (?:your )?protection|purchase)\b/i;
+// (0.6.284) A document's request to let its macros run.
+const ENABLE_MACROS = /\b(enable (?:editing|content|macros?)|enable (?:editing|content) (?:and|&|then) (?:enable )?(?:editing|content)|click (?:on )?["“']?enable|allow (?:the )?macros?|macros? (?:must|need to) be enabled|protected view)\b/i;
+// Meeting and scheduling services, and the help pages their invitations link to (Webex's are on cisco.com).
+const MEETING_HOSTS = /(^|\.)(zoom\.us|zoom\.com|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|cisco\.com|support\.google\.com|support\.microsoft\.com|gotomeeting\.com|goto\.com|calendly\.com|calendar\.google\.com|outlook\.office(?:365)?\.com)$/i;
+const MEETING_PASSWORD = /\b(?:(?:meeting|event|webinar|session|attendee|access|numeric|video|phone|audio)\s+)?(?:password|passcode|pass code|pin)\s*(?:\([^)]{0,30}\)\s*)?[:=#]\s*\S+/gi;
 const UNSUBSCRIBE_PATH = /unsub|opt-?out|optout|preferences|manage[-_]?(?:subscription|email|preferences)|email-?settings|subscription/i;
 
 const regOf = (E, h) => { const x = String(h || '').toLowerCase().replace(/\.$/, ''); try { return E.registrableDomain(x) || x; } catch (e) { return x; } };
@@ -163,11 +183,13 @@ function gapSigns(E, facts, judged, o) {
     const orgNames = (ctx.orgDomains || []).map(d => String(d).toLowerCase().split('.')[0].replace(/[-_]+/g, ' ')).filter(n => n.length >= 5);
     const lower = name.toLowerCase().replace(/[-_]+/g, ' ');
     const claimsOrg = orgNames.some(n => lower.includes(n));
-    if (name && (personal || !verified) && (ROLE_NAME.test(name) || claimsOrg)) {
-        out.push({ weight: 2, kind: 'role-name-outside', text: `The sender calls itself "${name.slice(0, 60)}"${claimsOrg ? ', your organization\'s name,' : ', a department\'s name,'} but writes from ${personal ? 'a free-mail account' : 'an address Gmail couldn\'t confirm'}: your own departments write from your domain.` });
+    const offSite = links.some(j => { const h = (urlOf(j.finalUrl || j.url) || {}).hostname; return h && regOf(E, h) !== senderReg; });
+    // (0.6.284) The organization's own name on a confirmed outside domain writing for the first time, with a link or a request.
+    const clone = claimsOrg && verified && !personal && !!ctx.firstTime && (links.length > 0 || asks || ACCOUNT_ASK.test(text));
+    if (name && ((personal || !verified) && (ROLE_NAME.test(name) || claimsOrg) || clone)) {
+        out.push({ weight: 2, kind: 'role-name-outside', text: `The sender calls itself "${name.slice(0, 60)}"${claimsOrg ? ', your organization\'s name,' : ', a department\'s name,'} but writes from ${personal ? 'a free-mail account' : verified ? `${domOf(sender)}, an outside domain writing for the first time` : 'an address Gmail couldn\'t confirm'}: your own departments write from your domain.` });
     }
     // (0.6.275) it-notice-outside
-    const offSite = links.some(j => { const h = (urlOf(j.finalUrl || j.url) || {}).hostname; return h && regOf(E, h) !== senderReg; });
     if (IT_NOTICE.test(text) && offSite && (!verified || personal || !!ctx.firstTime)) {
         out.push({ weight: 2, kind: 'it-notice-outside', text: `It is written as an IT notice (${(IT_NOTICE.exec(text) || [''])[0].slice(0, 40)}) but comes from outside, from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}, and links elsewhere: your own IT and Google send these from their own addresses.` });
     }
@@ -177,6 +199,27 @@ function gapSigns(E, facts, judged, o) {
     if (job && jobHow.length >= 2 && (personal || !verified || !!ctx.firstTime || OFF_CHANNEL.test(text))) {
         out.push({ weight: jobHow.length >= 3 ? 3 : 2, kind: 'job-scam', text: `It offers a job with ${jobHow.join(', ')}: the job and check scam sent to students and staff, often from taken-over school accounts.` });
     }
+    // (0.6.284) scareware
+    const freshOrFree = !verified || personal || !!ctx.firstTime;
+    if (SCARE.test(text) && links.length && freshOrFree) {
+        const ask = SCARE_ASK.test(text) || links.some(j => SCARE_ASK.test(String(j.text || '')));
+        out.push({ weight: ask ? 3 : 2, kind: 'scareware', text: `It warns that the reader's computer or protection is in danger ("${(SCARE.exec(text) || [''])[0].slice(0, 50)}")${ask ? ' and presses to renew, pay or call' : ''}, from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}: real security software warns on the computer itself, not by email.` });
+    }
+    // (0.6.284) calendar-links: an invitation's own links (its description, location, URL) to another site, with lure words
+    const inviteLinks = (judged || []).filter(j => /^the invitation /.test(String(j.from || '')));
+    const awayInvite = inviteLinks.filter(j => { const h = ((urlOf(j.finalUrl || j.url) || {}).hostname || '').toLowerCase(); return h && regOf(E, h) !== senderReg && !MEETING_HOSTS.test(h); });
+    // A meeting's own password or passcode ("Meeting password: 4hT7", Webex and Zoom invitations), and the lines that carry the
+    // meeting service's own links ("use the login site to view host information: https://….webex.com/…"), aren't a sign-in lure.
+    const meetingLine = (line) => (line.match(/https?:\/\/[^\s"'<>]+/gi) || []).some(u => MEETING_HOSTS.test(((urlOf(u) || {}).hostname || '').toLowerCase()));
+    const inviteText = String(attachmentText).split(/\n/).filter(line => !meetingLine(line)).join('\n').replace(MEETING_PASSWORD, ' ');
+    if (awayInvite.length && freshOrFree && (LURE_WORDS.test(inviteText) || ACCOUNT_ASK.test(inviteText) || awayInvite.some(j => LURE_WORDS.test(String(j.text || ''))))) {
+        const host = ((urlOf(awayInvite[0].finalUrl || awayInvite[0].url) || {}).hostname || '').toLowerCase();
+        out.push({ weight: 2, kind: 'calendar-links', text: `A calendar invitation links to ${host} with sign-in, document or account words, from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}: invitations are a way to put a phishing link in the calendar, past the email's own checks.` });
+    }
+    // (0.6.284) macro-lure
+    if (signals.some(x => x && x.kind === 'macro-document' && x.weight > 0) && ENABLE_MACROS.test(text) && freshOrFree) {
+        out.push({ weight: 2, kind: 'macro-lure', text: `A document with macros, and the email or file says to enable editing, content or macros ("${(ENABLE_MACROS.exec(text) || [''])[0].slice(0, 40)}"), from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}: that is how macro malware gets to run.` });
+    }
     // (0.6.275) unverified-urgent-ask
     const dm = facts.auth && facts.auth.dmarc;
     if (dm !== 'pass' && URGENT.test(text) && ACCOUNT_ASK.test(text)) {
@@ -185,4 +228,4 @@ function gapSigns(E, facts, judged, o) {
     return out;
 }
 
-module.exports = { gapSigns, userPageOf, carriesAddress, OPEN_HOSTING, LURE_WORDS, ROLE_NAME, IT_NOTICE, JOB_WORDS, URGENT, ACCOUNT_ASK };
+module.exports = { gapSigns, userPageOf, carriesAddress, OPEN_HOSTING, LURE_WORDS, ROLE_NAME, IT_NOTICE, JOB_WORDS, URGENT, ACCOUNT_ASK, SCARE, SCARE_ASK, ENABLE_MACROS };

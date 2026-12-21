@@ -181,7 +181,9 @@ Link reasons that make a link dangerous/caution (feed `dangerous-links`; `judgeL
 danger — `javascript:` (not one that does nothing: `javascript:void(0)`, `javascript:;`, 0.6.274)/`vbscript:`/`data:`/`file:` scheme; OS-program schemes that fetch/run files (`search-ms`, `ms-msdt`,
 `ms-officecmd`, Office `ms-*`, `smb`, `ldap`… analyze.js.6.177); user/password prefix pretending to be a site or
 brand (0.6.224); brand look-alike domain (starts with brand, look-alike characters, one letter away, brand + credential
-word; a brand's own other domains such as t-mobile.com and wal-mart.com never; 0.6.278: not for an allowed link domain, which
+word; 0.6.284: also Microsoft's sign-in and file domains microsoftonline.com, sharepoint.com and onedrive.com, by look-alike
+letters only (i/l, rn/m, vv/w, 0/o), and any brand's name a letter off next to a sign-in word, as in `offlce365-login`; a
+brand's own other domains such as t-mobile.com and wal-mart.com never; 0.6.278: not for an allowed link domain, which
 a Safe answer on a look-alike link adds); sign-in redirect to another brand; text shows a protected brand's address but goes elsewhere; network findings
 (Cloudflare unsafe, Safe Browsing, phishing lists, Spamhaus DBL danger, SSL-blacklist certificate, botnet C2 address).
 caution — raw IP, punycode, text shows another site, unproven company name under another ending, single-company ending,
@@ -226,11 +228,12 @@ cloud-storage/user page, a decoder-only destination claim, community-report list
 | `program-content` | 4 | File is a program by content though its name doesn't say so | 0.6.217 |
 | `double-extension` | 3 | Name like `invoice.pdf.exe` | — |
 | `risky-attachment` | 3 | Program, script, shortcut or disk image extension | — |
-| `archive-risky-file` | 3 | ZIP holds a program, script or web page | — |
+| `archive-risky-file` | 3 | ZIP holds a program, script or web page; (0.6.284) or a RAR, cabinet, gzip or tar whose readable names show one | — / 0.6.284 |
 | `encrypted-pdf` | 2 | PDF needs a password | — |
 | `pdf-script` | 2 | PDF runs JavaScript | — |
 | `macro-document` | 2 | OOXML with macros or OLE with VBA | 0.6.217 (OLE) |
-| `encrypted-archive` | 2 | Password-protected ZIP | — |
+| `encrypted-archive` | 2 | Password-protected ZIP; (0.6.284) or a RAR with encrypted files or headers | — / 0.6.284 |
+| `odd-archive` | 2; 3 when the name doesn't say it's an archive (a disguised one) | An archive other than ZIP: RAR, 7-Zip, cabinet, ACE, ARJ, LZH (by content, or by name when it can't be read). gzip and tar are common (DMARC reports) and count only through `archive-risky-file` | 0.6.284 |
 | `html-attachment` | 1 | Web page sent as a file (otherwise unremarkable) | — |
 | `attachment-stalled` | 1 | File took too long/too much memory to read (outside mail) | 0.6.102 |
 | `sliced-picture-body` | 3 (personal account); 2 | Message is ≥ 5 picture slices and no text (outside, not relay) | 0.6.115 |
@@ -279,10 +282,13 @@ next input format (`aiFacts5.gapSigns`); (0.6.283) input format 6 (phish-tiny 0.
 | `sender-pattern-break` | 2 | A sender with standing writes unlike its usual mail (new Reply-To, link site, signing domain or mail service, attachment) and asks for something, links to a page anyone can put up or to a young site | 0.6.275 |
 | `link-carries-reader` | 3 unconfirmed; 1 confirmed | A link holds the reader's address (plain, %-encoded or base64); not a mailing service's tracker, an unsubscribe link, a shared sending service or the confirmed sender's own site | 0.6.275 |
 | `reply-to-personal` | 3 | A company's address with replies going to a free-mail account, and a request (not when `colleague-reply-to` fired) | 0.6.275 |
-| `role-name-outside` | 2 | The sender's name is a department's ("Payroll Department", "IT Help Desk", "Superintendent") or the organization's own, on free mail or an unconfirmed sender | 0.6.275 |
+| `role-name-outside` | 2 | The sender's name is a department's ("Payroll Department", "IT Help Desk", "Superintendent") or the organization's own, on free mail or an unconfirmed sender; (0.6.284) or the organization's own name on a confirmed outside domain writing for the first time, with a link or a request (a cloned internal notice) | 0.6.275 / 0.6.284 |
 | `it-notice-outside` | 2 | IT-notice wording (voicemail, fax, mailbox or storage full, password expiring, MFA to set up again, a document shared or waiting for a signature, held messages) from an unconfirmed, first-time or free-mail sender, linking away from its own site | 0.6.275 |
 | `job-scam` | 2; 3 with three of the marks | A job offer with two of: weekly pay, a move to WhatsApp/Telegram/text, a check, gift cards or purchases, a free-mail account | 0.6.275 |
 | `unverified-urgent-ask` | 1 | DMARC missing or failed, urgency, and an account or payment action | 0.6.275 |
+| `scareware` | 3 when it also presses to renew, pay or call; else 2 | Scareware wording ("5 viruses detected", "your computer is infected", "your protection has expired", "your files will be damaged") with a link, from an unconfirmed, first-time or free-mail sender. Not given to the AI (format 6 has no words for it) | 0.6.284 |
+| `calendar-links` | 2 | A calendar invitation's links (description, location, URL) to another site than the sender's (not a meeting or scheduling service or its help pages: Zoom, Teams, Meet, Webex and cisco.com, GoTo, Calendly, Google's and Microsoft's support sites), with sign-in, document or account words (a meeting's own password and the lines carrying the meeting service's links don't count), from an unconfirmed, first-time or free-mail sender. Given to the AI (format 6: "links in a calendar invite") | 0.6.284 |
+| `macro-lure` | 2 | `macro-document` fired and the email or file says to enable editing, content or macros, from an unconfirmed, first-time or free-mail sender. Not given to the AI | 0.6.284 |
 | `qr-code` (lure) | 3 (from 1) | A QR code whose link isn't known to be safe, with sign-in, MFA, password, payroll or document wording, from an unconfirmed or first-time sender | 0.6.275 |
 
 ## 7. Callback ("call this number") scams
