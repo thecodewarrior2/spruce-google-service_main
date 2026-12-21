@@ -216,7 +216,24 @@ test('the export: off by default; confirmed phishing only unless false alarms ar
     assert.match(ev[0].text, /^it\.head@maple-schools\.example downloaded the retraining export: \d examples? \(\d phishing or spam\) from the last 90 days/);
     assert.match(ev[2].text, /\(\d phishing or spam, 1 false alarm\)/);
     // At most max examples.
-    assert.equal((await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1 })).rows.length, 1);
+    assert.equal((await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1 })).rows.length <= 1, true);
+    // (0.6.285) In parts of max: each part its own campaigns, none twice, every readable one in some part.
+    const whole = await svc.trainingExport({ by: 'x', falseAlarms: true });
+    const p1 = await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1, part: 1 });
+    assert.equal(p1.parts, whole.counts.candidates, 'one campaign a part');
+    assert.equal(p1.counts.candidates, whole.counts.candidates);
+    const names = [];
+    for (let k = 1; k <= p1.parts; k++) {
+        const pk = await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1, part: k });
+        assert.equal(pk.part, k);
+        assert.ok(pk.rows.length <= 1);
+        names.push(...pk.rows.map(r => r.name));
+    }
+    assert.equal(new Set(names).size, names.length, 'no campaign in two parts');
+    assert.deepEqual(names.slice().sort(), whole.rows.map(r => r.name).sort(), 'together, every example of the whole');
+    assert.equal((await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1, part: 999 })).part, p1.parts, 'past the end: the last part');
+    assert.equal((await svc.trainingExport({ by: 'x', falseAlarms: true, max: 1, part: 'x' })).part, 1);
+    assert.ok((await store.listEvents()).some(e => e.kind === 'training' && /\(part 1 of \d+\)/.test(e.text)), 'Activity says which part');
 });
 
 test('the dashboard: allowed in Settings, then a download (JSONL, with counts in its headers); refused when off', async () => {
@@ -239,10 +256,20 @@ test('the dashboard: allowed in Settings, then a download (JSONL, with counts in
         const res = await post('/api/training-export', { days: 30, falseAlarms: true });
         assert.equal(res.status, 200);
         assert.match(res.headers.get('content-type'), /^application\/x-ndjson/);
-        assert.match(res.headers.get('content-disposition'), /^attachment; filename="spruce-retraining-\d{4}-\d\d-\d\d\.jsonl"$/);
+        assert.match(res.headers.get('content-disposition'), /^attachment; filename="spruce-retraining-\d{4}-\d\d-\d\d(-part1)?\.jsonl"$/);
         assert.equal(res.headers.get('cache-control'), 'no-store');
         const rows = (await res.text()).trim().split('\n').map(l => JSON.parse(l));
         assert.equal(Number(res.headers.get('x-spruce-examples')), rows.length);
+        // (0.6.285) Which part, of how many (the file named after it when there are several)
+        const parts = Number(res.headers.get('x-spruce-parts'));
+        assert.equal(res.headers.get('x-spruce-part'), '1');
+        assert.equal(parts, Math.max(1, Math.ceil(Number(res.headers.get('x-spruce-candidates')) / 100)));
+        assert.equal(/-part1\.jsonl"$/.test(res.headers.get('content-disposition')), parts > 1);
+        const past = await post('/api/training-export', { days: 30, falseAlarms: true, part: 9999 });
+        const pastBody = await past.text();
+        // a part past the end: the last (in the demo, its emails may all be gone: then it says so, naming the part)
+        if (past.status === 200) assert.equal(past.headers.get('x-spruce-part'), String(parts));
+        else { assert.equal(past.status, 404); if (parts > 1) assert.match(JSON.parse(pastBody).error, new RegExp(`part ${parts} of ${parts}`)); }
         assert.ok(rows.some(r => r.label === 1) && rows.some(r => r.label === 0), 'the demo\'s confirmed phishing and its false alarm');
         for (const r of rows) assert.deepEqual(Object.keys(r), ['name', 'label', 'class', 'note', 'facts']);
         assert.ok(!rows.some(r => /@maple-schools\.example/.test(JSON.stringify(r))), 'no staff address');

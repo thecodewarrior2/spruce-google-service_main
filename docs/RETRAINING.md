@@ -68,7 +68,11 @@ What is in the file:
   times.
 - At most 100. (0.6.234) The kinds take turns: a phishing email, a false alarm, a spam email, and again, each newest
   first, so one kind doesn't fill the file (spam, which admins answer most, once filled 80 of 100). When a kind runs out,
-  the others go on. For older ones, choose a shorter period and download again.
+  the others go on. (0.6.285) **In parts of 100:** the first download is part 1 (the first 100 marked campaigns in this
+  order); **Download the next 100** beside it gives part 2, and so on, each its own file (`spruce-retraining-<day>-part2.jsonl`),
+  until the last; the **Part** box downloads any one again. A part reads only its own campaigns, so parts don't overlap.
+  Download them one after another: an answer given in between moves the order a little (a campaign may then come in two
+  parts, which training leaves out by its name, or be missed). Before 0.6.285 every download was the same first 100.
 - (0.6.236) Within each kind, the emails that teach the model most come first, then the newest: first those the AI got
   wrong on arrival (unwanted mail it scored under 50%, genuine mail it scored at 65% or more, its phishing and spam answers
   added up), then those it was unsure of (35% to 80%), then those where the rules and the AI disagreed (one flagged it,

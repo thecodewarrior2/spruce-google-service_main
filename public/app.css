@@ -338,6 +338,9 @@ tbody tr.clickable:hover, tbody tr.clickable:focus { background: var(--surface-2
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
 input[type="search"], select { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); color: var(--text); }
 input[type="search"] { min-width: 240px; flex: 1; max-width: 420px; }
+/* (0.6.285) Health → Retraining examples: which part of the marked campaigns (100 a file) */
+.part-label { display: inline-flex; align-items: center; gap: 8px; }
+.part-input { font: inherit; width: 5.5em; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); color: var(--text); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: 1px solid var(--border); background: var(--raised); color: var(--text); padding: 6px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; text-decoration: none; }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

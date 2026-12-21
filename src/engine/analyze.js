@@ -1317,9 +1317,9 @@ function colleagueInContext(E, facts, signals, ctx, bodyText) {
     if (facts.auth && facts.auth.dmarc === 'fail') why.push('and Gmail\'s sender check failed for it');
     const reply = (facts.replyTo || []).find(a => at(a) && at(a) !== domain && !org.some(o => at(a) === o || at(a).endsWith(`.${o}`)));
     if (reply) why.push(`with replies going to another address (${reply})`);
-    const orgWords = org.flatMap(o => String((E.registrableDomain(o) || o).split('.')[0]).split(/[-_]/)).filter(w => w.length >= 4);
-    const lower = name.toLowerCase();
-    if (INSIDE_TITLE_RE.test(name) || orgWords.some(w => lower.includes(w))) why.push(`with a title or your organization's name in the sender's name ("${name.trim().slice(0, 60)}")`);
+    // (0.6.285) The organization's name as its name, not a place's: "Maple Ranch Supply" is a shop (gap-signs.js claimsOrgName).
+    const claimsOrg = require('./gap-signs').claimsOrgName(name, org.map(o => E.registrableDomain(o) || o).concat(org));
+    if (INSIDE_TITLE_RE.test(name) || claimsOrg) why.push(`with a title or your organization's name in the sender's name ("${name.trim().slice(0, 60)}")`);
     let asks = false;
     try { asks = E.highRiskRequestKinds(KT.keywordText(E, bodyText)).length > 0; } catch (e) { asks = false; }
     if (asks || IMPERSONATOR_RE.test(`${facts.subject || ''}\n${bodyText || ''}`)) why.push('asking for what impersonators ask (a favor, a phone number, payment or payroll details, codes or passwords)');

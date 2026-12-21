@@ -1578,15 +1578,18 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
             exporting = true;
             try {
                 const days = Math.min(Math.max(Math.round(Number(body.days) || 90), 1), cfg.retentionDays || 365);
-                const out = await service.trainingExport({ days, falseAlarms: body.falseAlarms === true, by: admin.email, records: await cache.list(Date.now() - days * A.DAY).catch(() => null) });
+                // (0.6.285) part: which 100 of the marked campaigns (1: the first, 2: the next…)
+                const part = Math.min(Math.max(Math.round(Number(body.part) || 1), 1), 10000);
+                const out = await service.trainingExport({ days, falseAlarms: body.falseAlarms === true, by: admin.email, part, records: await cache.list(Date.now() - days * A.DAY).catch(() => null) });
                 const c = out.counts;
                 if (!out.rows.length) {
-                    return { error: c.candidates ? `None of the ${c.candidates} marked emails could be read (${c.gone} no longer in a mailbox${c.failed ? `, ${c.failed} failed` : ''}).`
+                    return { error: c.candidates ? `None of the ${out.parts > 1 ? `marked emails of part ${out.part} of ${out.parts}` : `${c.candidates} marked emails`} could be read (${c.gone} no longer in a mailbox${c.failed ? `, ${c.failed} failed` : ''}${c.notEnglish ? `, ${c.notEnglish} not in English` : ''}).`
                         : `No emails an admin marked in the last ${days} days${body.falseAlarms === true ? '' : ' as phishing (tick "Include false alarms" for those)'}.`, status: 404 };
                 }
-                return { download: { body: training.toJsonl(out.rows), type: 'application/x-ndjson; charset=utf-8', filename: `spruce-retraining-${A.dayOf(Date.now())}.jsonl`,
+                return { download: { body: training.toJsonl(out.rows), type: 'application/x-ndjson; charset=utf-8', filename: `spruce-retraining-${A.dayOf(Date.now())}${out.parts > 1 ? `-part${out.part}` : ''}.jsonl`,
                     headers: { 'x-spruce-examples': String(out.rows.length), 'x-spruce-phishing': String(c.phishing), 'x-spruce-genuine': String(c.genuine),
-                        'x-spruce-gone': String(c.gone), 'x-spruce-failed': String(c.failed), 'x-spruce-not-reached': String(c.notReached), 'x-spruce-conflicting': String(c.conflicting), 'x-spruce-not-english': String(c.notEnglish || 0) } } };
+                        'x-spruce-gone': String(c.gone), 'x-spruce-failed': String(c.failed), 'x-spruce-not-reached': String(c.notReached), 'x-spruce-conflicting': String(c.conflicting), 'x-spruce-not-english': String(c.notEnglish || 0),
+                        'x-spruce-part': String(out.part || 1), 'x-spruce-parts': String(out.parts || 1), 'x-spruce-candidates': String(c.candidates || 0) } } };
             } finally { exporting = false; }
         },
         // Health → Activity: everything for the period, by kind (alert, admin, error, watch: aggregate.js activity).

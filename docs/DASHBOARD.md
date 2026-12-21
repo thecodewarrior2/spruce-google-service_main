@@ -397,7 +397,8 @@ model. **Download JSONL** ("Download for retraining" before 0.6.232) (allowed in
 moderators marked, read from Gmail at that moment with the people taken out, as training examples in the
 extension's format. Nothing is stored. (0.6.236) Within each kind, the emails the AI got wrong on arrival come first,
 then those it was unsure of or the rules disagreed with: they teach it most. `docs/RETRAINING.md` says how to check the
-file and train the model with it.
+file and train the model with it. (0.6.285) 100 campaigns a file: **Download the next 100** gives the next part, and the
+**Part** box any part again, so that a few downloads hold every marked email of the period.
 
 ### Ready for Enforce?
 

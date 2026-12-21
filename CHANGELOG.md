@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.285: the retraining export keeps each email's facts from its arrival; the AI gets a sender history more often
+## 0.6.285: the retraining export keeps each email's facts from its arrival and comes in parts of 100; the AI gets a sender history more often; a county's name is no longer the district's
 
 Judges email differently (checks level 169: after the update, recent delivered mail is checked again); no new permission
 (install level 15).
@@ -11,6 +11,18 @@ Judges email differently (checks level 169: after the update, recent delivered m
   (`facts.extra.history`, `facts.extra.thread.size`, `facts.extra.recipients`, `facts.aiFacts5`). The model was trained
   on your district's emails as if none of them had a history. Each exported email's whole record is read now (one read per
   email, at most 100). Download the examples again after updating: the rows now carry what the service knew.
+- **The retraining export in parts of 100** (Health → Retraining examples). Every download was the same first 100 marked
+  campaigns, so most of the admins' answers never reached a file. The first download is part 1 now, and **Download the
+  next 100** gives part 2, then 3, until the last; the **Part** box downloads any one again. Each part reads only its own
+  100 campaigns, so parts don't overlap (download them one after another: an answer in between moves the order a little).
+  The file is named after its part (`spruce-retraining-<day>-part2.jsonl`), and Activity says which part was downloaded.
+- **A county's or town's name is no longer taken for the district's** (`role-name-outside`; the impersonation check's
+  "your organization's name in the sender's name"). The district's name was the first word of its domain, matched
+  anywhere in a sender's name, and that word is often the county's: a local farm-supply shop named after the county, with
+  no DMARC, was flagged suspicious as "your organization's name" (3 points). It counts now only when used as the
+  district's name: followed by a school-system word ("Maple Schools", "Maple County Schools", "Maple School District",
+  "Maple ISD") or a department's ("Maple Payroll", "Maple HR", "Maple IT"), or as "School District of Maple". A domain of
+  several words ("maple-schools") is the whole name and still counts by itself. "Maple Ranch Supply" no longer does.
 - **A mailbox too new to tell no longer takes away "first email from this sender"** (`src/context-facts.js checkFacts`).
   For a sender new to your whole organization (after the learning period), the reader's mailbox is asked too. When that
   mailbox is too new for "nothing found" to mean anything (a new hire's), its empty answer replaced the service's own

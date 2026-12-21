@@ -50,6 +50,31 @@ const USER_PAGE_PATHS = [
     (h, p) => h === 'forms.office.com' || h === 'forms.microsoft.com'
 ];
 const LURE_WORDS = /\b(sign[ -]?in|log[ -]?in|verify|verification|password|credentials?|(?:view|open|review|access|download)(?:\s+the)?\s+(?:document|file|attachment|invoice|statement|proposal|agreement|contract|message|pdf)|shared (?:a |the )?(?:file|document|folder)|secure (?:message|document|file)|voice ?mail|e-?sign(?:ature)?|docusign|invoice|remittance|payment (?:details|advice)|direct deposit|payroll|w-?2|benefits enrollment|mailbox (?:is )?full|storage (?:is )?full|account (?:will be )?(?:suspended|deactivated|closed))\b/i;
+// (0.6.285) The organization's own name in a sender's name. The first word of its domain alone isn't its name: it is often a
+// town's or a county's ("maple" of maple-schools.example), which a local shop, ranch or bank carries too ("Maple Ranch
+// Supply"). It counts only when used as the organization's name: followed by a school-system word ("Maple Schools", "Maple
+// County Schools", "Maple School District", "Maple ISD") or a department's ("Maple Payroll", "Maple HR", "Maple IT"), or
+// as "School District of Maple". A domain of several words ("maple-schools") is the whole name and counts by itself.
+// orgDomains: the organization's domains; the words are those of each domain's first label (at least 4 letters), "-" and
+// "_" read as spaces.
+const ORG_SYSTEM_WORDS = '(?:(?:county|city|area|public|unified|independent|consolidated|community|regional|parish|township|union)\\s+)*'
+    + '(?:schools?|school\\s+(?:district|system|board)|district|schools?\\s+district|isd|usd|cusd|board\\s+of\\s+education|academy|education|'
+    + 'payroll|hr|human\\s+resources|benefits|finance|business\\s+office|accounts?\\s+payable|accounting|it|technology|tech|help\\s?desk|service\\s?desk|'
+    + 'superintendent|administration|admin|staff|employees?|notifications?|alerts?|security)\\b';
+function orgNameWords(orgDomains) {
+    return [...new Set((orgDomains || []).map(d => String(d).toLowerCase().split('.')[0].replace(/[-_]+/g, ' ').trim()).filter(n => n.replace(/\s+/g, '').length >= 4))];
+}
+function claimsOrgName(name, orgDomains) {
+    const lower = String(name || '').toLowerCase().replace(/["']/g, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!lower) return false;
+    return orgNameWords(orgDomains).some(n => {
+        const w = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+        // A domain of several words ("maple-schools") is the organization's whole name: it counts by itself.
+        if (n.includes(' ') && new RegExp(`(?:^|\\W)${w}(?:\\W|$)`, 'i').test(lower)) return true;
+        return new RegExp(`(?:^|\\W)${w}\\s+${ORG_SYSTEM_WORDS}`, 'i').test(lower)
+            || new RegExp(`\\b(?:schools?|school\\s+district|district|board\\s+of\\s+education)\\s+of\\s+(?:the\\s+)?${w}(?:\\W|$)`, 'i').test(lower);
+    });
+}
 const ROLE_NAME = /^\s*(?:the\s+)?(?:payroll|human resources|hr|benefits|finance|accounts payable|accounting|it|technology|tech|information technology|help ?desk|service ?desk|it support|tech support)(?:\s+(?:department|dept\.?|office|team|services|support|help ?desk|service ?desk|admin(?:istrator)?|notifications?))*\s*$|^\s*(?:the\s+)?(?:office of the\s+)?superintendent(?:'s office)?\s*$|^\s*(?:district|school)\s+(?:payroll|hr|it|technology|administration|admin)\b/i;
 const IT_NOTICE = /\b(voice ?mail (?:message|received|waiting)|new voice ?mail|missed (?:call|voice ?mail)|(?:incoming|new) fax|fax (?:message|received|document)|mailbox (?:is )?(?:full|almost full|over (?:its )?quota)|storage (?:is )?(?:full|almost full)|(?:over|exceeded) (?:your |the )?(?:storage |mailbox )?quota|password (?:will )?expir(?:es|ing|ed|y)|(?:keep|retain) (?:your |the )?(?:current |same )?password|(?:re-?enroll|re-?register|set up|reset|update)(?: your)? (?:mfa|2fa|two[- ]factor|multi[- ]factor|authenticator)|(?:mfa|2fa|two[- ]factor|multi[- ]factor) (?:will be )?(?:expir|disabled|reset|re-?enroll|update)|shared (?:a |the )?(?:document|file|folder) with you|documents? (?:pending|awaiting|waiting for) (?:your )?(?:signature|review|approval)|(?:pending|undelivered|held|quarantined) (?:messages?|emails?)|release (?:your )?(?:pending |held )?(?:messages?|emails?))\b/i;
 const JOB_WORDS = /\b(job offer|(?:remote|part[- ]time|online|flexible) (?:job|work|position|role|opportunit(?:y|ies))|personal assistant|(?:secret|mystery) shopper|(?:we are |now |currently )?hiring|work from home|position (?:is )?(?:available|open)|job (?:opportunity|opening|position)|(?:earn|pay(?:ing)?|salary of)\s*\$\s?\d{2,4}(?:\.\d\d)?\s*(?:per|a|\/)\s*(?:week|wk|hour|hr|day))\b/i;
@@ -180,9 +205,8 @@ function gapSigns(E, facts, judged, o) {
 
     // role-name-outside
     const name = String(facts.senderName || '').replace(/["']/g, '').trim();
-    const orgNames = (ctx.orgDomains || []).map(d => String(d).toLowerCase().split('.')[0].replace(/[-_]+/g, ' ')).filter(n => n.length >= 5);
-    const lower = name.toLowerCase().replace(/[-_]+/g, ' ');
-    const claimsOrg = orgNames.some(n => lower.includes(n));
+    // (0.6.285) As the organization's name, not a place's (claimsOrgName): "Maple Ranch Supply" is a shop.
+    const claimsOrg = claimsOrgName(name, ctx.orgDomains);
     const offSite = links.some(j => { const h = (urlOf(j.finalUrl || j.url) || {}).hostname; return h && regOf(E, h) !== senderReg; });
     // (0.6.284) The organization's own name on a confirmed outside domain writing for the first time, with a link or a request.
     const clone = claimsOrg && verified && !personal && !!ctx.firstTime && (links.length > 0 || asks || ACCOUNT_ASK.test(text));
@@ -228,4 +252,4 @@ function gapSigns(E, facts, judged, o) {
     return out;
 }
 
-module.exports = { gapSigns, userPageOf, carriesAddress, OPEN_HOSTING, LURE_WORDS, ROLE_NAME, IT_NOTICE, JOB_WORDS, URGENT, ACCOUNT_ASK, SCARE, SCARE_ASK, ENABLE_MACROS };
+module.exports = { gapSigns, claimsOrgName, userPageOf, carriesAddress, OPEN_HOSTING, LURE_WORDS, ROLE_NAME, IT_NOTICE, JOB_WORDS, URGENT, ACCOUNT_ASK, SCARE, SCARE_ASK, ENABLE_MACROS };

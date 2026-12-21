@@ -5517,12 +5517,19 @@ class Service {
     // nothing is counted.
     // (0.6.123) records: the dashboard's own list of the period's records, when it has one: the export read every record of
     // the period again (up to 100,000) beside the dashboard's copy, on a 1 GB instance.
-    async trainingExport({ days = 90, falseAlarms = false, by = '', max = 100, budgetMs = 150000, records: given = null } = {}) {
+    // (0.6.285) part: the campaigns in the order picked, max at a time (part 1: the first max, part 2: the next…), so that a
+    // few downloads hold every marked email of the period, not the same first 100 each time. A part reads only its own
+    // campaigns (one no longer in a mailbox, or not in English, isn't replaced by the next part's): parts never overlap
+    // while no new answer comes in between them.
+    async trainingExport({ days = 90, falseAlarms = false, by = '', max = 100, budgetMs = 150000, records: given = null, part = 1 } = {}) {
         const st = (await this.store.getState('trainingExport')) || {};
         if (!st.enabled) return { error: 'off' };
         const records = Array.isArray(given) ? given.filter(r => r && r.processedAt >= this.now() - days * DAY) : await this.store.listRecords({ sinceMs: this.now() - days * DAY, limit: 100000 });
-        const { groups, conflicting } = training.pickRecords(records, { falseAlarms });
-        const rows = [], counts = { phishing: 0, genuine: 0, gone: 0, failed: 0, notReached: 0, notEnglish: 0, conflicting, candidates: groups.length };
+        const { groups: all, conflicting } = training.pickRecords(records, { falseAlarms });
+        const parts = Math.max(1, Math.ceil(all.length / max));
+        part = Math.min(Math.max(1, Math.floor(Number(part)) || 1), parts);
+        const groups = all.slice((part - 1) * max, part * max);
+        const rows = [], counts = { phishing: 0, genuine: 0, gone: 0, failed: 0, notReached: 0, notEnglish: 0, conflicting, candidates: all.length, part, parts };
         const started = Date.now();
         let reached = 0;
         // The newest copy still in a mailbox (up to 3 tried): a copy deleted since doesn't lose the campaign.
@@ -5575,8 +5582,8 @@ class Service {
         const out = kept.sort((a, b) => b.at - a.at).map(x => x.row);
         counts.phishing = out.filter(r => r.label === 1).length; counts.genuine = out.length - counts.phishing;
         counts.spam = out.filter(r => r.class === 'spam').length;
-        await this.store.addEvent({ kind: 'training', text: `${by} downloaded the retraining export: ${out.length} example${out.length === 1 ? '' : 's'} (${counts.phishing} phishing or spam${counts.spam ? `, ${counts.spam} of them marked as spam` : ''}${falseAlarms ? `, ${counts.genuine} false alarm${counts.genuine === 1 ? '' : 's'}` : ''}) from the last ${days} days${counts.gone ? `; ${counts.gone} no longer in a mailbox` : ''}; ${counts.aiWrong} the AI got wrong on arrival, ${counts.aiUnsure} it was unsure of, ${counts.rulesDiffer} the rules and the AI disagreed on. Nothing of them was stored.` });
-        return { rows: out, counts, days, falseAlarms };
+        await this.store.addEvent({ kind: 'training', text: `${by} downloaded the retraining export: ${out.length} example${out.length === 1 ? '' : 's'} (${counts.phishing} phishing or spam${counts.spam ? `, ${counts.spam} of them marked as spam` : ''}${falseAlarms ? `, ${counts.genuine} false alarm${counts.genuine === 1 ? '' : 's'}` : ''}) from the last ${days} days${parts > 1 ? ` (part ${part} of ${parts})` : ''}${counts.gone ? `; ${counts.gone} no longer in a mailbox` : ''}; ${counts.aiWrong} the AI got wrong on arrival, ${counts.aiUnsure} it was unsure of, ${counts.rulesDiffer} the rules and the AI disagreed on. Nothing of them was stored.` });
+        return { rows: out, counts, days, falseAlarms, part, parts };
     }
     async setTrainingExport(enabled, by) {
         const st = (await this.store.getState('trainingExport')) || {};

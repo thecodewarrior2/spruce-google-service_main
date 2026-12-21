@@ -2104,7 +2104,7 @@
     }
     function trainingCard(d) {
         const title = h('h2', { text: 'Examples for retraining the model' });
-        const intro = h('div', { class: 'sub', text: `The emails an admin or moderator confirmed as phishing in the last ${days} days (and, if you tick it, the false alarms), one per campaign, up to 100, the kinds taking turns (phishing, a false alarm, spam, 0.6.234), and within each kind first the emails the AI got wrong on arrival, then those it was unsure of or the rules disagreed with, then the newest (0.6.236), since those teach the model most. They become training examples for the AI model. Each is read from Gmail when you download, with the people in it taken out. The file is the only copy: nothing is stored, and Activity notes who downloaded it.` });
+        const intro = h('div', { class: 'sub', text: `The emails an admin or moderator confirmed as phishing in the last ${days} days (and, if you tick it, the false alarms), one per campaign, 100 at a time (part 1, then the next 100 as part 2, and so on: 0.6.285), the kinds taking turns (phishing, a false alarm, spam, 0.6.234), and within each kind first the emails the AI got wrong on arrival, then those it was unsure of or the rules disagreed with, then the newest (0.6.236), since those teach the model most. They become training examples for the AI model. Each is read from Gmail when you download, with the people in it taken out. The file is the only copy: nothing is stored, and Activity notes who downloaded it.` });
         const guide = h('p', { class: 'small muted', text: 'Before the file goes anywhere, follow docs/RETRAINING.md: check every example (words marked ⟦like this⟧ may be names), run tools/check-training-file.js, then train.' });
         if (!d.trainingExport) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'Off. A dashboard admin can allow it in Settings → Backup & retraining → Retraining export.' }));
         if (MEMORY) return h('section', { class: 'card spaced' }, title, intro, h('p', { class: 'small muted', text: 'The clickable mockup has no emails to read: in the real dashboard, the download is here.' }), guide);
@@ -2113,17 +2113,27 @@
         fa.addEventListener('change', () => { warn.hidden = !fa.checked; });
         const result = h('p', { class: 'small muted', role: 'status' });
         const btn = h('button', { class: 'btn', type: 'button', title: 'The examples as a JSONL file (one per line), for training' }, 'Download JSONL');
-        btn.addEventListener('click', async () => {
-            btn.disabled = true; btn.textContent = 'Reading the emails (up to a minute)…'; acting++; const bt = busyStart('Reading the emails for the retraining file (up to a minute)…');
+        // (0.6.285) Which 100 of the marked campaigns: part 1 is the first 100 in the order above, part 2 the next 100, and so on,
+        // so that a few downloads hold every marked email of the period. Download them one after another: an answer given in
+        // between moves the order a little (a campaign may then come twice, which training leaves out, or be missed).
+        const partIn = h('input', { type: 'number', min: '1', step: '1', value: '1', class: 'part-input', 'aria-label': 'Part' });
+        const next = h('button', { class: 'btn', type: 'button', hidden: true, title: 'The next 100 marked campaigns, as their own file' }, 'Download the next 100');
+        const run = async (part) => {
+            btn.disabled = true; next.disabled = true; btn.textContent = 'Reading the emails (up to a minute)…'; acting++; const bt = busyStart('Reading the emails for the retraining file (up to a minute)…');
             try {
-                const hd = await downloadPost('/api/training-export', { days, falseAlarms: fa.checked });
+                const hd = await downloadPost('/api/training-export', { days, falseAlarms: fa.checked, part });
                 const n = (k) => Number(hd.get(`x-spruce-${k}`) || 0);
                 const pl = (k, one, many) => `${num(n(k))} ${n(k) === 1 ? one : many}`;
-                result.textContent = [`${pl('examples', 'example', 'examples')} in the file: ${num(n('phishing'))} phishing${fa.checked ? `, ${pl('genuine', 'false alarm', 'false alarms')}` : ''}.`,
+                const got = n('part') || 1, parts = n('parts') || 1;
+                partIn.value = String(got);
+                next.hidden = got >= parts;
+                next.textContent = `Download the next 100 (part ${got + 1} of ${parts})`;
+                result.textContent = [parts > 1 ? `Part ${num(got)} of ${num(parts)} (${num(n('candidates'))} marked campaigns in all${got < parts ? '; the next part holds the next 100' : '; this is the last part'}).` : '',
+                    `${pl('examples', 'example', 'examples')} in the file: ${num(n('phishing'))} phishing${fa.checked ? `, ${pl('genuine', 'false alarm', 'false alarms')}` : ''}.`,
                     n('gone') ? `${num(n('gone'))} no longer in a mailbox.` : '', n('failed') ? `${num(n('failed'))} couldn't be read.` : '',
                     n('conflicting') ? `${num(n('conflicting'))} campaigns marked both ways left out.` : '',
                     n('not-english') ? `${num(n('not-english'))} not in English left out (the model reads English only).` : '',
-                    n('not-reached') ? `${num(n('not-reached'))} more not reached: choose a shorter period for the older ones.` : ''].filter(Boolean).join(' ');
+                    n('not-reached') ? `${num(n('not-reached'))} of this part not reached in time: download this part again for them.` : ''].filter(Boolean).join(' ');
                 toast('Downloaded. Check it before it goes anywhere.');
             } catch (e) {
                 // (0.6.122) A 502/503/504 is the dashboard's server stopping or timing out while it read the emails, not an answer of its.
@@ -2131,11 +2141,14 @@
                     ? `Couldn't make the file: the dashboard's server stopped while reading the emails (${e.message}): it may have run out of memory or time. Try again; if it happens again, choose a shorter period or leave out the false alarms, and tell whoever maintains the service.`
                     : `Couldn't make the file: ${e.message}`;
             }
-            finally { btn.disabled = false; btn.textContent = 'Download JSONL'; acting--; busyEnd(bt); }
-        });
+            finally { btn.disabled = false; next.disabled = false; btn.textContent = 'Download JSONL'; acting--; busyEnd(bt); }
+        };
+        btn.addEventListener('click', () => run(Math.max(1, Math.floor(Number(partIn.value)) || 1)));
+        next.addEventListener('click', () => run((Math.max(1, Math.floor(Number(partIn.value)) || 1)) + 1));
+        fa.addEventListener('change', () => { partIn.value = '1'; next.hidden = true; });
         return h('section', { class: 'card spaced' }, title, intro,
             h('label', { class: 'switch' }, fa, h('span', { text: 'Include false alarms' })), warn,
-            h('div', { class: 'actions' }, btn), result, guide);
+            h('div', { class: 'actions' }, h('label', { class: 'part-label' }, 'Part ', partIn), btn, next), result, guide);
     }
 
     // --- Settings, in pages (its own menu beside the page, in four groups: SECTIONS.settings below) ------------
