@@ -93,7 +93,10 @@ const STATS_TODAY_MS = 15 * 1000;
 const MAILBOXES_KEPT_MS = 60 * 1000;
 // The dashboard's view of a record in a list (Messages): what an admin needs, nothing of the email's text
 // beyond the subject (which can be turned off: STORE_SUBJECTS); an email's own page reads the whole record.
-const brief = (r) => ({ key: r.key, user: r.user, processedAt: r.processedAt, sender: r.sender, subject: r.subject, campaign: r.campaign,
+// (0.6.287) What Gmail's logs said of a copy (Link clicks): Review's, or the re-check's.
+const clicksOfRecord = (r) => { const c = r.clicks && r.clicks.checkedAt ? r.clicks : r.recheck && r.recheck.clicks && r.recheck.clicks.checkedAt ? r.recheck.clicks : null;
+    return c ? { checkedAt: c.checkedAt, clicked: !!c.clicked, clickedAt: c.clickedAt || null, opened: !!c.opened, openedAt: c.openedAt || null } : undefined; };
+const brief = (r) => ({ key: r.key, clicks: clicksOfRecord(r), user: r.user, processedAt: r.processedAt, sender: r.sender, subject: r.subject, campaign: r.campaign,
     status: r.status, score: r.score, ai: r.ai ? Math.round((r.ai.probability || 0) * 1000) / 1000 : null, aiSpam: r.ai && typeof r.ai.spam === 'number' ? Math.round(r.ai.spam * 1000) / 1000 : null, action: r.action, trigger: r.trigger, state: r.state, mode: r.mode || null, movedAt: r.movedAt || null, spam: !!r.spam, adult: r.adult || undefined, releasedByUser: !!r.releasedByUser, falseAlarm: r.falseAlarm, unclear: !!r.unclear,
     // (0.6.263) who answered it (an admin or a moderator), so the list's tag shows the answer, not only the verdict
     markedBy: r.markedBy || null, autoAnswered: r.autoAnswered ? true : undefined,
@@ -263,6 +266,8 @@ function askDocs() {
 }
 
 function createApp({ cfg, store, service, askGenerate = null, scheduler = null, cloudrun = null, releases = null, now = () => Date.now(), onRampRefused = null, onRampWaited = null, savedCache = null, warming = false, rampWaitMs = RAMP_WAIT_MS }) {
+    // (0.6.287) Settings → Link clicks is on (every page that shows an email's "who clicked a link" says so).
+    const clicksOnNow = async () => !!(service && service.clickLogs ? (await service.clickLogs().catch(() => ({}))).on : false);
     // (0.6.154) The startup ramp (cfg.pushRamp): how many Gmail notifications this instance takes at once, by its age.
     // (0.6.253) Its age counts from when it is ready (warming: not yet; handle.setReady), not from when it started.
     let startedAt = now(), ready = !warming;
@@ -938,7 +943,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
             return { total: list.length, messages: list.slice(0, 500).map(brief), rechecked: A.recheckAlert(records, Date.now(), await store.getState('recheckSeenAt'), (await store.getState('recheckSeenCampaigns')) || {}) };
         },
         // An email's record, with the mode now (whether confirming it as phishing also moves it).
-        'GET /api/message': async (q) => { const r = await store.getRecord(String(q.get('key') || '')); return r ? { message: Object.assign(withPlainWhy(r, cfg), r.sender && r.sender.address ? { spamKey: service.spamListKey(r.sender.address) } : {}), mode: cfg.mode } : { error: 'not found', status: 404 }; },
+        'GET /api/message': async (q) => { const r = await store.getRecord(String(q.get('key') || '')); return r ? { message: Object.assign(withPlainWhy(r, cfg), r.sender && r.sender.address ? { spamKey: service.spamListKey(r.sender.address) } : {}), mode: cfg.mode, clicksOn: await clicksOnNow() } : { error: 'not found', status: 404 }; },
         // (0.6.137) Health → Statistics: every recorded number, grouped by what judged the email (?group=cohort, model,
         // checks, week, day), for up to 365 days (the records themselves only for RETENTION_DAYS; the counters for longer).
         'GET /api/statistics': async (q) => statisticsOf(q),
@@ -1022,7 +1027,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
         // menu, the footer, About & credits): the only settings a moderator reads.
         'GET /api/session': async () => {
             const E = spruce.load();
-            return { mode: cfg.mode, orgDomains: cfg.orgDomains, retentionDays: cfg.retentionDays, model: E.modelInfo, version: VERSION, donateButton: cfg.donateButton, timeZone: cfg.timeZone };
+            return { mode: cfg.mode, orgDomains: cfg.orgDomains, retentionDays: cfg.retentionDays, model: E.modelInfo, version: VERSION, donateButton: cfg.donateButton, timeZone: cfg.timeZone, clicksOn: await clicksOnNow() };
         },
         // (0.6.76) What sender standing did, or would have done (show only), in the last 7 days (the day's counters).
         'GET /api/standing': async () => ({ mode: cfg.senderStanding || 'off', week: await standingWeek() }),
@@ -1287,7 +1292,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
             if (!recs.length) return { error: 'not found', status: 404 };
             const st = (await store.getCampaign(key)) || {};
             const count = (f) => recs.filter(f).length;
-            return { campaign: { key, label: recs[0].campaignLabel, decision: st.decision || null, decidedBy: st.decidedBy || null, decidedAt: st.decidedAt || null, heldAt: st.heldAt || null,
+            return { clicksOn: await clicksOnNow(), campaign: { key, label: recs[0].campaignLabel, decision: st.decision || null, decidedBy: st.decidedBy || null, decidedAt: st.decidedAt || null, heldAt: st.heldAt || null,
                 copies: recs.length, moved: count(r => r.state === 'moved'), held: count(r => r.held === 'campaign' && r.state === 'inbox'), recorded: count(r => r.state === 'inbox'),
                 released: count(r => r.state === 'released'), strong: count(r => r.evidence === 'strong'), holdAfter: cfg.campaignHoldAfter } };
         },
@@ -1365,7 +1370,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
                 : queue === 'suspicious' ? Q.suspicious.sort((a, b) => b.processedAt - a.processedAt)
                 : Q.moved.sort((a, b) => a.processedAt - b.processedAt);
             // (0.6.286) clicksOn: Settings → Link clicks is on (Review then shows who opened an email and clicked a link in it).
-            const clicksOn = !!(service.clickLogs ? (await service.clickLogs().catch(() => ({}))).on : false);
+            const clicksOn = await clicksOnNow();
             return { queue, total: list.length, groups: reviewGroups(list).slice(0, 1000), keys: list.slice(0, 1000).map(r => r.key), mode: cfg.mode, counts, emails, reportedOn, suspiciousOff, clicksOn };
         },
         // Several emails at once: release, false-alarm, phishing or unclear (ignore, treat as suspicious), at most

@@ -111,9 +111,11 @@ the colors are with technical details. The ticked-items bar says how many of the
   its page, and the Policy row counts the last 7 days. Free-mail domains and your own never get standing; only one-way
   hashes are kept (docs/PRIVACY.md).
   - **Who clicked a link** (0.6.286; Settings → Staff reports & clicks → Link clicks on): the hourly job reads Gmail's
-    logs for the emails waiting here (the last 3 days; each copy up to 4 times, 3 hours apart, until a click is found).
+    logs for the emails waiting here and (0.6.287) those answered Phishing, first (the last 3 days; each copy up to 4
+    times, 3 hours apart, until a click is found). The email's own page and its campaign's show the same box (0.6.287).
     A row where someone clicked a link carries a red **⚠ Clicked** tag. The open email says who clicked and when, how
-    many copies were checked and how many opened it; **Check now** (admins) reads every copy's log at once (up to 25).
+    many copies were checked and how many opened it; **Check now** (admins) reads every copy's log at once (up to 25; the
+    copies not checked yet first, so pressing it again reads the next 25).
     A click on a phishing email: reset that person's password, end their sessions and check their sign-ins.
   - **Counts are items** (0.6.92): each tab, the sidebar's number and Today count items as Review lists them (all the
     copies of one email are one item; one company is one item in Promotional), not emails; the line above the list says both.
@@ -525,7 +527,8 @@ delivered, Gmail's own logs (Admin SDK Reports API) tell when each person first 
 they clicked a link in it; a click is an alert. (0.6.286) The emails waiting in Review get the same look (no alert:
 Review shows who clicked). It needs Gmail log events in your Workspace edition, the
 `admin.reports.audit.readonly` scope on the domain-wide delegation, and an admin with the Reports
-privilege (docs/INSTALL.md, "Link clicks"). **Test** says what Google answers; turning it on or off
+privilege (docs/INSTALL.md, "Link clicks"). **Test** (0.6.287: reads your own mailbox's log of the last day, as the
+directory admin) says what Google answers; turning it on or off
 needs the project ID.
 
 ### Update

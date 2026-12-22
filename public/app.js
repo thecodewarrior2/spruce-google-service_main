@@ -1128,7 +1128,19 @@
             const at = r.receivedAt || r.processedAt;
             if (at && (!firstAt || at < firstAt)) firstAt = at;
         }
-        return { campaign: campaign || first.campaign || null, label: first.campaignLabel || '', count: list.length, keys: list.map(r => r.key).filter(Boolean),
+        // (0.6.287) Who clicked a link, as Review's groups say it (aggregate.js reviewGroups): Gmail's logs, Review's or the re-check's.
+        const clicked = [];
+        let opened = 0, clicksChecked = 0, clicksAt = null;
+        const checkedKeys = [];
+        for (const r of list) {
+            const c = (r.clicks && r.clicks.checkedAt ? r.clicks : null) || (r.recheck && r.recheck.clicks && r.recheck.clicks.checkedAt ? r.recheck.clicks : null);
+            if (!c) continue;
+            clicksChecked++; checkedKeys.push(r.key); if (c.opened) opened++;
+            if (!clicksAt || c.checkedAt > clicksAt) clicksAt = c.checkedAt;
+            if (c.clicked && clicked.length < 50) clicked.push({ user: r.user || '', at: c.clickedAt || null, key: r.key });
+        }
+        clicked.sort((a, b) => (a.at || 0) - (b.at || 0));
+        return { clicked, opened, clicksChecked, clicksAt, checkedKeys, campaign: campaign || first.campaign || null, label: first.campaignLabel || '', count: list.length, keys: list.map(r => r.key).filter(Boolean),
             users: [...new Set(list.map(r => r.user).filter(Boolean))], senders: [...new Set(list.map(r => r.sender && r.sender.address).filter(Boolean))],
             subject: first.subject || '', sender: first.sender ? { name: first.sender.name || '', address: first.sender.address || '' } : null, firstAt, ai, score, inside: !!first.inside,
             kind: originalKindOf(first), dmarc: dmarc || 'none',
@@ -3973,7 +3985,7 @@
             const clicked = g.clicked || [], checked = g.clicksChecked || 0, copies = g.keys.length;
             box.classList.toggle('bad', clicked.length > 0);
             if (!clicksOn && !checked) {
-                box.append(h('b', { text: 'Who clicked a link: unknown. ' }), isModerator() ? 'Link clicks is off (an admin can turn it on).'
+                box.append(h('b', { text: 'Who clicked a link: unknown.' }), ' ', isModerator() ? 'Link clicks is off (an admin can turn it on).'
                     : h('span', {}, 'Link clicks is off: ', h('a', { href: '#/clicks', text: 'Settings → Staff reports & clicks → Link clicks' }), ' reads it from Gmail\'s logs.'));
                 return;
             }
@@ -3984,22 +3996,26 @@
                 h('div', { class: 'small', text: 'If this is phishing, their password may have been given away: reset it, end their sessions and check their sign-ins (Admin console).' }));
             box.append(h('div', { class: 'small muted', text: checked
                 ? `Gmail's logs, ${num(checked)} of ${num(copies)} ${copies === 1 ? 'copy' : 'copies'} checked${g.clicksAt ? ` (last ${when(g.clicksAt)})` : ''}; opened by ${num(g.opened || 0)}.${checked < copies ? ' The others are checked hourly (Link clicks), or now.' : ''}`
-                : 'The hourly job reads Gmail\'s logs for the emails waiting here (Link clicks); Google\'s logs can take hours.' }));
+                : 'The hourly job reads Gmail\'s logs for the emails of the last 3 days waiting in Review or answered Phishing (Link clicks); Google\'s logs can take hours.' }));
             if (note) box.append(h('div', { class: 'small', text: note }));
             if (clicksOn && !isModerator() && !MEMORY) {
                 const b = h('button', { class: 'btn sm', type: 'button', title: 'Read every copy\'s Gmail log now (up to 25 copies)' }, 'Check now');
                 b.addEventListener('click', async () => {
                     b.disabled = true; b.textContent = 'Reading Gmail\'s logs…';
                     try {
-                        const o = await api('/api/review-clicks', { method: 'POST', body: { keys: g.keys } });
+                        // (0.6.287) the copies not checked yet first: a big campaign is read 25 copies at a time
+                        const was = new Set(g.checkedKeys || []);
+                        const keys = g.keys.filter(k => !was.has(k)).concat(g.keys.filter(k => was.has(k)));
+                        const o = await api('/api/review-clicks', { method: 'POST', body: { keys } });
                         const done = new Map((o.copies || []).map(c => [c.key, c]));
                         const keep = (g.clicked || []).filter(c => !done.has(c.key));
                         g.clicked = keep.concat((o.copies || []).filter(c => c.clicked).map(c => ({ user: c.user, at: c.clickedAt, key: c.key }))).sort((a, b) => (a.at || 0) - (b.at || 0));
-                        g.clicksChecked = Math.max(g.clicksChecked || 0, (o.copies || []).length);
-                        const openedNow = (o.copies || []).filter(c => c.opened).length;
-                        g.opened = (o.copies || []).length >= copies ? openedNow : Math.max(openedNow, g.opened || 0);
+                        const newly = (o.copies || []).filter(c => !was.has(c.key));
+                        g.checkedKeys = [...was, ...newly.map(c => c.key)];
+                        g.clicksChecked = (g.clicksChecked || 0) + newly.length;
+                        g.opened = (g.opened || 0) + newly.filter(c => c.opened).length;
                         g.clicksAt = Date.now();
-                        draw(o.more ? `Checked ${num((o.copies || []).length)} copies now; ${num(o.more)} more are checked hourly.` : '');
+                        draw(o.more ? `Checked ${num((o.copies || []).length)} copies now; ${num(o.more)} more: Check now again, or they are checked hourly.` : '');
                     } catch (e) { draw(`Couldn't read Gmail's logs: ${e.message}`); }
                 });
                 box.append(h('div', { class: 'actions' }, b));
@@ -6071,12 +6087,14 @@
         const testOut = h('div', { class: 'small', role: 'status' });
         const testBtn = h('button', { class: 'btn', type: 'button' }, 'Test');
         testBtn.addEventListener('click', async () => {
-            testBtn.disabled = true; testOut.textContent = 'Reading the last day of this admin\'s own Gmail log…';
+            testBtn.disabled = true; testOut.textContent = 'Reading the last day of your own mailbox\'s Gmail log…';
             try {
                 const o = await api('/api/clicks/test', { method: 'POST', body: {} });
                 if (!o.ok && o.why) { testOut.textContent = ''; testOut.append(h('b', { class: 'bad-text', text: `${o.why} ` }), h('span', { text: o.fix || '' })); return; }
-                testOut.textContent = !o.ok ? `Google refused: ${o.error}` : !o.events ? 'Google answered, with no events for the last day (no mail read, or this edition has no Gmail logs in the Reports API).'
-                    : o.named ? `Working: ${num(o.events)} events in the last day, ${num(o.named)} naming their email. Clicks can be matched to emails.` : `Google answered with ${num(o.events)} events, but none names its email: clicks can't be matched to emails in this domain.`;
+                // (0.6.287) Test reads the mailbox of the admin who pressed it (one that gets mail)
+                const whose = o.mailbox ? `${o.mailbox}'s log` : 'the log';
+                testOut.textContent = !o.ok ? `Google refused: ${o.error}` : !o.events ? `Google answered, with no events in ${whose} for the last day: if that mailbox got or read mail today, this Workspace edition has no Gmail logs in the Reports API (Admin console → Reporting → Audit and investigation → Gmail log events shows whether it has them).`
+                    : o.named ? `Working: ${num(o.events)} events in ${whose} in the last day, ${num(o.named)} naming their email. Clicks can be matched to emails.` : `Google answered with ${num(o.events)} events, but none names its email: clicks can't be matched to emails in this domain.`;
             } catch (e) { testOut.textContent = `Couldn't test: ${e.message}`; }
             finally { testBtn.disabled = false; }
         });
@@ -6085,18 +6103,18 @@
             : confirmForm('Turn on', '/api/clicks', () => ({ on: true }), () => 'Link clicks is on: Gmail\'s logs are read for the re-checked mail.', h('div', { class: 'small muted', text: `Gmail's logs are read as ${reader || 'DIRECTORY_ADMIN'} (DIRECTORY_ADMIN in deploy/settings.env).` }));
         const clState = !cl.on ? 'off' : hl && !hl.ok ? 'bad' : 'on';
         return [serviceTitle('Link clicks', clState, SERVICE_WORDS[clState]),
-            h('p', { class: 'sub', text: 'Who opened an email found to be phishing after it was delivered, and who clicked a link in it, from Gmail\'s own logs. Off by default.' }),
+            h('p', { class: 'sub', text: 'Who opened an email found to be phishing after it was delivered, or waiting in Review, or answered Phishing, and who clicked a link in it, from Gmail\'s own logs. Off by default.' }),
             (cl.on && hl && !hl.ok) ? h('div', { class: 'alert critical', role: 'alert' }, alertIcon('Alert'), h('div', { class: 'grow' }, h('b', { text: 'Link clicks is on, but Gmail\'s logs can\'t be read. ' }), hl.error)) : null,
             h('section', { class: 'card optional-note' }, h('h2', { text: 'Optional: the service works without it' }),
-                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Mail → Found later still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email:' }),
+                h('div', { class: 'sub', text: 'Re-checking delivered mail doesn\'t need it. Without it, Mail → Found later still lists who got each email and whether it had been opened (Gmail\'s unread mark when it was re-checked). Turned on, it adds, for each re-checked email, each email waiting in Review and each answered Phishing (the last 3 days; 0.6.286, 0.6.287):' }),
                 h('ul', { class: 'benefits' },
-                    h('li', {}, h('b', { text: 'A link clicked. ' }), 'Whether each person clicked a link in it (or in an attachment\'s preview), and when: the people whose password may have been given away. A click found is an alert: the admins are emailed.'),
+                    h('li', {}, h('b', { text: 'A link clicked. ' }), 'Whether each person clicked a link in it (or in an attachment\'s preview), and when: the people whose password may have been given away. A click found in re-checked mail is an alert: the admins are emailed; in Review and on the email\'s page, the email says who clicked.'),
                     h('li', {}, h('b', { text: 'When it was opened. ' }), 'The time each person first opened it, not only whether it was read.')),
-                h('div', { class: 'small muted', text: 'Gmail\'s logs can take a few hours to show a click: each email is looked at again every 3 hours, 4 times. Nothing is sent outside Google; only the re-checked emails\' own events are kept on their records.' })),
+                h('div', { class: 'small muted', text: 'Gmail\'s logs can take a few hours to show a click: each email is looked at again every 3 hours, 4 times. Nothing is sent outside Google; only those emails\' own events are kept on their records.' })),
             h('section', { class: 'card spaced' }, h('h2', { text: 'Status' }), h('dl', { class: 'kv' },
                 kvRow('Link clicks', status),
                 kvRow('Logs read as', reader ? `${reader} (DIRECTORY_ADMIN in deploy/settings.env, the account the service acts as for the directory)` : 'DIRECTORY_ADMIN isn\'t set in deploy/settings.env'),
-                t ? kvRow('Last test', t.ok ? `${when(t.at)} by ${t.by}: ${num(t.events)} events, ${num(t.named)} naming their email.` : `${when(t.at)} by ${t.by}: refused (${t.error}).`) : null,
+                t ? kvRow('Last test', t.ok ? `${when(t.at)} by ${t.by}${t.mailbox ? ` (${t.mailbox === t.by ? 'their own' : `${t.mailbox}'s`} log)` : ''}: ${num(t.events)} events, ${num(t.named)} naming their email.` : `${when(t.at)} by ${t.by}: refused (${t.error}).`) : null,
                 cl.by ? kvRow('Changed', `${cl.on ? 'Turned on' : 'Turned off'} by ${cl.by}, ${when(cl.at)}.`) : null),
                 h('div', { class: 'policy-form sb-form' },
                     h('div', { class: 'actions' }, testBtn), testOut,
@@ -6264,7 +6282,7 @@
     const feedsPage = (show) => joinedPage('Threat feeds', 'Outside lists the checks use. Open one to see whether it is on, how it is doing, and to change it.', FEEDS, { fold: true, show });
     const staffReportsPage = (show) => joinedPage('Staff reports & clicks', 'What your people report with Gmail\'s own "Report phishing", and the links they click in mail found to be phishing.',
         [['userreports', 'User reports', 'Gmail\'s "Report phishing", into Review → Reported.', userReportsPage, async () => { const x = await api('/api/user-reports'); return !(x.userReports || {}).on ? 'off' : x.health && !x.health.ok ? 'bad' : 'on'; }],
-         ['clicks', 'Link clicks', 'Who clicked a link in mail found later to be phishing, from Gmail\'s logs.', clicksPage, async () => { const x = await api('/api/clicks'); return !(x.clickLogs || {}).on ? 'off' : x.health && !x.health.ok ? 'bad' : 'on'; }]], { fold: true, show });
+         ['clicks', 'Link clicks', 'Who clicked a link in phishing mail (found later, in Review, or answered Phishing), from Gmail\'s logs.', clicksPage, async () => { const x = await api('/api/clicks'); return !(x.clickLogs || {}).on ? 'off' : x.health && !x.health.ok ? 'bad' : 'on'; }]], { fold: true, show });
     const backupRetrainingPage = (show) => joinedPage('Backup & retraining', 'Every setting in one file to keep or move, and the examples that help retrain the AI.',
         [['backup', 'Backup', 'Every setting in one file: export it to keep, import it to move or restore.', backupPage],
          ['retraining', 'Retraining export', 'Whether the examples admins marked can be downloaded for retraining the AI.', retraining, (d) => (d.trainingExport && d.trainingExport.enabled ? 'info' : 'off')]], { fold: true, show });
@@ -6447,7 +6465,7 @@
         }
         for (const [key, label, line] of FEEDS) out.push([`settings-feed:${key}`, `#/feeds?part=${key}`, label, 'Settings → Threat feeds', line]);
         out.push(['settings-part:userreports', '#/staffreports?part=userreports', 'User reports', 'Settings → Staff reports & clicks', 'Gmail\'s "Report phishing", into Review → Reported'],
-            ['settings-part:clicks', '#/staffreports?part=clicks', 'Link clicks', 'Settings → Staff reports & clicks', 'Who clicked a link in mail found later to be phishing, from Gmail\'s logs'],
+            ['settings-part:clicks', '#/staffreports?part=clicks', 'Link clicks', 'Settings → Staff reports & clicks', 'Who clicked a link in phishing mail (found later, in Review, or answered Phishing), from Gmail\'s logs'],
             ['settings-part:backup', '#/backup?part=backup', 'Backup', 'Settings → Backup & retraining', 'Every setting in one file: export it to keep, import it to move or restore'],
             ['settings-part:retraining', '#/backup?part=retraining', 'Retraining export', 'Settings → Backup & retraining', 'Whether the examples admins marked can be downloaded for retraining the AI']);
         return out.map(([id, href, title, where, text]) => ({ id, href, title, where, text }));

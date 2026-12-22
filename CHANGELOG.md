@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.287: who clicked a link, also in emails answered Phishing and on the email's own page; Link clicks's Test reads a mailbox that gets mail
+
+Judges no email differently (checks level 169, as before); no new permission (install level 15).
+
+- **Emails answered Phishing are looked at too.** 0.6.286 read Gmail's logs only for the emails still waiting in Review, so
+  a phishing email an admin had already confirmed (a shared-document lure sent to 150 people, say) was never looked at,
+  though that is where a click matters most. The hourly job now reads them for the emails answered Phishing in the last 3
+  days as well (not Spam, not safe, not Not sure), before the waiting ones.
+- **The email's own page and a campaign's page said "Link clicks is off"** while it was on, and showed nothing found: only
+  Review's list said whether the setting was on and carried what the logs found. Every page that shows an email now
+  knows both (`/api/message`, `/api/campaign` and `/api/session` say whether it is on; Mail's rows carry what Gmail's
+  logs said of each copy, Review's look or the re-check's).
+- **Check now on a big campaign** reads the copies not yet checked first, 25 at a time; press it again for the next 25.
+- **Settings → Link clicks → Test reads your own mailbox's log** (still as the directory admin, `DIRECTORY_ADMIN`). It
+  read the directory account's own mailbox, which usually gets no mail: "no events" then proved nothing. The result and
+  Last test name the mailbox read; with no events, it says where to see whether your edition has Gmail's logs.
+
 ## 0.6.286: Review shows who clicked a link in an email waiting there
 
 Judges no email differently (checks level 169, as before); no new permission (install level 15).

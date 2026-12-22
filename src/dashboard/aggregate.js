@@ -615,7 +615,7 @@
                     subject: r.subject || '', sender: r.sender ? { name: r.sender.name || '', address: r.sender.address || '' } : null, firstAt: r.receivedAt || r.processedAt || null,
                     ai: null, score: null, inside: !!r.inside, kind: verdictKind(r),
                     signs: (r.signals || []).filter(s => s.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, 3).map(s => ({ text: s.text, weight: s.weight })),
-                    clicked: [], opened: 0, clicksChecked: 0, clicksAt: null };
+                    clicked: [], opened: 0, clicksChecked: 0, clicksAt: null, checkedKeys: [] };
                 if (r.campaign) byCampaign.set(r.campaign, g);
                 out.push(g);
             }
@@ -635,7 +635,7 @@
             // (0.6.286) Who clicked a link in it, and how many opened it (Gmail's logs: Link clicks), over the copies checked.
             const c = r.clicks || (r.recheck && r.recheck.clicks) || null;
             if (c && c.checkedAt) {
-                g.clicksChecked++;
+                g.clicksChecked++; g.checkedKeys.push(r.key);
                 if (!g.clicksAt || c.checkedAt > g.clicksAt) g.clicksAt = c.checkedAt;
                 if (c.opened) g.opened++;
                 if (c.clicked && g.clicked.length < 50) g.clicked.push({ user: r.user || '', at: c.clickedAt || null, key: r.key });
@@ -643,7 +643,7 @@
         }
         return out.map(g => ({ campaign: g.campaign, label: g.label, count: g.count, keys: g.keys, users: [...g.users], senders: [...g.senders],
             subject: g.subject, sender: g.sender, firstAt: g.firstAt, ai: g.ai, score: g.score, inside: g.inside, kind: g.kind, signs: g.signs, dmarc: g.dmarc || 'none',
-            clicked: g.clicked.sort((a, b) => (a.at || 0) - (b.at || 0)), opened: g.opened, clicksChecked: g.clicksChecked, clicksAt: g.clicksAt }));
+            clicked: g.clicked.sort((a, b) => (a.at || 0) - (b.at || 0)), opened: g.opened, clicksChecked: g.clicksChecked, clicksAt: g.clicksAt, checkedKeys: g.checkedKeys }));
     }
     // (0.6.27) What the service took an email for, in one word for the dashboard: 'spam' (moved or to be moved as spam:
     // trigger 'spam', or an admin's "Spam" answer), 'phishing' (moved or to be moved on the rules, the AI or a list),

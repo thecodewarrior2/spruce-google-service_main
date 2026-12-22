@@ -62,6 +62,8 @@ const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone  
 const HOUR = 60 * 60 * 1000;
 // (0.6.286) Review's link clicks: the waiting emails of the last days checked hourly, and at most this many copies at once by Check now.
 const REVIEW_CLICK_DAYS = 3, REVIEW_CLICK_KEYS = 25;
+// (0.6.287) An email someone answered Phishing (not Spam, not Not sure, not safe).
+const answeredPhishing = (r) => !!(r && r.markedBy && r.falseAlarm === false && !r.spam && !r.unclear);
 // What an earlier check found stays found (Gmail's logs only age out): the earliest open and click of both.
 function keptClicks(prev, c) {
     if (!prev || !prev.checkedAt) return c;
@@ -5020,6 +5022,7 @@ class Service {
         }
         return { checked, clicked: clicked.length, error: failed };
     }
+    // (0.6.287) And in an email answered Phishing (by an admin, a moderator or a remembered answer): where a click matters most.
     // (0.6.286) Who clicked a link in an email waiting in Review (Moved, Suspicious, Reported; Settings → Link clicks on): each copy's reader's Gmail log, as
     // for the re-checked mail (clicksOf), kept on the copy's record (rec.clicks: when checked, opened and when, a link clicked
     // and when). Review shows it on the email, so an admin answering Phishing knows whose password may have been given away.
@@ -5031,9 +5034,10 @@ class Service {
         if (!cl.on || !reader) return null;
         const started = Date.now(), now = this.now();
         const recs = (await this.store.listRecords({ sinceMs: now - REVIEW_CLICK_DAYS * DAY, limit: 5000 }))
-            .filter(r => r && r.rfc822MessageId && !r.recheck && ['moved', 'suspicious', 'reported'].includes(RQ.baseQueueOf(r, { cfg: this.cfg })))
+            .filter(r => r && r.rfc822MessageId && !r.recheck && (answeredPhishing(r) || ['moved', 'suspicious', 'reported'].includes(RQ.baseQueueOf(r, { cfg: this.cfg }))))
             .filter(r => !r.clicks || (!r.clicks.clicked && (r.clicks.checks || 0) < 4 && now - r.clicks.checkedAt >= 3 * HOUR))
-            .sort((a, b) => (b.processedAt || 0) - (a.processedAt || 0));
+            // the emails answered Phishing first, then the newest
+            .sort((a, b) => (answeredPhishing(b) - answeredPhishing(a)) || (b.processedAt || 0) - (a.processedAt || 0));
         let checked = 0, clicked = 0, failed = null;
         for (const r of recs.slice(0, max)) {
             if (Date.now() - started > budgetMs) break;
@@ -5078,20 +5082,24 @@ class Service {
         await this.adminNotice('settings', `${by} turned ${on ? `on Link clicks (Gmail's logs read as ${a}, DIRECTORY_ADMIN)` : 'off Link clicks'}.`);
         return { clickLogs: Object.assign({}, v, { admin: a }) };
     }
+    // (0.6.287) The log read is the mailbox of the admin who pressed Test (one of the organization's: a mailbox that gets mail),
+    // still as DIRECTORY_ADMIN: the directory account itself usually gets no mail, so "no events" proved nothing.
     async testClickLogs(by) {
         const a = this.cfg.directoryAdmin;
         if (!a) return { error: 'DIRECTORY_ADMIN isn\'t set in deploy/settings.env: Link clicks reads Gmail\'s logs as that account.', status: 400 };
         const now = this.now();
+        const byDomain = String(by || '').toLowerCase().split('@')[1] || '';
+        const mailbox = by && (this.cfg.orgDomains || []).some(d => byDomain === d || byDomain.endsWith('.' + d)) ? String(by).toLowerCase() : a;
         let evs;
-        try { evs = await this.gmail.gmailEvents(a, a, { startTime: now - DAY, endTime: now, max: 200 }); }
+        try { evs = await this.gmail.gmailEvents(a, mailbox, { startTime: now - DAY, endTime: now, max: 200 }); }
         catch (e) {
             const p = reportsProblem(e, a);
             const error = `${p.why} ${p.fix}`;
-            await this.store.setState('clickLogsTest', { at: now, by, admin: a, ok: false, error, why: p.why, fix: p.fix });
+            await this.store.setState('clickLogsTest', { at: now, by, admin: a, mailbox, ok: false, error, why: p.why, fix: p.fix });
             return { ok: false, error, why: p.why, fix: p.fix };
         }
         const named = evs.filter(eventHasMessageId).length;
-        const t = { at: now, by, admin: a, ok: true, events: evs.length, named };
+        const t = { at: now, by, admin: a, mailbox, ok: true, events: evs.length, named };
         await this.store.setState('clickLogsTest', t);
         return t;
     }
