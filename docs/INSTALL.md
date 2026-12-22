@@ -92,7 +92,8 @@ Health → Ready for Enforce? and Help → Costs: everyone's mail is checked in 
 
 For each email found to be phishing **after** it was delivered (Mail → Found later, 0.5.35), the service can
 read Gmail's own logs to tell who opened it and who **clicked a link** in it: the people whose password may
-have been given away. Not needed to run the service; without it, Mail → Found later still says who got each
+have been given away. (0.6.286) It also reads them for the emails waiting in Review, which then shows who clicked a link
+in each. Not needed to run the service; without it, Mail → Found later still says who got each
 email and whether it had been opened.
 
 1. Your Google Workspace edition must have Gmail log events (Admin console → Reporting → Audit and

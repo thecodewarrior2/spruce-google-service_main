@@ -261,6 +261,10 @@ weekend) it does its work only when 3 hours have passed since its last full run;
    30 hours) is queued (0.6.7), and (0.5.51) after an update that changes how email is checked, the next of the
    recent mail still in the Inbox; the queue is checked for up to 40 seconds (the rest the next hour).
 5. **Link clicks** (when on): Gmail's logs for the re-checked mail, up to 15 seconds, read as `DIRECTORY_ADMIN` (0.6.62).
+   (0.6.286) Then the same for the emails waiting in Review (`followReviewClicks`: Moved, Suspicious, Reported, the last 3
+   days, newest first, each copy up to 4 times 3 hours apart until a click; kept as `rec.clicks`, which the dashboard's
+   slim records and `reviewGroups` carry), up to 15 seconds. Review's **Check now** is `POST /api/review-clicks`
+   (`reviewClicks`, admins only, up to 25 copies).
    (0.6.60) **User reports** (when on, `followUserReports`): the Alert Center's new "User reported phishing" alerts
    (`apps.alerts`, as `DIRECTORY_ADMIN`), oldest first from the last one read, up to 15 seconds; each reported email of a
    watched mailbox is found by its exact Message-ID (Spam and Trash included; 0.6.66: a Message-ID with spaces or quotes

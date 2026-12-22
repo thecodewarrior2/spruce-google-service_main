@@ -897,6 +897,15 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
         // Settings → Link clicks (0.5.35; off by default): Gmail's logs for the re-checked mail.
         'GET /api/clicks': async () => ({ clickLogs: await service.clickLogs(), health: await store.getState('clickLogsHealth'), test: await store.getState('clickLogsTest'),
             projectKnown: !!expectedProject(cfg), demoProjectId: cfg.demo ? DEMO_PROJECT : null, directoryAdmin: cfg.directoryAdmin || '' }),
+        // (0.6.286) Review: who opened an email waiting there and clicked a link in it, from Gmail's logs now (Link clicks on;
+        // at most 25 copies at once). Admins only: it reads the people's own mail logs.
+        'POST /api/review-clicks': async (q, body, admin) => {
+            const keys = Array.isArray(body.keys) ? body.keys.map(String).slice(0, 2000) : [];
+            if (!keys.length) return { error: 'Choose an email.', status: 400 };
+            const out = await service.reviewClicks(keys, admin.email);
+            if (!out.error) cache.stale();
+            return out;
+        },
         'POST /api/clicks': async (q, body, admin) => {
             const on = body.on === true;
             const bad = await projectCheck(admin, body, `Link clicks (turn ${on ? 'on' : 'off'})`);
@@ -1355,7 +1364,9 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
             const list = queue === 'reported' ? Q.reported.sort((a, b) => (b.userReported.at || 0) - (a.userReported.at || 0))
                 : queue === 'suspicious' ? Q.suspicious.sort((a, b) => b.processedAt - a.processedAt)
                 : Q.moved.sort((a, b) => a.processedAt - b.processedAt);
-            return { queue, total: list.length, groups: reviewGroups(list).slice(0, 1000), keys: list.slice(0, 1000).map(r => r.key), mode: cfg.mode, counts, emails, reportedOn, suspiciousOff };
+            // (0.6.286) clicksOn: Settings → Link clicks is on (Review then shows who opened an email and clicked a link in it).
+            const clicksOn = !!(service.clickLogs ? (await service.clickLogs().catch(() => ({}))).on : false);
+            return { queue, total: list.length, groups: reviewGroups(list).slice(0, 1000), keys: list.slice(0, 1000).map(r => r.key), mode: cfg.mode, counts, emails, reportedOn, suspiciousOff, clicksOn };
         },
         // Several emails at once: release, false-alarm, phishing or unclear (ignore, treat as suspicious), at most
         // 500. Moderators: not release (moderatorMay).

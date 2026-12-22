@@ -20,7 +20,7 @@
     }
     // The AI move threshold and suspicious line in force, and whether the Let the AI alone move staff email (every
     // answer says them; 90%, 65% and off until the first one).
-    let aiThreshold = 0.9, aiSuspicious = 0.65, aiMovesInside = false, reportedOn = false, suspiciousOff = false;
+    let aiThreshold = 0.9, aiSuspicious = 0.65, aiMovesInside = false, reportedOn = false, suspiciousOff = false, clicksOn = false;
     // (0.6.1) admin, or moderator (MODERATOR_GROUP: the review pages only; the service refuses the rest whatever the page shows).
     let role = 'admin';
     const isModerator = () => role === 'moderator';
@@ -34,6 +34,7 @@
         if (data && typeof data.aiMovesInside === 'boolean') aiMovesInside = data.aiMovesInside;
         if (data && typeof data.reportedOn === 'boolean') reportedOn = data.reportedOn;   // (0.6.61) Review's Reported tab
         if (data && typeof data.suspiciousOff === 'boolean') suspiciousOff = data.suspiciousOff;   // (0.6.75) Settings → Policy → Ignore suspicious
+        if (data && typeof data.clicksOn === 'boolean') clicksOn = data.clicksOn;   // (0.6.286) Review's who clicked (Settings → Link clicks)
         if (data && (data.role === 'admin' || data.role === 'moderator')) role = data.role;
         return data;
     };
@@ -252,7 +253,7 @@
         '/api/policy': 'Saving the setting…', '/api/ask': 'Asking Gemini…', '/api/ask/settings': 'Saving Ask the docs\' settings…', '/api/lookalikes/mark': 'Saving the mark…', '/api/digest': 'Saving the weekly summary setting…',
         '/api/digest/send': 'Sending the weekly summary…', '/api/renew-watches': 'Reading the directory again…', '/api/lists/recheck': 'Downloading the phishing lists again…',
         '/api/keys/save': 'Testing and saving the key…', '/api/keys/remove': 'Removing the key…', '/api/safe-browsing/key': 'Testing and saving the key…',
-        '/api/safe-browsing/remove': 'Removing the key…', '/api/clicks': 'Saving the link-clicks setting…', '/api/clicks/test': 'Testing with Google…',
+        '/api/safe-browsing/remove': 'Removing the key…', '/api/clicks': 'Saving the link-clicks setting…', '/api/clicks/test': 'Testing with Google…', '/api/review-clicks': 'Reading Gmail\'s logs for who clicked…',
         '/api/training-export': 'Reading the emails for the retraining file (up to a minute)…', '/api/training-export/allow': 'Saving the setting…',
         '/api/phish-training/rule': 'Saving the rule…', '/api/phish-training/rule/edit': 'Saving the rule…', '/api/phish-training/rule/remove': 'Removing the rule…',
         '/api/phish-training/domains': 'Saving the domains…', '/api/settings-backup/export': 'Making the settings file…',
@@ -3952,6 +3953,8 @@
                 h('button', { class: 'rv-title', type: 'button', 'aria-expanded': String(open), onclick: toggle },
                     h('span', { class: 'rv-subject' }, kindTag(g.kind), h('span', { text: g.subject || g.label || '(subject not stored)' })), h('span', { class: 'rv-meta', text: meta })),
                 dmarcTag(g.dmarc),
+                // (0.6.286) Someone clicked a link in it (Gmail's logs, Link clicks)
+                g.clicked && g.clicked.length ? h('span', { class: 'dm-tag fail click-tag', title: `A link in it was clicked by ${g.clicked.map(c => c.user).filter(Boolean).slice(0, 5).join(', ')}${g.clicked.length > 5 ? ` and ${g.clicked.length - 5} more` : ''} (Gmail's logs)`, text: `⚠ ${g.clicked.length === 1 ? 'Clicked' : `${num(g.clicked.length)} clicked`}` }) : null,
                 g.sender && g.sender.address ? h('button', { class: 'rv-only', type: 'button', title: `Show only mail from ${g.sender.address}`, 'aria-label': `Show only mail from ${g.sender.address}`,
                     onclick: () => { st.filter = Object.assign(st.filter || {}, { q: g.sender.address }); st.open = -1; render({ quiet: true }); } }, '⌕') : null,
                 sign,
@@ -3959,6 +3962,51 @@
                 // (a spam sender, a taken-over account, a DMARC exception). Several at once: tick them.
                 st.single ? null : h('button', { class: 'btn sm rv-open-btn', type: 'button', 'aria-expanded': String(open), 'aria-label': `${open ? 'Close' : 'Open'} "${g.subject || 'this email'}"`, onclick: toggle }, open ? 'Close' : 'Open')),
             evidence);
+    }
+    // (0.6.286) Who opened the email and clicked a link in it, over its copies, from Gmail's logs (Settings → Link clicks): the
+    // hourly job reads them for the emails waiting here, and Check now (admins) reads every copy's at once (up to 25). A click
+    // on a phishing email means that person's password may have been given away.
+    function reviewClicksBox(g) {
+        const box = h('div', { class: 'rescan clicks-box' });
+        const draw = (note) => {
+            box.replaceChildren();
+            const clicked = g.clicked || [], checked = g.clicksChecked || 0, copies = g.keys.length;
+            box.classList.toggle('bad', clicked.length > 0);
+            if (!clicksOn && !checked) {
+                box.append(h('b', { text: 'Who clicked a link: unknown. ' }), isModerator() ? 'Link clicks is off (an admin can turn it on).'
+                    : h('span', {}, 'Link clicks is off: ', h('a', { href: '#/clicks', text: 'Settings → Staff reports & clicks → Link clicks' }), ' reads it from Gmail\'s logs.'));
+                return;
+            }
+            box.append(h('b', {}, clicked.length ? alertIcon('A link was clicked') : null, clicked.length
+                ? ` ${clicked.length === 1 ? 'A link in it was clicked' : `Links in it were clicked by ${num(clicked.length)} people`}`
+                : checked ? ' No link clicked' : ' Who clicked a link: not checked yet'));
+            if (clicked.length) box.append(h('ul', { class: 'clicks-list' }, clicked.map(c => h('li', {}, h('b', { text: c.user || 'someone' }), c.at ? ` clicked ${when(c.at)}` : ' clicked'))),
+                h('div', { class: 'small', text: 'If this is phishing, their password may have been given away: reset it, end their sessions and check their sign-ins (Admin console).' }));
+            box.append(h('div', { class: 'small muted', text: checked
+                ? `Gmail's logs, ${num(checked)} of ${num(copies)} ${copies === 1 ? 'copy' : 'copies'} checked${g.clicksAt ? ` (last ${when(g.clicksAt)})` : ''}; opened by ${num(g.opened || 0)}.${checked < copies ? ' The others are checked hourly (Link clicks), or now.' : ''}`
+                : 'The hourly job reads Gmail\'s logs for the emails waiting here (Link clicks); Google\'s logs can take hours.' }));
+            if (note) box.append(h('div', { class: 'small', text: note }));
+            if (clicksOn && !isModerator() && !MEMORY) {
+                const b = h('button', { class: 'btn sm', type: 'button', title: 'Read every copy\'s Gmail log now (up to 25 copies)' }, 'Check now');
+                b.addEventListener('click', async () => {
+                    b.disabled = true; b.textContent = 'Reading Gmail\'s logs…';
+                    try {
+                        const o = await api('/api/review-clicks', { method: 'POST', body: { keys: g.keys } });
+                        const done = new Map((o.copies || []).map(c => [c.key, c]));
+                        const keep = (g.clicked || []).filter(c => !done.has(c.key));
+                        g.clicked = keep.concat((o.copies || []).filter(c => c.clicked).map(c => ({ user: c.user, at: c.clickedAt, key: c.key }))).sort((a, b) => (a.at || 0) - (b.at || 0));
+                        g.clicksChecked = Math.max(g.clicksChecked || 0, (o.copies || []).length);
+                        const openedNow = (o.copies || []).filter(c => c.opened).length;
+                        g.opened = (o.copies || []).length >= copies ? openedNow : Math.max(openedNow, g.opened || 0);
+                        g.clicksAt = Date.now();
+                        draw(o.more ? `Checked ${num((o.copies || []).length)} copies now; ${num(o.more)} more are checked hourly.` : '');
+                    } catch (e) { draw(`Couldn't read Gmail's logs: ${e.message}`); }
+                });
+                box.append(h('div', { class: 'actions' }, b));
+            }
+        };
+        draw('');
+        return box;
     }
     // The open item: who sent it to whom, where the scores stand, the signs for and against, what the AI weighed
     // most, and the five answers.
@@ -4051,7 +4099,7 @@
                 canRead ? h('button', { class: 'rv-link', type: 'button', onclick: () => showAiReading(m), title: 'Read from Gmail now: the whole email as received, and what the AI reads of it (nothing is kept)' }, 'Show the email') : null,
                 rescanButton(m, 'rv-link review-rescan'),
                 g.campaign && !opts.campaignView ? h('a', { class: 'rv-link', href: `#/messages?${q({ campaign: g.campaign })}` }, g.keys.length > 1 ? 'The campaign: every copy' : 'Its campaign') : null)),
-            recheckBox(m), rescanBox(m),
+            recheckBox(m), rescanBox(m), reviewClicksBox(g),
             h('div', { class: `ev-cols${pro.length ? '' : ' one'}` },
                 // (0.6.144) The sentences the AI weighed most are what pushed it toward phishing (model.js names only those): they
                 // belong with the signs against, not under "Points to safe".

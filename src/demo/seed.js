@@ -316,6 +316,21 @@ async function buildDemo({ now = Date.now(), cfg }) {
     // (0.6.60) Reported by their readers with Gmail's Report phishing (Settings → User reports): the pay-statement lure the
     // AI scored low (made by seedRechecked; phish-tiny 0.29.0: 9%, 0.30.0: 78%, suspicious, under the move line; 0.31.0: 96%), reported by two of the people who got it; waiting in Review → Reported.
     for (const x of (await store.listRecords({ sinceMs: 0 })).filter(x => /paystub-viewer/.test(x.sender.domain) && !x.markedBy).slice(0, 2)) await store.updateRecord(x.key, { userReported: { at: x.processedAt + 40 * 60 * 1000, alertId: `demo-${x.messageId}` } });
+    // (0.6.286) Review shows who opened an email waiting there and clicked a link in it (Gmail's logs, Link clicks on): the
+    // direct-deposit lure waiting in Review → Moved had one link clicked and two more copies opened (made up); one waiting in
+    // Suspicious was opened, nothing clicked.
+    {
+        const RQ = require('../review-queues');
+        const all = (await store.listRecords({ sinceMs: 0 })).filter(x => !x.recheck && !x.userReported && x.campaign);
+        const byQ = (q) => { const m = new Map(); for (const x of all) if (RQ.baseQueueOf(x, { cfg }) === q) m.set(x.campaign, (m.get(x.campaign) || []).concat(x)); return [...m.values()].filter(v => v.length >= 3).sort((a, b) => Math.max(...b.map(x => x.processedAt)) - Math.max(...a.map(x => x.processedAt))); };
+        const mark = async (x, i, clicked) => {
+            const rx = x.receivedAt || x.processedAt, openedAt = rx + (12 + i * 23) * 60 * 1000;
+            await store.updateRecord(x.key, { clicks: { checkedAt: now - 40 * 60 * 1000, checks: 2, named: true, opened: true, openedAt, clicked, clickedAt: clicked ? openedAt + 2 * 60 * 1000 : null } });
+        };
+        const moved = byQ('moved').find(v => /direct deposit/i.test(v[0].subject || '')) || byQ('moved')[0], suspicious = byQ('suspicious')[0];
+        if (moved) for (const [i, x] of moved.slice(0, 3).entries()) await mark(x, i, i === 0);
+        if (suspicious) await mark(suspicious[0], 0, false);
+    }
     // The look-alike watch (0.5.36): four made-up look-alikes found, one new (the payroll lure's domain).
     const H = 3600e3, lv = require('../lookalike').variantsOf(require('../engine/spruce').load(), [ORG]);
     await store.setState('lookalikeWatch', { cursor: 240, candidates: lv.length, passes: 9, baselineDone: true, passStartedAt: now - 3 * H, lastPassAt: now - 27 * H, found: {

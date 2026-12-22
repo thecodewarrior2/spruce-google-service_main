@@ -60,6 +60,15 @@ const LEARNED_PHONES_MAX = 1000;   // (0.6.199) numbers learned from safe answer
 const PHONE_SIGHT_DAYS = 3, PHONE_SIGHT_SPAN = 7 * DAY, PHONE_SIGHTINGS_MAX = 3000, PHONE_BLOCK_MS = 30 * DAY;
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
+// (0.6.286) Review's link clicks: the waiting emails of the last days checked hourly, and at most this many copies at once by Check now.
+const REVIEW_CLICK_DAYS = 3, REVIEW_CLICK_KEYS = 25;
+// What an earlier check found stays found (Gmail's logs only age out): the earliest open and click of both.
+function keptClicks(prev, c) {
+    if (!prev || !prev.checkedAt) return c;
+    const first = (a, b) => (a && b ? Math.min(a, b) : a || b || null);
+    return Object.assign({}, c, { clicked: !!(c.clicked || prev.clicked), clickedAt: first(c.clickedAt, prev.clickedAt),
+        opened: !!(c.opened || prev.opened), openedAt: first(c.openedAt, prev.openedAt), named: !!(c.named || prev.named) });
+}
 const BRAKE_OFF_DAYS = 60;   // (0.6.222) days in enforce mode recommended before the brake is turned off (a recommendation)
 const STAFF_SENDER_NAMES = 20;   // (0.6.221) staff names one account may be allowed to sign with (Accounts that send under staff names)
 const QUIET_EVERY_MS = 3 * HOUR, QUIET_END_HOUR = 6, QUIET_START_HOUR = 18;   // (0.6.189) the hourly job outside school hours
@@ -4328,6 +4337,11 @@ class Service {
             const budget = Math.min(15 * 1000, 90 * 1000 - (Date.now() - started));
             if (budget > 0) { const c = await this.followClicks({ budgetMs: budget }); if (c) out.clicks = c; }
         } catch (e) { this.log.error('link clicks:', e); }
+        // (0.6.286) And for the emails waiting in Review: who opened them and clicked a link (Review shows it).
+        try {
+            const budget = Math.min(15 * 1000, 91 * 1000 - (Date.now() - started));
+            if (budget > 0) { const c = await this.followReviewClicks({ budgetMs: budget }); if (c) out.reviewClicks = c; }
+        } catch (e) { this.log.error('review link clicks:', e); }
         // (0.6.60) Gmail's "Report phishing" reports (Settings → User reports): into Review → Reported.
         try {
             const budget = Math.min(15 * 1000, 92 * 1000 - (Date.now() - started));
@@ -4958,10 +4972,11 @@ class Service {
     async clickLogs() { return Object.assign({ on: false }, await this.store.getState('clickLogs'), { admin: this.cfg.directoryAdmin || '' }); }
     // One email's events in its reader's Gmail log, from 5 minutes before it arrived: mail_event_type 15 and 16
     // (a link clicked), 7 (opened), each matched to the email by its Message-ID; the first time of each.
-    async clicksOf(rec, admin) {
+    // prev: the earlier check (the re-check's by default; Review's own for an email waiting there, 0.6.286), counted.
+    async clicksOf(rec, admin, prev = rec.recheck && rec.recheck.clicks) {
         const now = this.now();
         const from = (Number(rec.receivedAt) || now - this.cfg.recheckDays * DAY) - 5 * 60 * 1000;
-        const out = { checkedAt: now, checks: ((rec.recheck && rec.recheck.clicks && rec.recheck.clicks.checks) || 0) + 1, clicked: false, clickedAt: null, opened: false, openedAt: null, named: false };
+        const out = { checkedAt: now, checks: ((prev && prev.checks) || 0) + 1, clicked: false, clickedAt: null, opened: false, openedAt: null, named: false };
         for (const type of [15, 16, 7]) {
             const evs = await this.gmail.gmailEvents(admin, rec.user, { startTime: from, endTime: now, filters: `event_info.mail_event_type==${type}`, max: 2000 });
             for (const ev of evs) {
@@ -5004,6 +5019,53 @@ class Service {
             await this.alert('recheck-click', `A link was clicked in mail later found to be phishing: ${who.join('; ')}${clicked.length > 5 ? ` and ${clicked.length - 5} more` : ''}. Their password may have been given away: consider resetting it, ending their sessions and checking their sign-ins (Admin console). Dashboard: Mail → Found later. More: docs/ALERTS.md, "A link was clicked".`, { clicked: clicked.length });
         }
         return { checked, clicked: clicked.length, error: failed };
+    }
+    // (0.6.286) Who clicked a link in an email waiting in Review (Moved, Suspicious, Reported; Settings → Link clicks on): each copy's reader's Gmail log, as
+    // for the re-checked mail (clicksOf), kept on the copy's record (rec.clicks: when checked, opened and when, a link clicked
+    // and when). Review shows it on the email, so an admin answering Phishing knows whose password may have been given away.
+    // The waiting copies of the last REVIEW_CLICK_DAYS, newest first, each checked up to 4 times, 3 hours apart, until a click
+    // is found; at most max a run, within budgetMs. Nothing is moved or alerted: Review is where it is seen.
+    async followReviewClicks({ budgetMs = 15000, max = 100 } = {}) {
+        const cl = await this.clickLogs();
+        const reader = this.cfg.directoryAdmin;
+        if (!cl.on || !reader) return null;
+        const started = Date.now(), now = this.now();
+        const recs = (await this.store.listRecords({ sinceMs: now - REVIEW_CLICK_DAYS * DAY, limit: 5000 }))
+            .filter(r => r && r.rfc822MessageId && !r.recheck && ['moved', 'suspicious', 'reported'].includes(RQ.baseQueueOf(r, { cfg: this.cfg })))
+            .filter(r => !r.clicks || (!r.clicks.clicked && (r.clicks.checks || 0) < 4 && now - r.clicks.checkedAt >= 3 * HOUR))
+            .sort((a, b) => (b.processedAt || 0) - (a.processedAt || 0));
+        let checked = 0, clicked = 0, failed = null;
+        for (const r of recs.slice(0, max)) {
+            if (Date.now() - started > budgetMs) break;
+            try {
+                const c = keptClicks(r.clicks, await this.clicksOf(r, reader, r.clicks));
+                checked++; if (c.clicked) clicked++;
+                await this.store.updateRecord(r.key, { clicks: c });
+            } catch (e) { const p = reportsProblem(e, reader); failed = `${p.why} ${p.fix}`; break; }
+        }
+        if (failed) await this.alertDaily('click-logs', `Gmail's logs couldn't be read for the emails in Review (Settings → Link clicks, as ${reader}, DIRECTORY_ADMIN): ${failed} More: docs/ALERTS.md, "Gmail's logs couldn't be read".`);
+        return { checked, clicked, error: failed };
+    }
+    // (0.6.286) Review's "Check now": the copies' Gmail logs read at once (at most REVIEW_CLICK_KEYS copies), whatever was found
+    // before. { copies: [{ key, user, clicked, clickedAt, opened, openedAt, checkedAt }], more } or { error }.
+    async reviewClicks(keys, by) {
+        const cl = await this.clickLogs();
+        const reader = this.cfg.directoryAdmin;
+        if (!cl.on) return { error: 'Link clicks is off: an admin can turn it on in Settings → Staff reports & clicks → Link clicks.', status: 400 };
+        if (!reader) return { error: 'DIRECTORY_ADMIN isn\'t set in deploy/settings.env: Link clicks reads Gmail\'s logs as that account.', status: 400 };
+        const all = [...new Set((keys || []).map(String))];
+        const copies = [];
+        for (const key of all.slice(0, REVIEW_CLICK_KEYS)) {
+            const r = await this.store.getRecord(key);
+            if (!r || !r.rfc822MessageId) continue;
+            let c;
+            try { c = keptClicks(r.clicks, await this.clicksOf(r, reader, r.clicks)); }
+            catch (e) { const p = reportsProblem(e, reader); return { error: `Gmail's logs couldn't be read: ${p.why} ${p.fix}`, status: 502 }; }
+            await this.store.updateRecord(key, { clicks: c });
+            copies.push({ key, user: r.user, clicked: c.clicked, clickedAt: c.clickedAt, opened: c.opened, openedAt: c.openedAt, checkedAt: c.checkedAt });
+        }
+        if (copies.some(c => c.clicked)) await this.store.addEvent({ kind: 'check', text: `${by} checked Gmail's logs for an email in Review: ${copies.filter(c => c.clicked).length} of ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'} with a link clicked.` });
+        return { copies, more: Math.max(0, all.length - copies.length) };
     }
     // Settings → Link clicks: on or off; Test reads the directory admin's own mailbox's log for the last day, and says
     // whether its events name the emails they are about. (0.6.62) Always read as DIRECTORY_ADMIN (deploy/settings.env):

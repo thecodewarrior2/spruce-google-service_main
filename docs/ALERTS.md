@@ -156,7 +156,7 @@ Mail is still checked; one source of evidence is missing until it comes back.
 
 ### Gmail's logs couldn't be read (`click-logs`)
 - **When:** Settings → Staff reports & clicks → Link clicks is on (off by default), and Google refused the service's request for
-  Gmail's logs about re-checked mail.
+  Gmail's logs about re-checked mail, or (0.6.286) about the emails waiting in Review.
 - **What it means for mail:** nothing for the checks. Mail → Found later can't say who clicked a link in
   mail found to be phishing after delivery; it still says who got it and whether it was opened.
 - **Usually:** the directory admin (`DIRECTORY_ADMIN`, which Link clicks reads the logs as) doesn't have the Reports

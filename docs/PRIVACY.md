@@ -123,7 +123,8 @@ whether it was still in the Inbox, and whether it had been opened (Gmail's unrea
 **Settings → Staff reports & clicks → Link clicks** on (off by default), the service also reads, for each re-checked email, Gmail's
 own log events (Admin SDK Reports API, as the directory admin, `DIRECTORY_ADMIN`) of its recipient for the time since it
 arrived: opened (first time) and link clicked. Only the events naming that email are used; its record keeps
-whether and when it was first opened and a link clicked, nothing else from the logs.
+whether and when it was first opened and a link clicked, nothing else from the logs. (0.6.286) The same is read, and
+kept the same way, for the emails waiting in Review (the last 3 days), so Review can say who clicked a link in each.
 
 With **Settings → Staff reports & clicks → User reports** on (off by default; 0.6.60), the service reads Google's Alert Center (as the directory
 admin, `DIRECTORY_ADMIN`) for "User reported phishing" alerts: of each reported email, only its recipient and Message-ID are used,

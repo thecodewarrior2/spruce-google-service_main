@@ -110,6 +110,11 @@ the colors are with technical details. The ticked-items bar says how many of the
   A Phishing answer ends a sender's standing. **Show only** changes nothing: each email it would have changed says so on
   its page, and the Policy row counts the last 7 days. Free-mail domains and your own never get standing; only one-way
   hashes are kept (docs/PRIVACY.md).
+  - **Who clicked a link** (0.6.286; Settings → Staff reports & clicks → Link clicks on): the hourly job reads Gmail's
+    logs for the emails waiting here (the last 3 days; each copy up to 4 times, 3 hours apart, until a click is found).
+    A row where someone clicked a link carries a red **⚠ Clicked** tag. The open email says who clicked and when, how
+    many copies were checked and how many opened it; **Check now** (admins) reads every copy's log at once (up to 25).
+    A click on a phishing email: reset that person's password, end their sessions and check their sign-ins.
   - **Counts are items** (0.6.92): each tab, the sidebar's number and Today count items as Review lists them (all the
     copies of one email are one item; one company is one item in Promotional), not emails; the line above the list says both.
   - **Filter** (0.6.44): search by sender, domain or subject; filter by the sender check, the AI score and the kind;
@@ -517,7 +522,8 @@ say), the rule's row says so and why, as does Check an email (0.6.32).
 
 (0.5.35; optional, off by default): for each email found to be phishing after it was
 delivered, Gmail's own logs (Admin SDK Reports API) tell when each person first opened it and whether
-they clicked a link in it; a click is an alert. It needs Gmail log events in your Workspace edition, the
+they clicked a link in it; a click is an alert. (0.6.286) The emails waiting in Review get the same look (no alert:
+Review shows who clicked). It needs Gmail log events in your Workspace edition, the
 `admin.reports.audit.readonly` scope on the domain-wide delegation, and an admin with the Reports
 privilege (docs/INSTALL.md, "Link clicks"). **Test** says what Google answers; turning it on or off
 needs the project ID.

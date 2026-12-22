@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.286: Review shows who clicked a link in an email waiting there
+
+Judges no email differently (checks level 169, as before); no new permission (install level 15).
+
+- **Who opened an email in Review and clicked a link in it** (Settings → Staff reports & clicks → Link clicks on). Until
+  now, Gmail's logs were read only for mail found to be phishing after it was delivered (Mail → Found later). The hourly
+  job now reads them for the emails waiting in Review too (Moved, Suspicious and Reported, from the last 3 days, newest
+  first): each copy's reader's log, as the directory admin (`DIRECTORY_ADMIN`). A copy is looked at again every 3 hours, 4
+  times at most, until a click is found (Google's logs can take hours). What was found stays found.
+  - A row with a click carries a red **⚠ Clicked** tag (or "3 clicked"), its tooltip naming who.
+  - The open email has a box under the re-check's: who clicked a link and when, earliest first, with what to do if it is
+    phishing (reset the password, end the sessions, check the sign-ins); how many copies were checked and how many opened
+    it. **Check now** (admins) reads every copy's log at once (up to 25 copies; the others hourly). Activity notes a
+    Check now that found a click. With Link clicks off, the box says so and links to the setting.
+  - Nothing is moved or alerted because of it: Review is where it is seen. Logs that can't be read are the same daily
+    alert as before (docs/ALERTS.md, "Gmail's logs couldn't be read").
+  - The demo shows it on the direct-deposit email in Review → Moved (made-up readers).
+
 ## 0.6.285: the retraining export keeps each email's facts from its arrival and comes in parts of 100; the AI gets a sender history more often; a county's name is no longer the district's
 
 Judges email differently (checks level 169: after the update, recent delivered mail is checked again); no new permission

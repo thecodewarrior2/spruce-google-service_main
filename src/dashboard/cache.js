@@ -54,6 +54,8 @@ function slimmer() {
         // (Health → Answered by day).
         trashed: r.trashed === true ? true : undefined, trashedBy: I(r.trashedBy) || undefined, trashedAt: r.trashedAt || undefined, trashWhy: I(r.trashWhy) || undefined,
         markedAt: r.markedAt || undefined,
+        // (0.6.286) Who opened it and clicked a link (Gmail's logs, for the emails in Review): Review shows it.
+        clicks: r.clicks && r.clicks.checkedAt ? Object.freeze({ checkedAt: r.clicks.checkedAt, clicked: !!r.clicks.clicked, clickedAt: r.clicks.clickedAt || null, opened: !!r.clicks.opened, openedAt: r.clicks.openedAt || null }) : undefined,
         // (0.6.44) The sender check (Review's tag and filter, the Sender lists' and the suspicious line's tests: 0.6.40),
         // a Spam answer and when an answer was given (Re-checked's "answered", 0.6.43), and why it went to Spam.
         auth: r.auth ? Object.freeze({ dmarc: I(r.auth.dmarc), headerFrom: I(r.auth.headerFrom) }) : r.auth, spam: r.spam, spamSender: I(r.spamSender), promoSpam: I(r.promoSpam),

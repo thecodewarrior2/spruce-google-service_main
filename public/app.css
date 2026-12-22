@@ -508,6 +508,11 @@ ul.plain-list li { margin: 2px 0; overflow-wrap: break-word; word-break: normal;
 .recheck-kpis .card.kpi { box-shadow: none; }
 .found-later { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; }
 .recheck-box.bad { border-left-color: var(--critical); background: var(--critical-soft); }
+/* (0.6.286) Review: who opened the email and clicked a link in it (Gmail's logs) */
+.clicks-box.bad { border-left-color: var(--critical); background: var(--critical-soft); }
+.clicks-box b { display: inline-flex; align-items: center; }
+.clicks-list { margin: 4px 0; padding-left: 20px; }
+.clicks-box .actions { margin-top: 6px; }
 .recheck-box b { display: inline-flex; align-items: center; }
 .bad-text { color: var(--critical-text); }
 
