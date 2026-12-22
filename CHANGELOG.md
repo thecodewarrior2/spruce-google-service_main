@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.291: paid firms' "renew your SAM registration" notices are moved
+
+Judges email differently (checks level 173: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+A district reported a "SAM Renewal" email that the service called safe (rules 2.5, AI 1%): a private firm, writing as if
+the registration were about to lapse, with the district's public UEI and CAGE code in the subject, a button to its own
+site and, in the small print, "we are an independent firm". Registering and renewing in SAM.gov costs nothing.
+
+- **A paid firm's renewal notice for a free government registration** (`gov-registration-fee`, 3; 4 when it says it is an
+  independent or third-party firm, not affiliated with the government, or charges a fee): a renewal or expiry notice for
+  SAM.gov's entity registration (its UEI or CAGE code), Grants.gov, a state's annual report or certificate of status, or
+  labor-law posters, from a sender that isn't a .gov or .mil address, not a reply, with a link. Without the "independent
+  firm" wording it fires only when it addresses the reader's own registration and links to no .gov site, so a state
+  department's reminder pointing to SAM.gov, the agency's own notice, a supplier's signature listing its own UEI and news of
+  SAM.gov contract opportunities don't count.
+
+Measured before release: the reported email goes from no warning to moved (6.5 from a first-time sender, 5 from one that
+wrote before). On a district's mailbox of 44,851 emails judged as if every sender wrote for the first time, on 11,051
+published genuine emails and on a honeypot's 12,862 phishing emails, it fired on none and no verdict changed. It is not
+given to the AI's input (the model scores these near 0; made-up examples are planned for its next training run).
+
 ## 0.6.290: IT-desk lures with other wording, and account lures in other languages, are flagged
 
 Judges email differently (checks level 172: after the update, recent delivered mail is checked again); no new permission

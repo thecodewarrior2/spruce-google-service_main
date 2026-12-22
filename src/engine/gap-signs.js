@@ -43,6 +43,12 @@
 //   address-in-subject    the reader's own address in the subject, from an unconfirmed sender or free mail, not a reply
 //                         ("Your mailbox kim@… expires today"): confirmed vendors do it too, so only then.
 // The three are not given to the AI's input (format 6 has no words for the new two; it-notice-outside keeps its own).
+// (0.6.291) From a district's reported email (a paid firm's "SAM renewal" notice, scored safe):
+//   gov-registration-fee  a renewal or expiry notice for a registration the government keeps for free (SAM.gov's entity
+//                         registration with its UEI and CAGE code, Grants.gov, a state's annual report or certificate of
+//                         status, labor-law posters), from a sender that isn't a .gov or .mil address, not a reply, linking
+//                         elsewhere, and either saying it isn't the government ("an independent firm", a fee: 4) or
+//                         addressing the reader's own registration with no link to a .gov site (3). Not given to the AI.
 // scareware and macro-lure are not given to the AI (its format 6 has no words for them); calendar-links and role-name-outside are.
 // Each is recorded for the AI's next input format (aiFacts5.gapSigns): the current model's input is unchanged.
 const ST = require('../standing');
@@ -98,6 +104,13 @@ const URGENT = /\b(urgent(?:ly)?|immediately|within (?:24|48|12) hours|act now|r
 // (0.6.290) An account, membership or payment notice in Spanish, Portuguese, French, German or Italian: suspended, payment
 // refused, a fine or tax debt to settle, details to update.
 const ACCOUNT_LURE_INTL = /((?:tu|su) (?:cuenta|membres[ií]a|suscripci[oó]n|servicio) (?:ha sido |ser[aá] |est[aá] |se encuentra |puede ser |podr[aá] ser |fue )?(?:temporalmente )?(?:suspendid[ao]|bloquead[ao]|desactivad[ao]|cancelad[ao]|restringid[ao])|(?:cuenta|membres[ií]a) (?:en suspensi[oó]n|desactivada|suspendida|bloqueada)|(?:cobro|pago|mensualidad) (?:mensual )?(?:ha sido |fue )?(?:rechazad[ao]|denegad[ao])|problema (?:de|en el|con (?:el|tu|su)) (?:pago|cobro)|error de pago|(?:multa|infracci[oó]n) (?:de tr[aá]fico )?(?:no pagada|pendiente|registrada)|obligaciones tributarias?|(?:volver a )?activar (?:tu|su) cuenta|(?:verifi(?:que|ca)|actualic?(?:e|a)|confirm(?:e|a)) (?:sus|tus|su|tu) (?:datos|informaci[oó]n|cuenta)|(?:sua|seu) (?:conta|assinatura|cadastro|cart[aã]o) (?:foi |ser[aá] |est[aá] )?(?:suspens[ao]|bloquead[ao]|desativad[ao])|pagamento (?:foi )?(?:recusado|negado)|atualize (?:seus|os seus) dados|(?:compte|abonnement) (?:a [ée]t[ée] |est |sera )?(?:suspendu|bloqu[ée]|d[ée]sactiv[ée]|restreint)|compte suspect|paiement (?:a [ée]t[ée] )?(?:refus[ée]|rejet[ée])|(?:mettre [àa] jour|v[ée]rifier|confirmer) (?:vos|votre) (?:informations|coordonn[ée]es|compte)|(?:ihr|dein) (?:konto|abonnement|zugang) (?:wurde |wird |ist )?(?:gesperrt|eingeschr[äa]nkt|deaktiviert|gek[üu]ndigt)|(?:[üu]berpr[üu]fen|best[äa]tigen|aktualisieren) sie (?:ihre|ihr) (?:konto|daten|informationen|kontoinformationen)|zahlung (?:wurde )?(?:abgelehnt|fehlgeschlagen)|wir ben[öo]tigen (?:noch )?(?:einige )?informationen|(?:il tuo|il suo) (?:account|conto|abbonamento) (?:[èe] stato |sar[àa] )?(?:sospeso|bloccato|disattivato))/i;
+// (0.6.291) A registration the government keeps for free (SAM.gov's entity registration with its UEI and CAGE code,
+// Grants.gov, a state's annual report or certificate of status, the labor-law posters), and its renewal or expiry.
+const GOV_REGISTRATION = /\b(SAM\.gov|SAM (?:registration|renewal|account|entity|profile)|System for Award Management|(?:UEI|CAGE)(?: code| number| ID)?|Grants\.gov (?:registration|account)|annual (?:report|statement of information) (?:filing|is due|due|requirement)|certificate of (?:good standing|status|existence)|labor law posters?|(?:federal|state) (?:and (?:federal|state) )?(?:labor|employment) (?:law )?posters?)\b/i;
+const REGISTRATION_DUE = /\b(renew(?:al|ing)?|expir(?:e|es|ed|ing|ation)|lapse[ds]?|deactivat(?:e|ed|ion)|inactive|re-?activat(?:e|ion)|annual (?:renewal|registration|update)|past due|due (?:date|now|by|soon))\b/i;
+const YOUR_REGISTRATION = /\byour (?:SAM|registration|entity|UEI|CAGE|annual report|business registration|company'?s? registration|(?:labor law |workplace |compliance )?posters?|organization'?s? registration)\b/i;
+// What a paid registration service writes to stay lawful: it isn't the government.
+const NOT_THE_GOVERNMENT = /\b(independent (?:firm|company|third[- ]party|service|organization)|third[- ]party (?:service|firm|registration|provider|company)|not (?:affiliated|associated|endorsed|connected) with (?:the |any )?(?:U\.?S\.? |federal |state )?(?:government|agency|SAM|GSA|department)|not a government agency|(?:we|our firm|our company) (?:facilitate|assist|help)s? (?:with )?(?:the )?(?:process|businesses|registrants|organizations)|(?:processing|service|filing|consulting) fee)\b/i;
 const ACCOUNT_ASK = /\b((?:verify|confirm|update|validate|re-?activate|unlock|restore) (?:your |the )?(?:account|payment|billing|password|credentials|information|details|email|mailbox|identity)|payment (?:is )?(?:overdue|past due|failed|declined)|invoice (?:is )?(?:overdue|past due)|(?:account|mailbox) (?:has been |will be )?(?:suspended|locked|disabled|deactivated|terminated))\b/i;
 // (0.6.284) Scareware's words, and the purchase or call it presses for.
 const SCARE = /\b((?:\d+|several|multiple) (?:viruses|threats|trojans|infections|malware (?:files|items)) (?:were |have been )?(?:detected|found)|(?:virus(?:es)?|malware|trojans?|spyware|threats?) (?:were |was |has been |have been )?detected on your (?:computer|device|pc|laptop|phone|mac|system)|your (?:computer|device|pc|laptop|phone|mac|system) (?:is|has been|may be) (?:infected|hacked|compromised|at risk)|your (?:antivirus|anti-virus|virus protection|security protection|security subscription|protection|norton|mcafee) (?:subscription |plan |license )?(?:has )?(?:expired|expires today|is expiring|will expire)|(?:files|photos) (?:will be|are being) (?:damaged|deleted|lost|encrypted))\b/i;
@@ -271,6 +284,18 @@ function gapSigns(E, facts, judged, o) {
     if (lure) out.push({ weight: 2, kind: 'foreign-account-lure', text: `It says an account, membership or payment has a problem ("${lure[0].slice(0, 50)}") and links elsewhere, from ${personal ? 'a free-mail account' : verified ? 'a sender writing for the first time' : 'a sender Gmail couldn\'t confirm'}.` });
     // (0.6.290) address-in-subject
     if (reader && String(subject).toLowerCase().includes(reader) && (!verified || personal) && !realReply) out.push({ weight: 1, kind: 'address-in-subject', text: 'The subject names your own email address, from a sender Gmail couldn\'t confirm or a free-mail account: a mass lure filling in each address.' });
+    // (0.6.291) gov-registration-fee: a renewal notice for a free government registration from a sender that isn't the
+    // government, linking elsewhere: firms that charge for what the agency does for free, written to look like its notice.
+    const regHit = GOV_REGISTRATION.exec(text);
+    if (regHit && !realReply && REGISTRATION_DUE.test(text) && links.length) {
+        const gov = h => /\.(?:gov|mil|fed\.us)$/i.test(String(h || ''));
+        const senderGov = gov(domOf(sender));
+        const govLink = links.some(j => gov((urlOf(j.finalUrl || j.url) || {}).hostname));
+        const tell = NOT_THE_GOVERNMENT.exec(text);
+        if (!senderGov && (tell || (YOUR_REGISTRATION.test(text) && !govLink))) {
+            out.push({ weight: tell ? 4 : 3, kind: 'gov-registration-fee', text: `It's about renewing a government registration ("${regHit[0].slice(0, 40)}") but comes from ${domOf(sender) || 'an unknown sender'}, not the agency, and links to its own site${tell ? ` ("${tell[0].slice(0, 40)}")` : ''}: firms that charge for a registration the government renews for free.` });
+        }
+    }
     return out;
 }
 

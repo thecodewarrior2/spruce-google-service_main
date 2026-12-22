@@ -53,6 +53,10 @@ document wording, carries the reader's own address in its link, sends replies to
 name ("Payroll Department") on a personal account, or reads like an IT notice or a job offer from outside. Each now counts
 2 or 3 (see SIGNALS.md), never for mail from inside or a platform's own notification. Which of them fired is recorded for
 the AI's next input format; the current model's input is unchanged.
+(0.6.291) A renewal notice for a registration the government keeps for free (SAM.gov and its UEI or CAGE code, Grants.gov,
+a state's annual report, labor-law posters) from a firm that isn't the agency and links to its own site counts 3, or 4 when
+it says it is an independent firm or charges a fee: with "outside" and "first-time" that moves it, and a firm that writes
+again is still moved (1 + 4).
 (0.6.290) Replayed against published phishing collections with the reader's own mailbox, three more: IT-desk wording the
 notice check didn't know ("upgrade your mail quota", "contact the IT service desk", and the same notices in Spanish,
 Portuguese, French, German, Russian and Chinese); an account, membership or payment problem written in Spanish, Portuguese,

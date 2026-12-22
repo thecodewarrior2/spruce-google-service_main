@@ -74,7 +74,8 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
   outside, QR codes with sign-in wording, calendar invitations and GIF pictures read like other attachments.
   (0.6.290) More IT-desk wording, also in Spanish, Portuguese, French, German, Russian and Chinese; account and payment
   lures in Spanish, Portuguese, French, German and Italian, which the AI misses; the reader's own address in the subject
-  from an unconfirmed sender.
+  from an unconfirmed sender. (0.6.291) Paid firms' renewal notices for a registration the government keeps for free
+  (SAM.gov, Grants.gov, a state's annual report, labor-law posters).
 - **Answers teach the service**: a Safe answer remembers identical and near copies, gives the sender standing, and learns a
   company's toll-free number; a Spam answer can add the sender to Spam senders; Phishing moves the email out of the Inbox in
   enforce mode.

@@ -92,3 +92,7 @@ msgid-test-13@zoho.com
 msgid-test-14=@proton.me
 msgid-test-15=@pm.me
 @bit.ly                 # a public link shortener's domain: the user part of a URL in the link-follower tests, no one's address
+
+# A made-up government agency's no-reply address: the gov-registration-fee test needs a .gov sender (reserved names
+# can't end in .gov); no one's mailbox
+noreply@agency-madeup.gov
