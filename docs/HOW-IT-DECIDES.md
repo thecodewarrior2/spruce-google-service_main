@@ -53,6 +53,11 @@ document wording, carries the reader's own address in its link, sends replies to
 name ("Payroll Department") on a personal account, or reads like an IT notice or a job offer from outside. Each now counts
 2 or 3 (see SIGNALS.md), never for mail from inside or a platform's own notification. Which of them fired is recorded for
 the AI's next input format; the current model's input is unchanged.
+(0.6.290) Replayed against published phishing collections with the reader's own mailbox, three more: IT-desk wording the
+notice check didn't know ("upgrade your mail quota", "contact the IT service desk", and the same notices in Spanish,
+Portuguese, French, German, Russian and Chinese); an account, membership or payment problem written in Spanish, Portuguese,
+French, German or Italian, which the AI scores near 0 (2, with a link elsewhere, from a first-time, unconfirmed or free-mail
+sender); and the reader's own address in the subject from an unconfirmed sender or free mail (1).
 (0.6.284) Checked against the kinds of phishing seen in 2025-2026, four more: a virus or "protection expired" warning with a
 link (scareware), the organization's own name on a stranger's domain writing for the first time (a cloned notice), a calendar
 invitation's sign-in link, and a macro document asking to be enabled, each only from a sender writing for the first time,

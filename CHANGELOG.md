@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.290: IT-desk lures with other wording, and account lures in other languages, are flagged
+
+Judges email differently (checks level 172: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+Found by replaying the published phishing collections (a researcher's archive, a honeypot's) with the reader's own mailbox: of the
+3,455 emails in a researcher's archive, 108 got no warning at all, most of them IT-desk notices worded differently and account or
+payment lures in Spanish, which the AI scores near 0.
+
+- **More IT-desk wording counts as an IT notice from outside** (`it-notice-outside`, 2): "upgrade your mail quota", an
+  email account's deactivation or shutdown, "mail delivery failed", "contact the IT service desk", "someone has your
+  password", an unusual sign-in; and the same notices in Spanish, Portuguese, French, German, Russian and Chinese
+  (quarantined or blocked messages, a full mailbox, a mail account's deactivation). As before, only from a sender writing
+  for the first time, unconfirmed or on free mail, with a link elsewhere. "Account will be deleted", "call the service
+  desk", "migration" and "message blocked" were left out: vendors' own notices to a district say them.
+- **An account or payment lure in another language** (`foreign-account-lure`, 2): an account, membership or payment
+  problem written in Spanish, Portuguese, French, German or Italian ("tu cuenta está suspendida", "el cobro ha sido
+  rechazado", "multa no pagada", "obligaciones tributarias", "votre compte a été bloqué", "Ihr Konto wurde gesperrt"),
+  linking elsewhere, not a reply, from a sender writing for the first time, unconfirmed or on free mail.
+- **The reader's own address in the subject** (`address-in-subject`, 1), from a sender Gmail couldn't confirm or a
+  free-mail account, not a reply: a mass lure filling in each address ("Your mailbox … expires today"). Confirmed vendors
+  do it too, so not for them.
+
+Measured before release: on that archive (rules and AI), 31 emails with no warning are now flagged and 2 flagged
+ones moved; on a honeypot's 12,862 (rules only), 80 and 3. No phishing email scored lower. On a district's mailbox of
+44,851 emails, judged as if every sender wrote for the first time, the IT and other-language rules fired on none, and the
+address in the subject on 1 genuine email (whose copy had no Gmail verification, which Gmail adds to the real one); on
+11,051 published genuine emails, nothing changed. None of the three is given to the AI's input beyond what
+`it-notice-outside` already gave.
+
 ## 0.6.289: fewer false alarms on newsletters and on vendors whose own mail fails DMARC; the retraining export says which signs fired
 
 Judges email differently (checks level 171: after the update, recent delivered mail is checked again); no new permission
