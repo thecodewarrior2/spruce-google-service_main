@@ -1471,7 +1471,15 @@ function headerAnomalies(raw, accountAddress, receiver = {}) {
             out.push({ weight: auth.arc === 'pass' || realList ? 2 : 3, text: `It failed its sender's verification (DMARC), so it may not have been sent by ${d}.` });
         }
     }
-    if (listId && !realList) out.push({ weight: 1, text: 'Its mailing-list ID is malformed (made up to look like a newsletter).' });
+    // (0.6.289) Salesforce Marketing Cloud's own form, from a sender whose DMARC passed: a number of 7 to 9 digits and ".xt.local"
+    // (<10966087.xt.local>, <110007689_123.xt.local>), not counted as malformed though ".local" is otherwise reserved. Phishing
+    // copies the ending with letters (<VRGm3Au37.xt.local>) or 12 digits (<011628612068.xt.local>) from senders nobody
+    // verified: still malformed. Nor an ID written without its angle brackets (list@example.com), when DMARC passed.
+    // Neither changes how a DMARC failure is counted (it needs DMARC to pass).
+    const verified = !!auth && auth.dmarc === 'pass';
+    const sfmcList = verified && /^\s*<[1-9]\d{6,8}(?:_\d{1,12})?\.xt\.local>\s*$/i.test(listId);
+    const bareList = verified && /^\s*(?:[^<>\s@]+@)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}\s*$/i.test(listId);
+    if (listId && !realList && !sfmcList && !bareList) out.push({ weight: 1, text: 'Its mailing-list ID is malformed (made up to look like a newsletter).' });
     // Format markers that only exist in one form: MIME-Version is always 1.0, and the transfer
     // encodings are a fixed set. Anything else is hand-made.
     const mime = (get('mime-version')[0] || '').trim();             // "1.0", maybe with a comment: "1.0 (Mac OS X Mail …)"

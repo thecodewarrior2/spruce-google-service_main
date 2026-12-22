@@ -39,7 +39,7 @@ a weight. Each email's own signs are on its page (Emails → the email → Why).
 | kind | weight | fires when | version |
 |---|---|---|---|
 | (no kind) DMARC fail, strict policy | 5; 3 when ARC passed or a real List-ID | Gmail's DMARC result is fail and the From domain publishes p=quarantine/reject | — |
-| (no kind) DMARC fail, p=none | 3; 2 with ARC pass / real list; **1** when it is the sender's usual failure (5 clean emails on 2 days failing the same way through the same, non-shared mail service; reset when DMARC is fixed, stricter or removed, after 60 quiet days, or on a Phishing answer: `src/standing.js` dmarcHabitFor) | DMARC fail where the owner only monitors | 0.6.273 (usual failure) |
+| (no kind) DMARC fail, p=none | 3; 2 with ARC pass / real list; **1** when it is the sender's usual failure (5 clean emails on 2 days failing the same way through the same, non-shared mail service; reset when DMARC is fixed, stricter or removed, after 60 quiet days, or on a Phishing answer: `src/standing.js` dmarcHabitFor; 0.6.289: at once on a Mark safe answer, `answerDmarcHabit`) | DMARC fail where the owner only monitors | 0.6.273 (usual failure) |
 | `spoofed-inside` | 2 | From address is in the organization's domains but DMARC failed | — |
 | `inside-name-outside-address` | 3 | Display name shows an organization address (e.g. `it@maple-schools.example`) on an outside address | — |
 | `inside-name-mismatch` | 3 | Inside (verified) mail signed with another staff member's name than the account owner's (also for a share naming an inside person); admins can allow an account per name | 0.6.94 / 0.6.221 |
@@ -62,7 +62,7 @@ a weight. Each email's own signs are on its page (Emails → the email → Why).
 | (no kind) To shows other address, same domain/name | 1 | To display name shows a different address of the same domain or local part | — |
 | (no kind) To shows other domain | 2 | To display name shows an address at another domain than the real one | — |
 | `markup` | 3 | HTML tags in From/To/Cc/Bcc/Reply-To | — |
-| (no kind) malformed List-ID | 1 | List-ID present but not a real list id | — |
+| (no kind) malformed List-ID | 1 | List-ID present but not a real list id; not for Salesforce Marketing Cloud's own form (`<7–9 digits.xt.local>`) or an ID without its angle brackets, when the sender's DMARC passed (the copies phishing makes, with letters or 12 digits, still count) | 0.6.289 (Salesforce form, bare IDs) |
 | (no kind) bad MIME-Version | 2 | MIME-Version isn't 1.0 | — |
 | (no kind) bad transfer encoding | 2 | Content-Transfer-Encoding not one of the five standard ones | — |
 | (no kind) misspelled Received | 2 | A "Recived"-type header | — |

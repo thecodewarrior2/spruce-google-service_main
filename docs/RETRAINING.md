@@ -95,6 +95,7 @@ one line, spread out (from the demo's made-up data):
   "name": "spruce-18c2f3a9b0d1e2f4",
   "label": 1,
   "note": "Confirmed as phishing or spam by an admin. On arrival: moved to Spam; trigger rules+ai, rules score 28.5, AI 100%.",
+  "arrival": { "signs": [{ "kind": "outside-org", "weight": 1 }, { "kind": "dmarc-fail", "weight": 3 }], "version": "0.6.289" },
   "facts": {
     "subject": "Your password expires today",
     "senderName": "Microsoft 365 Security",
@@ -107,6 +108,11 @@ one line, spread out (from the demo's made-up data):
   }
 }
 ```
+
+(0.6.289) **"arrival"** says which signs the rules gave the email when it came, by name and weight only (never their wording,
+which can quote an address), and the version that judged it: what to change when the file shows a false alarm or a missed
+email. An email re-checked after an update keeps its arrival's signs; one from before 0.6.289 re-checked since gives the
+re-check's, with `"recheck": true`. Training reads only "facts" and "label".
 
 | Field | What it is |
 |---|---|
@@ -231,7 +237,7 @@ it before it is uploaded. Upload the file, with this request:
 > 2. Lightly reword "subject" and "bodyText" so they aren't the original wording. Keep the meaning, tone,
 >    length, mistakes and tricks (urgency, threats, rewards, requests for passwords, payments or gift
 >    cards), and keep "your name" as it is.
-> 3. Don't change "name", "label", "note", "senderAddress", "auth", "org", "layout", "mailChecks", "identity", "replyTo", "attachments", or any
+> 3. Don't change "name", "label", "note", "arrival", "senderAddress", "auth", "org", "layout", "mailChecks", "identity", "replyTo", "attachments", or any
 >    link's "host", "destHost" or "finding", except for replacing [OUR-DOMAIN].
 > 4. If anything still looks personal (a real-looking name, an address, a number, a detail about a
 >    student), replace it with something made up, and tell me which lines.

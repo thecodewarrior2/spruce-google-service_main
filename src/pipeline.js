@@ -27,6 +27,12 @@ const { indexOf: recheckIndex, lookFor, foundWords, eventNames, eventHasMessageI
 const { checksLevel: currentChecksLevel } = require('./checks-level');
 const { variantsOf: lookalikeVariants, weightOf: lookalikeWeight, NEW_DAYS: LOOKALIKE_NEW_DAYS } = require('./lookalike');
 const sims = require('./simulations');
+// (0.6.289) How an email failed DMARC, when it is the kind a sender's habit is learned for (standing.js dmarcSetupOf: hashes of
+// the sending service's domain and its DKIM domains, nothing else): kept on the record, so that a Safe answer on it can make
+// that failure the sender's habit at once (Pipeline.standingAnswer).
+function dmarcSetupField(facts) {
+    try { const s = ST.dmarcSetupOf(spruce.load(), facts); return s ? { dmarcSetup: s } : {}; } catch (e) { return {}; }
+}
 const { promotionalSigns, aiMarketingSign, personAlone } = require('./promotional');
 const remember = require('./remember');
 const nearCopy = require('./near-copy');
@@ -803,6 +809,7 @@ class Service {
     // An admin's answer and the sender's standing: Mark safe on an email standing could have changed gives its sender
     // standing (and its profile, the outline of how it mails); Phishing ends it. { key, prev } for Undo, or null.
     async standingAnswer(rec, by, kind) {
+        if (rec && !rec.inside && rec.sender && rec.auth && rec.auth.dmarc === 'fail') return this.dmarcHabitAnswer(rec, by, kind);
         if (!rec || rec.inside || !(rec.auth && rec.auth.dmarc === 'pass') || !rec.sender) return null;
         if (kind === 'safe' && !(rec.standing && rec.standing.prof)) return null;
         // (0.6.133) Nor a Phishing answer on a platform's notification: it is about the person who shared, not the platform.
@@ -821,8 +828,38 @@ class Service {
         this.standingCache.delete(key);
         return { key, prev };
     }
+    // (0.6.289) An answer on an email that failed DMARC, which gives its sender no standing (it may not be theirs). Mark safe on
+    // one that failed the way a habit is learned for (rec.dmarcSetup: p=none, through the sender's own, unshared mail service)
+    // makes that failure the sender's habit at once: its next emails failing the same way count it 1, not 3 (analyze.js),
+    // unless a Phishing answer about the sender stands. Phishing ends any habit of the sender. { key, prevHabit } for Undo.
+    async dmarcHabitAnswer(rec, by, kind) {
+        if (kind === 'safe' && !rec.dmarcSetup) return null;
+        if (kind !== 'safe' && isPlatformDomain(rec.sender.address)) return null;
+        const reg = ST.senderDomain(spruce.load(), { senderAddress: rec.sender.address }, this.cfg.orgDomains);
+        if (!reg) return null;
+        const key = ST.keyOf(reg), now = this.now();
+        let prevHabit = null, changed = false;
+        await this.store.updateStanding(key, (old) => {
+            prevHabit = (old && old.dmarcHabit) || null;
+            if (kind === 'safe') { changed = true; return ST.answerDmarcHabit(old, rec.dmarcSetup, { now, day: this.dayOf(now), by }); }
+            if (!prevHabit) return old || null;
+            changed = true;
+            return ST.dropDmarcHabit(old);
+        });
+        this.standingCache.delete(key);
+        return changed ? { key, prevHabit, habit: true } : null;
+    }
     async standingUndo(u) {
         if (!u || !u.key) return;
+        if (u.habit) {
+            await this.store.updateStanding(u.key, (old) => {
+                const d = Object.assign({}, old || {});
+                if (u.prevHabit) d.dmarcHabit = u.prevHabit; else delete d.dmarcHabit;
+                return d;
+            });
+            this.standingCache.delete(u.key);
+            return;
+        }
         await this.store.updateStanding(u.key, (old) => (old ? Object.assign({}, old, { safe: u.prev.safe, phishAt: u.prev.phishAt, phishBy: u.prev.phishBy }) : null));
         this.standingCache.delete(u.key);
     }
@@ -1777,7 +1814,8 @@ class Service {
         // (0.6.181) With what was done then (action) and the version that did it: Health → Statistics counted a re-scanned email
         // as nothing done on arrival.
         const arrival = rec.arrival || { at: rec.processedAt, score: rec.score, status: rec.status, firstTime, action: rec.action || 'none', ...(rec.ver ? { ver: rec.ver } : {}),
-            ai: rec.ai && typeof rec.ai.probability === 'number' ? { probability: rec.ai.probability, model: rec.ai.model || null } : null };
+            ai: rec.ai && typeof rec.ai.probability === 'number' ? { probability: rec.ai.probability, model: rec.ai.model || null } : null,
+            signs: training.signsOf(rec.signals), ...(rec.judgedBy ? { judgedBy: rec.judgedBy } : {}) };   // (0.6.289) for the retraining export
         const rescan = {
             at: this.now(), by, mode: this.cfg.mode,
             model: ai ? ai.model : null, ai: ai && typeof ai.probability === 'number' ? ai.probability : null,
@@ -1785,7 +1823,7 @@ class Service {
         };
         // (0.6.161) aiFacts5 as read now, its link sites' newness as it was on arrival.
         const facts5 = result.aiFacts5 ? CF.cleanFacts5(Object.assign({}, result.aiFacts5, { linkSitesNew: rec.aiFacts5 ? rec.aiFacts5.linkSitesNew : null })) : null;
-        const patch = { rescan, arrival, ai, score: result.score, status: result.status, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, insideClaimed: !!result.insideClaimed, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
+        const patch = { rescan, arrival, ai, score: result.score, status: result.status, judgedBy: PKG_VERSION, ...(result.route ? { route: result.route } : {}), ...(facts5 ? { aiFacts5: facts5 } : {}), ...(result.mailRecords ? { mailRecords: result.mailRecords } : {}), signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}), checks: result.checks || null, inside: !!result.inside, classroomInside: !!result.classroomInside, shareInside: !!result.shareInside, insideClaimed: !!result.insideClaimed, attachmentFindings: (result.attachmentFindings || []).slice(0, 12) };
         const record = await this.store.updateRecord(key, patch);
         const pc = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'none');
         const was = arrival.ai ? arrival.ai.probability : null;
@@ -2154,6 +2192,8 @@ class Service {
             sender: { name: facts.senderName.slice(0, 200), address: facts.senderAddress.slice(0, 320), domain: senderDomain },
             subject: this.cfg.storeSubjects ? facts.subject.slice(0, 300) : '',
             campaign: campaign.key, campaignLabel,
+            ...dmarcSetupField(facts),
+            judgedBy: PKG_VERSION,   // (0.6.289) the version that judged it (the retraining export says so)
             status: result.status, score: result.score, signals: result.signals.slice(0, 20), links: result.links.slice(0, 10), checks: result.checks || null, ...(result.route ? { route: result.route } : {}),
             ...(Array.isArray(result.linkDomains) ? { linkDomains: result.linkDomains.slice(0, 100) } : {}),
             ...(Array.isArray(result.linkPages) && result.linkPages.length ? { linkPages: result.linkPages.slice(0, 100) } : {}),   // (0.6.181)
@@ -4935,7 +4975,7 @@ class Service {
             if (before.adultLabel && !adultLabeled) patch.adultLabel = null;
             patch.arrival = before.arrival || { at: before.processedAt, score: before.score, status: before.status, action: before.action, firstTime,
                 ai: before.ai && typeof before.ai.probability === 'number' ? { probability: before.ai.probability, model: before.ai.model || null } : null,
-                ...(before.ver ? { ver: before.ver } : {}) };
+                ...(before.ver ? { ver: before.ver } : {}), signs: training.signsOf(before.signals), ...(before.judgedBy ? { judgedBy: before.judgedBy } : {}) };
             await timing.timed('Record write', () => this.store.updateRecord(key, patch));
         } else {
             // Clean on arrival (nothing was recorded then): recorded now.

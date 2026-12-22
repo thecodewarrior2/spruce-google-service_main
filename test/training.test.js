@@ -271,7 +271,7 @@ test('the dashboard: allowed in Settings, then a download (JSONL, with counts in
         if (past.status === 200) assert.equal(past.headers.get('x-spruce-part'), String(parts));
         else { assert.equal(past.status, 404); if (parts > 1) assert.match(JSON.parse(pastBody).error, new RegExp(`part ${parts} of ${parts}`)); }
         assert.ok(rows.some(r => r.label === 1) && rows.some(r => r.label === 0), 'the demo\'s confirmed phishing and its false alarm');
-        for (const r of rows) assert.deepEqual(Object.keys(r), ['name', 'label', 'class', 'note', 'facts']);
+        for (const r of rows) assert.deepEqual(Object.keys(r), ['name', 'label', 'class', 'note', 'arrival', 'facts']);
         assert.ok(!rows.some(r => /@maple-schools\.example/.test(JSON.stringify(r))), 'no staff address');
         const ev = (await (await fetch(`${base}/api/activity?days=1&kind=admin`)).json()).events;
         assert.ok(ev.some(e => e.kind === 'training'), 'listed under what admins did');

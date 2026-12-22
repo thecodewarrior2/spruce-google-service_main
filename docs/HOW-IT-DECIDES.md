@@ -43,7 +43,9 @@ for its own domain fails DMARC on every email, the same way. After 5 clean email
 (SPF and DKIM passing for the same mail service, not a shared one such as SendGrid or Amazon SES), the failure counts 1
 instead of 3, and the sign says so. Anyone sending in its name from elsewhere still gets 3. It is dropped when the company
 fixes its DMARC (mail through that service passes), makes it stricter or removes it, after 60 days without such an email,
-or when an admin answers Phishing on one of its emails.
+or when an admin answers Phishing on one of its emails. (0.6.289) **Mark safe on one such email** makes the failure its habit
+at once, without waiting for the 5 clean emails (a Phishing answer about the sender that stands still blocks it; Undo takes
+it back). An email that fails DMARC gives its sender no standing: only this habit is learned from it.
 
 (0.6.275) **Tricks the other checks let through:** measured on a district's mailbox and on published phishing, the checks
 missed phishing that links to a page anyone can put up (a site builder, cloud storage, a form service) with sign-in or

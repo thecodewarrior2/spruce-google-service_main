@@ -182,6 +182,19 @@ function addDmarcHabit(doc, setup, { now, day }) {
     d.dmarcHabit = h;
     return d;
 }
+// (0.6.289) An admin's Safe answer on an email failing this way: the habit at once, as if HABIT's emails and days had been
+// seen (what was learned so far is kept when it is more). The answer is the proof the clean emails would have given.
+function answerDmarcHabit(doc, setup, { now, day, by }) {
+    const d = Object.assign({}, doc || {});
+    const h = sameSetup(d.dmarcHabit, setup) ? Object.assign({}, d.dmarcHabit) : { via: setup.via, dkim: setup.dkim, n: 0, days: 0, first: now, lastDay: null };
+    h.n = Math.max(h.n || 0, HABIT.emails);
+    h.days = Math.max(h.days || 0, HABIT.days);
+    if (day) h.lastDay = day;
+    h.last = now;
+    h.safeAt = now; h.safeBy = by || null;
+    d.dmarcHabit = h;
+    return d;
+}
 function dropDmarcHabit(doc) {
     if (!doc || !doc.dmarcHabit) return null;
     const d = Object.assign({}, doc);
@@ -189,4 +202,4 @@ function dropDmarcHabit(doc) {
     return d;
 }
 
-module.exports = { HABIT, SHARED_SENDING, sharedSending, dmarcSetupOf, dmarcHabitEnds, dmarcHabitFor, addDmarcHabit, dropDmarcHabit, DAY, ESTABLISHED, MODES, PARTS, hash, senderDomain, keyOf, profileOf, whyNotEligible, standingFor, effectOf, addTo, mergeProfile };
+module.exports = { HABIT, SHARED_SENDING, sharedSending, dmarcSetupOf, dmarcHabitEnds, dmarcHabitFor, addDmarcHabit, answerDmarcHabit, dropDmarcHabit, DAY, ESTABLISHED, MODES, PARTS, hash, senderDomain, keyOf, profileOf, whyNotEligible, standingFor, effectOf, addTo, mergeProfile };

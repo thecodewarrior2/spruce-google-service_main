@@ -401,8 +401,32 @@ function classOf(rec, label) {
     if (!label) return 'genuine';
     return rec.spam ? 'spam' : rec.spam === false ? 'phishing' : 'phishing or spam';
 }
+// (0.6.289) The signs the rules gave it on arrival, by name and weight only (never their text, which can quote an address or
+// a name): what to change when the file shows a false alarm or a miss. The few header signs without a name of their own get
+// one here from their fixed wording; any other is "other". A re-check after an update keeps the arrival's (rec.arrival.signs);
+// a record from before 0.6.289 re-checked since has only the re-check's, said so (recheck: true). And the service version that
+// judged it, when the record says (0.6.289 on).
+const SIGN_NAMES = [[/^It failed its sender's verification \(DMARC\)/, 'dmarc-fail'], [/^Its mailing-list ID is malformed/, 'list-id-malformed'],
+    [/^Its headers claim MIME version/, 'mime-version-fake'], [/^Its headers name an encoding/, 'encoding-fake'], [/^Its “To” line shows one address/, 'to-mismatch'],
+    [/^The sender's name says/, 'sender-name-claim']];
+function signName(s) {
+    if (s && typeof s.kind === 'string' && /^[a-z0-9-]{1,60}$/.test(s.kind)) return s.kind;
+    const t = String((s && s.text) || '');
+    const hit = SIGN_NAMES.find(([re]) => re.test(t));
+    return hit ? hit[1] : 'other';
+}
+function signsOf(signals) {
+    return (Array.isArray(signals) ? signals : []).filter(s => s && typeof s.weight === 'number' && s.weight !== 0)
+        .map(s => ({ kind: signName(s), weight: s.weight })).slice(0, 30);
+}
+const VERSION = /^\d+\.\d+\.\d+$/;
+function arrivalOf(rec) {
+    const a = rec.arrival;
+    if (a && Array.isArray(a.signs)) return Object.assign({ signs: signsOf(a.signs) }, VERSION.test(String(a.judgedBy || '')) ? { version: a.judgedBy } : {});
+    return Object.assign({ signs: signsOf(rec.signals) }, a ? { recheck: true } : {}, VERSION.test(String(rec.judgedBy || '')) ? { version: rec.judgedBy } : {});
+}
 function example(rec, label, aiFacts, people, orgDomains) {
-    return { name: `spruce-${rec.messageId}`, label, class: classOf(rec, label), note: noteFor(rec, label), facts: deidentify(aiFacts, { people, mailbox: rec.user, orgDomains, label }) };
+    return { name: `spruce-${rec.messageId}`, label, class: classOf(rec, label), note: noteFor(rec, label), arrival: arrivalOf(rec), facts: deidentify(aiFacts, { people, mailbox: rec.user, orgDomains, label }) };
 }
 
 const toJsonl = (rows) => rows.map(r => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
@@ -453,4 +477,4 @@ function problems(x, { final = false } = {}) {
     return out;
 }
 
-module.exports = { lessonOf, AI_MISSED, AI_FLAGGED, AI_UNSURE_LOW, AI_UNSURE_HIGH, deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };
+module.exports = { arrivalOf, signName, signsOf, lessonOf, AI_MISSED, AI_FLAGGED, AI_UNSURE_LOW, AI_UNSURE_HIGH, deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };

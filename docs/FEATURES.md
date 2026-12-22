@@ -67,7 +67,8 @@ marked **(off by default)** do nothing until an admin turns them on. To install:
   (**Phishing**, **Spam**, **Safe (false alarm)**, **Not sure**), keyboard shortcuts, filters, Undo, and a campaign's copies
   answered together.
 - **A company's usual DMARC failure** (watch-only DMARC, sent through its mail service) is learned from its clean mail and
-  counts lightly; it resets when the company fixes, tightens or removes its DMARC.
+  counts lightly; it resets when the company fixes, tightens or removes its DMARC. (0.6.289) Mark safe on one of its emails
+  teaches it at once.
 - **Tricks the other checks let through** (0.6.275): phishing pages on sites anyone can put up, links carrying the reader's
   address, replies sent to a free-mail account, a department's name on a personal account, IT notices and job offers from
   outside, QR codes with sign-in wording, calendar invitations and GIF pictures read like other attachments.

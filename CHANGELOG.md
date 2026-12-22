@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.289: fewer false alarms on newsletters and on vendors whose own mail fails DMARC; the retraining export says which signs fired
+
+Judges email differently (checks level 171: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+- **"Its mailing-list ID is malformed" no longer fires on Salesforce Marketing Cloud's newsletters.** That service writes
+  every list ID as a number and ".xt.local" (`<10966087.xt.local>`), and ".local" was refused as made up: about 1 email in
+  15 of a district's mailbox, all from senders whose DMARC passed, got the 1 point. Such an ID, 7 to 9 digits, is a real list
+  now when the sender's DMARC passed, and so is one written without its angle brackets (`news@example.com`). The copies
+  phishing makes still count: letters (`<VRGm3Au37.xt.local>`), 12 digits, or a sender nobody verified. Replayed on
+  16,319 published phishing emails (997 with a list ID), no score changed; on a district's mailbox of 44,851 emails, 998
+  lost the point and none gained it (40 genuine and 7 of a chat service's own newsletters no longer flagged).
+- **Mark safe teaches a vendor's usual DMARC failure at once.** A company whose DMARC only watches (`p=none`) and whose mail
+  service signs for itself fails DMARC on every email; since 0.6.273 that failure counts 1 instead of 3 after 5 clean emails
+  on 2 days. An admin's Mark safe on one of them now does it at once: a vendor marked safe three times was still flagged
+  each time. Only for that learnable kind of failure (the same, unshared mail service, passing SPF and DKIM for itself);
+  anyone sending in the vendor's name from elsewhere still gets 3; a Phishing answer about the sender ends it, and blocks it
+  while it stands; Undo takes it back. Mark safe on an email that failed DMARC still gives its sender no standing. On
+  published phishing failing DMARC (732), 13 fail that learnable way, and none of them would change verdict even if its
+  sender had been marked safe.
+- **The retraining export says which signs fired** (`"arrival"`): each sign's name and weight on arrival (never its wording),
+  and the version that judged it. A false alarm in the file can now be traced to the rule that caused it. Each email's
+  record keeps the version that judged it, and a re-check after an update keeps the arrival's signs.
+
 ## 0.6.288: an outside share of a document named as your payroll notice is moved
 
 Judges email differently (checks level 170: after the update, recent delivered mail is checked again); no new permission
