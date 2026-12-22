@@ -112,7 +112,9 @@ one line, spread out (from the demo's made-up data):
 (0.6.289) **"arrival"** says which signs the rules gave the email when it came, by name and weight only (never their wording,
 which can quote an address), and the version that judged it: what to change when the file shows a false alarm or a missed
 email. An email re-checked after an update keeps its arrival's signs; one from before 0.6.289 re-checked since gives the
-re-check's, with `"recheck": true`. Training reads only "facts" and "label".
+re-check's, with `"recheck": true`. (0.6.292) A sign about the sender's domain or address being on a threat list also names
+the list (`"list": "ThreatFox domains (abuse.ch)"`): which list's entries cause the false alarms. Training reads only "facts"
+and "label".
 
 | Field | What it is |
 |---|---|

@@ -4,7 +4,9 @@
 //   1. How long after Gmail received an email its check finished (lat_0 … lat_9: the day's emails in time bands).
 //   2. Gmail's slow or busy answers and the checks that failed (gmailTrouble_*, checkFailed, checkGaveUp).
 //   3. Copies of district-wide email (0.6.241): bodies reused (copyBodyReused) and headers read for nothing (copyHeadersWasted).
-//   4. Each threat list's matches in the records, and how reviewers answered them.
+//   4. Each threat list's matches in the records, and how reviewers answered them; (0.6.292) and, for each list, the domains it
+//      matched (the sender's domain, or a link's site), with the same counts: which entries cause its false alarms. A domain
+//      is a sender organization's or a website's, never an address or a person's name.
 //   5. Answers reused rather than worked out again: each lookup's answers from memory, the shared store, or fresh
 //      (reuse_<lookup>_<memory|store|fresh>).
 
@@ -27,6 +29,46 @@ function hourIn(ms, timeZone) {
 // instances that started (ws_), and Gmail notifications a starting instance held a moment (pw_) or answered "later" (pr_).
 const HOUR_FIELDS = { emails: 'lh_', over2min: 'lh2_', over5min: 'lh5_', starts: 'ws_', held: 'pw_', refused: 'pr_' };
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+// (0.6.292) The domains a list matched on one record: the sender's domain when a sender sign names the list, and the sites
+// the dangerous-links sign names (the site a link passes through, when the list matched that one), or a kept link's site
+// whose reason names it. Only domains: an
+// address's local part is never kept. A sign that names the list without being about the sender or a link counts as "other".
+const LIST_DOMAINS_MAX = 40;
+const SENDER_SIGN = /^(?:sender-|scam-sender|reply-to-|return-path-)/;
+const hostOfUrl = (u) => { try { return new URL(String(u)).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
+function matchedDomains(r, name) {
+    const out = new Map();
+    const add = (domain, where) => { const d = String(domain || '').toLowerCase().replace(/\.+$/, ''); if (d && /^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) out.set(`${where}|${d}`, { domain: d, where }); };
+    const senderDomain = String((r.sender && r.sender.address) || r.senderAddress || '').toLowerCase().split('@')[1] || '';
+    for (const s of r.signals || []) {
+        const t = String((s && s.text) || '');
+        if (!t.includes(name)) continue;
+        if (SENDER_SIGN.test(String(s.kind || ''))) { add(senderDomain || (r.sender && r.sender.domain), 'sender'); continue; }
+        // The server that delivered it to Gmail on a list ("(mail.example.org, 203.0.113.5) is on …"): its domain.
+        if (/^route-/.test(String(s.kind || ''))) {
+            const host = (/\(([a-z0-9.-]+\.[a-z0-9-]+), [0-9a-f.:]+\)/i.exec(t) || [])[1];
+            if (host) { add(host, 'server'); continue; }
+        }
+        if (s.kind === 'dangerous-links') {
+            // The sign names the site a link passes through when the list matched that one, and the worst links' sites
+            // ("The links: "Pay now", which goes to pay.example; other.example."): the records keep no links of their own.
+            const via = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(([a-z0-9.-]+), a site the link passes through`, 'i').exec(t);
+            if (via) { add(via[1], 'link'); continue; }
+            const part = (/ The links?: (.*?)(?:, and \d+ more)?\.(?: Its site| Nothing|$)/.exec(t) || [])[1] || '';
+            const hosts = part.split('; ').map(x => (/which goes to ([a-z0-9.-]+)$/i.exec(x.trim()) || /^([a-z0-9.-]+)(?: \(|$)/i.exec(x.trim()) || [])[1]).filter(Boolean);
+            if (hosts.length) { for (const h of hosts) add(h.replace(/^www\./, ''), 'link'); continue; }
+        }
+        if (!(r.links || []).some(l => l && String(l.reason || '').includes(name))) out.set('other|', { domain: '', where: 'other' });
+    }
+    for (const l of r.links || []) {
+        if (!l || !String(l.reason || '').includes(name)) continue;
+        // "listed as phishing by <list> (<site>, a site the link passes through on the way)": that site, else where it leads.
+        const reason = String(l.reason || ''), at = reason.indexOf(`${name} (`);
+        const via = at >= 0 ? (/^\(([a-z0-9.-]+), a site the link passes through/i.exec(reason.slice(at + name.length + 1)) || [])[1] : '';
+        add(via || hostOfUrl(l.finalUrl || l.url), 'link');
+    }
+    return [...out.values()];
+}
 function secs(s) { return s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`; }
 
 // The lookups whose answers can be reused: the timing step's name → [field id, words].
@@ -91,14 +133,29 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
     // 4. Threat lists: a record matched a list when its signs or links name it ("listed as phishing by <list>").
     const names = [...new Set(listNames.filter(Boolean))];
     const lists = names.map(name => ({ name, emails: 0, phishing: 0, falseAlarms: 0, unanswered: 0 }));
+    const doms = new Map(lists.map(l => [l.name, new Map()]));
     for (const r of records) {
         const text = [].concat((r.signals || []).map(s => s && s.text), (r.links || []).map(l => l && l.reason)).filter(Boolean).join('\n');
         if (!text) continue;
+        const outcome = r.falseAlarm === false ? 'phishing' : r.falseAlarm === true ? 'falseAlarms' : 'unanswered';
         for (const l of lists) {
             if (!text.includes(l.name)) continue;
             l.emails++;
-            if (r.falseAlarm === false) l.phishing++; else if (r.falseAlarm === true) l.falseAlarms++; else l.unanswered++;
+            l[outcome]++;
+            // (0.6.292) Where the list matched: each domain counted once per email.
+            const m = doms.get(l.name);
+            for (const w of matchedDomains(r, l.name)) {
+                const k = `${w.where}|${w.domain}`;
+                const e = m.get(k) || { domain: w.domain, where: w.where, emails: 0, phishing: 0, falseAlarms: 0, unanswered: 0 };
+                e.emails++; e[outcome]++;
+                m.set(k, e);
+            }
         }
+    }
+    for (const l of lists) {
+        const all = [...doms.get(l.name).values()].sort((a, b) => b.falseAlarms - a.falseAlarms || b.emails - a.emails || a.domain.localeCompare(b.domain));
+        l.domains = all.slice(0, LIST_DOMAINS_MAX);
+        if (all.length > LIST_DOMAINS_MAX) l.domainsMore = all.length - LIST_DOMAINS_MAX;
     }
     lists.sort((a, b) => b.emails - a.emails || a.name.localeCompare(b.name));
     // 5. Reuse
@@ -114,4 +171,4 @@ function performanceView({ stats = [], days = [], records = [], listNames = [], 
     return { days, latency, trouble, copies, lists, reuse, history, recordsRead: records.length };
 }
 
-module.exports = { LAT_EDGES, latBand, hourIn, HOUR_FIELDS, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, HISTORY, performanceView };
+module.exports = { matchedDomains, LIST_DOMAINS_MAX, LAT_EDGES, latBand, hourIn, HOUR_FIELDS, bandWords, percentile, reuseField, LOOKUPS, TROUBLE, HISTORY, performanceView };

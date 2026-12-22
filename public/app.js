@@ -4368,7 +4368,7 @@
         const head = [pageHead('Performance', h('div', { class: 'head-tools' },
                 h('label', { class: 'small' }, 'Days ', h('select', { onchange: (e) => go(`#/performance?days=${e.target.value}`) }, [7, 14, 35].map(n => h('option', { value: n, selected: n === days ? '' : null, text: String(n) })))),
                 downloads(saveJson(`spruce-performance-${days}d-${new Date().toISOString().slice(0, 10)}.json`, () => Object.assign({ exportedAt: new Date().toISOString() }, d),
-                    'Every number on this page, with the version, checks level and AI model they were taken with: numbers only, nothing about any email')))),
+                    'Every number on this page, with the version, checks level and AI model they were taken with, and (0.6.292) the domains the threat lists matched: no address, name or email text')))),
             h('p', { class: 'sub', text: `What is working and how well, over the last ${days} days, from the service's daily counters and the emails' records. Counted from 0.6.243 on: days before the update show nothing. Only numbers: nothing about any email.` })];
         // 1. Delays
         const latCard = h('section', { class: 'card' }, h('h2', { text: 'From arrival to verdict' }),
@@ -4398,7 +4398,14 @@
         const lsCard = h('section', { class: 'card' }, h('h2', { text: 'Threat lists: matches and answers' }),
             h('p', { class: 'sub', text: `Emails of these days that a list or lookup matched (by its name in the email's signs or links; ${num(d.recordsRead)} records read), and how a reviewer answered them: confirmed phishing, a false alarm, or not answered yet. A list with many false alarms is worth a look in Settings.` }),
             ls.length ? tbl([{ name: 'List', get: (x) => x.name }, { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Phishing', get: (x) => num(x.phishing), sort: (x) => x.phishing, cls: 'num' }, { name: 'False alarms', get: (x) => num(x.falseAlarms), sort: (x) => x.falseAlarms, cls: 'num' }, { name: 'Not answered', get: (x) => num(x.unanswered), sort: (x) => x.unanswered, cls: 'num' }], ls)
-                : h('p', { class: 'small muted', text: 'No list matched an email in these days.' }));
+            // (0.6.292) Each list's matched domains (the sender's, or a link's site), false alarms first: which entries to doubt.
+            : h('p', { class: 'small muted', text: 'No list matched an email in these days.' }),
+            ls.filter(l => (l.domains || []).length).map(l => h('details', { class: 'list-domains' },
+                h('summary', { text: `${l.name}: the domains it matched (${num(l.domains.length + (l.domainsMore || 0))})` }),
+                tbl([{ name: 'Domain', get: (x) => x.domain || '(another sign)' }, { name: 'Where', get: (x) => ({ sender: 'Sender', link: 'Link', server: 'Delivering server', other: 'Other' })[x.where] || x.where },
+                    { name: 'Emails', get: (x) => num(x.emails), sort: (x) => x.emails, cls: 'num' }, { name: 'Phishing', get: (x) => num(x.phishing), sort: (x) => x.phishing, cls: 'num' },
+                    { name: 'False alarms', get: (x) => num(x.falseAlarms), sort: (x) => x.falseAlarms, cls: 'num' }, { name: 'Not answered', get: (x) => num(x.unanswered), sort: (x) => x.unanswered, cls: 'num' }], l.domains),
+                l.domainsMore ? h('p', { class: 'small muted', text: `And ${num(l.domainsMore)} more, with fewer false alarms and emails.` }) : null)));
         // 5. Reuse
         const ruCard = h('section', { class: 'card' }, h('h2', { text: 'Answers reused' }),
             h('p', { class: 'sub', text: 'Each lookup\'s answers kept in the instance\'s memory or in the shared store, used again instead of asking (or computing) once more. More reuse means fewer outside calls, less waiting and a lower bill.' }),

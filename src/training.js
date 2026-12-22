@@ -415,14 +415,36 @@ function signName(s) {
     const hit = SIGN_NAMES.find(([re]) => re.test(t));
     return hit ? hit[1] : 'other';
 }
+// (0.6.292) For a sign about the sender's domain or address being on a threat list, that list's name (its fixed name, as
+// Settings → About lists it: "ThreatFox domains (abuse.ch)", "Spamhaus", "Cloudflare Security"), never the sign's text:
+// which list's entries cause the false alarms. The sender's domain is in the example's facts already.
+const LIST_SIGNS = new Set(['sender-domain-listed', 'sender-domain-reported', 'sender-domain-blocked', 'scam-sender-list']);
+const LIST_NAME = /^[A-Za-z0-9][A-Za-z0-9 .()'&+-]{1,59}$/;
+function listOf(s) {
+    if (!s || !LIST_SIGNS.has(s.kind)) return null;
+    if (typeof s.list === 'string') return LIST_NAME.test(s.list) ? s.list : null;   // kept on the arrival's signs
+    const t = String(s.text || '');
+    const m = /Spamhaus/.test(t) && !/ by /.test(t) ? ['', 'Spamhaus'] : /Cloudflare Security/.test(t) ? ['', 'Cloudflare Security']
+        : / by (.+?)(?: \(community reports\))?\.$/.exec(t) || /known scam senders \((.+)\)\.$/.exec(t);
+    const name = m ? String(m[1]).trim() : '';
+    return LIST_NAME.test(name) ? name : null;
+}
 function signsOf(signals) {
     return (Array.isArray(signals) ? signals : []).filter(s => s && typeof s.weight === 'number' && s.weight !== 0)
-        .map(s => ({ kind: signName(s), weight: s.weight })).slice(0, 30);
+        .map(s => { const list = listOf(s); return Object.assign({ kind: signName(s), weight: s.weight }, list ? { list } : {}); }).slice(0, 30);
 }
 const VERSION = /^\d+\.\d+\.\d+$/;
 function arrivalOf(rec) {
     const a = rec.arrival;
-    if (a && Array.isArray(a.signs)) return Object.assign({ signs: signsOf(a.signs) }, VERSION.test(String(a.judgedBy || '')) ? { version: a.judgedBy } : {});
+    if (a && Array.isArray(a.signs)) {
+        // (0.6.292) An arrival kept before 0.6.292 has no list names: the record's own sign of the same kind still names it.
+        const now = signsOf(rec.signals);
+        const signs = signsOf(a.signs).map(x => {
+            const named = !x.list && LIST_SIGNS.has(x.kind) && now.find(y => y.kind === x.kind && y.list);
+            return named ? Object.assign(x, { list: named.list }) : x;
+        });
+        return Object.assign({ signs }, VERSION.test(String(a.judgedBy || '')) ? { version: a.judgedBy } : {});
+    }
     return Object.assign({ signs: signsOf(rec.signals) }, a ? { recheck: true } : {}, VERSION.test(String(rec.judgedBy || '')) ? { version: rec.judgedBy } : {});
 }
 function example(rec, label, aiFacts, people, orgDomains) {
@@ -477,4 +499,4 @@ function problems(x, { final = false } = {}) {
     return out;
 }
 
-module.exports = { arrivalOf, signName, signsOf, lessonOf, AI_MISSED, AI_FLAGGED, AI_UNSURE_LOW, AI_UNSURE_HIGH, deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };
+module.exports = { arrivalOf, signName, signsOf, listOf, lessonOf, AI_MISSED, AI_FLAGGED, AI_UNSURE_LOW, AI_UNSURE_HIGH, deidentify, pickRecords, balanced, example, classOf, noteFor, toJsonl, problems, BODY_CHARS, BODY_HEAD, BODY_TAIL, COMMON };

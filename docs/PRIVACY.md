@@ -262,6 +262,10 @@ their arrival, Gmail's slow or busy answers, the checks that failed, the headers
 each lookup gave from memory, the store or fresh. Counts only, by day: no address, domain or anything about any email.
 (0.6.245) And how many new emails the AI was given the sender's history for, and why not (from inside, sender not
 confirmed, no sender tracked, the learning period), again counts by day only.
+(0.6.292) The page's threat-list table also names the domains each list matched (a sender's or a website's domain, the
+server that delivered the email), read from the emails' records when the page is opened, not kept anywhere else: never an
+address, a name or an email's text. The retraining export's "arrival" names, for a sign about the sender being on a list,
+that list's name.
 
 (0.6.185) For Health → Cloud billing, the project's costs are kept as totals per day, per product and per resource (the
 service's own Cloud Run services, its database, buckets), with each Cloud Run service's CPU and memory use: numbers about

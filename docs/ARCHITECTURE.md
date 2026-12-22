@@ -978,7 +978,9 @@ Their data is never exported for retraining: their terms don't allow it to train
     `onTrouble`), `checkFailed`/`checkGaveUp` (processMessage), `copyHeadersWasted`, (0.6.245) `hist_given_<service|gmail>` and `hist_missing_<reason>` (readAndJudge, from `aiFacts5.history`), and `reuse_<lookup>_<memory|store|fresh>`
     from `timing.note`'s source through `timing.setSink`, only inside `timing.counted` (an email's check or re-check), so an
     export or a dashboard page counts nothing. The threat lists' matches are read from the records' signs and links by
-    each list's name. (0.6.253) By hour of the day (`hourIn`, the organization's time zone): `lh_HH`, `lh2_HH`, `lh5_HH`
+    each list's name; (0.6.292) with the domains each matched (`matchedDomains`: the sender's domain for a `sender-…` sign,
+    the sites the `dangerous-links` sign names, the delivering server's name for a `route-…` sign; at most `LIST_DOMAINS_MAX`,
+    false alarms first), as `lists[].domains`. (0.6.253) By hour of the day (`hourIn`, the organization's time zone): `lh_HH`, `lh2_HH`, `lh5_HH`
     (emails timed, over 2 and over 5 minutes, `countHour` in processMessage), `ws_HH` (a worker instance ready), `pw_HH`
     and `pr_HH` (notifications the startup ramp held, or answered "later"): `latency.hours` and `latency.dayHours`.
   - **A new worker gets ready before it takes email** (0.6.253). `server.js` starts the worker not ready (`warming`):

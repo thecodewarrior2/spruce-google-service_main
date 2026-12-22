@@ -724,7 +724,8 @@ Numbers only, nothing about any email.
 
 Read from the day's counters (kept with the other statistics) and the emails' records, over the last 14 days (0.6.250:
 or 7 or 35, the page's **Days**); nothing to set up. **Download JSON** (0.6.250) saves every number on the page with what
-it was taken with (version, checks level, mode, period, how many emails each AI model judged): numbers only, to compare
+it was taken with (version, checks level, mode, period, how many emails each AI model judged): numbers (and, 0.6.292, the
+threat lists' matched domains) only, to compare
 periods or versions. **From arrival to verdict**: the time from Gmail receiving a new email (its `internalDate`) to the end of its
 check, counted in bands (under 5 s, 15 s, 30 s, 1, 2, 5, 10, 30 min, 1 h, over 1 h). Over 5 minutes is usually a
 backlog, a slow lookup or mail caught up after a gap. **Gmail trouble**: answers that didn't start in time, downloads that
@@ -732,7 +733,9 @@ stalled and busy answers (429/5xx), each tried again at once; checks that failed
 on (Activity → Errors and gaps). **Copies of district-wide email**: bodies kept for copies (0.6.252), bodies reused (0.6.241)
 against headers read for nothing (a small extra request each; since 0.6.252 only for the next 25 emails after a body is
 kept or a copy is found). **Threat lists**: emails a list or lookup matched, by its name in the signs, and
-the reviewers' answers: a list with many false alarms is worth a look. **Answers reused**: each lookup's answers from the
+the reviewers' answers: a list with many false alarms is worth a look. (0.6.292) Under the table, each list's **domains it
+matched** (the sender's domain, a link's site, or the server that delivered the email), false alarms first: which entries
+cause the false alarms. Download JSON includes them (`lists[].domains`); only domains, never an address or a name. **Answers reused**: each lookup's answers from the
 instance's memory or the shared store against those asked or computed fresh, counted only while email is checked.
 
 ## Cloud billing (Health → Cloud billing, 0.6.185)

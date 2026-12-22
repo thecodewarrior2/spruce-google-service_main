@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.292: Performance names the domains each threat list matched; the retraining export names the list
+
+Judges nothing differently (checks level 173); no new permission (install level 15).
+
+The Performance page showed that one list, ThreatFox domains, had 14 false alarms beside 31 phishing emails over 14 days,
+but not which of its entries caused them, so whether to trust it less couldn't be decided.
+
+- **Health → Performance → Threat lists**: under the table, each list's domains it matched (the sender's domain, a link's
+  site, or the server that delivered the email), with the same counts (emails, phishing, false alarms, not answered), false
+  alarms first, at most 40 a list. Download JSON includes them (`lists[].domains`). Only domains: never an address, a
+  name or an email's text.
+- **The retraining export**: a sign about the sender's domain or address being on a threat list ("arrival") names the list
+  (`"list": "ThreatFox domains (abuse.ch)"`), also for emails judged before this version.
+
 ## 0.6.291: paid firms' "renew your SAM registration" notices are moved
 
 Judges email differently (checks level 173: after the update, recent delivered mail is checked again); no new permission
