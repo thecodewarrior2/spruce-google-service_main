@@ -132,6 +132,8 @@ landing pages, mail records are skipped for Trusted senders and (mostly) inside 
 | `classroom-invite-unknown` | 3 | No account shown and the name isn't a teacher's/directory name | 0.6.111 / 0.6.220 |
 | `classroom-personal` | 5 | Classroom invitation or email from a personal account | 0.5.17 |
 | `share-lure` | 1 | Outside share asks to sign in / verify / confirm details | — |
+| `share-pay-title` | 1.5 | Outside share of a document named as pay business (payroll, pay notice, salary, bonus, direct deposit, W-2, stipend, HR notice…): the shared item's title only | 0.6.288 |
+| `share-title-org` | 1 (with `share-pay-title`) | That title also carries your organization's name or its initials (MSD, MCPS… from your domain's first letter), and the sharer's organization doesn't share the initial | 0.6.288 |
 | `mass-share` | 2 | Same outside account shared with ≥ 10 (`MASS_SHARE`) of your people within the hour | — |
 
 ### Look-alikes of the organization, correspondents and school districts

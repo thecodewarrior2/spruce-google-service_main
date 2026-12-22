@@ -409,6 +409,37 @@ function shareLureSigns(text) {
         ? [{ weight: 1, kind: 'share-lure', text: 'It was shared from outside and asks you to sign in, verify an account or confirm details to see it: a shared document doesn\'t need that.' }] : [];
 }
 
+// (0.6.288) An outside share of a document named as pay business ("PAYROLL NOTICE", "Salary adjustment 2027", "W-2"): the
+// lure of the campaigns that take over a school's account elsewhere and share a document with another district's staff.
+// Pay and payroll documents come from one's own organization, not from another's account. 1.5; with the reader's
+// organization's name or its initials in the title as well ("… NOTICE:MSD" for Maple School District), 1 more: the document
+// pretends to be the reader's own organization's, shared by an outsider. Only the shared item's title (the subject's quoted
+// name, or the notice's "shared an item with you" line): what the sharer typed elsewhere is the other checks'.
+const PAY_TITLE = /\b(?:pay ?roll|pay(?:check|stub|slip)s?|pay (?:stubs?|slips?|statements?|increases?|raises?|rises?|adjustments?|changes?|notices?|updates?|schedules?|rates?|cuts?)|salar(?:y|ies)|bonus(?:es)?|direct deposits?|w-?2s?|w-?4|1099s?|wages?|compensation|retro(?:active)? pay|stipends?|benefits? (?:updates?|enrollments?|notices?|statements?|changes?)|(?:hr|human resources) (?:notices?|updates?|documents?|memos?))\b/i;
+function shareTitleOf(subject, bodyText) {
+    const s = String(subject || '');
+    const q = s.match(/(?:shared with you|invited you to (?:view|edit|comment on)[^:"“]*|shared (?:a |an )?(?:document|file|folder|item|spreadsheet|presentation|form)[^:"“]*)[:\s]*["“]([^"”]{1,200})["”]/i) || s.match(/^[^"“]*(?:shared|invitation)[^"“]*["“]([^"”]{1,200})["”]/i);
+    if (q) return q[1].trim();
+    const b = String(bodyText || '').slice(0, 2000).match(/shared (?:an item|a document|a file|a folder) with you:?\s*\n+\s*([^\n]{1,200})/i);
+    return b ? b[1].trim() : '';
+}
+// The organization's initials as a school system writes them (MSD, MCSD, MCPS, MISD, MUSD for Maple): the first letter of
+// the first word of one of its domains, then up to 3 more letters, ending in SD, CS or PS; not the sharer's own initial.
+function claimsOrgInitials(E, title, orgDomains, sharerAddress) {
+    const label = (d) => String((E && E.registrableDomain && E.registrableDomain(d)) || d || '').toLowerCase().split('.')[0];
+    const initials = new Set((orgDomains || []).map(d => label(d).replace(/[^a-z]/g, '')[0]).filter(Boolean));
+    const own = label(String(sharerAddress || '').toLowerCase().replace(/^.*@/, '')).replace(/[^a-z]/g, '')[0] || '';
+    return (String(title).match(/\b[A-Z]{2,6}\b/g) || []).some(t => /^[A-Z]{1,4}(?:SD|CS|PS)$/.test(t) && initials.has(t[0].toLowerCase()) && t[0].toLowerCase() !== own);
+}
+function sharePayTitleSigns(E, { subject, bodyText, orgDomains = [], sharerAddress = '', claimsOrgName = null } = {}) {
+    const title = shareTitleOf(subject, bodyText);
+    if (!title || !PAY_TITLE.test(title)) return [];
+    const out = [{ weight: 1.5, kind: 'share-pay-title', text: 'It shares a document named as pay or payroll business from outside your organization: pay notices come from your own organization, not from another\'s account.' }];
+    if (claimsOrgInitials(E, title, orgDomains, sharerAddress) || (claimsOrgName && claimsOrgName(title, orgDomains)))
+        out.push({ weight: 1, kind: 'share-title-org', text: 'The shared document is named as your own organization\'s (its name or initials), but it was shared from another organization\'s account.' });
+    return out;
+}
+
 // It was shared with many of the organization's people within the hour by the same outside account
 // (pipeline.js counts them: store.shareReach): the usual sign of an account taken over elsewhere.
 const MASS_SHARE = 10;
@@ -420,4 +451,4 @@ function massShareSigns(reach) {
 // notifications, so Spam senders never holds it (one Spam answer on a Classroom notification sent all of them to Spam).
 const isPlatformDomain = (d) => { const x = String(d || '').toLowerCase().replace(/^.*@/, ''); return !!x && PLATFORMS.some(p => x === p.domain || x.endsWith(`.${p.domain}`)); };
 
-module.exports = { googleSentShare, isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, identityClaimed, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };
+module.exports = { sharePayTitleSigns, shareTitleOf, claimsOrgInitials, PAY_TITLE, googleSentShare, isPlatformDomain, classroomInviteSigns, classroomPersonInside, googleShareInside, identityClaimed, platformClaim, platformClaimSigns, platformNotification, shareSource, relaySigns, colleagueMentionSigns, shareLureSigns, massShareSigns, isShareLink, MASS_SHARE, PLATFORMS };

@@ -1135,7 +1135,8 @@ from google.com is no notification, and `platformClaimSigns` makes it red, as a 
 isn't any platform's while the brand check doesn't know it, such as Box), then
 judges it by the person's own address: the Reply-To the platform set, or the "Name (address)" in its text
 (none for Classroom: unknown). An outside share (such a notification for a person outside, or an outside
-email linking a document, form or signature request) gets the colleague-name, sign-in and mass-share checks;
+email linking a document, form or signature request) gets the colleague-name, sign-in and mass-share checks, and (0.6.288) the shared title's: pay business, and the
+reader's organization's name or initials on it (`sharePayTitleSigns`);
 `pipeline.js` counts each outside account's reach per hour (`store.shareReach`) and alerts at 10.
 
 ## Throughput

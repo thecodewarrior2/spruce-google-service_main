@@ -823,6 +823,9 @@ async function analyzeOnce(facts, ctx = {}) {
         ...safe(() => (share ? N.colleagueMentionSigns(E, { subject: facts.subject, text: bodyText,
             colleagues: ctx.colleagues || null, selfHash: ctx.selfNameHash || '', exclude: [relay ? relay.name : facts.senderName], orgDomains: ctx.orgDomains || [] }) : [])),
         ...(share ? N.shareLureSigns(`${kwSubject}\n${kwBody}`) : []),
+        // (0.6.288) The shared document's title: pay business, and the reader's organization's name or initials on it.
+        ...safe(() => (share ? N.sharePayTitleSigns(E, { subject: facts.subject, bodyText, orgDomains: ctx.orgDomains || [], sharerAddress: share.address,
+            claimsOrgName: (n, o) => require('./gap-signs').claimsOrgName(n, o.map(d => E.registrableDomain(d) || d).concat(o)) }) : [])),
         ...N.massShareSigns(share ? Number(ctx.shareReach) || 0 : 0),
         ...safe(() => E.ownNameSigns(facts.senderName, facts.senderAddress, mailbox)),
         ...insideSpoofSigns(E, facts, ctx.orgDomains || [], ownAddress, verified),

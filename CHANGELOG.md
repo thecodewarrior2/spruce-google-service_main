@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.288: an outside share of a document named as your payroll notice is moved
+
+Judges email differently (checks level 170: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+- **A Google Docs share from another organization's account of a document named as pay business** ("PAYROLL NOTICE",
+  "Salary adjustment", "Direct deposit update", "W-2 forms", a bonus or stipend, an HR notice) gets a new sign
+  (`share-pay-title`, 1.5). It is the lure of the campaigns that take over one school system's account and share a document
+  with another district's staff: Google's own notice, so every sender check passes, and until now such an email was
+  only suspicious (outside, first email, nothing else). Pay notices come from your own organization, not from another's
+  account.
+- **With your organization's name or its initials in that title as well** (the title ends in ":MSD" for Maple School
+  District, say), 1 more (`share-title-org`): the document pretends to be your organization's own. The initials are those
+  a school system writes (letters ending in SD, CS or PS) starting with your domain's first letter, and not the sharing
+  organization's own.
+- Only the shared item's title is read (the subject's quoted name, or the notice's "shared an item with you" line), and only
+  on shares from outside: a colleague's own payroll document is not affected. Replayed on a district's inbox (about 14,000
+  emails, 87 of them Google share notices), neither sign was given to any email.
+
 ## 0.6.287: who clicked a link, also in emails answered Phishing and on the email's own page; Link clicks's Test reads a mailbox that gets mail
 
 Judges no email differently (checks level 169, as before); no new permission (install level 15).
