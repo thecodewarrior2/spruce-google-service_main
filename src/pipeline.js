@@ -67,7 +67,13 @@ const PHONE_SIGHT_DAYS = 3, PHONE_SIGHT_SPAN = 7 * DAY, PHONE_SIGHTINGS_MAX = 30
 const UNDO_MS = 60 * 60 * 1000;   // (0.6.39) how long an answer can be undone   // (0.6.29) brand senders the reviewers confirmed, at most
 const HOUR = 60 * 60 * 1000;
 // (0.6.286) Review's link clicks: the waiting emails of the last days checked hourly, and at most this many copies at once by Check now.
-const REVIEW_CLICK_DAYS = 3, REVIEW_CLICK_KEYS = 25;
+// (0.6.293) Check now reads REVIEW_CLICK_KEYS copies a request (was 25; the dashboard asks again until every copy is read), and
+// CLICK_PARALLEL copies are read at once (hourly and Check now; before, one after another). The copies the hourly job follows are
+// kept in state (clickWatch): each run reads only the records changed since the run before, CLICK_SCAN_PAGE at a time (the
+// cursor less CLICK_WATCH_OVERLAP, for clocks a little apart), at most CLICK_WATCH_MAX copies kept.
+const REVIEW_CLICK_DAYS = 3, REVIEW_CLICK_KEYS = 50, CLICK_PARALLEL = 6, CLICK_SCAN_PAGE = 1000, CLICK_WATCH_MAX = 6000, CLICK_WATCH_OVERLAP = 2 * 60 * 1000;
+// The re-checked mail whose readers' logs are read (followClicks), and the time a copy is followed.
+const RECHECK_CLICK_OUTCOMES = ['moved', 'would-move', 'held', 'not-in-inbox', 'flag'], CLICK_FOLLOW_MS = 3 * DAY;
 // (0.6.287) An email someone answered Phishing (not Spam, not Not sure, not safe).
 const answeredPhishing = (r) => !!(r && r.markedBy && r.falseAlarm === false && !r.spam && !r.unclear);
 // What an earlier check found stays found (Gmail's logs only age out): the earliest open and click of both.
@@ -4365,6 +4371,14 @@ class Service {
         try { const f = this.intel && this.intel.tranco ? await this.intel.tranco.step() : null; if (f) out.tranco = f; } catch (e) { this.log.error('Tranco list:', e); }
         // (0.6.132) Lumu's incidents, if due (a quiet hour with no mail notifications still fetches them).
         try { const l = await this.lumuStep(); if (l) out.lumu = { feeds: l.feeds, recheck: l.recheck }; } catch (e) { this.log.error('Lumu:', e); }
+        // (0.6.286) For the emails waiting in Review: who opened them and clicked a link (Review shows it).
+        // (0.6.293) Alongside the re-checks (Google's activity reports wait on Google, the re-checks on Gmail), with up to 40
+        // seconds of its own, to the 85-second mark: before, it ran after them with what was left of 91 seconds, mostly nothing.
+        let reviewClicks = null;
+        {
+            const budget = Math.min(40 * 1000, 85 * 1000 - (Date.now() - started));
+            if (budget > 0) reviewClicks = this.followReviewClicks({ budgetMs: budget }).then(c => { if (c) out.reviewClicks = c; }, e => this.log.error('review link clicks:', e));
+        }
         // Re-checks (0.5.35): suspicious mail an hour and a day old is queued; the queue is checked within the
         // request's time (the rest at the next run); then Gmail's logs for the re-checked (Link clicks).
         try {
@@ -4375,15 +4389,11 @@ class Service {
             const budget = Math.min(RECHECK_BUDGET_MS, 75 * 1000 - (Date.now() - started));
             if (budget > 0) { const r = await this.runRechecks({ budgetMs: budget }); if (r) out.rechecked = r; }
         } catch (e) { out.rechecked = { error: String(e.message || e).slice(0, 200) }; this.log.error('re-check:', e); }
+        if (reviewClicks) await reviewClicks;
         try {
             const budget = Math.min(15 * 1000, 90 * 1000 - (Date.now() - started));
             if (budget > 0) { const c = await this.followClicks({ budgetMs: budget }); if (c) out.clicks = c; }
         } catch (e) { this.log.error('link clicks:', e); }
-        // (0.6.286) And for the emails waiting in Review: who opened them and clicked a link (Review shows it).
-        try {
-            const budget = Math.min(15 * 1000, 91 * 1000 - (Date.now() - started));
-            if (budget > 0) { const c = await this.followReviewClicks({ budgetMs: budget }); if (c) out.reviewClicks = c; }
-        } catch (e) { this.log.error('review link clicks:', e); }
         // (0.6.60) Gmail's "Report phishing" reports (Settings → User reports): into Review → Reported.
         try {
             const budget = Math.min(15 * 1000, 92 * 1000 - (Date.now() - started));
@@ -5015,12 +5025,17 @@ class Service {
     // One email's events in its reader's Gmail log, from 5 minutes before it arrived: mail_event_type 15 and 16
     // (a link clicked), 7 (opened), each matched to the email by its Message-ID; the first time of each.
     // prev: the earlier check (the re-check's by default; Review's own for an email waiting there, 0.6.286), counted.
+    // (0.6.293) The reads at once (before, one after another), and an open already found is not looked for again: type 7 is
+    // the first open only, so what was found stays (its time too).
     async clicksOf(rec, admin, prev = rec.recheck && rec.recheck.clicks) {
         const now = this.now();
         const from = (Number(rec.receivedAt) || now - this.cfg.recheckDays * DAY) - 5 * 60 * 1000;
-        const out = { checkedAt: now, checks: ((prev && prev.checks) || 0) + 1, clicked: false, clickedAt: null, opened: false, openedAt: null, named: false };
-        for (const type of [15, 16, 7]) {
-            const evs = await this.gmail.gmailEvents(admin, rec.user, { startTime: from, endTime: now, filters: `event_info.mail_event_type==${type}`, max: 2000 });
+        const known = !!(prev && prev.checkedAt && prev.opened && prev.openedAt);
+        const out = { checkedAt: now, checks: ((prev && prev.checks) || 0) + 1, clicked: false, clickedAt: null, opened: known, openedAt: known ? prev.openedAt : null, named: !!(known && prev.named) };
+        const types = known ? [15, 16] : [15, 16, 7];
+        const read = await Promise.all(types.map(type => this.gmail.gmailEvents(admin, rec.user, { startTime: from, endTime: now, filters: `event_info.mail_event_type==${type}`, max: 2000 })
+            .then(evs => ({ type, evs }))));
+        for (const { type, evs } of read) {
             for (const ev of evs) {
                 if (!eventNames(ev, rec.rfc822MessageId)) continue;
                 out.named = true;
@@ -5032,28 +5047,97 @@ class Service {
         }
         return out;
     }
+    // (0.6.293) The copies the hourly job reads Gmail's logs for, kept in state (name): { cursor, items: { key: entry } }, an
+    // entry { a: when it started being followed (the re-check's time, or when it arrived; followed CLICK_FOLLOW_MS), p: when it
+    // arrived, ph: 1 when answered Phishing, n: checks, t: last checked, c: 1 when a click was found }. entryOf(record) gives a
+    // record's entry, or null when it isn't followed. Each run reads only the records changed since the run before
+    // (listRecordsChangedSince, within scanMs; the rest the next run), so a copy is found however much mail came after it.
+    // Before, the last days' newest 5,000 records were read: in a big district only the last hours, so the older copies of a
+    // campaign were never read again.
+    async clickWatch(name, entryOf, { scanMs }) {
+        const t0 = Date.now(), now = this.now();
+        const st = (await this.store.getState(name)) || {};
+        const items = new Map(Object.entries(st.items && typeof st.items === 'object' ? st.items : {}));
+        let cursor = Number(st.cursor) || now - CLICK_FOLLOW_MS, after = null, caughtUp = false, read = 0;
+        const since = Math.max(0, cursor - CLICK_WATCH_OVERLAP);
+        while (Date.now() - t0 < scanMs) {
+            const page = await this.store.listRecordsChangedSince(since, CLICK_SCAN_PAGE, after);
+            read += page.length;
+            for (const r of page) {
+                if (!r || !r.key) continue;
+                const e = entryOf(r);
+                if (e) items.set(r.key, e); else items.delete(r.key);
+            }
+            if (page.length) {
+                const last = page[page.length - 1];
+                after = { updatedAt: last.updatedAt || last.processedAt || 0, id: last.key };
+                cursor = Math.max(cursor, after.updatedAt);
+            }
+            if (page.length < CLICK_SCAN_PAGE) { caughtUp = true; break; }
+        }
+        for (const [k, e] of items) if (!e || !(now - (Number(e.a) || 0) < CLICK_FOLLOW_MS)) items.delete(k);
+        if (items.size > CLICK_WATCH_MAX) {
+            const keep = [...items].sort(([, x], [, y]) => ((y.ph || 0) - (x.ph || 0)) || ((y.p || 0) - (x.p || 0))).slice(0, CLICK_WATCH_MAX);
+            items.clear(); for (const [k, e] of keep) items.set(k, e);
+        }
+        return { items, caughtUp, read, save: () => this.store.setState(name, { cursor, items: Object.fromEntries(items), at: now, caughtUp }) };
+    }
+    // (0.6.293) A watch's due copies (no click found, fewer than 4 checks, none in the last 3 hours), those answered Phishing
+    // first, then the newest, CLICK_PARALLEL at once within budgetMs (half of it at most for finding them): each copy's record
+    // read again (an answer since can end it), then check(record) gives { clicks, clicked }. The first error stops the run.
+    async followWatched(name, entryOf, check, { budgetMs, max }) {
+        const started = Date.now(), now = this.now();
+        const w = await this.clickWatch(name, entryOf, { scanMs: budgetMs / 2 });
+        const due = (e) => !!e && !e.c && (e.n || 0) < 4 && now - (e.t || 0) >= 3 * HOUR;
+        const todo = [...w.items].filter(([, e]) => due(e)).sort(([, x], [, y]) => ((y.ph || 0) - (x.ph || 0)) || ((y.p || 0) - (x.p || 0))).slice(0, max);
+        let checked = 0, failed = null;
+        const clicked = [];
+        await pool(todo, CLICK_PARALLEL, async ([key]) => {
+            try {
+                const r = await this.store.getRecord(key);
+                const e = r ? entryOf(r) : null;
+                if (!e) { w.items.delete(key); return; }
+                if (!due(e)) { w.items.set(key, e); return; }   // (Check now read it since)
+                const c = await check(r);
+                checked++;
+                if (c.clicked) clicked.push(Object.assign({}, r, { clickedAt: c.clickedAt }));
+                w.items.set(key, Object.assign({}, e, { n: c.checks || 0, t: c.checkedAt || now, c: c.clicked ? 1 : 0 }));
+            } catch (err) { if (!failed) failed = err; }
+        }, () => !!failed || Date.now() - started > budgetMs);
+        await w.save();
+        return { checked, clicked, failed, waiting: todo.length - checked, caughtUp: w.caughtUp };
+    }
+    // The watch entries (clickWatch): the re-checked mail's (followClicks) and Review's (followReviewClicks).
+    recheckClickEntry(r) {
+        if (!r || !r.rfc822MessageId || !r.recheck || !RECHECK_CLICK_OUTCOMES.includes(r.recheck.outcome)) return null;
+        const c = r.recheck.clicks || {};
+        return { a: Number(r.recheck.at) || 0, p: Number(r.processedAt) || 0, ph: 0, n: c.checks || 0, t: c.checkedAt || 0, c: c.clicked ? 1 : 0 };
+    }
+    reviewClickEntry(r) {
+        if (!r || !r.rfc822MessageId || r.recheck) return null;
+        const ph = answeredPhishing(r);
+        if (!ph && !['moved', 'suspicious', 'reported'].includes(RQ.baseQueueOf(r, { cfg: this.cfg }))) return null;
+        const c = r.clicks || {};
+        return { a: Number(r.processedAt) || 0, p: Number(r.processedAt) || 0, ph: ph ? 1 : 0, n: c.checks || 0, t: c.checkedAt || 0, c: c.clicked ? 1 : 0 };
+    }
     // Gmail's logs for re-checked emails: first at the hourly run (usually the one that re-checked it), then again (Google's logs can take hours)
     // every 3 hours, 4 times in all, within 3 days of the re-check, until a click is found. A click found
     // is an alert; logs that can't be read are an alert once a day.
+    // (0.6.293) The re-checked copies are kept in state clickWatchRecheck (clickWatch): found however much mail came after them.
     async followClicks({ budgetMs = 15000, max = 100 } = {}) {
         const cl = await this.clickLogs();
         const reader = this.cfg.directoryAdmin;   // (0.6.62) DIRECTORY_ADMIN, as for User reports
         if (!cl.on || !reader) return null;
-        const started = Date.now(), now = this.now();
-        const recs = (await this.store.listRecords({ sinceMs: now - (this.cfg.recheckDays + 2) * DAY, limit: 5000 }))
-            .filter(r => r.recheck && r.rfc822MessageId && now - r.recheck.at < 3 * DAY && ['moved', 'would-move', 'held', 'not-in-inbox', 'flag'].includes(r.recheck.outcome))
-            .filter(r => !r.recheck.clicks || (!r.recheck.clicks.clicked && (r.recheck.clicks.checks || 0) < 4 && now - r.recheck.clicks.checkedAt >= 3 * HOUR));
-        const clicked = [];
-        let checked = 0, failed = null;
-        for (const r of recs.slice(0, max)) {
-            if (Date.now() - started > budgetMs) break;
-            try {
-                const c = await this.clicksOf(r, reader);
-                checked++;
-                await this.store.updateRecord(r.key, { recheck: Object.assign({}, r.recheck, { clicks: c }) });
-                if (c.clicked) clicked.push(Object.assign({}, r, { clickedAt: c.clickedAt }));
-            } catch (e) { const p = reportsProblem(e, reader); failed = `${p.why} ${p.fix}`; break; }
-        }
+        const now = this.now();
+        const run = await this.followWatched('clickWatchRecheck', (r) => this.recheckClickEntry(r), async (r) => {
+            const c = await this.clicksOf(r, reader);
+            await this.store.updateRecord(r.key, { recheck: Object.assign({}, r.recheck, { clicks: c }) });
+            return c;
+        }, { budgetMs, max });
+        const clicked = run.clicked;
+        let failed = null;
+        if (run.failed) { const p = reportsProblem(run.failed, reader); failed = `${p.why} ${p.fix}`; }
+        const checked = run.checked;
         await this.store.setState('clickLogsHealth', { at: now, ok: !failed, error: failed, checked });
         if (failed) await this.alertDaily('click-logs', `Gmail's logs couldn't be read for re-checked mail (Settings → Link clicks, as ${reader}, DIRECTORY_ADMIN): ${failed} More: docs/ALERTS.md, "Gmail's logs couldn't be read".`);
         if (clicked.length) {
@@ -5068,48 +5152,48 @@ class Service {
     // and when). Review shows it on the email, so an admin answering Phishing knows whose password may have been given away.
     // The waiting copies of the last REVIEW_CLICK_DAYS, newest first, each checked up to 4 times, 3 hours apart, until a click
     // is found; at most max a run, within budgetMs. Nothing is moved or alerted: Review is where it is seen.
-    async followReviewClicks({ budgetMs = 15000, max = 100 } = {}) {
+    // (0.6.293) The copies are kept in state clickWatchReview (clickWatch), CLICK_PARALLEL read at once; the hourly job runs it
+    // alongside the re-checks, with time of its own (before, it ran last, with what was left of 91 seconds: mostly nothing).
+    async followReviewClicks({ budgetMs = 15000, max = 300 } = {}) {
         const cl = await this.clickLogs();
         const reader = this.cfg.directoryAdmin;
         if (!cl.on || !reader) return null;
-        const started = Date.now(), now = this.now();
-        const recs = (await this.store.listRecords({ sinceMs: now - REVIEW_CLICK_DAYS * DAY, limit: 5000 }))
-            .filter(r => r && r.rfc822MessageId && !r.recheck && (answeredPhishing(r) || ['moved', 'suspicious', 'reported'].includes(RQ.baseQueueOf(r, { cfg: this.cfg }))))
-            .filter(r => !r.clicks || (!r.clicks.clicked && (r.clicks.checks || 0) < 4 && now - r.clicks.checkedAt >= 3 * HOUR))
-            // the emails answered Phishing first, then the newest
-            .sort((a, b) => (answeredPhishing(b) - answeredPhishing(a)) || (b.processedAt || 0) - (a.processedAt || 0));
-        let checked = 0, clicked = 0, failed = null;
-        for (const r of recs.slice(0, max)) {
-            if (Date.now() - started > budgetMs) break;
-            try {
-                const c = keptClicks(r.clicks, await this.clicksOf(r, reader, r.clicks));
-                checked++; if (c.clicked) clicked++;
-                await this.store.updateRecord(r.key, { clicks: c });
-            } catch (e) { const p = reportsProblem(e, reader); failed = `${p.why} ${p.fix}`; break; }
-        }
+        const run = await this.followWatched('clickWatchReview', (r) => this.reviewClickEntry(r), async (r) => {
+            const c = keptClicks(r.clicks, await this.clicksOf(r, reader, r.clicks));
+            await this.store.updateRecord(r.key, { clicks: c });
+            return c;
+        }, { budgetMs, max });
+        let failed = null;
+        if (run.failed) { const p = reportsProblem(run.failed, reader); failed = `${p.why} ${p.fix}`; }
         if (failed) await this.alertDaily('click-logs', `Gmail's logs couldn't be read for the emails in Review (Settings → Link clicks, as ${reader}, DIRECTORY_ADMIN): ${failed} More: docs/ALERTS.md, "Gmail's logs couldn't be read".`);
-        return { checked, clicked, error: failed };
+        return { checked: run.checked, clicked: run.clicked.length, error: failed };
     }
     // (0.6.286) Review's "Check now": the copies' Gmail logs read at once (at most REVIEW_CLICK_KEYS copies), whatever was found
     // before. { copies: [{ key, user, clicked, clickedAt, opened, openedAt, checkedAt }], more } or { error }.
+    // (0.6.293) CLICK_PARALLEL copies at once, REVIEW_CLICK_KEYS a request; read: how many of the keys given were taken (the
+    // dashboard sends the rest again), more: how many were left (before, it also counted the keys that had nothing to read).
     async reviewClicks(keys, by) {
         const cl = await this.clickLogs();
         const reader = this.cfg.directoryAdmin;
         if (!cl.on) return { error: 'Link clicks is off: an admin can turn it on in Settings → Staff reports & clicks → Link clicks.', status: 400 };
         if (!reader) return { error: 'DIRECTORY_ADMIN isn\'t set in deploy/settings.env: Link clicks reads Gmail\'s logs as that account.', status: 400 };
         const all = [...new Set((keys || []).map(String))];
-        const copies = [];
-        for (const key of all.slice(0, REVIEW_CLICK_KEYS)) {
+        const take = all.slice(0, REVIEW_CLICK_KEYS);
+        const found = new Map();
+        let failed = null;
+        await pool(take, CLICK_PARALLEL, async (key) => {
             const r = await this.store.getRecord(key);
-            if (!r || !r.rfc822MessageId) continue;
+            if (!r || !r.rfc822MessageId) return;
             let c;
             try { c = keptClicks(r.clicks, await this.clicksOf(r, reader, r.clicks)); }
-            catch (e) { const p = reportsProblem(e, reader); return { error: `Gmail's logs couldn't be read: ${p.why} ${p.fix}`, status: 502 }; }
+            catch (e) { if (!failed) failed = e; return; }
             await this.store.updateRecord(key, { clicks: c });
-            copies.push({ key, user: r.user, clicked: c.clicked, clickedAt: c.clickedAt, opened: c.opened, openedAt: c.openedAt, checkedAt: c.checkedAt });
-        }
+            found.set(key, { key, user: r.user, clicked: c.clicked, clickedAt: c.clickedAt, opened: c.opened, openedAt: c.openedAt, checkedAt: c.checkedAt });
+        }, () => !!failed);
+        if (failed) { const p = reportsProblem(failed, reader); return { error: `Gmail's logs couldn't be read: ${p.why} ${p.fix}`, status: 502 }; }
+        const copies = take.filter(k => found.has(k)).map(k => found.get(k));
         if (copies.some(c => c.clicked)) await this.store.addEvent({ kind: 'check', text: `${by} checked Gmail's logs for an email in Review: ${copies.filter(c => c.clicked).length} of ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'} with a link clicked.` });
-        return { copies, more: Math.max(0, all.length - copies.length) };
+        return { copies, read: take.length, more: all.length - take.length };
     }
     // Settings → Link clicks: on or off; Test reads the directory admin's own mailbox's log for the last day, and says
     // whether its events name the emails they are about. (0.6.62) Always read as DIRECTORY_ADMIN (deploy/settings.env):

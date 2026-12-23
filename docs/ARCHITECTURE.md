@@ -265,6 +265,16 @@ weekend) it does its work only when 3 hours have passed since its last full run;
    (0.6.287) answered Phishing, those first; the last 3 days, newest first, each copy up to 4 times 3 hours apart until a click; kept as `rec.clicks`, which the dashboard's
    slim records and `reviewGroups` carry), up to 15 seconds. Review's **Check now** is `POST /api/review-clicks`
    (`reviewClicks`, admins only, up to 25 copies).
+   (0.6.293) Review's step runs alongside the re-checks (step 4), with up to 40 seconds of its own to the 85-second mark: it
+   waits on Google's activity reports, they on Gmail. Before, it ran after them with what was left of 91 seconds, mostly
+   nothing. Both steps keep the copies they follow in state (`clickWatchReview`, `clickWatchRecheck`: each copy's key,
+   when it arrived or was re-checked, and how far its checks got; at most 6,000), and each run reads only the records
+   changed since the run before (`listRecordsChangedSince`, from the cursor less 2 minutes, within half the step's time;
+   the rest the next run). Before, each run read the newest 5,000 records of the last days: in a big district only the
+   last hours, so the older copies of a campaign were never read again. A copy's three log reads go at once, 6 copies
+   at a time, and an open already found isn't looked for again (Gmail logs only the first). Check now reads 50 copies
+   a request and answers `read` (how many of the keys it took) and `more`; the dashboard sends the rest until every
+   copy is read.
    (0.6.60) **User reports** (when on, `followUserReports`): the Alert Center's new "User reported phishing" alerts
    (`apps.alerts`, as `DIRECTORY_ADMIN`), oldest first from the last one read, up to 15 seconds; each reported email of a
    watched mailbox is found by its exact Message-ID (Spam and Trash included; 0.6.66: a Message-ID with spaces or quotes

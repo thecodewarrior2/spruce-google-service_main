@@ -125,7 +125,9 @@ own log events (Admin SDK Reports API, as the directory admin, `DIRECTORY_ADMIN`
 arrived: opened (first time) and link clicked. Only the events naming that email are used; its record keeps
 whether and when it was first opened and a link clicked, nothing else from the logs. (0.6.286) The same is read, and
 kept the same way, for the emails waiting in Review and (0.6.287) those answered Phishing (the last 3 days), so the
-dashboard can say who clicked a link in each. (0.6.287) Settings → Link clicks → Test reads the last day of the log of
+dashboard can say who clicked a link in each. (0.6.293) To know which copies to read next, the hourly job keeps the
+list of the copies it follows (each copy's record key, which holds its recipient's address, and when it was last read), in
+the service's own database, for the 3 days they are followed. (0.6.287) Settings → Link clicks → Test reads the last day of the log of
 the admin who pressed it (counts only; nothing from it is kept but the counts).
 
 With **Settings → Staff reports & clicks → User reports** on (off by default; 0.6.60), the service reads Google's Alert Center (as the directory

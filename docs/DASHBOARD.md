@@ -114,8 +114,10 @@ the colors are with technical details. The ticked-items bar says how many of the
     logs for the emails waiting here and (0.6.287) those answered Phishing, first (the last 3 days; each copy up to 4
     times, 3 hours apart, until a click is found). The email's own page and its campaign's show the same box (0.6.287).
     A row where someone clicked a link carries a red **⚠ Clicked** tag. The open email says who clicked and when, how
-    many copies were checked and how many opened it; **Check now** (admins) reads every copy's log at once (up to 25; the
-    copies not checked yet first, so pressing it again reads the next 25).
+    many copies were checked and how many opened it; **Check now** (admins) reads every copy's log at once (the
+    copies not checked yet first). (0.6.293) It reads every copy, however many, 50 at a time, and the button shows how
+    far it is ("Reading Gmail's logs… 100 of 300"); before, it read 25 a press. The hourly job reads the copies of every
+    email waiting here, however much mail came after them (before 0.6.293, a big district's older copies could be missed).
     A click on a phishing email: reset that person's password, end their sessions and check their sign-ins.
   - **Counts are items** (0.6.92): each tab, the sidebar's number and Today count items as Review lists them (all the
     copies of one email are one item; one company is one item in Promotional), not emails; the line above the list says both.

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.293: Link clicks reads every copy, hourly and with Check now
+
+Judges nothing differently (checks level 173); no new permission (install level 15).
+
+A district's Review showed a lure sent to a few hundred staff with only part of its copies checked, though several had
+clicked; Check now read 25 copies a press, and the hourly job didn't seem to read the rest. It had three problems:
+
+- **The hourly job had almost no time for it.** Review's step ran last, with what was left of 91 seconds after the
+  re-checks (up to the 75-second mark) and the re-checked mail's own clicks (to 90): mostly nothing. It now runs
+  alongside the re-checks (they wait on Gmail, it waits on Google's activity reports), with up to 40 seconds of its own.
+- **It only saw the newest 5,000 records.** Every email gets a record, so in a big district the last 3 days' newest
+  5,000 were only the last hours, and the older copies of a campaign were never read again. The same held for the
+  re-checked mail's clicks (Mail → Found later). Both now keep the copies they follow, and each run reads only the
+  records changed since the run before, so a copy is followed however much mail comes after it (for its 3 days, each
+  copy up to 4 times, 3 hours apart, until a click, as before).
+- **Each copy was slow.** Its three log reads (link clicked, link in an attachment clicked, opened) went one after
+  another; they now go at once, 6 copies at a time, and an open already found isn't looked for again (Gmail logs only
+  the first).
+
+**Check now** reads every copy, however many: 50 a request, the button showing how far it is ("Reading Gmail's logs… 100 of
+300"), instead of 25 a press. Google's logs can still take hours to show a click, so the hourly job keeps reading.
+
 ## 0.6.292: Performance names the domains each threat list matched; the retraining export names the list
 
 Judges nothing differently (checks level 173); no new permission (install level 15).

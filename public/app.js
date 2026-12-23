@@ -3976,8 +3976,10 @@
             evidence);
     }
     // (0.6.286) Who opened the email and clicked a link in it, over its copies, from Gmail's logs (Settings → Link clicks): the
-    // hourly job reads them for the emails waiting here, and Check now (admins) reads every copy's at once (up to 25). A click
+    // hourly job reads them for the emails waiting here, and Check now (admins) reads every copy's at once. A click
     // on a phishing email means that person's password may have been given away.
+    // (0.6.293) Check now reads every copy: it asks again for the rest (the server reads 50 a request) until all are read,
+    // showing how far it is.
     function reviewClicksBox(g) {
         const box = h('div', { class: 'rescan clicks-box' });
         const draw = (note) => {
@@ -3995,28 +3997,39 @@
             if (clicked.length) box.append(h('ul', { class: 'clicks-list' }, clicked.map(c => h('li', {}, h('b', { text: c.user || 'someone' }), c.at ? ` clicked ${when(c.at)}` : ' clicked'))),
                 h('div', { class: 'small', text: 'If this is phishing, their password may have been given away: reset it, end their sessions and check their sign-ins (Admin console).' }));
             box.append(h('div', { class: 'small muted', text: checked
-                ? `Gmail's logs, ${num(checked)} of ${num(copies)} ${copies === 1 ? 'copy' : 'copies'} checked${g.clicksAt ? ` (last ${when(g.clicksAt)})` : ''}; opened by ${num(g.opened || 0)}.${checked < copies ? ' The others are checked hourly (Link clicks), or now.' : ''}`
+                ? `Gmail's logs, ${num(Math.min(checked, copies))} of ${num(copies)} ${copies === 1 ? 'copy' : 'copies'} checked${g.clicksAt ? ` (last ${when(g.clicksAt)})` : ''}; opened by ${num(g.opened || 0)}.${checked < copies ? ' The others are checked hourly (Link clicks), or now.' : ''}`
                 : 'The hourly job reads Gmail\'s logs for the emails of the last 3 days waiting in Review or answered Phishing (Link clicks); Google\'s logs can take hours.' }));
             if (note) box.append(h('div', { class: 'small', text: note }));
             if (clicksOn && !isModerator() && !MEMORY) {
-                const b = h('button', { class: 'btn sm', type: 'button', title: 'Read every copy\'s Gmail log now (up to 25 copies)' }, 'Check now');
+                const b = h('button', { class: 'btn sm', type: 'button', title: 'Read every copy\'s Gmail log now' }, 'Check now');
                 b.addEventListener('click', async () => {
                     b.disabled = true; b.textContent = 'Reading Gmail\'s logs…';
+                    // (0.6.287) the copies not checked yet first
+                    const was = new Set(g.checkedKeys || []);
+                    let rest = g.keys.filter(k => !was.has(k)).concat(g.keys.filter(k => was.has(k)));
+                    const total = rest.length;
+                    let read = 0, note = '';
                     try {
-                        // (0.6.287) the copies not checked yet first: a big campaign is read 25 copies at a time
-                        const was = new Set(g.checkedKeys || []);
-                        const keys = g.keys.filter(k => !was.has(k)).concat(g.keys.filter(k => was.has(k)));
-                        const o = await api('/api/review-clicks', { method: 'POST', body: { keys } });
-                        const done = new Map((o.copies || []).map(c => [c.key, c]));
-                        const keep = (g.clicked || []).filter(c => !done.has(c.key));
-                        g.clicked = keep.concat((o.copies || []).filter(c => c.clicked).map(c => ({ user: c.user, at: c.clickedAt, key: c.key }))).sort((a, b) => (a.at || 0) - (b.at || 0));
-                        const newly = (o.copies || []).filter(c => !was.has(c.key));
-                        g.checkedKeys = [...was, ...newly.map(c => c.key)];
-                        g.clicksChecked = (g.clicksChecked || 0) + newly.length;
-                        g.opened = (g.opened || 0) + newly.filter(c => c.opened).length;
-                        g.clicksAt = Date.now();
-                        draw(o.more ? `Checked ${num((o.copies || []).length)} copies now; ${num(o.more)} more: Check now again, or they are checked hourly.` : '');
-                    } catch (e) { draw(`Couldn't read Gmail's logs: ${e.message}`); }
+                        while (rest.length) {
+                            const o = await api('/api/review-clicks', { method: 'POST', body: { keys: rest } });
+                            const got = o.copies || [];
+                            const done = new Map(got.map(c => [c.key, c]));
+                            const keep = (g.clicked || []).filter(c => !done.has(c.key));
+                            g.clicked = keep.concat(got.filter(c => c.clicked).map(c => ({ user: c.user, at: c.clickedAt, key: c.key }))).sort((a, b) => (a.at || 0) - (b.at || 0));
+                            const seen = new Set(g.checkedKeys || []), newly = got.filter(c => !seen.has(c.key));
+                            g.checkedKeys = [...seen, ...newly.map(c => c.key)];
+                            g.clicksChecked = (g.clicksChecked || 0) + newly.length;
+                            g.opened = (g.opened || 0) + newly.filter(c => c.opened).length;
+                            g.clicksAt = Date.now();
+                            // (a server before 0.6.293 says only what was left: the rest are the last of the keys)
+                            const n = Number(o.read) > 0 ? Number(o.read) : rest.length - (Number(o.more) || 0);
+                            if (!(n > 0)) break;
+                            rest = rest.slice(n); read += n;
+                            if (rest.length) b.textContent = `Reading Gmail's logs… ${num(read)} of ${num(total)}`;
+                        }
+                        note = `Read every copy's log now (${num(total)}).`;
+                    } catch (e) { note = `Couldn't read Gmail's logs${read ? ` after ${num(read)} of ${num(total)} copies` : ''}: ${e.message}`; }
+                    draw(note);
                 });
                 box.append(h('div', { class: 'actions' }, b));
             }

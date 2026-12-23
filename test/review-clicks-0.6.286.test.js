@@ -119,7 +119,8 @@ test('0.6.286: POST /api/review-clicks reads every copy\'s log now (admins only)
         const res = await post({ keys: [`${u1}|m1`, `${u2}|m2`, 'nobody|m9'] });
         assert.equal(res.status, 200);
         const o = await res.json();
-        assert.equal(o.more, 1);
+        // (0.6.293) more: the keys left after this request (all three were taken; before, it counted the one with nothing to read)
+        assert.equal(o.more, 0); assert.equal(o.read, 3);
         assert.deepEqual(o.copies.map(c => [c.user, c.clicked]), [[u1, false], [u2, true]]);
         assert.equal((await t.store.getRecord(`${u2}|m2`)).clicks.clicked, true);
         assert.ok((await t.store.listEvents(0)).some(e => e.kind === 'check' && /1 of 2 copies with a link clicked/.test(e.text)));

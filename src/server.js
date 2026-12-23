@@ -903,7 +903,7 @@ function createApp({ cfg, store, service, askGenerate = null, scheduler = null, 
         'GET /api/clicks': async () => ({ clickLogs: await service.clickLogs(), health: await store.getState('clickLogsHealth'), test: await store.getState('clickLogsTest'),
             projectKnown: !!expectedProject(cfg), demoProjectId: cfg.demo ? DEMO_PROJECT : null, directoryAdmin: cfg.directoryAdmin || '' }),
         // (0.6.286) Review: who opened an email waiting there and clicked a link in it, from Gmail's logs now (Link clicks on;
-        // at most 25 copies at once). Admins only: it reads the people's own mail logs.
+        // at most 25 copies at once; 0.6.293: REVIEW_CLICK_KEYS, 50, a request, the dashboard sending the rest). Admins only: it reads the people's own mail logs.
         'POST /api/review-clicks': async (q, body, admin) => {
             const keys = Array.isArray(body.keys) ? body.keys.map(String).slice(0, 2000) : [];
             if (!keys.length) return { error: 'Choose an email.', status: 400 };
