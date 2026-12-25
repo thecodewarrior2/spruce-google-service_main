@@ -20,6 +20,7 @@ noreply@anthropic.com
 @paypa1.com            # a look-alike of PayPal in the engine's examples
 no-reply@teams.mail.microsoft # Microsoft's own Teams notification address, no one's mailbox (0.6.165)
 azure-noreply@microsoft.com # Microsoft's own Azure notification address (its admin-consent requests), no one's mailbox (0.6.235)
+noreply@fedex.com # FedEx's own no-reply address as a delivery notice's sender, no one's mailbox (0.6.294 test)
 @news.t-mobile.com     # T-Mobile's own domain in a test (0.6.54: its mail isn't a look-alike of tmobile.com)
 @mktg.t-mobile.com     # the same, in history only (before 0.6.270)
 @docusign.net

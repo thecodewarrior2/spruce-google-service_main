@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.294: AI model phish-tiny 0.35.0: fewer genuine emails called phishing; outside payroll shares caught
+
+Judges email differently (checks level 174: after the update, recent delivered mail is checked again); no new permission
+(install level 15).
+
+- **The AI model is phish-tiny 0.35.0** (TinyPhishLLM `32cee5c`), trained from 0.34.0 with more made-up examples: brands'
+  and carriers' everyday notices forged from the company's own address with the link going elsewhere, documents shared
+  from outside under the district's payroll's name, paid firms' "renew your registration" notices, and the genuine
+  counterparts of each. It reads the same input format (6). Every safety check passes.
+- **Catches what 0.34.0 read as safe.** Made-up emails, through the service: a document titled as a payroll notice for the
+  district's staff, shared from another organization, 10% → 99.8%; a paid firm's SAM.gov renewal notice, 1% → 84%. An
+  ordinary outside share and a carrier's own notice stay at 0%. (The rules have caught both kinds since 0.6.288 and
+  0.6.291; the AI now agrees with them.)
+- **Fewer genuine emails called phishing**, on a district's held-out mail (2,666): 25 → 15 at the 90% line, 29 → 22 at 65%.
+  Phishing missed is unchanged there (3 → 3) and on the public research collections (137 → 138 of 12,079).
+- **Cost:** it misses more spam and bulk mail (61 → 80 of 775 in a district's inbox file), and more of the research
+  collections' spam is called phishing (202 → 226). It still calls some genuine signing requests for a job offer phishing, as
+  0.34.0 does.
+
 ## 0.6.293: Link clicks reads every copy, hourly and with Check now
 
 Judges nothing differently (checks level 173); no new permission (install level 15).
