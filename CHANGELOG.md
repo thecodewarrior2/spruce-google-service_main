@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.295: security update of a library that comes with the email reader (domutils)
+
+Judges nothing differently (checks level 174); no new permission (install level 15).
+
+- **domutils 4.1.2** in place of 4.0.2, and of the mail parser's own older copy, 3.2.2, which has no fixed version of its own
+  (`package.json` overrides it). npm lists six advisories for the versions before (excessive CPU use or a crash on deeply
+  nested pages). The service never called the affected functions, and very deeply nested emails were already read in under
+  a second, so no installation was exposed as far as we know; `npm audit` now finds nothing.
+- **Nothing is read differently:** 4,000 made-up emails with random, often broken HTML gave exactly the same result with the
+  old and the new version, and the 400 of them judged in full the same score, signs and AI answer.
+- A test fails if an older copy comes back with another update.
+
 ## 0.6.294: AI model phish-tiny 0.35.0: fewer genuine emails called phishing; outside payroll shares caught
 
 Judges email differently (checks level 174: after the update, recent delivered mail is checked again); no new permission
